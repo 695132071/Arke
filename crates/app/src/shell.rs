@@ -222,26 +222,26 @@ pub(crate) fn window_ref(window: &gpui::Window) -> Option<WindowRef> {
     }
 }
 
-/// `paths` split into the groups that are opened by one call (#747): files in the same folder
-/// with the same `key` (what decides the program they open with: the file type's handler). A
-/// file with no key opens alone. Groups, and the files in them, keep the order of `paths`. Pure.
+/// `paths` split into the groups that are opened by one call (#747): files with the same `key`
+/// (what decides the program they open with: the file type's handler), wherever they are, as
+/// File Explorer hands search results from many folders to one program (#1979). A caller whose
+/// programs can't take files from several folders at once puts the folder in the key. A file
+/// with no key opens alone. Groups, and the files in them, keep the order of `paths`. Pure.
 pub(crate) fn open_groups<K: Eq>(
     paths: &[PathBuf],
     mut key: impl FnMut(&Path) -> Option<K>,
 ) -> Vec<Vec<PathBuf>> {
-    type Own<K> = (Option<PathBuf>, K);
-    let mut groups: Vec<(Option<Own<K>>, Vec<PathBuf>)> = Vec::new();
+    let mut groups: Vec<(Option<K>, Vec<PathBuf>)> = Vec::new();
     for path in paths {
-        let own = key(path).map(|k| (path.parent().map(Path::to_path_buf), k));
-        match own {
-            Some(own) => {
+        match key(path) {
+            Some(program) => {
                 if let Some((_, files)) = groups
                     .iter_mut()
-                    .find(|(group, _)| group.as_ref() == Some(&own))
+                    .find(|(group, _)| group.as_ref() == Some(&program))
                 {
                     files.push(path.clone());
                 } else {
-                    groups.push((Some(own), vec![path.clone()]));
+                    groups.push((Some(program), vec![path.clone()]));
                 }
             }
             None => groups.push((None, vec![path.clone()])),

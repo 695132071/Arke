@@ -859,9 +859,9 @@ fn build(
 /// (search results, #413) have no one folder to ask: they are asked of the desktop by their full
 /// IDs, where each absolute ID is an item of its own. That is the shape Arke's drags give such
 /// items too (`fileops::drag_data_object`). The one menu then has the commands for all of
-/// them, third-party ones included, as File Explorer's search results do. `pidls` are the
-/// absolute IDs of `paths`.
-fn items_object<T: Interface>(
+/// them, third-party ones included, as File Explorer's search results do. Opening several files
+/// at once asks the same way (`open_together`, #1979). `pidls` are the absolute IDs of `paths`.
+pub(crate) fn items_object<T: Interface>(
     paths: &[PathBuf],
     pidls: &[*mut ITEMIDLIST],
     owner: HWND,
