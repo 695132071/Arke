@@ -345,8 +345,13 @@ impl Explorer {
     }
 
     /// The marquee covers `area` (list content coordinates): `base` and the hits it reaches
-    /// into are selected.
-    pub(super) fn apply_search_marquee(&mut self, area: Bounds<Pixels>, base: Vec<Arc<str>>) {
+    /// into are selected, or with `toggle` (Ctrl, #1950) flipped.
+    pub(super) fn apply_search_marquee(
+        &mut self,
+        area: Bounds<Pixels>,
+        base: Vec<Arc<str>>,
+        toggle: bool,
+    ) {
         let Some(keys) = self.search_keys() else {
             return;
         };
@@ -354,12 +359,10 @@ impl Explorer {
         let hits = self.marquee_rows(area, keys.len(), |row| hit_at_row(row, at));
         // The selection before the drag (kept with Ctrl) and the hits in the box.
         let selection = &mut self.search_pick.selection;
-        selection.select_names(
-            base.into_iter().chain(
-                hits.iter()
-                    .filter_map(|&ix| keys.get(ix).map(|e| Arc::clone(&e.name))),
-            ),
-        );
+        let inside = hits
+            .iter()
+            .filter_map(|&ix| keys.get(ix).map(|e| Arc::clone(&e.name)));
+        selection.select_names(super::marquee::marquee_selection(base, inside, toggle));
         if let Some(&last) = hits.last() {
             self.search.cursor = Some(last);
             self.similar.unfocus();
