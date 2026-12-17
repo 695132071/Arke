@@ -1379,6 +1379,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "shell helper process: the spare's handle; never drawn",
     ),
     (
+        "shell_host.rs SINK",
+        "shell helper process: where its log lines go to Arke; never drawn",
+    ),
+    (
         "shell_host.rs NEXT_GENERATION",
         "shell helper process: id counter; never drawn",
     ),
