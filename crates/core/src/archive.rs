@@ -1369,6 +1369,19 @@ fn display_name(raw: &[u8], decode_legacy: &dyn Fn(&[u8]) -> String) -> String {
     name.replace('\\', "/").trim_end_matches('/').to_owned()
 }
 
+/// An entry name as one line of text: each control character (a line feed, a tab...) shows as a
+/// space (#1955). Only for drawing; the entry's own name and path keep the characters.
+pub fn one_line(name: &str) -> std::borrow::Cow<'_, str> {
+    if name.chars().any(char::is_control) {
+        name.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>()
+            .into()
+    } else {
+        name.into()
+    }
+}
+
 /// Lists an archive file of any kind without extracting it; see [`list`].
 pub fn list_path(
     kind: ArchiveKind,
@@ -2396,6 +2409,7 @@ mod tests {
     mod formats;
     #[cfg(windows)]
     mod motw;
+    mod one_line;
     mod parallel;
     mod sniff;
     mod split_sets;

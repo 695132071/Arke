@@ -1301,9 +1301,13 @@ impl PreviewPane {
             .iter()
             .enumerate()
             .map(|(ix, item)| {
+                // Names are drawn on one line: a line feed in one would overlap the next row (#1955).
                 let (dir, name) = match item.path.rsplit_once('/') {
-                    Some((dir, name)) => (Some(format!("{dir}/")), name.to_owned()),
-                    None => (None, item.path.clone()),
+                    Some((dir, name)) => (
+                        Some(format!("{}/", arke_core::archive::one_line(dir))),
+                        arke_core::archive::one_line(name).into_owned(),
+                    ),
+                    None => (None, arke_core::archive::one_line(&item.path).into_owned()),
                 };
                 let side = theme::icon() * scale;
                 let icon = if item.is_dir {
