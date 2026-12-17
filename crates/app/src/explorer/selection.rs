@@ -1009,7 +1009,7 @@ impl Explorer {
             self.open_row_in_tab(ix, m.shift, cx);
         }
         if let Some(base) = marquee_base {
-            self.start_row_marquee(ix, event.position, base);
+            self.start_row_marquee(ix, event.position, base, m.control);
         }
         cx.notify();
     }
