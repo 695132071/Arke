@@ -1623,3 +1623,58 @@ fn bin_rows_ask_for_their_icons_like_a_file_list(cx: &mut TestAppContext) {
         "once, and never for .txt"
     );
 }
+
+/// A narrow window (or a wide sidebar) never draws the Original location column over Name: the
+/// column gives way while Name would be left too narrow, and where it shows, the two sit side by
+/// side (#1948).
+#[gpui::test]
+fn the_bins_columns_never_overlap_in_a_narrow_window(cx: &mut TestAppContext) {
+    use gpui::px;
+    let shell = Arc::new(FakeShell::default());
+    *shell.recycled.lock() = vec![crate::shell::RecycledItem {
+        now: r"C:\$Recycle.Bin\S-1\$R000001".to_owned(),
+        name: "a-rather-long-file-name.txt".to_owned(),
+        from: PathBuf::from(r"C:\o\a\deep\folder"),
+        deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(1)),
+        size: 1,
+        is_dir: false,
+    }];
+    let (_page, cx) = open_bin_page(cx, &shell);
+    let mut shown_somewhere = false;
+    for width in [1600., 1100., 1000., 900., 760., 600., 420.] {
+        cx.simulate_resize(gpui::size(px(width), px(900.)));
+        wait_screen(cx, "the Name header", |cx| {
+            cx.update(|window, _| window.refresh());
+            cx.debug_bounds("recycle-header-Name").is_some()
+        });
+        // The list's width is measured while drawing, and the columns follow in the next frame.
+        for _ in 0..3 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+        let name = cx.debug_bounds("recycle-header-Name").expect("Name header");
+        let deleted = cx
+            .debug_bounds("recycle-header-Deleted")
+            .expect("Deleted header");
+        assert!(
+            name.right() <= deleted.left() + px(0.5),
+            "{width}: {name:?}"
+        );
+        if let Some(from) = cx.debug_bounds("recycle-header-From") {
+            shown_somewhere = true;
+            assert!(
+                name.right() <= from.left() + px(0.5),
+                "{width}: Name {name:?} under Original location {from:?}"
+            );
+            assert!(
+                name.size.width >= px(100.),
+                "{width}: Name squeezed to {name:?}"
+            );
+            assert!(from.right() <= deleted.left() + px(0.5), "{width}");
+        }
+    }
+    assert!(
+        shown_somewhere,
+        "Original location shows when there is room"
+    );
+}
