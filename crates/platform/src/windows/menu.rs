@@ -21,7 +21,7 @@
 //! A single extension's menu ([`query_handler`], see `windows/menu_parts.rs`) gets a thread of its
 //! own, with the same loop, so several load at once. It keeps that thread until it is released
 //! (the thread then ends) or invoked (the thread stays, for extensions that go on through
-//! messages, until the process exits).
+//! messages or call back into it from threads of their own, until the process exits, #1877).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -493,9 +493,21 @@ pub fn invoke(
         owner,
         done,
     })?;
-    result
+    let ran = result
         .recv()
-        .map_err(|_hung_up| PlatformError::MenuThreadNoReply)?
+        .map_err(|_hung_up| PlatformError::MenuThreadNoReply)?;
+    // Which thread ran it, and how, for a command that seemed to do nothing (#1877). A single
+    // extension's thread stays once it is let go of here (`Lifetime`).
+    let on = if part.is_some() {
+        "its own thread"
+    } else {
+        "the menu thread"
+    };
+    match &ran {
+        Ok(()) => log::info!("menu command {id} of menu {session} ran on {on}"),
+        Err(e) => log::info!("menu command {id} of menu {session} failed on {on}: {e}"),
+    }
+    ran
 }
 
 /// Fills and reads submenu `index` of menu `session`, one that was empty when the menu was read
@@ -550,6 +562,7 @@ fn run(rx: &flume::Receiver<Request>, wake: &WakeEvent, part: bool) {
     };
     let wake = *wake.0;
     INBOX.with(|inbox| inbox.borrow_mut().rx = Some(rx.clone()));
+    let mut lifetime = Lifetime { part, ran: false };
     // Whether a failed wait was logged already (once per thread is enough).
     let mut wait_failed = false;
     loop {
@@ -561,14 +574,22 @@ fn run(rx: &flume::Receiver<Request>, wake: &WakeEvent, part: bool) {
             let next = INBOX.with(|inbox| inbox.borrow_mut().next());
             match next {
                 Next::Handle(request) => {
-                    let released = matches!(request, Request::Release(_));
+                    let ends = lifetime.ends_after(&request);
                     handle(request, window);
-                    // A single extension's menu was released: its thread is done.
-                    if part && released {
+                    if ends {
                         return;
                     }
                 }
                 Next::Idle => break,
+                Next::Gone if lifetime.ran => {
+                    log::info!(
+                        "{}: a command ran here; the thread stays, pumping messages, until the \
+                         process exits (#1877)",
+                        std::thread::current().name().unwrap_or("menu thread")
+                    );
+                    crate::windows::shell_drop::pump_forever();
+                    return;
+                }
                 Next::Gone => return,
             }
             pump_messages();
@@ -594,6 +615,30 @@ fn run(rx: &flume::Receiver<Request>, wake: &WakeEvent, part: bool) {
             }
             std::thread::sleep(Duration::from_millis(30));
         }
+    }
+}
+
+/// When a menu thread ends. A single extension's thread ends once its menu is released, and any
+/// thread once nothing can be asked of it anymore, unless a command ran on it: then it stays,
+/// with its apartment up and pumping messages, until the process exits. A command often goes on
+/// after it returns: a "Send to" target given the items on a drop (a program's shortcut, "Mail
+/// recipient", "Bluetooth device") reads them from another thread, through this one, and a thread
+/// that had ended took them away from it, so nothing happened (#1877).
+#[derive(Clone, Copy, Debug)]
+struct Lifetime {
+    /// A single extension's thread ([`MenuThread::spawn`]).
+    part: bool,
+    /// A command ran on this thread.
+    ran: bool,
+}
+
+impl Lifetime {
+    /// Notes `request`, about to be handled: whether the thread ends once it has been.
+    const fn ends_after(&mut self, request: &Request) -> bool {
+        if matches!(request, Request::Invoke { .. }) {
+            self.ran = true;
+        }
+        self.part && !self.ran && matches!(request, Request::Release(_))
     }
 }
 
@@ -2373,6 +2418,87 @@ mod tests {
             asked.elapsed() < Duration::from_millis(500),
             "{:?}",
             asked.elapsed()
+        );
+    }
+
+    /// A single extension's menu thread that ran a command stays once nothing can be asked of it
+    /// anymore, pumping messages for what the command goes on doing: a "Send to" target reads
+    /// the items through it after the drop, and found them gone with the thread (#1877). One that
+    /// ran nothing ends.
+    #[test]
+    fn a_menu_thread_that_ran_a_command_outlives_its_queue() {
+        let tmp_dir = crate::windows::long_tempdir("arke-ran-");
+        let file = tmp_dir.path().join("ran.txt");
+        std::fs::write(&file, "x").unwrap();
+        // A registry command of a class that isn't there: read with its name for a label, and
+        // run without anything starting.
+        let handler = MenuHandler {
+            key: "ArkeNoSuchClass.1877".to_owned(),
+            clsid: String::new(),
+            name: "nothing".to_owned(),
+            kind: HandlerKind::Verb { extended: false },
+            parent: None,
+        };
+        let start = || {
+            // SAFETY: an unnamed auto-reset event.
+            let wake = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }.unwrap();
+            // SAFETY: just made, held by nothing else; closed once both sides let go of it.
+            let wake = Arc::new(WakeEvent(unsafe { Owned::new(wake) }));
+            let (tx, rx) = flume::unbounded();
+            let thread_wake = Arc::clone(&wake);
+            let thread = std::thread::spawn(move || run(&rx, &thread_wake, true));
+            (MenuThread { tx, wake }, thread)
+        };
+        let read = |menu: &MenuThread| {
+            let (done, result) = flume::bounded(1);
+            menu.send(Request::QueryHandler {
+                paths: vec![file.clone()],
+                background: false,
+                extended: false,
+                handler: handler.clone(),
+                done,
+            })
+            .unwrap();
+            result.recv().unwrap().unwrap()
+        };
+        // Its queue let go of, and the thread woken to find it gone.
+        let let_go = |menu: MenuThread| {
+            let wake = Arc::clone(&menu.wake);
+            drop(menu);
+            // SAFETY: the event lives as long as `wake`.
+            unsafe { SetEvent(*wake.0) }.unwrap();
+        };
+
+        let (ran, ran_thread) = start();
+        let shown = read(&ran);
+        let id = match shown.entries.first() {
+            Some(ShellMenuEntry::Item { id, .. }) => *id,
+            other => panic!("{other:?}"),
+        };
+        let (done, result) = flume::bounded(1);
+        ran.send(Request::Invoke {
+            session: shown.session,
+            id,
+            client_point: (0, 0),
+            owner: None,
+            done,
+        })
+        .unwrap();
+        assert!(result.recv().unwrap().is_err(), "the class isn't there");
+        let_go(ran);
+
+        let (idle, idle_thread) = start();
+        read(&idle);
+        let_go(idle);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !idle_thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(idle_thread.is_finished(), "a thread that ran nothing ends");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            !ran_thread.is_finished(),
+            "a thread that ran a command stays"
         );
     }
 }
