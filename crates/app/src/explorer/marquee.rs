@@ -603,12 +603,21 @@ pub(super) fn marquee_selection(
     if !toggle {
         return base.into_iter().chain(inside).collect();
     }
-    let inside: std::collections::HashSet<Arc<str>> = inside.collect();
-    let before: std::collections::HashSet<Arc<str>> = base.iter().cloned().collect();
-    base.into_iter()
-        .filter(|name| !inside.contains(name))
-        .chain(inside.into_iter().filter(|name| !before.contains(name)))
-        .collect()
+    // In the box's order, as without Ctrl; the sets only answer what is where.
+    let inside: Vec<Arc<str>> = inside.collect();
+    let in_box: std::collections::HashSet<&Arc<str>> = inside.iter().collect();
+    let before: std::collections::HashSet<&Arc<str>> = base.iter().collect();
+    let added: Vec<Arc<str>> = inside
+        .iter()
+        .filter(|name| !before.contains(name))
+        .cloned()
+        .collect();
+    let mut kept: Vec<Arc<str>> = base
+        .into_iter()
+        .filter(|name| !in_box.contains(name))
+        .collect();
+    kept.extend(added);
+    kept
 }
 
 /// The marquee's box from `start` to `end` (relative to the list), cut to the list's `size`: once
