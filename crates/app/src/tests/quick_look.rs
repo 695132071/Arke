@@ -779,11 +779,11 @@ fn pinch_over_the_other_side_leaves_its_list_alone(cx: &mut TestAppContext) {
 }
 
 /// Quick Look on the item `keys` reaches in a folder of `names` (small text files).
-fn look_in(
-    cx: &mut TestAppContext,
+fn look_in<'a>(
+    cx: &'a mut TestAppContext,
     names: &[&str],
     keys: &str,
-) -> (Entity<Explorer>, &mut VisualTestContext) {
+) -> (Entity<Explorer>, &'a mut VisualTestContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\q", names.iter().map(|n| file(n, 4)).collect());
     for name in names {

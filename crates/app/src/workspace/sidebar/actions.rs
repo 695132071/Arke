@@ -23,21 +23,6 @@ fn eject_done_notice(optical: bool, name: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod eject_notice_tests {
-    use super::*;
-
-    #[test]
-    fn a_disc_is_said_ejected_and_a_removable_drive_safe_to_remove() {
-        let disc = eject_done_notice(true, r"D:\");
-        let usb = eject_done_notice(false, r"E:\");
-        assert_eq!(disc, t!("eject.disc_done", name = r"D:\"));
-        assert_eq!(usb, t!("eject.done", name = r"E:\"));
-        assert_ne!(disc, usb);
-        assert!(!disc.contains("safely"));
-    }
-}
-
 impl Workspace {
     /// Does what the sidebar asked.
     pub(in crate::workspace) fn on_sidebar_event(
@@ -600,4 +585,19 @@ impl Workspace {
 fn on_drive(path: &Path, drive: &Path) -> bool {
     arke_core::watches::volume_key(path)
         .is_some_and(|v| arke_core::watches::volume_key(drive) == Some(v))
+}
+
+#[cfg(test)]
+mod eject_notice_tests {
+    use super::*;
+
+    #[test]
+    fn a_disc_is_said_ejected_and_a_removable_drive_safe_to_remove() {
+        let disc = eject_done_notice(true, r"D:\");
+        let usb = eject_done_notice(false, r"E:\");
+        assert_eq!(disc, t!("eject.disc_done", name = r"D:\"));
+        assert_eq!(usb, t!("eject.done", name = r"E:\"));
+        assert_ne!(disc, usb);
+        assert!(!disc.contains("safely"));
+    }
 }

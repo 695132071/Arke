@@ -206,8 +206,7 @@ fn folder_itself(own: &str, items: &[DavItem]) -> Vec<usize> {
                 && (own.ends_with(item.path.as_str()) || item.path.ends_with(own))
         })
         .min_by_key(|(_, item)| item.path.matches('/').count())
-        .map(|(at, _)| vec![at])
-        .unwrap_or_default()
+        .map_or_else(Vec::new, |(at, _)| vec![at])
 }
 
 const PROPFIND_BODY: &[u8] = br#"<?xml version="1.0" encoding="utf-8"?>
@@ -487,6 +486,7 @@ impl DavClient {
 mod tests {
     use super::*;
     use parking_lot::Mutex;
+    use std::fmt::Write as _;
     use std::sync::Arc;
 
     const NEXTCLOUD: &str = r#"<?xml version="1.0"?>
@@ -727,16 +727,15 @@ mod tests {
 
     /// A multistatus whose responses are for the given hrefs, all folders.
     fn folders(hrefs: &[&str]) -> String {
-        let responses: String = hrefs
-            .iter()
-            .map(|href| {
-                format!(
-                    "<d:response><d:href>{href}</d:href><d:propstat><d:prop><d:resourcetype>\
-                     <d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status>\
-                     </d:propstat></d:response>"
-                )
-            })
-            .collect();
+        let responses = hrefs.iter().fold(String::new(), |mut out, href| {
+            let _ = write!(
+                out,
+                "<d:response><d:href>{href}</d:href><d:propstat><d:prop><d:resourcetype>\
+                 <d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status>\
+                 </d:propstat></d:response>"
+            );
+            out
+        });
         format!(r#"<d:multistatus xmlns:d="DAV:">{responses}</d:multistatus>"#)
     }
 

@@ -1400,8 +1400,8 @@ mod tests {
         let result = purge_bin(std::slice::from_ref(&item), &progress);
         drop(guard);
         assert_eq!(result.map_err(|e| e.to_string()), Ok(OpOutcome::Done));
-        let seen = seen.lock();
         let between = seen
+            .lock()
             .iter()
             .filter(|(done, total)| *done > 0 && done < total)
             .count();

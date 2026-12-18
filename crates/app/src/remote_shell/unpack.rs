@@ -152,6 +152,7 @@ impl<'a> Meter<'a> {
                     }
                 }
             }
+            drop(last);
             before
         };
         let add = |to: &AtomicU64, now: u64, before: u64| {

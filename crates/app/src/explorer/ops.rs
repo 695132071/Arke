@@ -614,7 +614,7 @@ pub(super) struct Awaited {
     /// "New folder…" / "New file…" on a folder item, waiting for that folder's listing.
     create: Option<PendingCreate>,
     /// After delete, wait for the items to disappear, then select the item at this index.
-    reselect: Option<(Vec<Arc<str>>, usize)>,
+    pub(crate) reselect: Option<(Vec<Arc<str>>, usize)>,
 }
 
 impl Awaited {
