@@ -72,7 +72,7 @@ fn watched_changes_are_found_after_a_restart() {
         add("new-report.md");
         wait("new file appears", || found(&svc, "new-report").len() == 1);
         wait("periodic checkpoint", || svc.checkpoint_is_current());
-        assert!(dir.join("index.checkpoint").exists());
+        assert!(dir.join("index.delta").exists());
         // Just before quitting: the periodic one would wait, the one at quit doesn't.
         add("late-note.txt");
         wait("late file appears", || found(&svc, "late-note").len() == 1);

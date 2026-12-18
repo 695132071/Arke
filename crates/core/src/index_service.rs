@@ -56,6 +56,7 @@ mod align;
 mod cache;
 mod changes;
 mod checkpoint;
+mod delta_log;
 mod folders;
 mod hot;
 mod journal;
@@ -364,6 +365,8 @@ struct Shared {
     last_checkpoint: Mutex<Option<(Instant, u64)>>,
     /// Held while a checkpoint is written ([`Shared::save_checkpoint`]).
     saving: Mutex<()>,
+    /// The log of changes on disk (`index.delta`) that checkpoints append to.
+    delta_file: Mutex<delta_log::DeltaFile>,
     /// Checkpoints written and their total bytes (to keep SSD writes in check; tests read them).
     checkpoint_writes: std::sync::atomic::AtomicU64,
     checkpoint_bytes: std::sync::atomic::AtomicU64,
@@ -542,6 +545,7 @@ impl IndexService {
             resumed_from: Mutex::new(Vec::new()),
             last_checkpoint: Mutex::new(None),
             saving: Mutex::new(()),
+            delta_file: Mutex::new(delta_log::DeltaFile::default()),
             checkpoint_writes: std::sync::atomic::AtomicU64::new(0),
             checkpoint_bytes: std::sync::atomic::AtomicU64::new(0),
             no_index: Mutex::new(Rebuild::NoIndex),

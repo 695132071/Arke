@@ -30,7 +30,7 @@ impl Shared {
             let built = crate::index::unix_secs(header.built_at);
             header.roots == self.opts.roots
                 && (header.excluded_hash == fingerprint
-                    || followed_in_checkpoint(path, built).is_some())
+                    || followed_in_checkpoint(path, built, self.opts.roots.len()).is_some())
         });
         let mut best: Option<(Index, PathBuf)> = None;
         for candidate in candidates {

@@ -93,6 +93,37 @@ impl Overlay {
         self.shrink();
     }
 
+    /// The records made after `seq` (`Some`: there, with what was seen; `None`: gone), for a log
+    /// that has the ones before. Each path once, as it is now.
+    pub fn changed_since(&self, seq: u64) -> Vec<(PathBuf, Option<Seen>)> {
+        let added = self
+            .added
+            .iter()
+            .filter(|(_, (_, s))| *s > seq)
+            .map(|(p, (seen, _))| (p.clone(), Some(*seen)));
+        let removed = self
+            .removed
+            .iter()
+            .filter(|(_, s)| **s > seq)
+            .map(|(p, _)| (p.clone(), None));
+        added.chain(removed).collect()
+    }
+
+    /// About the bytes its records take written to a log, with `frame` bytes around each.
+    pub fn saved_bytes(&self, frame: usize) -> usize {
+        let added: usize = self
+            .added
+            .keys()
+            .map(|p| p.as_os_str().len() + 4 + 18 + frame)
+            .sum();
+        let removed: usize = self
+            .removed
+            .keys()
+            .map(|p| p.as_os_str().len() + 4 + frame)
+            .sum();
+        added + removed
+    }
+
     /// Whether `path` itself is recorded as gone.
     pub fn has_removal(&self, path: &Path) -> bool {
         self.removed.contains_key(path)

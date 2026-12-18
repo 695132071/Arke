@@ -420,11 +420,18 @@ impl Shared {
             .collect();
         let mut overlay = self.overlay.lock();
         // A new index came, or is being made, meanwhile: it was looked at for the old one.
-        if state() == before {
+        let dropped = state() == before && !needless.is_empty();
+        if dropped {
             overlay.forget_removed(&needless);
         }
         self.removals_looked_at
             .store(overlay.removed_count(), Ordering::Relaxed);
+        drop(overlay);
+        if dropped {
+            // A log can't say a record was dropped: it is written anew at the next save (after
+            // the overlay's lock: a save takes the log's first).
+            self.delta_file.lock().stale = true;
+        }
     }
 
     /// Moved-in (or renamed) folder: record its contents in the overlay too (the index has the old

@@ -78,6 +78,7 @@ impl Shared {
             self.schedule(Rebuild::SettingsChanged, Instant::now());
             return Vec::new();
         }
+        let mut dropped = false;
         {
             let mut overlay = self.overlay.lock();
             let mut skipped = self.skipped.lock();
@@ -86,8 +87,13 @@ impl Shared {
                 // by walking.
                 if overlay.forget_inside(dir) {
                     skipped.mark(dir);
+                    dropped = true;
                 }
             }
+        }
+        if dropped {
+            // A log can't say records were dropped: it is written anew at the next save.
+            self.delta_file.lock().stale = true;
         }
         *self.followed.lock() = Some(Followed::of(&rules));
         *self.pruned.lock() = None;
