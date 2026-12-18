@@ -139,6 +139,7 @@ impl IndexService {
         let within_delta = narrow
             .zip(delta)
             .and_then(|(n, delta)| n.within_delta(delta));
+        drop(narrows);
         (within, within_delta)
     }
 

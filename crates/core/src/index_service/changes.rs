@@ -428,6 +428,9 @@ impl Shared {
                 replay.push((path.clone(), *seen));
             }
         }
+        drop(unsaved);
+        drop(replay);
+        drop(current);
         no_folder
     }
 
@@ -698,5 +701,8 @@ impl Shared {
             delta.remove(id);
             unsaved.removed(id);
         }
+        drop(unsaved);
+        drop(replay);
+        drop(current);
     }
 }

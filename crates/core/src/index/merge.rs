@@ -42,7 +42,9 @@ impl Index {
         rules: &BuildRules,
         cancel: &AtomicBool,
     ) -> Option<Merged> {
-        debug_assert!(delta.is_none_or(|d| std::ptr::eq(&**d.main(), self)));
+        debug_assert!(
+            delta.is_none_or(|d| std::sync::Arc::as_ptr(d.main()) == std::ptr::from_ref(self))
+        );
         let was_gone = |id: u32| match gone {
             Some(bits) => bit_set(bits, id),
             None => self.is_gone(id),

@@ -23,8 +23,8 @@ use super::merge::seen_flags;
 use super::search::{Search, SearchResult};
 use super::storage::name_entry;
 use super::{
-    FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, IndexHit, NO_PARENT, Seen,
-    eq_ignore_case, is_cloud_file, is_indexable, name_hash, rel_components,
+    FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, IndexHit, NO_PARENT, Seen, is_cloud_file,
+    is_indexable, name_hash, rel_components,
 };
 
 /// Each delta made anew (for an installed index, or compacted) gets the next one: its local ids
@@ -288,7 +288,9 @@ impl Delta {
     }
 
     /// Item `name` (any letter case) in folder `folder` (a global id) now: its main id when the
-    /// main index has it (changed since or not), else its global id here.
+    /// main index has it (changed since or not), else its global id here. Both by a hash of the
+    /// case-folded name under the folder: the delta's own table, then the main index's
+    /// ([`Index::child_named`], a table for a large folder).
     pub fn child(&self, folder: u32, name: &str) -> Option<u32> {
         if let Some(found) = self.lookup(folder, name) {
             // A copy stands for its main item, whose id stays the folder's.
@@ -300,11 +302,8 @@ impl Delta {
         if folder >= self.len {
             return None;
         }
-        let children = self.main.children.as_ref()?;
-        children.of_folder(folder).iter().copied().find(|&id| {
-            !self.main.is_gone(id)
-                && eq_ignore_case(self.main.name(&self.main.nodes[id as usize]), name)
-        })
+        self.main
+            .child_named(folder, name, |id| !self.main.is_gone(id))
     }
 
     /// The item at `path` (any letter case) now: its main id when the main index has it

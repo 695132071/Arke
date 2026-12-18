@@ -5,10 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use parking_lot::RwLock;
+
 use super::{
     ATTR_HIDDEN, ATTR_RECALL_ON_DATA_ACCESS, Delta, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED,
     Index, IndexedTree, ItemSink, Look, NO_PARENT, Node, attrs_of, eq_ignore_case, is_cloud_file,
-    is_skipped_dir, rel_components, to_system_time,
+    is_skipped_dir, name_hash, rel_components, to_system_time,
 };
 use crate::entry::{Entry, EntryKind};
 
@@ -28,7 +30,15 @@ pub(super) struct Children {
     kids: Vec<u32>,
     /// The roots' nodes.
     pub(super) roots: Vec<u32>,
+    /// The large folders' children by case-folded name, each made the first time one of them is
+    /// looked up by name ([`Index::child_named`]) and kept as long as the table.
+    pub(super) named: RwLock<HashMap<u32, hashbrown::HashTable<u32>>>,
 }
+
+/// A folder's children are found by name through a table of their own past this many (made the
+/// first time one is looked up, kept with the children table): below it a pass over them costs
+/// less than the table would.
+const NAMED_FROM: usize = 64;
 
 impl Children {
     /// The table for `nodes` (parents before children): three passes over them.
@@ -56,6 +66,7 @@ impl Children {
             starts: Vec::new(),
             kids: Vec::new(),
             roots,
+            named: RwLock::default(),
         };
         let folders = total as usize;
         let mut starts = vec![0u32; folders + 1];
@@ -202,6 +213,48 @@ impl Index {
         self.since = super::gone::Since::sized(self.nodes.len());
     }
 
+    /// Child `name` (any letter case) of folder `folder` that `there` accepts: the first of that
+    /// name in the order they were listed, as a pass over the children finds it. Past
+    /// [`NAMED_FROM`] children through a table of them by case-folded name, made the first time
+    /// and kept with the children table, so a change in a folder of tens of thousands costs a
+    /// hash, not a pass over them; what finds an item by its path (the delta, [`Self::locate`],
+    /// [`Self::resolve`]) goes through this. `None` without the children table.
+    pub(super) fn child_named(
+        &self,
+        folder: u32,
+        name: &str,
+        there: impl Fn(u32) -> bool,
+    ) -> Option<u32> {
+        let children = self.children.as_ref()?;
+        let kids = children.of_folder(folder);
+        let name_of = |id: u32| self.name(&self.nodes[id as usize]);
+        let fits = |id: u32| there(id) && eq_ignore_case(name_of(id), name);
+        if kids.len() <= NAMED_FROM {
+            return kids.iter().copied().find(|&id| fits(id));
+        }
+        // Names equal in any letter case have the same case-folded hash; the lowest id is the
+        // first listed.
+        let hash = name_hash(&name.to_lowercase());
+        let pick = |table: &hashbrown::HashTable<u32>| {
+            table.iter_hash(hash).copied().filter(|&id| fits(id)).min()
+        };
+        let named = children.named.read();
+        if let Some(table) = named.get(&folder) {
+            let found = pick(table);
+            drop(named);
+            return found;
+        }
+        drop(named);
+        let folded = |id: u32| name_hash(&name_of(id).to_lowercase());
+        let mut table = hashbrown::HashTable::with_capacity(kids.len());
+        for &id in kids {
+            table.insert_unique(folded(id), id, |&other| folded(other));
+        }
+        let found = pick(&table);
+        children.named.write().entry(folder).or_insert(table);
+        found
+    }
+
     /// Whether [`Self::index_children`] ran.
     pub const fn has_children(&self) -> bool {
         self.children.is_some()
@@ -326,15 +379,11 @@ impl Index {
             .find_map(|r| rel_components(dir, r).map(|rel| (r, rel)))?;
         let root_name = root.to_string_lossy();
         let entered = |flags: u8| flags & (FLAG_PRUNED | FLAG_LINK) == 0;
-        if let Some(children) = &self.children {
-            let name_of = |id: u32| self.name(&self.nodes[id as usize]);
+        if self.children.is_some() {
             let mut cur = self.root_id(root)?;
             for part in &rel {
                 // The first of that name there, as the pass below finds it.
-                cur = *children
-                    .of_folder(cur)
-                    .iter()
-                    .find(|&&id| self.is_there(id, delta) && eq_ignore_case(name_of(id), part))?;
+                cur = self.child_named(cur, part, |id| self.is_there(id, delta))?;
             }
             // Gone into as the rules are now (a file has no children, as before).
             let flags = self.look_now(cur, delta)?.flags;

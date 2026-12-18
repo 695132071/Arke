@@ -106,7 +106,9 @@ impl Shared {
                         dropped = true;
                     }
                 }
+                drop(skipped);
             }
+            drop(current);
         }
         if dropped {
             // The log's records can't say that (their ids still hold): it is written anew at

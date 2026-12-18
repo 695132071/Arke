@@ -354,9 +354,13 @@ impl Shared {
             (skipped.seq, skipped.changed.len())
         };
         let full = {
-            let delta = self.delta.read();
-            let delta = delta.as_ref().filter(|d| Arc::ptr_eq(d.main(), index))?;
-            delta_log::full_size(delta, held, roots) as u64
+            let guard = self.delta.read();
+            let full = guard
+                .as_ref()
+                .filter(|d| Arc::ptr_eq(d.main(), index))
+                .map(|delta| delta_log::full_size(delta, held, roots) as u64);
+            drop(guard);
+            full?
         };
         // The records fit the log as long as the delta wasn't made again since it was written:
         // that sets `anew`, in the delta's lock, before any record for the new one.
@@ -392,8 +396,8 @@ impl Shared {
             skipped.seq
         };
         // Held while it is written out: no change comes between the delta and its records.
-        let delta = self.delta.read();
-        let delta = delta.as_ref().filter(|d| Arc::ptr_eq(d.main(), index))?;
+        let guard = self.delta.read();
+        let delta = guard.as_ref().filter(|d| Arc::ptr_eq(d.main(), index))?;
         let seq = {
             let mut unsaved = self.unsaved.lock();
             unsaved.records = Vec::new();
@@ -401,6 +405,7 @@ impl Shared {
             unsaved.seq
         };
         delta_log::dump(&mut out, delta);
+        drop(guard);
         Some((out, seq, skipped_seq))
     }
 
