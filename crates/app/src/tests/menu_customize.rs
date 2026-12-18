@@ -455,8 +455,7 @@ fn keyboard_on(cx: &mut VisualTestContext) -> (String, String, String) {
     let list = node
         .parent()
         .filter(|parent| parent.role() == "List")
-        .map(|parent| parent.label().to_owned())
-        .unwrap_or_default();
+        .map_or_else(String::new, |parent| parent.label().to_owned());
     (node.role().to_owned(), node.label().to_owned(), list)
 }
 

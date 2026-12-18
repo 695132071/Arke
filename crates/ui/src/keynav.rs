@@ -17,8 +17,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, FocusHandle, InteractiveElement as _, Pixels, ScrollHandle,
-    StatefulInteractiveElement, Styled as _, Window, point, px,
+    App, Bounds, FocusHandle, Pixels, ScrollHandle, StatefulInteractiveElement, Styled as _,
+    Window, point, px,
 };
 
 thread_local! {
@@ -107,7 +107,7 @@ pub fn list_stop<K: PartialEq + Clone>(
             last.as_ref()
                 .and_then(|was| keys.iter().position(|key| key == was))
         })
-        .or((!keys.is_empty()).then_some(0));
+        .or_else(|| (!keys.is_empty()).then_some(0));
     *last = at.and_then(|at| keys.get(at).cloned());
     for (ix, handle) in handles.iter_mut().enumerate() {
         *handle = handle.clone().tab_stop(Some(ix) == at);
@@ -243,7 +243,7 @@ mod tests {
 
     #[test]
     fn the_arrows_go_along_a_list_and_stop_at_its_ends() {
-        let key = |k: &str| gpui::Keystroke::parse(k).unwrap();
+        let key = |k: &'static str| gpui::Keystroke::parse(k).unwrap();
         assert_eq!(list_step(&key("down"), 2, 20), Some(3));
         assert_eq!(list_step(&key("up"), 2, 20), Some(1));
         assert_eq!(list_step(&key("up"), 0, 20), Some(0), "the first stays");
