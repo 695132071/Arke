@@ -21,10 +21,10 @@
 //!   only within the previous matches (narrowing while typing; item by item, no first pass). A
 //!   query of short terms that most names have (`a`) also goes item by item: its matching is too
 //!   cheap for the first pass to pay.
-//! - **Updates**: changes after the build go into an [`Overlay`] (added/removed paths) that
-//!   queries merge in; too many triggers a rebuild.
+//! - **Updates**: changes after the build go into a [`Delta`], an index of their own over this
+//!   one that the same scan searches; a merge folds it into a new index.
 //! - **Folder sizes** ([`Index::child_dir_sizes`]): one pass over the nodes sums every file under
-//!   each subfolder, with the overlay applied, instead of walking the disk. Same rules as
+//!   each subfolder, with the delta's changes, instead of walking the disk. Same rules as
 //!   [`crate::dirsize`]: links are not counted, every hard link name counts. Folders the rules
 //!   skip (build folders, exclusions) are counted while the index is built from a whole-volume
 //!   listing, which has their contents anyway ([`IndexedDirSize::skipped`]), so a whole drive
@@ -32,7 +32,6 @@
 //!
 //! Background threads only.
 
-use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -47,7 +46,7 @@ use storage::{Column, Names, name_entry, push_name};
 use tree::Children;
 
 pub use defaults::{DefaultExclusions, DefaultRule, KnownFolders};
-pub use delta::{Delta, merge_hits};
+pub use delta::{Delta, Look, Recorded, merge_hits};
 pub use gone::{Aligned, LateRules};
 pub use merge::Merged;
 pub use persist::{IndexHeader, Readahead, tags as extension_tags};
@@ -63,7 +62,6 @@ mod gone;
 #[cfg(target_os = "linux")]
 pub(crate) use build::Boundary;
 mod merge;
-mod overlay;
 mod pace;
 mod persist;
 mod search;
@@ -603,7 +601,8 @@ impl RootFailure {
     }
 }
 
-/// A built index. Immutable once built; changes go into the [`Overlay`].
+/// A built index. Immutable once built but for the bits of what was taken out since; changes go
+/// into a [`Delta`].
 #[derive(Default, Debug)]
 pub struct Index {
     roots: Vec<PathBuf>,
@@ -834,6 +833,18 @@ impl Index {
         UNIX_EPOCH + Duration::from_secs(self.built_at)
     }
 
+    /// This index, stamped as built a second after `before` at least (the one it replaces, when
+    /// both were built within one second or the clock went back): the newer of two saved files
+    /// is always the one loaded at the next start.
+    #[must_use]
+    pub fn built_after(mut self, before: SystemTime) -> Self {
+        let before = unix_secs(before);
+        if self.built_at <= before {
+            self.built_at = before + 1;
+        }
+        self
+    }
+
     /// Whether build folders were skipped.
     pub const fn skipped_build_dirs(&self) -> bool {
         self.skipped_build_dirs
@@ -948,9 +959,20 @@ impl Index {
             return None;
         }
         let id = u32::try_from(self.nodes.len()).ok()?;
+        let name_start = self.name_start(id, name)?;
+        self.nodes.push(Node::new(parent, name_start, flags));
+        self.push_size(id, size);
+        self.mtimes.push(mtime);
+        self.attrs.push(attrs);
+        Some(id)
+    }
+
+    /// Where `name`'s pool entry starts for item `id`: the one the pool has (found through the
+    /// dedup table, while there is one) or a new one.
+    fn name_start(&mut self, id: u32, name: &str) -> Option<u32> {
         // Repeated names (`index.js`, `package.json`, `mod.rs`...) are stored once in the pool,
         // which saves more than half on a developer's disk.
-        let name_start = if let Some(dedup) = self.dedup.as_mut() {
+        let start = if let Some(dedup) = self.dedup.as_mut() {
             let (nodes, names) = (&*self.nodes, &*self.names);
             let name_of = |id: u32| name_entry(names, nodes[id as usize].name).unwrap_or("");
             match dedup.entry(
@@ -981,11 +1003,56 @@ impl Index {
             );
             start
         };
-        self.nodes.push(Node::new(parent, name_start, flags));
-        self.push_size(id, size);
-        self.mtimes.push(mtime);
-        self.attrs.push(attrs);
-        Some(id)
+        Some(start)
+    }
+
+    /// Changes item `id` in place (a delta's: its columns are its own): its name when spelled
+    /// otherwise, flags, size, time and attribute byte. `None` when the name is too long.
+    fn set_item(
+        &mut self,
+        id: u32,
+        name: &str,
+        flags: u8,
+        size: u64,
+        mtime: u32,
+        attrs: u8,
+    ) -> Option<()> {
+        let i = id as usize;
+        let node = *self.nodes.get(i)?;
+        let name_start = if self.name(&node) == name {
+            node.name
+        } else {
+            if name.len() > NAME_MAX {
+                return None;
+            }
+            self.name_start(id, name)?
+        };
+        self.nodes.owned()[i] = Node::new(node.parent(), name_start, flags);
+        self.set_size(id, size);
+        self.mtimes.owned()[i] = mtime;
+        self.attrs.owned()[i] = attrs;
+        Some(())
+    }
+
+    /// Sets item `id`'s size in place, moving it in or out of the big sizes as it needs.
+    fn set_size(&mut self, id: u32, size: u64) {
+        let i = id as usize;
+        let small = u32::try_from(size).ok().filter(|&s| s != SIZE_BIG);
+        let at = self.big_ids.binary_search(&id);
+        match (small, at) {
+            (Some(small), Err(_)) => self.sizes.owned()[i] = small,
+            (Some(small), Ok(k)) => {
+                self.sizes.owned()[i] = small;
+                self.big_ids.owned().remove(k);
+                self.big_sizes.owned().remove(k);
+            }
+            (None, Ok(k)) => self.big_sizes.owned()[k] = size,
+            (None, Err(k)) => {
+                self.sizes.owned()[i] = SIZE_BIG;
+                self.big_ids.owned().insert(k, id);
+                self.big_sizes.owned().insert(k, size);
+            }
+        }
     }
 
     /// Full path of item `id`. In a delta ([`Delta`]) `id` is its own; its items' parents below
@@ -1052,20 +1119,6 @@ impl Seen {
             modified: entry.modified.map_or(0, unix_secs),
         }
     }
-}
-
-/// Changes since the index was built: added and removed paths. Merged into queries; a rebuild
-/// happens when it grows too large.
-///
-/// Records carry a sequence number; once a rebuild finishes, records older than its start are
-/// already in the new index and can be dropped.
-#[derive(Clone, Default, Debug)]
-pub struct Overlay {
-    /// Paths that exist (added or modified).
-    added: HashMap<PathBuf, (Seen, u64)>,
-    /// Paths that are gone (a removed folder removes everything under it).
-    removed: HashMap<PathBuf, u64>,
-    seq: u64,
 }
 
 /// Letter-case-insensitive name comparison (NTFS names are case-insensitive).

@@ -1148,10 +1148,9 @@ mod tests {
             skip_build_dirs,
         );
         index.index_children();
-        let overlay = crate::index::Overlay::default();
         Arc::new(
             move |dir: &Path, show_hidden: bool, cancel: &AtomicBool, found: &mut ItemSink<'_>| {
-                index.items_under(dir, &overlay, show_hidden, cancel, found)
+                index.items_under(dir, None, show_hidden, cancel, found)
             },
         )
     }

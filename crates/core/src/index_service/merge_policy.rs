@@ -21,10 +21,11 @@ pub(super) const WORK_RATIO: u32 = 100;
 /// The changes are due for a merge once they take this part of the saved index.
 pub(super) const AMOUNT_PART: usize = crate::index::CHANGE_PART;
 
-/// What a recorded change holds in memory while it waits for a merge, in bytes: its path twice
-/// (a key of the record map, and of the folder tables built from it) and the entry around it. The
-/// amount is measured in these, so the changes waiting take at most 1/16 of the saved index's
-/// size in memory.
+/// The bytes of the saved index a recorded change is measured against: the amount is the saved
+/// index's size over this, 1/16 of it. A change in the delta holds far less (about 50 bytes: an
+/// item as the saved index keeps one, and its lookup entries), so the delta stays well below
+/// 1/16 of the index in memory, and reading its log back at a start stays as quick as the path
+/// records' of 0.14 at the same amount.
 pub(super) const RECORD_BYTES: usize = 256;
 
 /// Changes never due below this many records, so a small index (a share of a few hundred files)
@@ -39,7 +40,8 @@ pub(super) const MERGE_FLOOR: usize = 20;
 pub(super) struct MergeInput {
     /// Bytes of the saved index (its file, mapped).
     pub index_bytes: usize,
-    /// Changes recorded that a merge would fold in (not the ones the last merge couldn't place).
+    /// Changes a merge would fold in: the delta's items there and the saved index's items taken
+    /// out since it was built.
     pub records: usize,
     /// Time since the last merge ended; `None` if none ran yet.
     pub since_last: Option<Duration>,

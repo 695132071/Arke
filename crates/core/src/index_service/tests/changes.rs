@@ -104,7 +104,8 @@ fn removals_of_what_the_index_never_had_are_dropped() {
     );
     let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, opts(None), || {});
     wait("index built", || ready(&svc));
-    let removed = || svc.shared.overlay.lock().removed_count();
+    // Items of the delta taken out again (made and deleted since the build).
+    let removed = || svc.shared.delta.read().as_ref().map_or(0, |d| d.dead_len());
     let emit = |paths: Vec<PathBuf>| fs.emit(Path::new(r"C:\"), &WatchEvent::Changed(paths));
 
     // A folder made after the build, with a file in it, then removed: its record stays, so the
@@ -434,6 +435,10 @@ fn changes_inside_folders_the_build_skips_are_dropped() {
     wait("the recorded change found", || {
         found(&svc, "readme").len() == 1
     });
-    assert_eq!(svc.shared.overlay.lock().len(), 1, "only the readme");
+    assert_eq!(
+        svc.shared.delta.read().as_ref().map(|d| d.len()),
+        Some(1),
+        "only the readme"
+    );
     assert_eq!(svc.hot_folders(0, 10), [(proj.to_path_buf(), 1)]);
 }

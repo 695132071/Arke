@@ -1,50 +1,53 @@
-//! Folding the overlay into a new index ([`Index::merged`]) without walking again.
+//! Folding the delta into a new index ([`Index::merged`]) without walking again.
 
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::gone::bit_set;
 use super::sizes::skipped_words;
 use super::storage::{Column, Names, entry_name, push_name};
 use super::{
-    BuildRules, CHANGE_PART, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index,
-    NAME_MAX, NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, attrs_of, lists_into, rel_components,
+    BuildRules, CHANGE_PART, Delta, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED,
+    Index, NAME_MAX, NO_PARENT, Node, SKIPPED_WORDS, Seen, attrs_of, lists_into,
 };
 
 /// Output of [`Index::merged`].
 pub struct Merged {
     /// The index with the changes folded in.
     pub index: Index,
-    /// Recorded paths whose folder isn't in the index; they stay overlay records.
+    /// Items of the delta it left out: their folder is one the index doesn't go into (or the
+    /// index is full), so what is in it isn't kept.
     pub unplaced: Vec<PathBuf>,
 }
 
 impl Index {
-    /// A new index with `overlay` folded in, without walking or reading the MFT again: removed
-    /// paths are dropped with everything below them, changed ones get their new size and time,
-    /// and added ones are appended under their folder (parents stay before children). Paths
-    /// whose folder isn't in the index come back in [`Merged::unplaced`] (keep them in the
-    /// overlay). `None` if cancelled.
+    /// A new index with `delta`'s changes folded in, without walking or reading the MFT again:
+    /// what was taken out is dropped (`gone`, the bits of [`Self::gone_bits`] when the delta was
+    /// taken, while changes go on being recorded; the bits now without it), a copy in the delta
+    /// takes its main item's place, and the delta's new items are appended in id order (a
+    /// folder before what it holds). Items whose folder the index doesn't go into come back in
+    /// [`Merged::unplaced`]. `None` if cancelled.
     ///
     /// The result keeps the walk time plus one second: it stays as stale as the walk for volumes
     /// that miss changes while Arke is closed, yet sorts after the index it came from, so the
     /// newer file is loaded and old checkpoints don't apply to it.
     #[expect(
         clippy::too_many_lines,
-        reason = "one pass over the index, then one over the adds"
+        reason = "one pass over the index, then one over the delta"
     )]
     pub fn merged(
         &self,
-        overlay: &Overlay,
+        delta: Option<&Delta>,
+        gone: Option<&[u64]>,
         rules: &BuildRules,
         cancel: &AtomicBool,
     ) -> Option<Merged> {
-        let tries: Vec<MergeTrie> = self
-            .roots
-            .iter()
-            .map(|r| MergeTrie::new(r, overlay))
-            .collect();
-        let added = overlay.added.len();
+        debug_assert!(delta.is_none_or(|d| std::ptr::eq(&**d.main(), self)));
+        let was_gone = |id: u32| match gone {
+            Some(bits) => bit_set(bits, id),
+            None => self.is_gone(id),
+        };
+        let added = delta.map_or(0, Delta::live_len);
         // Names no item uses any more pile up in the pool with each merge (removed items,
         // temporary files): past 1/16 of it the pool is made anew, each name once, the new ones
         // sharing the entries there are. Otherwise it is copied and the new names appended.
@@ -77,66 +80,35 @@ impl Index {
         out.attrs.owned().reserve(self.nodes.len() + added);
         // Old id -> new id (NO_PARENT: dropped).
         let mut new_id = vec![NO_PARENT; self.nodes.len()];
-        // Old ids on an overlay path -> (root, trie node).
-        let mut on_trie: HashMap<u32, (usize, usize)> = HashMap::new();
-        // Per root and trie node: the new id it got.
-        let mut placed: Vec<Vec<u32>> = tries
-            .iter()
-            .map(|t| vec![NO_PARENT; t.nodes.len()])
-            .collect();
-        // Kept items whose contents go (a folder replaced by a file).
-        let mut barren: HashSet<u32> = HashSet::new();
         for (i, node) in self.nodes.iter().enumerate() {
             if i % (64 * 1024) == 0 && cancel.load(Ordering::Relaxed) {
                 return None;
             }
             let id = u32::try_from(i).ok()?;
+            // Changed since the build: its copy in the delta takes its place.
+            let copy = delta.and_then(|d| d.replacement(id).and_then(|c| d.look(c)));
             // Taken out since the build (removed, or inside a folder left out since).
-            if self.is_gone(id) {
+            if copy.is_none() && was_gone(id) {
                 continue;
             }
             let name = self.name(node);
-            let (parent, here) = if node.parent() == NO_PARENT {
-                let root = self
-                    .roots
-                    .iter()
-                    .position(|r| *r.to_string_lossy() == *name);
-                (NO_PARENT, root.map(|r| (r, 0)))
+            let parent = if node.parent() == NO_PARENT {
+                NO_PARENT
             } else {
                 let parent = new_id[node.parent() as usize];
-                if parent == NO_PARENT || (!barren.is_empty() && barren.contains(&node.parent())) {
+                if parent == NO_PARENT {
                     continue;
                 }
-                let here = on_trie
-                    .get(&node.parent())
-                    .and_then(|&(r, t)| tries[r].child(t, name).map(|c| (r, c)));
-                (parent, here)
+                parent
             };
-            let (mut flags, mut size, mut mtime) = (node.flags(), self.size(i), self.mtimes[i]);
-            let mut attrs = self.attrs[i];
+            let (mut flags, size, mtime, attrs) = match &copy {
+                Some(copy) => (copy.flags, copy.size, copy.mtime, copy.attrs),
+                None => (node.flags(), self.size(i), self.mtimes[i], self.attrs[i]),
+            };
             // Renamed in letter case only: the name it has now.
-            let mut renamed: Option<&str> = None;
-            let mut drop_children = false;
-            if let Some((r, c)) = here.filter(|&(_, c)| c != 0) {
-                let t = &tries[r].nodes[c];
-                match &t.seen {
-                    None if t.removed => continue,
-                    None => {}
-                    Some(seen) => {
-                        let was_dir = flags & FLAG_DIR != 0;
-                        flags = seen_flags(seen, flags);
-                        size = seen.size;
-                        mtime = u32::try_from(seen.modified).unwrap_or(u32::MAX);
-                        attrs = seen.attrs;
-                        drop_children = was_dir && !seen.is_dir;
-                        if t.name != name {
-                            if t.name.len() > NAME_MAX {
-                                return None;
-                            }
-                            renamed = Some(&t.name);
-                        }
-                    }
-                }
+            let renamed = copy.as_ref().map(|c| c.name).filter(|now| *now != name);
+            if renamed.is_some_and(|now| now.len() > NAME_MAX) {
+                return None;
             }
             // A folder whose contents the rules leave out since the build, or go into again.
             if flags & (FLAG_DIR | FLAG_LINK) == FLAG_DIR {
@@ -171,13 +143,6 @@ impl Index {
                 new
             };
             new_id[i] = new;
-            if drop_children {
-                barren.insert(id);
-            }
-            if let Some((r, c)) = here {
-                on_trie.insert(id, (r, c));
-                placed[r][c] = new;
-            }
         }
         // Skipped folders still there, and still folders, keep their totals (what changed inside
         // them since is the index service's to follow); so do the ones left out since the build,
@@ -213,59 +178,67 @@ impl Index {
                 out.skipped.push(word);
             }
         }
-        // Added paths not in the index yet, in trie order (a folder before its contents).
+        // The delta's new items, in id order (a folder before what it holds).
         let mut unplaced = Vec::new();
-        for (r, trie) in tries.iter().enumerate() {
-            for (c, t) in trie.nodes.iter().enumerate().skip(1) {
-                if c % 4096 == 0 && cancel.load(Ordering::Relaxed) {
+        if let Some(delta) = delta {
+            let base = delta.main_len();
+            // Local id -> new id.
+            let mut placed = vec![NO_PARENT; delta.len()];
+            for local in 0..u32::try_from(delta.len()).ok()? {
+                if local % 4096 == 0 && cancel.load(Ordering::Relaxed) {
                     return None;
                 }
-                let Some(seen) = &t.seen else { continue };
-                if placed[r][c] != NO_PARENT {
+                let id = delta.global(local);
+                // A copy took its main item's place above.
+                if !delta.is_there(id) || delta.is_copy(id) {
                     continue;
                 }
-                let parent = placed[r][t.parent];
+                let Some(look) = delta.look(id) else {
+                    continue;
+                };
+                let p = delta.parent_of(id);
+                let parent = match p.checked_sub(base) {
+                    Some(at) => placed.get(at as usize).copied(),
+                    None => new_id.get(p as usize).copied(),
+                }
+                .unwrap_or(NO_PARENT);
                 let parent_ok = parent != NO_PARENT
                     && out.nodes[parent as usize].flags() & (FLAG_DIR | FLAG_PRUNED | FLAG_LINK)
                         == FLAG_DIR;
                 if !parent_ok {
-                    // Under a folder that's gone: gone too. Otherwise its folder isn't indexed
-                    // (yet); it stays an overlay record.
-                    if !trie.under_removed(c) {
-                        unplaced.push(t.path.clone());
-                    }
+                    unplaced.push(delta.path_of(id));
                     continue;
                 }
-                let mut flags = seen_flags(seen, 0);
+                let mut flags = look.flags;
                 // Gone into by the same rules as a build's: what the folder is (a hidden system
                 // folder isn't, `lists_into`) and what the rules leave out (build folders beside
-                // their project file among the changes here, exclusions). The changes inside one
-                // that isn't are dropped as they come, so it is marked as having no contents.
+                // their project file, exclusions). The changes inside one that isn't are dropped
+                // as they come, so it is marked as having no contents.
                 let entered = || {
                     let entry = crate::entry::Entry::new(
-                        t.name.as_str(),
+                        look.name,
                         crate::entry::EntryKind::Dir,
                         0,
                         None,
-                        attrs_of(seen.attrs),
+                        attrs_of(look.attrs),
                     );
                     lists_into(&entry)
                         && !rules.skips_folder(
                             &entry.sort_key,
-                            || t.path.clone(),
-                            |marks| trie.nodes[t.parent].children.keys().any(|name| marks(name)),
+                            || delta.path_of(id),
+                            |marks| delta.any_file_in(p, marks),
                         )
                 };
-                if seen.is_dir && !entered() {
+                if flags & FLAG_DIR != 0 && flags & FLAG_LINK == 0 && !entered() {
                     flags |= FLAG_PRUNED;
                 }
-                let mtime = u32::try_from(seen.modified).unwrap_or(u32::MAX);
-                let Some(new) = out.push_item(parent, &t.name, flags, seen.size, mtime, seen.attrs)
+                let Some(new) =
+                    out.push_item(parent, look.name, flags, look.size, look.mtime, look.attrs)
                 else {
-                    unplaced.push(t.path.clone());
+                    unplaced.push(delta.path_of(id));
                     continue;
                 };
-                placed[r][c] = new;
+                placed[local as usize] = new;
             }
         }
         // Build-time only, as after a build.
@@ -326,87 +299,4 @@ pub(super) const fn seen_flags(seen: &Seen, old: u8) -> u8 {
         flags |= FLAG_HIDDEN;
     }
     flags
-}
-
-/// Overlay paths below one root as a tree, for [`Index::merged`].
-struct MergeTrie {
-    nodes: Vec<MergeNode>,
-}
-
-#[derive(Default)]
-struct MergeNode {
-    /// Children by lowercase name.
-    children: HashMap<String, usize>,
-    parent: usize,
-    /// Name as recorded (the added path's letter case when there is one).
-    name: String,
-    /// Full path, for added records.
-    path: PathBuf,
-    /// Added or changed since the build.
-    seen: Option<Seen>,
-    /// Removed since the build.
-    removed: bool,
-}
-
-impl MergeTrie {
-    fn new(root: &Path, overlay: &Overlay) -> Self {
-        let mut trie = Self {
-            nodes: vec![MergeNode::default()],
-        };
-        let added = overlay.added.iter().map(|(p, (seen, _))| (p, Some(*seen)));
-        let removed = overlay.removed.keys().map(|p| (p, None));
-        for (path, seen) in added.chain(removed) {
-            let Some(rel) = rel_components(path, root).filter(|r| !r.is_empty()) else {
-                continue;
-            };
-            let mut cur = 0;
-            for part in rel {
-                let key = part.to_lowercase();
-                cur = if let Some(&next) = trie.nodes[cur].children.get(&key) {
-                    next
-                } else {
-                    let next = trie.nodes.len();
-                    trie.nodes.push(MergeNode {
-                        parent: cur,
-                        name: part,
-                        ..MergeNode::default()
-                    });
-                    trie.nodes[cur].children.insert(key, next);
-                    next
-                };
-            }
-            let node = &mut trie.nodes[cur];
-            match seen {
-                Some(seen) => {
-                    node.seen = Some(seen);
-                    node.path.clone_from(path);
-                    if let Some(name) = path.file_name() {
-                        node.name = name.to_string_lossy().into_owned();
-                    }
-                }
-                None => node.removed = true,
-            }
-        }
-        trie
-    }
-
-    fn child(&self, parent: usize, name: &str) -> Option<usize> {
-        let children = &self.nodes.get(parent)?.children;
-        if children.is_empty() {
-            return None;
-        }
-        children.get(&name.to_lowercase()).copied()
-    }
-
-    /// Whether a folder above node `c` was removed (and not added back).
-    fn under_removed(&self, mut c: usize) -> bool {
-        while c != 0 {
-            c = self.nodes[c].parent;
-            let node = &self.nodes[c];
-            if node.removed && node.seen.is_none() {
-                return true;
-            }
-        }
-        false
-    }
 }

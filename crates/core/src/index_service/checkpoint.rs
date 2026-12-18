@@ -3,14 +3,61 @@
 //! follows by now, when they changed since its build without a rebuild ([`super::align`]).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use super::delta_log::{self, delta_path};
 use super::{CHECKPOINT_MAGIC, CHECKPOINT_MAGIC_V2, CHECKPOINTS, Followed, Shared};
 use crate::dirsize::{CATEGORY_COUNT, Usage};
-use crate::index::{LateRules, Overlay};
+use crate::index::{Delta, Index, LateRules, Seen};
 use crate::journal::Cursor;
+
+/// Changes kept by path (`None`: gone), as an earlier version saved them.
+type PathChanges = Vec<(PathBuf, Option<Seen>)>;
+
+/// What a checkpoint of 0.14 and earlier holds ([`parse_checkpoint`]): the rules, the journal
+/// positions, the changes and the skipped folders that changed.
+type Parsed = (
+    Option<(Followed, LateRules)>,
+    Vec<Option<Cursor>>,
+    PathChanges,
+    Vec<String>,
+);
+
+/// The changes of a checkpoint of 0.14 and earlier: paths there with what was seen (a count,
+/// then each path after its length, the folder byte, hidden in the low bit of the next with the
+/// cloud mark and the attribute byte above, size, time), then the paths gone.
+fn take_path_changes(r: &mut &[u8]) -> Option<PathChanges> {
+    let path_of = |r: &mut &[u8]| -> Option<PathBuf> {
+        let len = take_u32(r)?;
+        if len > 64 * 1024 {
+            return None;
+        }
+        let (text, rest) = r.split_at_checked(len)?;
+        *r = rest;
+        Some(PathBuf::from(String::from_utf8(text.to_vec()).ok()?))
+    };
+    let mut out = Vec::new();
+    for _ in 0..take_u32(r)? {
+        let path = path_of(&mut *r)?;
+        let is_dir = take_u8(r)? != 0;
+        let flags = take_u8(r)?;
+        let seen = Seen {
+            is_dir,
+            hidden: flags & 1 != 0,
+            cloud: flags & 2 != 0,
+            attrs: flags >> 2,
+            size: take_u64(r)?,
+            modified: take_u64(r)?,
+        };
+        out.push((path, Some(seen)));
+    }
+    for _ in 0..take_u32(r)? {
+        out.push((path_of(&mut *r)?, None));
+    }
+    Some(out)
+}
 
 /// A little-endian `u32` from the front of `r`, which then starts after it.
 pub(super) fn take_u32(r: &mut &[u8]) -> Option<usize> {
@@ -131,7 +178,7 @@ pub(super) fn followed_in_checkpoint(
 ) -> Option<Followed> {
     use std::io::Read as _;
     if let Ok(bytes) = std::fs::read(delta_path(cache))
-        && let Some((saved, _)) = delta_log::read(&bytes, built_at, roots)
+        && let Some((saved, _)) = delta_log::read(&bytes, built_at, roots, None)
     {
         return saved.rules.map(|(followed, _)| followed);
     }
@@ -157,7 +204,7 @@ impl Shared {
     /// and what the watcher saw can't be seen again after a restart: saved here too, it is found
     /// after one (until then a fresh saved index was loaded without it). Skipped while a rebuild
     /// runs. While changes are waiting to be stat'ed it saves the positions up to which they are
-    /// in the overlay (`Shared::applied`): waiting for an empty queue instead, which a busy
+    /// in the delta (`Shared::applied`): waiting for an empty queue instead, which a busy
     /// system drive hardly ever has, left the checkpoint where it was, and every start replayed
     /// from the same old position (#1389). `now`: whenever anything changed since the last one,
     /// not when [`CHECKPOINTS`] says (quitting). The index brought in line with other rules
@@ -181,7 +228,7 @@ impl Shared {
         }
         let quiet = self.pending.lock().is_empty() && !self.draining.load(Ordering::Acquire);
         // Changes still waiting (or being stat'ed) may be before `latest`: save the positions
-        // whose changes are all in the overlay instead; the rest are replayed after a restart.
+        // whose changes are all in the delta instead; the rest are replayed after a restart.
         // What the watcher saw of the roots without the journal is in the next checkpoint.
         let cursors = if quiet {
             latest
@@ -191,9 +238,9 @@ impl Shared {
         let moved = cursors != *self.checkpointed.lock();
         let last = *self.last_checkpoint.lock();
         let changes = self
-            .overlay
+            .unsaved
             .lock()
-            .seq()
+            .seq
             .saturating_sub(last.map_or(0, |(_, seq)| seq));
         let due = realigned
             || if now {
@@ -204,7 +251,8 @@ impl Shared {
         if !due {
             return;
         }
-        let Some(index) = self.index.read().clone() else {
+        // The index the delta (and so the log) belongs to.
+        let Some(index) = self.delta.read().as_ref().map(|d| Arc::clone(d.main())) else {
             return;
         };
         let Some(followed) = self.followed.lock().clone() else {
@@ -223,28 +271,27 @@ impl Shared {
         let path = delta_path(cache);
         let mut file = self.delta_file.lock();
         // What changed since the last save, appended; or everything, written anew: for another
-        // index, after something was dropped that the log can't say, or once the log has grown
-        // to twice what it holds.
+        // index, after the delta changed in a way the log's records can't say, or once the log
+        // has grown to twice what it holds.
         let appended = if file.built_at == Some(built) && !file.stale && path.exists() {
             let late = realigned.then(|| index.late_rules());
-            self.delta_appended(&file, late.map(|l| (&followed, l)), &logged, roots)
+            self.delta_appended(&file, &index, late.map(|l| (&followed, l)), &logged, roots)
         } else {
             None
         };
         let written = if let Some((out, seq, skipped_seq)) = appended {
-            // Not flushed to disk: a record cut short by a power loss ends the log there, and
-            // the journal is replayed from the positions before it.
-            let result = std::fs::OpenOptions::new()
-                .append(true)
-                .open(&path)
-                .and_then(|mut f| std::io::Write::write_all(&mut f, &out));
-            result.map(|()| {
+            append_to(&path, &out).map(|()| {
                 file.len += out.len() as u64;
                 (out.len(), seq, skipped_seq)
             })
         } else {
-            let (out, seq, skipped_seq) =
-                self.delta_anew(built, &followed, &index.late_rules(), &logged, roots);
+            // Another index installed meanwhile: its log is written at the next save.
+            let Some((out, seq, skipped_seq)) =
+                self.delta_anew(&index, built, &followed, &logged, roots)
+            else {
+                self.rules_unsaved.store(realigned, Ordering::Release);
+                return;
+            };
             let tmp = path.with_extension("delta.tmp");
             let result = std::fs::write(&tmp, &out).and_then(|()| std::fs::rename(&tmp, &path));
             result.map(|()| {
@@ -277,12 +324,15 @@ impl Shared {
         }
     }
 
-    /// The records to append to the log `file` for what changed since it was written (the rules
-    /// too, when given): `None` when the log would then be over twice what it holds, and is
-    /// better written anew. With the overlay's and the skipped folders' sequence numbers.
+    /// The records to append to the log `file` of `index`'s delta for what changed since it was
+    /// written (the rules too, when given), which are taken from [`Shared::unsaved`]: `None`
+    /// when the log would then be over twice what it holds, or the delta changed in a way its
+    /// records can't say, or is another index's by now: it is better written anew. With the
+    /// changes' and the skipped folders' sequence numbers.
     fn delta_appended(
         &self,
         file: &delta_log::DeltaFile,
+        index: &Arc<Index>,
         rules: Option<(&Followed, LateRules)>,
         cursors: &[Option<Cursor>],
         roots: usize,
@@ -292,15 +342,7 @@ impl Shared {
             delta_log::rules(&mut out, followed, &late);
         }
         delta_log::cursors(&mut out, cursors);
-        let (seq, full) = {
-            let overlay = self.overlay.lock();
-            for (changed, seen) in overlay.changed_since(file.seq) {
-                delta_log::change(&mut out, &changed, seen.as_ref());
-            }
-            let held = self.skipped.lock().changed.len();
-            (overlay.seq(), delta_log::full_size(&overlay, held, roots))
-        };
-        let skipped_seq = {
+        let (skipped_seq, held) = {
             let skipped = self.skipped.lock();
             for (key, _) in skipped
                 .changed
@@ -309,31 +351,39 @@ impl Shared {
             {
                 delta_log::skipped(&mut out, key);
             }
-            skipped.seq
+            (skipped.seq, skipped.changed.len())
         };
-        (file.len + out.len() as u64 <= 2 * full as u64).then_some((out, seq, skipped_seq))
+        let full = {
+            let delta = self.delta.read();
+            let delta = delta.as_ref().filter(|d| Arc::ptr_eq(d.main(), index))?;
+            delta_log::full_size(delta, held, roots) as u64
+        };
+        // The records fit the log as long as the delta wasn't made again since it was written:
+        // that sets `anew`, in the delta's lock, before any record for the new one.
+        let mut unsaved = self.unsaved.lock();
+        let grown = file.len + (out.len() + unsaved.records.len()) as u64;
+        if unsaved.anew || grown > 2 * full {
+            return None;
+        }
+        out.append(&mut unsaved.records);
+        Some((out, unsaved.seq, skipped_seq))
     }
 
-    /// The whole log for the index built at `built`: its rules, positions and every change, with
-    /// the overlay's and the skipped folders' sequence numbers.
+    /// The whole log for `index`, built at `built`: its rules, positions and its delta as it is
+    /// ([`delta_log::dump`]), which takes the place of the records not written yet; with the
+    /// changes' and the skipped folders' sequence numbers. `None` if the delta is another
+    /// index's by now.
     fn delta_anew(
         &self,
+        index: &Arc<Index>,
         built: u64,
         followed: &Followed,
-        late: &LateRules,
         cursors: &[Option<Cursor>],
         roots: usize,
-    ) -> (Vec<u8>, u64, u64) {
+    ) -> Option<(Vec<u8>, u64, u64)> {
         let mut out = delta_log::header(built, roots);
-        delta_log::rules(&mut out, followed, late);
+        delta_log::rules(&mut out, followed, &index.late_rules());
         delta_log::cursors(&mut out, cursors);
-        let seq = {
-            let overlay = self.overlay.lock();
-            for (changed, seen) in overlay.changed_since(0) {
-                delta_log::change(&mut out, &changed, seen.as_ref());
-            }
-            overlay.seq()
-        };
         let skipped_seq = {
             let skipped = self.skipped.lock();
             for key in skipped.changed.keys() {
@@ -341,108 +391,91 @@ impl Shared {
             }
             skipped.seq
         };
-        (out, seq, skipped_seq)
+        // Held while it is written out: no change comes between the delta and its records.
+        let delta = self.delta.read();
+        let delta = delta.as_ref().filter(|d| Arc::ptr_eq(d.main(), index))?;
+        let seq = {
+            let mut unsaved = self.unsaved.lock();
+            unsaved.records = Vec::new();
+            unsaved.anew = false;
+            unsaved.seq
+        };
+        delta_log::dump(&mut out, delta);
+        Some((out, seq, skipped_seq))
     }
 
     /// Loads the checkpoint (after the saved index): if it belongs to the same index, puts its
-    /// changes back in the overlay (taking what they remove out of the index), the rules the
+    /// changes back in the delta (taking what they remove out of the index), the rules the
     /// index follows by now, and records the latest positions for `choose_sources`. One written
     /// before 0.14.1 has no rules: the index then follows the ones it was built with.
     pub(super) fn load_checkpoint(&self) {
-        type Parsed = (
-            Option<(Followed, LateRules)>,
-            Vec<Option<Cursor>>,
-            Overlay,
-            Vec<String>,
-        );
         let Some(cache) = &self.opts.cache else {
             return;
         };
-        let Some(index) = self.index.read().clone() else {
+        let Some(index) = self.delta.read().as_ref().map(|d| Arc::clone(d.main())) else {
             return;
         };
         let built = crate::index::unix_secs(index.built_at());
         let roots = self.opts.roots.len();
-        if let Ok(bytes) = std::fs::read(delta_path(cache))
-            && let Some((saved, good)) = delta_log::read(&bytes, built, roots)
-        {
-            let cursors = saved
-                .cursors
-                .filter(|c| c.len() == roots)
-                .unwrap_or_else(|| vec![None; roots]);
-            log::info!(
-                "resuming index from its log of changes ({} changes, {} KB, journal positions \
-                 for {} of {} roots)",
-                saved.overlay.len(),
-                bytes.len() >> 10,
-                cursors.iter().flatten().count(),
-                cursors.len()
-            );
-            self.resume_with(&index, saved.rules, cursors, saved.overlay, saved.skipped);
-            let mut file = self.delta_file.lock();
-            file.built_at = Some(built);
-            file.len = good as u64;
-            file.seq = self.overlay.lock().seq();
-            file.skipped_seq = self.skipped.lock().seq;
-            // A damaged end: appending after it would be lost too.
-            file.stale = good < bytes.len();
-            drop(file);
-            return;
+        if let Ok(bytes) = std::fs::read(delta_path(cache)) {
+            // Read into a delta of its own, installed once read.
+            let mut delta = Delta::new(Arc::clone(&index));
+            if let Some((saved, good)) = delta_log::read(&bytes, built, roots, Some(&mut delta)) {
+                let cursors = saved
+                    .cursors
+                    .filter(|c| c.len() == roots)
+                    .unwrap_or_else(|| vec![None; roots]);
+                log::info!(
+                    "resuming index from its log of changes ({} changes, {} KB, journal \
+                     positions for {} of {} roots)",
+                    saved.changes,
+                    bytes.len() >> 10,
+                    cursors.iter().flatten().count(),
+                    cursors.len()
+                );
+                // Written by an earlier 0.14.1 build, by path: written anew in this format.
+                let by_path = saved.paths.is_some();
+                self.resume_with(
+                    &index,
+                    delta,
+                    saved.rules,
+                    cursors,
+                    saved.paths,
+                    saved.skipped,
+                );
+                let mut file = self.delta_file.lock();
+                file.built_at = Some(built);
+                file.len = good as u64;
+                file.seq = self.unsaved.lock().seq;
+                file.skipped_seq = self.skipped.lock().seq;
+                // A damaged end: appending after it would be lost too.
+                file.stale = good < bytes.len() || by_path;
+                if !file.stale {
+                    // The delta is as the log says: appending goes on (installing the index
+                    // asked for it to be written anew).
+                    self.unsaved.lock().anew = false;
+                }
+                drop(file);
+                return;
+            }
         }
         // An earlier version's checkpoint: read once, then replaced by the log.
         let Ok(bytes) = std::fs::read(checkpoint_path(cache)) else {
             return;
         };
-        let parsed = (|| -> Option<Parsed> {
-            let mut r = bytes.as_slice();
-            let (magic, rest) = r.split_at_checked(8)?;
-            r = rest;
-            let with_rules = match magic {
-                m if m == CHECKPOINT_MAGIC => true,
-                m if m == CHECKPOINT_MAGIC_V2 => false,
-                _ => return None,
-            };
-            let built = take_u64(&mut r)?;
-            if built != crate::index::unix_secs(index.built_at()) {
-                return None;
-            }
-            let rules = if with_rules {
-                Some(take_rules(&mut r)?)
-            } else {
-                None
-            };
-            let count = take_u32(&mut r)?;
-            if count != self.opts.roots.len() {
-                return None;
-            }
-            let mut cursors = Vec::with_capacity(count);
-            for _ in 0..count {
-                let (c, rest) = r.split_at_checked(17)?;
-                r = rest;
-                cursors.push((c[0] == 1).then(|| Cursor {
-                    journal: u64::from_le_bytes(c[1..9].try_into().unwrap_or_default()),
-                    usn: i64::from_le_bytes(c[9..17].try_into().unwrap_or_default()),
-                }));
-            }
-            let overlay = Overlay::read_from(&mut r).ok()?;
-            let mut skipped = Vec::new();
-            for _ in 0..take_u32(&mut r)? {
-                skipped.push(take_str(&mut r)?);
-            }
-            Some((rules, cursors, overlay, skipped))
-        })();
-        match parsed {
-            Some((rules, cursors, overlay, skipped)) => {
+        match parse_checkpoint(&bytes, built, roots) {
+            Some((rules, cursors, changes, skipped)) => {
                 // How many roots have a position tells a report whether the journal was followed
                 // when it was written (none: the roots were watched).
                 log::info!(
                     "resuming index from checkpoint ({} changes, journal positions for {} of {} \
                      roots)",
-                    overlay.len(),
+                    changes.len(),
                     cursors.iter().flatten().count(),
                     cursors.len()
                 );
-                self.resume_with(&index, rules, cursors, overlay, skipped);
+                let delta = Delta::new(Arc::clone(&index));
+                self.resume_with(&index, delta, rules, cursors, Some(changes), skipped);
                 // The first save writes the log anew.
                 self.delta_file.lock().stale = true;
             }
@@ -451,25 +484,37 @@ impl Shared {
     }
 
     /// Puts back what was saved with `index` (the log, or an earlier version's checkpoint): the
-    /// rules it follows by now, the changes (taking what they remove out of the index), the
-    /// skipped folders that changed, and the journal positions to resume from.
+    /// rules it follows by now, the changes (`delta`, read from the log, with the changes kept by
+    /// path in an earlier format recorded into it), the skipped folders that changed, and the
+    /// journal positions to resume from.
     fn resume_with(
         &self,
-        index: &crate::index::Index,
+        index: &Arc<Index>,
+        mut delta: Delta,
         rules: Option<(Followed, LateRules)>,
         cursors: Vec<Option<Cursor>>,
-        overlay: Overlay,
+        paths: Option<PathChanges>,
         skipped: Vec<String>,
     ) {
         if let Some((followed, late)) = rules {
             index.restore_late_rules(&late);
             *self.followed.lock() = Some(followed);
         }
-        let taken = index.forget_removed(&overlay);
-        if taken > 0 {
-            log::debug!("global search: {taken} items removed since the build left out");
+        // After the rules: what is inside a folder they leave out now isn't recorded.
+        if let Some(paths) = paths {
+            let put = delta.record_all(paths);
+            log::debug!("global search: {put} changes kept by path recorded again");
         }
-        *self.overlay.lock() = overlay;
+        {
+            let mut current = self.delta.write();
+            // Still this index's (nothing else installed one meanwhile).
+            if current
+                .as_ref()
+                .is_some_and(|d| Arc::ptr_eq(d.main(), index))
+            {
+                *current = Some(Arc::new(delta));
+            }
+        }
         let mut changes = self.skipped.lock();
         for key in skipped {
             changes.seq += 1;
@@ -480,6 +525,56 @@ impl Shared {
         self.checkpointed.lock().clone_from(&cursors);
         *self.resumed_from.lock() = cursors;
     }
+}
+
+/// A checkpoint of 0.14 and earlier: the rules (format 3 only), the journal positions, the
+/// changes by path and the skipped folders that changed; `None` if it isn't one of the index
+/// built at `built` with `roots` roots.
+fn parse_checkpoint(bytes: &[u8], built: u64, roots: usize) -> Option<Parsed> {
+    let mut r = bytes;
+    let (magic, rest) = r.split_at_checked(8)?;
+    r = rest;
+    let with_rules = match magic {
+        m if m == CHECKPOINT_MAGIC => true,
+        m if m == CHECKPOINT_MAGIC_V2 => false,
+        _ => return None,
+    };
+    if take_u64(&mut r)? != built {
+        return None;
+    }
+    let rules = if with_rules {
+        Some(take_rules(&mut r)?)
+    } else {
+        None
+    };
+    let count = take_u32(&mut r)?;
+    if count != roots {
+        return None;
+    }
+    let mut cursors = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (c, rest) = r.split_at_checked(17)?;
+        r = rest;
+        cursors.push((c[0] == 1).then(|| Cursor {
+            journal: u64::from_le_bytes(c[1..9].try_into().unwrap_or_default()),
+            usn: i64::from_le_bytes(c[9..17].try_into().unwrap_or_default()),
+        }));
+    }
+    let changes = take_path_changes(&mut r)?;
+    let mut skipped = Vec::new();
+    for _ in 0..take_u32(&mut r)? {
+        skipped.push(take_str(&mut r)?);
+    }
+    Some((rules, cursors, changes, skipped))
+}
+
+/// Appends `out` to the log at `path`. Not flushed to disk: a record cut short by a power loss
+/// ends the log there, and the journal is replayed from the positions before it.
+fn append_to(path: &Path, out: &[u8]) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, out))
 }
 
 /// Journal checkpoint file name (`index.bin` -> `index.checkpoint`). Shared by both saved

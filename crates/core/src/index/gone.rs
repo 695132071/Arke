@@ -1,10 +1,9 @@
 //! What changed in an installed index without making a new one: items taken out since it was
-//! built (a bit per item, so a search skips them instead of returning them for the overlay to
-//! drop, which left fewer results than asked for), and folders whose contents the rules leave out
-//! now, or go into again, since the exclusions changed. Excluding a folder, or adding one back,
-//! needs no rebuild: what was inside is taken out (its totals counted first, so folder sizes stay
-//! right), or the folder is listed again into the overlay. A merge bakes all of it into the next
-//! saved index.
+//! built (a bit per item, so a search skips them; removed, or changed with a copy in the delta,
+//! [`super::Delta`]), and folders whose contents the rules leave out now, or go into again,
+//! since the exclusions changed. Excluding a folder, or adding one back, needs no rebuild: what
+//! was inside is taken out (its totals counted first, so folder sizes stay right), or the folder
+//! is listed again into the delta. A merge bakes all of it into the next saved index.
 //!
 //! Only the installed index's children table can find a subtree, so all of it needs
 //! [`Index::index_children`] first; without it nothing is ever taken out.
@@ -16,8 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use parking_lot::RwLock;
 
 use super::{
-    ATTR_HIDDEN, ATTR_SYSTEM, BuildRules, FLAG_DIR, FLAG_LINK, FLAG_PRUNED, Index, NO_PARENT,
-    Overlay, SKIPPED_CLUSTER, attrs_of, eq_ignore_case, is_cloud_file, rel_components,
+    ATTR_HIDDEN, ATTR_SYSTEM, BuildRules, Delta, FLAG_DIR, FLAG_LINK, FLAG_PRUNED, Index,
+    NO_PARENT, SKIPPED_CLUSTER, attrs_of, eq_ignore_case, is_cloud_file, rel_components,
 };
 use crate::dirsize::Usage;
 
@@ -71,6 +70,33 @@ impl Since {
         }
         fresh
     }
+
+    /// Puts `id` back (a delta's item there again); whether it was taken out.
+    fn put_back(&self, id: u32) -> bool {
+        let Some(word) = self.gone.get(id as usize / 64) else {
+            return false;
+        };
+        let bit = 1u64 << (id % 64);
+        let was = word.fetch_and(!bit, Ordering::Relaxed) & bit != 0;
+        if was {
+            self.count.fetch_sub(1, Ordering::Relaxed);
+        }
+        was
+    }
+
+    /// The bits as they are now ([`Index::gone_bits`]).
+    fn bits(&self) -> Vec<u64> {
+        self.gone
+            .iter()
+            .map(|w| w.load(Ordering::Relaxed))
+            .collect()
+    }
+}
+
+/// Whether bit `id` is set in `bits` (from [`Index::gone_bits`]).
+pub(super) fn bit_set(bits: &[u64], id: u32) -> bool {
+    bits.get(id as usize / 64)
+        .is_some_and(|w| w & (1 << (id % 64)) != 0)
 }
 
 /// The rules an installed index follows beyond its build, as saved with its changes: the folders
@@ -90,7 +116,7 @@ pub struct Aligned {
     pub left_out: usize,
     /// The folders whose contents are left out now.
     pub folders_left_out: Vec<PathBuf>,
-    /// The folders gone into again: what they hold now is to be listed into the overlay.
+    /// The folders gone into again: what they hold now is to be listed into the delta.
     pub taken_back: Vec<PathBuf>,
     /// About how many items they hold, from the totals counted when they were left out; `None`
     /// when not known for one of them (left out by a walk, which doesn't count them).
@@ -127,6 +153,17 @@ impl Index {
         self.since.take_out(id)
     }
 
+    /// Puts item `id` back (only a delta's: one of its items there again). Whether it was out.
+    pub(super) fn put_back(&self, id: u32) -> bool {
+        self.since.put_back(id)
+    }
+
+    /// Which items are taken out now, a bit each: what a merge goes by while changes go on
+    /// being recorded ([`Self::merged`]). 1/8 of a byte per item.
+    pub fn gone_bits(&self) -> Vec<u64> {
+        self.since.bits()
+    }
+
     /// Items taken out since the build.
     pub fn gone_count(&self) -> usize {
         self.since.count.load(Ordering::Relaxed)
@@ -148,8 +185,23 @@ impl Index {
         let Some(node) = self.nodes.get(id as usize) else {
             return false;
         };
-        let flags = node.flags();
-        if flags & (FLAG_DIR | FLAG_LINK) != FLAG_DIR || self.is_gone(id) {
+        !self.is_gone(id) && self.goes_into_flags(id, node.flags())
+    }
+
+    /// [`Self::goes_into`] with `delta`'s changes: a folder changed since the build is taken out
+    /// of the index, and its copy in the delta says what it is now.
+    pub(super) fn goes_into_now(&self, id: u32, delta: Option<&Delta>) -> bool {
+        if !self.is_gone(id) {
+            return self.goes_into(id);
+        }
+        delta
+            .and_then(|d| d.replacement(id).and_then(|copy| d.look(copy)))
+            .is_some_and(|copy| self.goes_into_flags(id, copy.flags))
+    }
+
+    /// Whether the index goes into folder `id` when it is what `flags` say, by the rules now.
+    fn goes_into_flags(&self, id: u32, flags: u8) -> bool {
+        if flags & (FLAG_DIR | FLAG_LINK) != FLAG_DIR {
             return false;
         }
         if !self.since.rules_changed.load(Ordering::Relaxed) {
@@ -188,12 +240,8 @@ impl Index {
             .roots
             .iter()
             .find_map(|r| rel_components(path, r).map(|rel| (r, rel)))?;
-        let root_name = root.to_string_lossy();
         let name_of = |id: u32| self.name(&self.nodes[id as usize]);
-        let mut cur = *children
-            .roots
-            .iter()
-            .find(|&&id| name_of(id) == root_name)?;
+        let mut cur = self.root_id(root)?;
         for part in &rel {
             cur = *children
                 .of_folder(cur)
@@ -201,6 +249,17 @@ impl Index {
                 .find(|&&id| !self.is_gone(id) && eq_ignore_case(name_of(id), part))?;
         }
         (!self.is_gone(cur)).then_some(cur)
+    }
+
+    /// The node of root `root` (one of [`Self::roots`]), through the children table.
+    pub(super) fn root_id(&self, root: &Path) -> Option<u32> {
+        let children = self.children.as_ref()?;
+        let root_name = root.to_string_lossy();
+        children
+            .roots
+            .iter()
+            .copied()
+            .find(|&id| self.name(&self.nodes[id as usize]) == root_name)
     }
 
     /// Takes item `id` and everything below it out (removed since the build): searches, folder
@@ -235,7 +294,13 @@ impl Index {
     /// the sizes of the folders above it stay right, then taken out. The folder itself stays
     /// findable. Returns how many items were taken out.
     pub fn leave_out(&self, id: u32) -> usize {
-        if !self.goes_into(id) {
+        self.leave_out_now(id, None)
+    }
+
+    /// [`Self::leave_out`] with `delta`'s changes (a folder changed since the build is still
+    /// there, as its copy).
+    fn leave_out_now(&self, id: u32, delta: Option<&Delta>) -> usize {
+        if !self.goes_into_now(id, delta) {
             return 0;
         }
         let usage = self.usage_of_tree(id);
@@ -246,16 +311,22 @@ impl Index {
     }
 
     /// Goes into folder `id` again, which the rules left out (an exclusion removed): what it
-    /// holds now is listed again by the caller into the overlay. Whether anything changed.
+    /// holds now is listed again by the caller into the delta. Whether anything changed.
     pub fn take_back(&self, id: u32) -> bool {
-        let Some(node) = self.nodes.get(id as usize) else {
+        self.take_back_now(id, None)
+    }
+
+    /// [`Self::take_back`] with `delta`'s changes (a folder changed since the build is still
+    /// there, as its copy).
+    fn take_back_now(&self, id: u32, delta: Option<&Delta>) -> bool {
+        let Some(flags) = self.look_now(id, delta).map(|look| look.flags) else {
             return false;
         };
-        if node.flags() & (FLAG_DIR | FLAG_LINK) != FLAG_DIR || self.is_gone(id) {
+        if flags & (FLAG_DIR | FLAG_LINK) != FLAG_DIR {
             return false;
         }
         let late = self.since.late.write().remove(&id).is_some();
-        let back = node.flags() & FLAG_PRUNED != 0 && self.since.back.write().insert(id);
+        let back = flags & FLAG_PRUNED != 0 && self.since.back.write().insert(id);
         if back {
             self.since.rules_changed.store(true, Ordering::Relaxed);
         }
@@ -307,23 +378,6 @@ impl Index {
         }
     }
 
-    /// Takes out what `overlay` records as removed (once a new index is installed, or the
-    /// changes are read back after a restart), so searches skip it. A record under another
-    /// spelling of a name the index has (a rename in letter case only, recorded as the old
-    /// spelling removed and the new one added) takes nothing out: the item is still there.
-    /// Returns how many items were taken out.
-    pub fn forget_removed(&self, overlay: &Overlay) -> usize {
-        if self.children.is_none() {
-            return 0;
-        }
-        overlay
-            .removed
-            .keys()
-            .filter_map(|path| self.locate_exactly(path))
-            .map(|id| self.forget_tree(id))
-            .sum()
-    }
-
     /// [`Self::locate`], if the item's own name is spelled as in `path` (any letter case on the
     /// way to it).
     pub fn locate_exactly(&self, path: &Path) -> Option<u32> {
@@ -335,7 +389,7 @@ impl Index {
     /// Brings the installed index in line with `rules`, where it followed `before` (as built, or
     /// as brought in line last time): a folder `rules` leave out and the index goes into has its
     /// contents taken out ([`Self::leave_out`]), and one `before` left out that `rules` don't is
-    /// gone into again ([`Self::take_back`]): list what those hold now into the overlay. Each
+    /// gone into again ([`Self::take_back`]): list what those hold now into the delta. Each
     /// folder is judged by [`BuildRules::skips_folder`], the one rule a build goes by, so this
     /// does what a rebuild with `rules` would without one: for exclusions changed, default ones
     /// changed or added back, and build folders skipped. One pass over the folders; `None` if
@@ -346,6 +400,19 @@ impl Index {
         rules: &BuildRules,
         cancel: &AtomicBool,
     ) -> Option<Aligned> {
+        self.align_with(before, rules, cancel, None)
+    }
+
+    /// [`Self::align`] with `delta`'s changes: a folder changed since the build is judged by
+    /// what its copy says it is now. What the delta recorded inside the folders left out is the
+    /// caller's to take out ([`Delta::forget_inside`]).
+    pub fn align_with(
+        &self,
+        before: &BuildRules,
+        rules: &BuildRules,
+        cancel: &AtomicBool,
+        delta: Option<&Delta>,
+    ) -> Option<Aligned> {
         let children = self.children.as_ref()?;
         let mut out = Aligned::default();
         let hidden_system = ATTR_HIDDEN | ATTR_SYSTEM;
@@ -353,15 +420,21 @@ impl Index {
             if i % (64 * 1024) == 0 && cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            let flags = node.flags();
-            if flags & (FLAG_DIR | FLAG_LINK) != FLAG_DIR || node.parent() == NO_PARENT {
-                continue;
-            }
             let id = u32::try_from(i).ok()?;
-            if self.is_gone(id) {
+            let gone = self.is_gone(id);
+            if node.parent() == NO_PARENT
+                || (!gone && node.flags() & (FLAG_DIR | FLAG_LINK) != FLAG_DIR)
+            {
                 continue;
             }
-            let name = self.name(node).to_lowercase();
+            // Changed since the build: what its copy says it is now; taken out otherwise.
+            let Some(look) = self.look_now(id, delta) else {
+                continue;
+            };
+            if look.flags & (FLAG_DIR | FLAG_LINK) != FLAG_DIR {
+                continue;
+            }
+            let name = look.name.to_lowercase();
             let parent = node.parent();
             // The other names in its folder, for a build folder known by its project file.
             let beside = |marks: fn(&str) -> bool| {
@@ -372,19 +445,19 @@ impl Index {
             };
             let path = || self.path_of(id);
             let skip = rules.skips_folder(&name, path, beside);
-            if self.goes_into(id) {
+            if self.goes_into_now(id, delta) {
                 if skip {
-                    out.left_out += self.leave_out(id);
+                    out.left_out += self.leave_out_now(id, delta);
                     out.folders_left_out.push(self.path_of(id));
                 }
             } else if !skip
                 // What it is still keeps it out (a hidden system folder).
-                && attrs_of(self.attrs[i]) & hidden_system != hidden_system
+                && attrs_of(look.attrs) & hidden_system != hidden_system
                 && before.skips_folder(&name, path, beside)
             {
                 // What it held when it was counted: how much listing it again takes.
                 let held = self.skipped_usage(id).or_else(|| self.late_usage(id));
-                if self.take_back(id) {
+                if self.take_back_now(id, delta) {
                     out.taken_back_items = match (out.taken_back_items, held) {
                         (Some(sum), Some(usage)) => Some(sum + usage.files + usage.folders),
                         _ => None,

@@ -46,7 +46,7 @@ fn under(index: &Index, dir: &str) -> (Vec<String>, Vec<String>) {
     let tree = index
         .items_under(
             Path::new(dir),
-            &Overlay::default(),
+            None,
             true,
             &AtomicBool::new(false),
             &mut |rel, _| {
@@ -78,7 +78,7 @@ fn a_removed_folder_is_taken_out_with_its_contents() {
         index
             .items_under(
                 Path::new(r"C:\Users\docs"),
-                &Overlay::default(),
+                None,
                 true,
                 &AtomicBool::new(false),
                 &mut |_, _| std::ops::ControlFlow::Continue(()),
@@ -102,11 +102,7 @@ fn an_excluded_folder_is_left_out_without_a_rebuild() {
     assert_eq!(items, ["docs", "notes.txt", "vm"]);
     assert_eq!(unindexed, ["docs", "vm"]);
     let sizes = index
-        .child_dir_sizes(
-            Path::new(r"C:\Users"),
-            &Overlay::default(),
-            &AtomicBool::new(false),
-        )
+        .child_dir_sizes(Path::new(r"C:\Users"), None, &AtomicBool::new(false))
         .unwrap();
     let docs_size = sizes.iter().find(|c| c.name == "docs").unwrap();
     assert_eq!(docs_size.skipped.len(), 1);
@@ -126,7 +122,7 @@ fn an_excluded_folder_is_left_out_without_a_rebuild() {
         ..BuildRules::default()
     };
     let merged = index
-        .merged(&Overlay::default(), &rules, &AtomicBool::new(false))
+        .merged(None, None, &rules, &AtomicBool::new(false))
         .unwrap()
         .index;
     assert_eq!(merged.len(), index.len() - 3);
@@ -212,8 +208,7 @@ fn a_merge_drops_the_names_no_item_uses() {
     index.index_children();
     assert_eq!(index.forget_tree(tmp), 101);
     let before = index.name_bytes();
-    let mut overlay = Overlay::default();
-    overlay.record(
+    let changes: Changes = vec![(
         PathBuf::from(r"C:\docs\notes.txt"),
         Some(Seen {
             is_dir: false,
@@ -223,9 +218,15 @@ fn a_merge_drops_the_names_no_item_uses() {
             size: 1,
             modified: 0,
         }),
-    );
+    )];
+    let (index, delta) = with_changes(index, &changes);
     let merged = index
-        .merged(&overlay, &BuildRules::default(), &AtomicBool::new(false))
+        .merged(
+            Some(&delta),
+            None,
+            &BuildRules::default(),
+            &AtomicBool::new(false),
+        )
         .unwrap()
         .index;
     assert_eq!(merged.len(), 5);
@@ -240,7 +241,7 @@ fn a_merge_drops_the_names_no_item_uses() {
     assert_eq!(names(&merged, "notes.txt", 10), [r"C:\docs\notes.txt"]);
 }
 
-/// Adding back a folder the build skipped goes into it again: what is listed into the overlay
+/// Adding back a folder the build skipped goes into it again: what is listed into the delta
 /// below it is placed there by the next merge, which no longer saves it as skipped.
 #[test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
@@ -250,8 +251,7 @@ fn a_folder_added_back_is_gone_into_again() {
     assert!(!index.goes_into(vm));
     assert!(index.take_back(vm));
     assert!(index.goes_into(vm));
-    let mut overlay = Overlay::default();
-    overlay.record(
+    let changes: Changes = vec![(
         PathBuf::from(r"C:\Users\vm\disk.vhdx"),
         Some(Seen {
             is_dir: false,
@@ -261,9 +261,15 @@ fn a_folder_added_back_is_gone_into_again() {
             size: 7,
             modified: 0,
         }),
-    );
+    )];
+    let (index, delta) = with_changes(index, &changes);
     let merged = index
-        .merged(&overlay, &BuildRules::default(), &AtomicBool::new(false))
+        .merged(
+            Some(&delta),
+            None,
+            &BuildRules::default(),
+            &AtomicBool::new(false),
+        )
         .unwrap();
     assert!(merged.unplaced.is_empty());
     let mut merged = merged.index;

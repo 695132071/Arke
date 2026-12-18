@@ -1,5 +1,5 @@
 //! Rebuilds: when the index is stale, scheduling and running walks, incremental refreshes, and
-//! folding the overlay in instead of walking.
+//! folding the delta in instead of walking.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -186,7 +186,8 @@ impl Shared {
             }
         });
         let started = Instant::now();
-        let seq = self.overlay.lock().seq();
+        // The changes from now on are recorded again into the new index's delta.
+        *self.replay.lock() = Some(Vec::new());
         let skipped_since = self.skipped.lock().seq;
         // Record journal positions before walking: changes during the walk are replayed from here
         // (duplicates are harmless).
@@ -274,6 +275,12 @@ impl Shared {
             ),
         }
         .with_cursors(cursors.clone());
+        // Sorts after the one it replaces, whatever the clock said: the newer file is loaded at
+        // the next start even when both were built within one second.
+        let index = match current.as_ref() {
+            Some(old) => index.built_after(old.built_at()),
+            None => index,
+        };
         drop(base);
         drop(current);
         self.progress.want_partial.store(false, Ordering::Relaxed);
@@ -283,6 +290,7 @@ impl Shared {
         if self.progress.over_budget.swap(false, Ordering::Relaxed) {
             // Incomplete: the index it was to replace keeps serving (#1242).
             drop(index);
+            *self.replay.lock() = None;
             log::warn!(
                 "global search: rebuilding {} needs more memory than there is to spare, keeping \
                  the current index and trying again in {} min ({reason})",
@@ -299,6 +307,7 @@ impl Shared {
         if !failed.is_empty() && failed.len() == self.opts.roots.len() {
             // An offline share lists as nothing: keep what we have and try again later.
             let wait = self.count_failure();
+            *self.replay.lock() = None;
             log::warn!(
                 "global search: nothing could be listed, keeping the current index and trying \
                  again in {} min ({reason})",
@@ -342,16 +351,19 @@ impl Shared {
         }
         self.save_left_out();
         // What the new index has of a root that is away is as old as before: the changes recorded
-        // there since still count.
+        // there since still count, recorded again into its delta.
         let away = self.away_roots();
-        self.overlay.lock().prune_before_outside(seq, &away);
-        self.stuck.store(0, Ordering::Relaxed);
+        let carried = self
+            .delta
+            .read()
+            .as_ref()
+            .map(|d| d.changes_below(&away))
+            .unwrap_or_default();
         self.fresh_epoch.store(watched_from, Ordering::Release);
         self.build_saved();
         self.rules_unsaved.store(true, Ordering::Release);
         *self.pruned.lock() = None;
-        self.building.store(false, Ordering::Release);
-        self.set_index(index);
+        self.install(index, carried);
         if !away.is_empty() {
             // They are in no checkpoint of this index yet: write one soon.
             *self.last_checkpoint.lock() = None;
@@ -364,6 +376,10 @@ impl Shared {
         if let Some(old) = replaced {
             let _ = std::fs::remove_file(old);
         }
+        // Ready only now: the new index is in and the file it replaced is gone, so what comes
+        // next (a search, a start of the service with the same files) sees this build's result.
+        self.building.store(false, Ordering::Release);
+        (self.on_change)();
         self.follow_all(&cursors);
         // The rules changed while it was built.
         self.align_if_due();
@@ -398,16 +414,24 @@ impl Shared {
                 && old.excluded_hash() == rules.fingerprint()
                 && rules.max_items.is_none_or(|max| old.len() < max)
         })?;
-        let overlay = self.overlay.lock().clone();
-        if overlay.is_empty() {
+        // The delta as it is and the bits taken out with it, while changes go on being recorded.
+        let (delta, gone) = {
+            let delta = self.delta.read();
+            let delta = delta
+                .as_ref()
+                .filter(|d| Arc::ptr_eq(d.main(), old))
+                .map(Arc::clone);
+            (delta, old.gone_bits())
+        };
+        let Some(delta) = delta.filter(|d| !d.is_empty() || d.removed_len() > 0) else {
             return Some((Arc::clone(old), Vec::new()));
-        }
-        let relist = overlay.folders_touched();
-        old.merged(&overlay, &rules, &self.stopped)
+        };
+        let relist = delta.folders_touched();
+        old.merged(Some(&*delta), Some(gone.as_slice()), &rules, &self.stopped)
             .map(|merged| (Arc::new(merged.index), relist))
     }
 
-    /// Folds the overlay into a new index instead of walking again ([`Index::merged`]); on a
+    /// Folds the delta into a new index instead of walking again ([`Index::merged`]); on a
     /// developer disk this replaces a full rebuild every hour or so. `false` if there is nothing
     /// to merge into or it was stopped: rebuild then.
     fn merge(self: &Arc<Self>) -> bool {
@@ -421,9 +445,19 @@ impl Shared {
         // more after a restart.
         let cursors = self.latest.lock().clone();
         let quiet = self.pending.lock().is_empty() && !self.draining.load(Ordering::Acquire);
-        let (overlay, seq) = {
-            let overlay = self.overlay.lock();
-            (overlay.clone(), overlay.seq())
+        // The delta as it is and the bits taken out with it; the changes from now on are kept by
+        // path as well, to record again into the merged index's delta.
+        let (delta, gone) = {
+            let delta = self.delta.read();
+            let Some(delta) = delta
+                .as_ref()
+                .filter(|d| Arc::ptr_eq(d.main(), &index))
+                .map(Arc::clone)
+            else {
+                return false;
+            };
+            *self.replay.lock() = Some(Vec::new());
+            (delta, index.gone_bits())
         };
         self.merging.store(true, Ordering::Release);
         (self.on_change)();
@@ -435,14 +469,17 @@ impl Shared {
             .lock()
             .as_ref()
             .map_or_else(|| (*now).clone(), |followed| followed.rules(&now));
-        let merged = index.merged(&overlay, &rules, &self.stopped);
-        let recorded = overlay.len();
-        drop(overlay);
+        let merged = index.merged(Some(&*delta), Some(gone.as_slice()), &rules, &self.stopped);
+        let recorded = delta.live_len() + index.gone_count();
+        let delta_bytes = delta.heap_bytes();
+        drop(delta);
+        drop(gone);
         let Some(crate::index::Merged {
             index: mut merged,
             unplaced,
         }) = merged
         else {
+            *self.replay.lock() = None;
             self.merging.store(false, Ordering::Release);
             return false;
         };
@@ -457,7 +494,7 @@ impl Shared {
             || {
                 format!(
                     "about {} MB more",
-                    (merged.heap_bytes() + recorded * merge_policy::RECORD_BYTES) >> 20
+                    (merged.heap_bytes() + delta_bytes) >> 20
                 )
             },
             |height| {
@@ -471,31 +508,32 @@ impl Shared {
         let written_before = self.index_bytes_written.load(Ordering::Relaxed);
         let (merged, replaced) = self.save_and_map(merged);
         let written = self.index_bytes_written.load(Ordering::Relaxed);
-        self.overlay.lock().prune_merged(seq, &unplaced);
-        self.stuck.store(unplaced.len(), Ordering::Relaxed);
         // The checkpoint on disk belongs to the old index: write one for this one soon.
         *self.last_checkpoint.lock() = None;
         self.checkpointed.lock().clear();
-        self.merges.fetch_add(1, Ordering::Relaxed);
         let took = started.elapsed();
         let since = self
             .last_merge
             .lock()
             .replace((Instant::now(), took))
             .map(|(ended, _)| started.saturating_duration_since(ended));
-        self.merging.store(false, Ordering::Release);
-        self.building.store(false, Ordering::Release);
-        self.set_index(merged);
+        self.install(merged, Vec::new());
         if let Some(old) = replaced {
             let _ = std::fs::remove_file(old);
         }
+        // Counted once the merged index is in.
+        self.merges.fetch_add(1, Ordering::Relaxed);
+        // Ready only once the merged index is in.
+        self.merging.store(false, Ordering::Release);
+        self.building.store(false, Ordering::Release);
+        (self.on_change)();
         // One line per merge, with what tells whether the thresholds suit: how much was folded
         // in, how long since the last one, what it took in time, memory and writes.
         log::info!(
             "global search: merged {} changes into the index of {}, no rewalk ({} items, {} \
-             left over, {} since the last merge, took {:.1} s, {}, wrote {} MB, {} MB of index \
+             left out, {} since the last merge, took {:.1} s, {}, wrote {} MB, {} MB of index \
              files this run)",
-            recorded - unplaced.len(),
+            recorded.saturating_sub(unplaced.len()),
             crate::index::roots_label(&self.opts.roots),
             items,
             unplaced.len(),
@@ -526,11 +564,13 @@ impl Shared {
         let Some(index_bytes) = self.index.read().as_ref().map(|i| i.size_bytes()) else {
             return;
         };
+        // What the delta holds and what was taken out of the saved index (removed, changed, or
+        // left out by the rules since).
         let records = self
-            .overlay
-            .lock()
-            .len()
-            .saturating_sub(self.stuck.load(Ordering::Relaxed));
+            .delta
+            .read()
+            .as_ref()
+            .map_or(0, |d| d.live_len() + d.main().gone_count());
         let last = *self.last_merge.lock();
         let searched_lately = self
             .last_query

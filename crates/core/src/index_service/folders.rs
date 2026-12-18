@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::IndexService;
 use crate::dirsize::Usage;
-use crate::index::{Index, Overlay};
+use crate::index::{Delta, Index};
 
 /// A count from the index taken apart ([`IndexService::split_count`]).
 struct Split {
@@ -20,9 +20,10 @@ struct Split {
 }
 
 impl IndexService {
-    /// The index snapshot and overlay for `dir`, when the index follows its volume through the
-    /// change journal and is caught up (complete and current). `None` otherwise.
-    fn live_index_for(&self, dir: &Path) -> Option<(Arc<Index>, Overlay)> {
+    /// The delta (and with it the index it is over) for `dir`, when the index follows its volume
+    /// through the change journal and is caught up (complete and current). `None` otherwise.
+    /// Held as it is: the thread recording changes copies it to change it while this is held.
+    fn live_index_for(&self, dir: &Path) -> Option<Arc<Delta>> {
         let shared = &self.shared;
         let root = shared
             .opts
@@ -35,8 +36,7 @@ impl IndexService {
         if !live {
             return None;
         }
-        let index = shared.index.read().clone()?;
-        Some((index, shared.overlay.lock().under(dir)))
+        shared.delta.read().clone()
     }
 
     /// Everything below `dir` as [`crate::dirsize::usage`] would walk it (totals, categories,
@@ -62,10 +62,12 @@ impl IndexService {
         if profiles.is_some_and(|p| p.hidden(dir)) {
             return None;
         }
-        let (index, overlay) = self.live_index_for(dir)?;
+        let delta = self.live_index_for(dir)?;
+        let index = Arc::clone(delta.main());
         // Changes numbered so far: a walk of a skipped folder is kept unless it changes after.
         let since = self.shared.skipped.lock().seq;
-        let (direct, children) = index.usage_below(dir, &overlay, cluster, cancel)?;
+        let (direct, children) = index.usage_below(dir, Some(&*delta), cluster, cancel)?;
+        drop(delta);
         let groups = children.len();
         let Split {
             known,
@@ -257,9 +259,9 @@ impl IndexService {
         if !live {
             return None;
         }
-        let index = shared.index.read().clone()?;
-        let overlay = shared.overlay.lock().under(dir);
-        let sizes = index.child_dir_sizes(dir, &overlay, cancel)?;
+        let delta = shared.delta.read().clone()?;
+        let sizes = delta.main().child_dir_sizes(dir, Some(&*delta), cancel)?;
+        drop(delta);
         let mut out = Vec::with_capacity(sizes.len());
         for child in sizes {
             let mut size = child.size;
@@ -313,13 +315,13 @@ impl IndexService {
         if shared.opts.passive || !shared.is_current() || shared.is_left_out(dir) {
             return None;
         }
-        let index = shared.index.read().clone()?;
+        let delta = shared.delta.read().clone()?;
+        let index = delta.main();
         // Folders past the limit were never listed: they'd look empty. Without its children
         // table, going over the whole index could take longer than walking a small folder.
         if shared.opts.max_items.is_some_and(|max| index.len() >= max) || !index.has_children() {
             return None;
         }
-        let overlay = shared.overlay.lock().under(dir);
-        index.items_under(dir, &overlay, show_hidden, cancel, found)
+        index.items_under(dir, Some(&*delta), show_hidden, cancel, found)
     }
 }
