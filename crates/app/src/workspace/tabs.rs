@@ -949,6 +949,13 @@ impl Workspace {
                     .is_none_or(|here| !crate::explorer::same_folder(here, path)))
     }
 
+    /// Whether a place (a page such as Home or the Recycle Bin) opens in a tab of its own: asked
+    /// for, or because the active tab is pinned. Every page opener goes through this, so a
+    /// pinned tab is never navigated away by a new entry point (#1558).
+    pub(super) fn needs_own_tab(&self, asked: bool, cx: &App) -> bool {
+        asked || self.active_keeps_folder(cx)
+    }
+
     /// The active side shows a page (Home, the Recycle Bin, Settings...) over its folder.
     fn active_shows_page(&self) -> bool {
         self.page_icon(self.active_view().entity_id()).is_some()
