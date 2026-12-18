@@ -44,8 +44,8 @@ use windows::core::{GUID, HRESULT, PCWSTR, PWSTR};
 use crate::error::{RemoteError, RemoteResult};
 use crate::hub::TransferSink;
 use crate::mtp::{
-    Access, Commands, Device, DeviceInfo, Object, Portable, STALL_AFTER, WriteFailure, child_path,
-    device_key, is_portable, segments,
+    Access, Commands, Device, DeviceInfo, NewFile, Object, Portable, STALL_AFTER, WriteFailure,
+    child_path, device_key, is_portable, segments,
 };
 
 /// One request to a device: listing a big folder over MTP can take a minute, after
@@ -425,9 +425,10 @@ impl Portable for Wpd {
         device: &str,
         path: &str,
         reader: &mut dyn Read,
-        len: u64,
+        file: NewFile,
         sink: &dyn TransferSink,
     ) -> Result<u64, WriteFailure> {
+        let len = file.len;
         // This thread reads the file and hands it over in chunks; the WPD thread writes them.
         // Dropping `pieces` before `Piece::End` (cancel, a local read failing) has the WPD thread
         // abandon the file.
@@ -435,7 +436,7 @@ impl Portable for Wpd {
         let (said, heard) = flume::bounded::<change::Said>(2);
         let (device, path) = (device.to_owned(), path.to_owned());
         let sent = self.send(Box::new(move |state| {
-            let written = state.on(&device, |open| Ok(open.write(&path, len, &said, &taken)));
+            let written = state.on(&device, |open| Ok(open.write(&path, file, &said, &taken)));
             // Not opened: nothing was begun.
             let ended = written.unwrap_or_else(|err| Err(WriteFailure::before(err)));
             if matches!(&ended, Err(failed) if matches!(failed.error, RemoteError::DeviceGone)) {

@@ -20,7 +20,7 @@ use arke_core::remote::RemoteUrl;
 use super::{Remotes, TransferSink};
 use crate::error::{RemoteError, RemoteResult};
 use crate::mtp::{
-    Access, AccessBook, Object, WriteFailure, child_path, parent_and_name, storage_of,
+    Access, AccessBook, NewFile, Object, WriteFailure, child_path, parent_and_name, storage_of,
 };
 
 impl Remotes {
@@ -137,13 +137,17 @@ impl Remotes {
         &self,
         url: &RemoteUrl,
         reader: &mut dyn Read,
-        len: u64,
+        file: NewFile,
         sink: &dyn TransferSink,
     ) -> RemoteResult<()> {
         if !self.phone_access_now(url)?.create {
             return Err(RemoteError::ReadOnly);
         }
-        match self.portable.write(&url.host, &url.path, reader, len, sink) {
+        let len = file.len;
+        match self
+            .portable
+            .write(&url.host, &url.path, reader, file, sink)
+        {
             Ok(size) if size == len => Ok(()),
             Ok(size) => {
                 log::warn!("portable device: {len} bytes written, the device holds {size}");

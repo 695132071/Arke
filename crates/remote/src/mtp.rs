@@ -184,6 +184,15 @@ impl WriteFailure {
     }
 }
 
+/// A file about to be written to a device ([`Portable::write`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewFile {
+    /// Its size in bytes.
+    pub len: u64,
+    /// When the original last changed, which the copy keeps; `None`: it is dated now.
+    pub modified: Option<SystemTime>,
+}
+
 /// What Arke needs from the devices: the WPD backend, or a fake one in tests.
 ///
 /// The changes come with defaults that refuse ([`RemoteError::ReadOnly`]), for devices reached in
@@ -226,18 +235,19 @@ pub trait Portable: Send + Sync {
     }
 
     /// Writes the `len` bytes of `reader` as the new file `path`, reporting to `sink`; returns
-    /// the size the device has for it afterwards. [`RemoteError::Exists`] when the name is taken,
-    /// before anything is written. A failure after the file was begun may leave part of it on
-    /// the device ([`WriteFailure::begun`]): the caller removes it.
+    /// the size the device has for it afterwards. It is dated `modified`, the original's last
+    /// change, when known; else now. [`RemoteError::Exists`] when the name is taken, before
+    /// anything is written. A failure after the file was begun may leave part of it on the
+    /// device ([`WriteFailure::begun`]): the caller removes it.
     fn write(
         &self,
         device: &str,
         path: &str,
         reader: &mut dyn Read,
-        len: u64,
+        file: NewFile,
         sink: &dyn TransferSink,
     ) -> Result<u64, WriteFailure> {
-        let _ = (device, path, reader, len, sink);
+        let _ = (device, path, reader, file, sink);
         Err(WriteFailure::before(RemoteError::ReadOnly))
     }
 

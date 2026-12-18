@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use arke_core::format::{from_hex, hex};
-use arke_remote::mtp::{Access, Device, Errand, Object, Portable, Waiting, WriteFailure};
+use arke_remote::mtp::{Access, Device, Errand, NewFile, Object, Portable, Waiting, WriteFailure};
 use arke_remote::{RemoteError, RemoteResult, TransferSink};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -117,6 +117,8 @@ enum What {
         device: String,
         path: String,
         len: u64,
+        /// The original's last change, which the copy keeps.
+        modified: Option<SystemTime>,
     },
     /// The file of write `id` was all sent (its pieces come in frames).
     End,
@@ -608,7 +610,12 @@ fn answer(
                 .read(&device, &path, &mut out, max, &sink)
                 .map_or_else(failed, Answer::Read)
         }
-        What::Write { device, path, len } => {
+        What::Write {
+            device,
+            path,
+            len,
+            modified,
+        } => {
             let Some(pieces) = pieces else {
                 return failed(RemoteError::Unsupported);
             };
@@ -621,7 +628,8 @@ fn answer(
                 at: 0,
             };
             let sink = Flag(Arc::clone(cancelled));
-            match devices.write(&device, &path, &mut reader, len, &sink) {
+            let file = NewFile { len, modified };
+            match devices.write(&device, &path, &mut reader, file, &sink) {
                 Ok(size) => Answer::Written(size),
                 Err(WriteFailure { error, begun }) => Answer::Failed {
                     error: Why::of(&error),
@@ -1131,9 +1139,10 @@ impl Portable for PhoneHost {
         device: &str,
         path: &str,
         reader: &mut dyn Read,
-        len: u64,
+        file: NewFile,
         sink: &dyn TransferSink,
     ) -> Result<u64, WriteFailure> {
+        let len = file.len;
         let cancelled = || sink.cancelled();
         // Begun once the host says it is ready; a host that left before that never had it.
         let mut begun = None;
@@ -1143,6 +1152,7 @@ impl Portable for PhoneHost {
                     device: device.to_owned(),
                     path: path.to_owned(),
                     len,
+                    modified: file.modified,
                 })
                 .map_err(WriteFailure::before)?;
             match wait(&link, id, &answers, &cancelled) {
@@ -1355,10 +1365,10 @@ pub(crate) mod tests {
             device: &str,
             path: &str,
             reader: &mut dyn Read,
-            len: u64,
+            file: NewFile,
             sink: &dyn TransferSink,
         ) -> Result<u64, WriteFailure> {
-            self.devices.write(device, path, reader, len, sink)
+            self.devices.write(device, path, reader, file, sink)
         }
         fn delete(&self, device: &str, path: &str) -> RemoteResult<()> {
             self.devices.delete(device, path)
@@ -1430,12 +1440,17 @@ pub(crate) mod tests {
         let mut big = b"\x01bytes 9 9\n{\"id\":3,\"what\":\"Done\"}\n".to_vec();
         big.extend((0..PIECE * (WINDOW + 2) + 7).map(|i| u8::try_from(i % 251).unwrap()));
         let len = big.len() as u64;
+        let taken = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+        let file = NewFile {
+            len,
+            modified: Some(taken),
+        };
         let size = host
             .write(
                 PHONE,
                 "/Internal/Download/big.bin",
                 &mut &big[..],
-                len,
+                file,
                 &NoProgress,
             )
             .unwrap();
