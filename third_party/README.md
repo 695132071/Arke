@@ -438,6 +438,9 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   reach the app as the `back` / `forward` key, what `VK_BROWSER_BACK` / `FORWARD` already are;
   one that came from the keyboard is left alone, since its key press was delivered already.
   Upstream left the message to `DefWindowProc`, so those tools' Back did nothing. (#472)
+- `src/events.rs` `WM_XBUTTONDBLCLK`: a quick second press of a side button is a press like the
+  first. Upstream left it to `DefWindowProc`, which turned it into a `WM_APPCOMMAND` as well, so
+  two quick presses of Back stepped back three times. (#1872)
 - `src/util.rs` `configure_dwm_dark_mode`, `dark_mode_attribute`, and `src/window.rs` pointer
   conversion: the dark frame is asked for with the attribute the Windows build has (19 from
   1809, 20 from 20H1) and not at all before 1809, and converting the pointer of a window that is
