@@ -35,7 +35,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Variant::{VT_DATE, VT_ERROR, VT_LPWSTR};
 use windows::core::{GUID, HRESULT, Interface as _, PCWSTR, PWSTR};
 
-use super::{CHUNK_TIMEOUT, Open, wpd_error};
+use super::{CHUNK_TIMEOUT, Open, Pulse, wpd_error};
 use crate::error::{RemoteError, RemoteResult};
 use crate::mtp::{
     Access, Commands, StorageAccess, WriteFailure, child_path, parent_and_name, segments,
@@ -208,13 +208,23 @@ fn write_all(stream: &IStream, mut bytes: &[u8]) -> RemoteResult<()> {
     Ok(())
 }
 
-/// Writes the pieces as they come until the end, which must be after `len` bytes.
-fn pour(stream: &IStream, len: u64, pieces: &flume::Receiver<Piece>) -> RemoteResult<()> {
+/// Writes the pieces as they come until the end, which must be after `len` bytes. Waiting for a
+/// piece is waiting for the caller, not the driver ([`Pulse::pause`]).
+fn pour(
+    stream: &IStream,
+    len: u64,
+    pieces: &flume::Receiver<Piece>,
+    pulse: &Pulse,
+) -> RemoteResult<()> {
     let mut written = 0u64;
     loop {
-        match pieces.recv_timeout(CHUNK_TIMEOUT) {
+        pulse.pause();
+        let piece = pieces.recv_timeout(CHUNK_TIMEOUT);
+        pulse.beat();
+        match piece {
             Ok(Piece::Bytes(bytes)) => {
                 write_all(stream, &bytes)?;
+                pulse.beat();
                 written += bytes.len() as u64;
             }
             Ok(Piece::End) => break,
@@ -416,7 +426,8 @@ impl Open {
         };
         let chunk = (optimal as usize).clamp(64 * 1024, 1024 * 1024);
         let _ = said.send(Said::Ready(chunk));
-        let ended = pour(&stream, len, pieces).and_then(|()| {
+        self.pulse.beat();
+        let ended = pour(&stream, len, pieces, &self.pulse).and_then(|()| {
             // SAFETY: a COM call on the WPD thread.
             unsafe { stream.Commit(STGC_DEFAULT) }.map_err(wpd_error)?;
             let data: IPortableDeviceDataStream = stream.cast().map_err(wpd_error)?;
