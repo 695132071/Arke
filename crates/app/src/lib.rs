@@ -99,6 +99,8 @@ mod fresh_redraw;
 mod global_hotkey;
 mod global_search;
 mod home;
+#[cfg(windows)]
+mod host_pipe;
 mod instance;
 mod key_reorder;
 mod layout;
