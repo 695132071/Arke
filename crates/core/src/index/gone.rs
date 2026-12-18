@@ -77,7 +77,7 @@ pub struct LateRules {
 }
 
 /// What [`Index::align`] did.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Aligned {
     /// Items taken out: inside folders the rules leave out now.
     pub left_out: usize,
@@ -85,6 +85,20 @@ pub struct Aligned {
     pub folders_left_out: Vec<PathBuf>,
     /// The folders gone into again: what they hold now is to be listed into the overlay.
     pub taken_back: Vec<PathBuf>,
+    /// About how many items they hold, from the totals counted when they were left out; `None`
+    /// when not known for one of them (left out by a walk, which doesn't count them).
+    pub taken_back_items: Option<u64>,
+}
+
+impl Default for Aligned {
+    fn default() -> Self {
+        Self {
+            left_out: 0,
+            folders_left_out: Vec::new(),
+            taken_back: Vec::new(),
+            taken_back_items: Some(0),
+        }
+    }
 }
 
 impl LateRules {
@@ -354,9 +368,16 @@ impl Index {
                 // What it is still keeps it out (a hidden system folder).
                 && attrs_of(self.attrs[i]) & hidden_system != hidden_system
                 && before.skips_folder(&name, path, beside)
-                && self.take_back(id)
             {
-                out.taken_back.push(self.path_of(id));
+                // What it held when it was counted: how much listing it again takes.
+                let held = self.skipped_usage(id).or_else(|| self.late_usage(id));
+                if self.take_back(id) {
+                    out.taken_back_items = match (out.taken_back_items, held) {
+                        (Some(sum), Some(usage)) => Some(sum + usage.files + usage.folders),
+                        _ => None,
+                    };
+                    out.taken_back.push(self.path_of(id));
+                }
             }
         }
         Some(out)

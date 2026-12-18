@@ -492,6 +492,10 @@ fn rebuilds_say_why() {
             || {},
         )
     };
+    fs.insert_dir(
+        me.join("node_modules"),
+        vec![Entry::new("left-pad.js", EntryKind::File, 1, None, 0)],
+    );
     let svc = skipping(true);
     wait("loaded", || ready(&svc));
     assert_eq!(svc.last_rebuild(), None);
@@ -500,8 +504,8 @@ fn rebuilds_say_why() {
         svc.last_rebuild() == Some(Rebuild::Requested) && ready(&svc)
     });
     drop(svc);
-    // Saved with build folders skipped; now they are gone into: every one listed again is a
-    // rebuild.
+    // Saved with build folders skipped; now they are gone into: listed again, unless how much
+    // they hold isn't known, as for a walk, which doesn't count what it skips: rebuilt then.
     let svc = skipping(false);
     wait("settings rebuild", || ready(&svc));
     assert_eq!(svc.last_rebuild(), Some(Rebuild::SettingsChanged));

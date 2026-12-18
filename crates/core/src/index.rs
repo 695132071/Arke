@@ -49,7 +49,7 @@ use tree::Children;
 pub use defaults::{DefaultExclusions, DefaultRule, KnownFolders};
 pub use gone::{Aligned, LateRules};
 pub use merge::Merged;
-pub use persist::{IndexHeader, Readahead};
+pub use persist::{IndexHeader, Readahead, tags as extension_tags};
 pub(crate) use search::{PathMatcher, split_query};
 pub use search::{Search, SearchResult};
 pub use sizes::IndexedDirSize;
@@ -71,6 +71,10 @@ mod tree;
 
 /// No parent (root).
 const NO_PARENT: u32 = u32::MAX;
+/// The part of the saved index that changes since it was built may come to before it is saved
+/// again (a merge, see `index_service::merge_policy`), and that a merge lets the name pool carry
+/// of names no item uses any more before making it anew: one rule for both.
+pub(crate) const CHANGE_PART: usize = 16;
 const FLAG_DIR: u8 = 1;
 const FLAG_HIDDEN: u8 = 2;
 /// Symlink, junction or mount point (to a file or a folder).
@@ -647,6 +651,9 @@ pub struct Index {
     /// out (a bit per item) and folders left out or gone into again as the rules changed
     /// ([`gone`]).
     since: gone::Since,
+    /// What a saved file of format 9 carries besides the columns, by tag ([`persist`]); what
+    /// this version doesn't know is kept as read and written back.
+    extensions: Vec<(u32, Vec<u8>)>,
 }
 
 /// Build progress: items listed so far.

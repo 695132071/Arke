@@ -19,7 +19,7 @@ use std::time::Duration;
 pub(super) const WORK_RATIO: u32 = 100;
 
 /// The changes are due for a merge once they take this part of the saved index.
-pub(super) const AMOUNT_PART: usize = 16;
+pub(super) const AMOUNT_PART: usize = crate::index::CHANGE_PART;
 
 /// What a recorded change holds in memory while it waits for a merge, in bytes: its path twice
 /// (a key of the record map, and of the folder tables built from it) and the entry around it. The

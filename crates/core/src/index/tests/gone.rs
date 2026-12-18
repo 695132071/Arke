@@ -186,7 +186,58 @@ fn an_index_is_brought_in_line_with_other_rules() {
     // The rule added back.
     let back = index.align(&with, &without, &cancel).unwrap();
     assert_eq!(back.taken_back, [PathBuf::from(r"C:\Windows\WinSxS")]);
+    assert_eq!(back.taken_back_items, Some(1), "what it held when left out");
     assert!(index.goes_into(sxs));
+}
+
+/// A merge whose name pool would carry more than 1/16 of names no item uses makes it anew: those
+/// go, each name stays once, and a new item shares the entry of a name there is.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_merge_drops_the_names_no_item_uses() {
+    let mut index = Index {
+        roots: vec![PathBuf::from(r"C:\")],
+        ..Index::default()
+    };
+    let root = index.push(NO_PARENT, r"C:\", FLAG_DIR, 0, 0).unwrap();
+    let tmp = index.push(root, "tmp", FLAG_DIR, 0, 0).unwrap();
+    for i in 0..100 {
+        index
+            .push(tmp, &format!("scratch-{i}.tmp"), 0, 1, 0)
+            .unwrap();
+    }
+    let docs = index.push(root, "docs", FLAG_DIR, 0, 0).unwrap();
+    index.push(docs, "keep.txt", 0, 1, 0).unwrap();
+    index.push(root, "keep.txt", 0, 1, 0).unwrap();
+    index.index_children();
+    assert_eq!(index.forget_tree(tmp), 101);
+    let before = index.name_bytes();
+    let mut overlay = Overlay::default();
+    overlay.record(
+        PathBuf::from(r"C:\docs\notes.txt"),
+        Some(Seen {
+            is_dir: false,
+            hidden: false,
+            cloud: false,
+            attrs: 0,
+            size: 1,
+            modified: 0,
+        }),
+    );
+    let merged = index
+        .merged(&overlay, &BuildRules::default(), &AtomicBool::new(false))
+        .unwrap()
+        .index;
+    assert_eq!(merged.len(), 5);
+    assert!(
+        merged.name_bytes() * 4 < before,
+        "{} of {before}",
+        merged.name_bytes()
+    );
+    // `C:\`, `docs`, `keep.txt` (twice, one entry), `notes.txt`.
+    assert_eq!(merged.name_count, 4);
+    assert_eq!(names(&merged, "keep.txt", 10).len(), 2);
+    assert_eq!(names(&merged, "notes.txt", 10), [r"C:\docs\notes.txt"]);
 }
 
 /// Adding back a folder the build skipped goes into it again: what is listed into the overlay

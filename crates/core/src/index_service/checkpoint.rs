@@ -6,44 +6,45 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use super::delta_log::{self, delta_path};
 use super::{CHECKPOINT_MAGIC, CHECKPOINT_MAGIC_V2, CHECKPOINTS, Followed, Shared};
 use crate::dirsize::{CATEGORY_COUNT, Usage};
 use crate::index::{LateRules, Overlay};
 use crate::journal::Cursor;
 
 /// A little-endian `u32` from the front of `r`, which then starts after it.
-fn take_u32(r: &mut &[u8]) -> Option<usize> {
+pub(super) fn take_u32(r: &mut &[u8]) -> Option<usize> {
     let (head, rest) = r.split_at_checked(4)?;
     *r = rest;
     Some(u32::from_le_bytes(head.try_into().ok()?) as usize)
 }
 
-fn take_u64(r: &mut &[u8]) -> Option<u64> {
+pub(super) fn take_u64(r: &mut &[u8]) -> Option<u64> {
     let (head, rest) = r.split_at_checked(8)?;
     *r = rest;
     Some(u64::from_le_bytes(head.try_into().ok()?))
 }
 
-fn take_u8(r: &mut &[u8]) -> Option<u8> {
+pub(super) fn take_u8(r: &mut &[u8]) -> Option<u8> {
     let (&first, rest) = r.split_first()?;
     *r = rest;
     Some(first)
 }
 
-fn take_str(r: &mut &[u8]) -> Option<String> {
+pub(super) fn take_str(r: &mut &[u8]) -> Option<String> {
     let len = take_u32(r)?;
     let (text, rest) = r.split_at_checked(len)?;
     *r = rest;
     String::from_utf8(text.to_vec()).ok()
 }
 
-fn put_str(out: &mut Vec<u8>, text: &str) {
+pub(super) fn put_str(out: &mut Vec<u8>, text: &str) {
     out.extend_from_slice(&(text.len() as u32).to_le_bytes());
     out.extend_from_slice(text.as_bytes());
 }
 
 /// The rules an index follows and what changed in it for them, as a checkpoint keeps them.
-fn put_rules(out: &mut Vec<u8>, followed: &Followed, late: &LateRules) {
+pub(super) fn put_rules(out: &mut Vec<u8>, followed: &Followed, late: &LateRules) {
     out.push(u8::from(followed.skip_build_dirs));
     out.extend_from_slice(&(followed.excluded.len() as u32).to_le_bytes());
     for dir in &followed.excluded {
@@ -76,7 +77,7 @@ fn put_rules(out: &mut Vec<u8>, followed: &Followed, late: &LateRules) {
     }
 }
 
-fn take_rules(r: &mut &[u8]) -> Option<(Followed, LateRules)> {
+pub(super) fn take_rules(r: &mut &[u8]) -> Option<(Followed, LateRules)> {
     let skip_build_dirs = take_u8(r)? != 0;
     let mut excluded = Vec::new();
     for _ in 0..take_u32(r)? {
@@ -123,8 +124,17 @@ fn take_rules(r: &mut &[u8]) -> Option<(Followed, LateRules)> {
 /// The rules the index built at `built_at` (Unix seconds) followed when the checkpoint beside
 /// `cache` was written, if it was written for that index and has them (one from before 0.14.1
 /// doesn't). Reads only the front of the file.
-pub(super) fn followed_in_checkpoint(cache: &Path, built_at: u64) -> Option<Followed> {
+pub(super) fn followed_in_checkpoint(
+    cache: &Path,
+    built_at: u64,
+    roots: usize,
+) -> Option<Followed> {
     use std::io::Read as _;
+    if let Ok(bytes) = std::fs::read(delta_path(cache))
+        && let Some((saved, _)) = delta_log::read(&bytes, built_at, roots)
+    {
+        return saved.rules.map(|(followed, _)| followed);
+    }
     let mut front = Vec::new();
     std::fs::File::open(checkpoint_path(cache))
         .ok()?
@@ -202,56 +212,109 @@ impl Shared {
         };
         // Cleared before taking what is saved: an alignment meanwhile sets it again.
         self.rules_unsaved.store(false, Ordering::Release);
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(CHECKPOINT_MAGIC);
-        bytes.extend_from_slice(&crate::index::unix_secs(index.built_at()).to_le_bytes());
-        put_rules(&mut bytes, &followed, &index.late_rules());
-        // One per root, `None` for one without the journal (and for every one before it follows).
+        let built = crate::index::unix_secs(index.built_at());
         let roots = self.opts.roots.len();
-        bytes.extend_from_slice(&(roots as u32).to_le_bytes());
-        for cursor in (0..roots).map(|i| cursors.get(i).copied().flatten()) {
-            match cursor {
-                Some(c) => {
-                    bytes.push(1);
-                    bytes.extend_from_slice(&c.journal.to_le_bytes());
-                    bytes.extend_from_slice(&c.usn.to_le_bytes());
+        // One per root, `None` for one without the journal (and for every one before it follows).
+        let cursors: Vec<Option<Cursor>> = (0..roots)
+            .map(|i| cursors.get(i).copied().flatten())
+            .collect();
+        let path = delta_path(cache);
+        let mut file = self.delta_file.lock();
+        // What changed since the last save, appended; or everything, written anew: for another
+        // index, after something was dropped that the log can't say, or once the log has grown
+        // to twice what it holds.
+        let appended = if file.built_at == Some(built) && !file.stale && path.exists() {
+            let mut out = Vec::new();
+            if realigned {
+                delta_log::rules(&mut out, &followed, &index.late_rules());
+            }
+            delta_log::cursors(&mut out, &cursors);
+            let (seq, full) = {
+                let overlay = self.overlay.lock();
+                for (changed, seen) in overlay.changed_since(file.seq) {
+                    delta_log::change(&mut out, &changed, seen.as_ref());
                 }
-                None => bytes.extend_from_slice(&[0; 17]),
-            }
-        }
-        let seq = {
-            let overlay = self.overlay.lock();
-            if overlay.write_to(&mut bytes).is_err() {
-                self.rules_unsaved.store(realigned, Ordering::Release);
-                return;
-            }
-            overlay.seq()
+                let skipped = self.skipped.lock();
+                (
+                    overlay.seq(),
+                    delta_log::full_size(&overlay, skipped.changed.len(), roots),
+                )
+            };
+            let skipped_seq = {
+                let skipped = self.skipped.lock();
+                for (key, _) in skipped
+                    .changed
+                    .iter()
+                    .filter(|(_, s)| **s > file.skipped_seq)
+                {
+                    delta_log::skipped(&mut out, key);
+                }
+                skipped.seq
+            };
+            (file.len + out.len() as u64 <= 2 * full as u64).then_some((out, seq, skipped_seq))
+        } else {
+            None
         };
-        // The skipped folders changed since the index counted them: the journal isn't replayed
-        // from before this position again.
-        {
-            let skipped = self.skipped.lock();
-            bytes.extend_from_slice(&(skipped.changed.len() as u32).to_le_bytes());
-            for key in skipped.changed.keys() {
-                put_str(&mut bytes, key);
+        let written = match appended {
+            Some((out, seq, skipped_seq)) => {
+                // Not flushed to disk: a record cut short by a power loss ends the log there,
+                // and the journal is replayed from the positions before it.
+                let result = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .and_then(|mut f| std::io::Write::write_all(&mut f, &out));
+                result.map(|()| {
+                    file.len += out.len() as u64;
+                    (out.len(), seq, skipped_seq)
+                })
             }
-        }
-        let path = checkpoint_path(cache);
-        // Not flushed to disk (`fs::replace_file`): checkpoints are frequent, and one cut short by a
-        // power loss fails its magic check on load and is rebuilt.
-        let tmp = path.with_extension("checkpoint.tmp");
-        let written = std::fs::write(&tmp, &bytes).and_then(|()| std::fs::rename(&tmp, &path));
+            None => {
+                let mut out = delta_log::header(built, roots);
+                delta_log::rules(&mut out, &followed, &index.late_rules());
+                delta_log::cursors(&mut out, &cursors);
+                let seq = {
+                    let overlay = self.overlay.lock();
+                    for (changed, seen) in overlay.changed_since(0) {
+                        delta_log::change(&mut out, &changed, seen.as_ref());
+                    }
+                    overlay.seq()
+                };
+                let skipped_seq = {
+                    let skipped = self.skipped.lock();
+                    for key in skipped.changed.keys() {
+                        delta_log::skipped(&mut out, key);
+                    }
+                    skipped.seq
+                };
+                let tmp = path.with_extension("delta.tmp");
+                let result = std::fs::write(&tmp, &out).and_then(|()| std::fs::rename(&tmp, &path));
+                result.map(|()| {
+                    file.built_at = Some(built);
+                    file.len = out.len() as u64;
+                    file.stale = false;
+                    // The log replaces the checkpoint of earlier versions.
+                    let _ = std::fs::remove_file(checkpoint_path(cache));
+                    (out.len(), seq, skipped_seq)
+                })
+            }
+        };
         match written {
-            Ok(()) => {
+            Ok((bytes, seq, skipped_seq)) => {
+                file.seq = seq;
+                file.skipped_seq = skipped_seq;
+                drop(file);
                 *self.checkpointed.lock() = cursors;
                 *self.last_checkpoint.lock() = Some((Instant::now(), seq));
                 self.checkpoint_writes.fetch_add(1, Ordering::Relaxed);
                 self.checkpoint_bytes
-                    .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                    .fetch_add(bytes as u64, Ordering::Relaxed);
             }
             Err(err) => {
+                // Written anew next time: what was appended may be cut short.
+                file.stale = true;
+                drop(file);
                 self.rules_unsaved.store(realigned, Ordering::Release);
-                log::warn!("failed to save index checkpoint {}: {err}", path.display());
+                log::warn!("failed to save index changes {}: {err}", path.display());
             }
         }
     }
@@ -270,10 +333,38 @@ impl Shared {
         let Some(cache) = &self.opts.cache else {
             return;
         };
-        let Ok(bytes) = std::fs::read(checkpoint_path(cache)) else {
+        let Some(index) = self.index.read().clone() else {
             return;
         };
-        let Some(index) = self.index.read().clone() else {
+        let built = crate::index::unix_secs(index.built_at());
+        let roots = self.opts.roots.len();
+        if let Ok(bytes) = std::fs::read(delta_path(cache))
+            && let Some((saved, good)) = delta_log::read(&bytes, built, roots)
+        {
+            let cursors = saved
+                .cursors
+                .filter(|c| c.len() == roots)
+                .unwrap_or_else(|| vec![None; roots]);
+            log::info!(
+                "resuming index from its log of changes ({} changes, {} KB, journal positions \
+                 for {} of {} roots)",
+                saved.overlay.len(),
+                bytes.len() >> 10,
+                cursors.iter().flatten().count(),
+                cursors.len()
+            );
+            self.resume_with(&index, saved.rules, cursors, saved.overlay, saved.skipped);
+            let mut file = self.delta_file.lock();
+            file.built_at = Some(built);
+            file.len = good as u64;
+            file.seq = self.overlay.lock().seq();
+            file.skipped_seq = self.skipped.lock().seq;
+            // A damaged end: appending after it would be lost too.
+            file.stale = good < bytes.len();
+            return;
+        }
+        // An earlier version's checkpoint: read once, then replaced by the log.
+        let Ok(bytes) = std::fs::read(checkpoint_path(cache)) else {
             return;
         };
         let parsed = (|| -> Option<Parsed> {
@@ -325,27 +416,43 @@ impl Shared {
                     cursors.iter().flatten().count(),
                     cursors.len()
                 );
-                if let Some((followed, late)) = rules {
-                    index.restore_late_rules(&late);
-                    *self.followed.lock() = Some(followed);
-                }
-                let taken = index.forget_removed(&overlay);
-                if taken > 0 {
-                    log::debug!("global search: {taken} items removed since the build left out");
-                }
-                *self.overlay.lock() = overlay;
-                let mut changes = self.skipped.lock();
-                for key in skipped {
-                    changes.seq += 1;
-                    let seq = changes.seq;
-                    changes.changed.insert(key, seq);
-                }
-                drop(changes);
-                self.checkpointed.lock().clone_from(&cursors);
-                *self.resumed_from.lock() = cursors;
+                self.resume_with(&index, rules, cursors, overlay, skipped);
+                // The first save writes the log anew.
+                self.delta_file.lock().stale = true;
             }
             None => log::info!("global search: checkpoint doesn't match index, ignored"),
         }
+    }
+
+    /// Puts back what was saved with `index` (the log, or an earlier version's checkpoint): the
+    /// rules it follows by now, the changes (taking what they remove out of the index), the
+    /// skipped folders that changed, and the journal positions to resume from.
+    fn resume_with(
+        &self,
+        index: &crate::index::Index,
+        rules: Option<(Followed, LateRules)>,
+        cursors: Vec<Option<Cursor>>,
+        overlay: Overlay,
+        skipped: Vec<String>,
+    ) {
+        if let Some((followed, late)) = rules {
+            index.restore_late_rules(&late);
+            *self.followed.lock() = Some(followed);
+        }
+        let taken = index.forget_removed(&overlay);
+        if taken > 0 {
+            log::debug!("global search: {taken} items removed since the build left out");
+        }
+        *self.overlay.lock() = overlay;
+        let mut changes = self.skipped.lock();
+        for key in skipped {
+            changes.seq += 1;
+            let seq = changes.seq;
+            changes.changed.insert(key, seq);
+        }
+        drop(changes);
+        self.checkpointed.lock().clone_from(&cursors);
+        *self.resumed_from.lock() = cursors;
     }
 }
 

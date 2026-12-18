@@ -504,6 +504,7 @@ impl GlobalSearch {
                 max_items: Some(NET_MAX_ITEMS),
                 // After the first walk, folders whose contents can't have changed aren't listed again.
                 incremental: true,
+                private_bytes,
             };
             let service = IndexService::start(fs, options, move || {
                 let _ = changed_tx.send(());
@@ -938,6 +939,11 @@ impl Drop for CancelOnDrop {
     }
 }
 
+/// This process's private memory in bytes, for the index services' merge log lines.
+fn private_bytes() -> Option<u64> {
+    crate::platform::sys::memory_use().map(|(_, _, _, private)| private)
+}
+
 /// The folders the local drives index leaves out by default, bound to this user's system folders,
 /// less the ones added back in settings. None for the fake drives of tests (`real` false).
 pub(crate) fn default_exclusions(
@@ -986,6 +992,7 @@ pub(crate) fn local_index_options(
         defaults,
         max_items: None,
         incremental: false,
+        private_bytes,
     }
 }
 

@@ -20,9 +20,22 @@ use crate::journal::Cursor;
 /// in the pool (#217, [`SPELLED`]), and the folders the rules skip have their totals when the
 /// index was built from a listing (`skipped_ids`).
 ///
+/// 9 (0.14.1): the columns of 8, then an extension area (see [`Index::write_to`]) that later
+/// versions add to without a new format: a reader passes over the tags it doesn't know. 8 is
+/// still read, so a saved index of 0.14 isn't rebuilt; the next save writes 9.
+///
 /// [`FLAG_CLOUD`]: super::FLAG_CLOUD
 /// [`SPELLED`]: super::storage::SPELLED
-pub(super) const MAGIC: &[u8; 8] = b"ARKEIDX8";
+pub(super) const MAGIC: &[u8; 8] = b"ARKEIDX9";
+/// Format 8, read only.
+const MAGIC_V8: &[u8; 8] = b"ARKEIDX8";
+
+/// Extension tags this version writes ([`Index::extension`]).
+pub mod tags {
+    /// The rules the index follows (exclusions, build folders, default exclusions added back),
+    /// as the index service keeps them.
+    pub const RULES: u32 = 1;
+}
 
 impl Index {
     /// Writes to `w`. Format (little-endian): header (version, build time, roots, journal
@@ -32,7 +45,9 @@ impl Index {
     /// same as in-memory `Node`), sizes (4 bytes), mtimes, the ids and 8-byte sizes of the items
     /// of 4 GiB - 1 and more, the name marks, the attribute bytes, and the ids and totals of the
     /// skipped folders ([`SKIPPED_WORDS`] 8-byte words each). That lets [`Index::open`] map the
-    /// file without copying.
+    /// file without copying. Then the extension area, 8-aligned: a count (`u32`, then 4 bytes of
+    /// padding), and per extension its tag (`u32`, padding), length (`u64`) and bytes, each
+    /// 8-aligned.
     ///
     /// [`pool_entry`]: super::storage::pool_entry
     pub fn write_to(&self, w: &mut impl Write) -> io::Result<()> {
@@ -132,7 +147,38 @@ impl Index {
             buf.extend_from_slice(&v.to_le_bytes());
             flush(&mut buf, &mut w, false)?;
         }
-        flush(&mut buf, &mut w, true)
+        flush(&mut buf, &mut w, true)?;
+        w.align()?;
+        w.put(
+            &u32::try_from(self.extensions.len())
+                .map_err(io::Error::other)?
+                .to_le_bytes(),
+        )?;
+        w.put(&[0; 4])?;
+        for (tag, bytes) in &self.extensions {
+            w.put(&tag.to_le_bytes())?;
+            w.put(&[0; 4])?;
+            w.put(&(bytes.len() as u64).to_le_bytes())?;
+            w.put(bytes)?;
+            w.align()?;
+        }
+        Ok(())
+    }
+
+    /// The bytes of extension `tag` of the saved file it was read from (or set since).
+    pub fn extension(&self, tag: u32) -> Option<&[u8]> {
+        self.extensions
+            .iter()
+            .find(|(t, _)| *t == tag)
+            .map(|(_, bytes)| bytes.as_slice())
+    }
+
+    /// Sets extension `tag`, written with the index next time it is saved.
+    pub fn set_extension(&mut self, tag: u32, bytes: Vec<u8>) {
+        match self.extensions.iter_mut().find(|(t, _)| *t == tag) {
+            Some(slot) => slot.1 = bytes,
+            None => self.extensions.push((tag, bytes)),
+        }
     }
 
     /// Reads from `r` into memory (a copy; used by tests and when mapping fails).
@@ -183,7 +229,9 @@ impl Index {
         validate(&nodes, names.as_bytes(), &name_marks, layout.name_count)?;
         validate_big(&big_ids, count)?;
         validate_big(&skipped_ids, count)?;
+        let extensions = layout.extensions_of(&bytes);
         Ok(Self {
+            extensions,
             roots: layout.roots,
             nodes: Column::Owned(nodes),
             sizes: Column::Owned(sizes),
@@ -285,7 +333,9 @@ impl Index {
         validate(&nodes, pool, &name_marks, layout.name_count)?;
         validate_big(&big_ids, layout.count)?;
         validate_big(&skipped_ids, layout.count)?;
+        let extensions = layout.extensions_of(&map);
         Ok(Self {
+            extensions,
             roots: layout.roots,
             nodes,
             sizes,
@@ -318,7 +368,13 @@ impl Index {
         // before this returns.
         let map = unsafe { memmap2::Mmap::map(&file)? };
         let layout = Layout::parse(&map)?;
+        let rules = layout
+            .extensions_of(&map)
+            .into_iter()
+            .find(|(tag, _)| *tag == tags::RULES)
+            .map(|(_, bytes)| bytes);
         Ok(IndexHeader {
+            rules,
             roots: layout.roots,
             built_at: UNIX_EPOCH + Duration::from_secs(layout.built_at),
             skipped_build_dirs: layout.skipped_build_dirs,
@@ -340,6 +396,8 @@ pub struct IndexHeader {
     ///
     /// [`BuildRules::fingerprint`]: super::BuildRules::fingerprint
     pub excluded_hash: u32,
+    /// The rules the index follows as it was saved ([`tags::RULES`]); `None` in format 8.
+    pub rules: Option<Vec<u8>>,
 }
 
 /// A mapped index file that can be read into memory ahead of use ([`Index::open_with`]). Keeps
@@ -618,6 +676,18 @@ pub(super) struct Layout {
     skipped_count: usize,
     skipped_ids: usize,
     skipped: usize,
+    /// Extensions (format 9): tag, offset, length.
+    extensions: Vec<(u32, usize, usize)>,
+}
+
+impl Layout {
+    /// The extensions' bytes, copied out of `b` (they are small).
+    fn extensions_of(&self, b: &[u8]) -> Vec<(u32, Vec<u8>)> {
+        self.extensions
+            .iter()
+            .map(|&(tag, at, len)| (tag, b[at..at + len].to_vec()))
+            .collect()
+    }
 }
 
 impl Layout {
@@ -632,7 +702,9 @@ impl Layout {
             pos = end;
             Ok(out)
         };
-        if take(8)? != MAGIC {
+        let magic = take(8)?;
+        let v9 = magic == MAGIC;
+        if !v9 && magic != MAGIC_V8 {
             return Err(bad_format());
         }
         let u64_at = |s: &[u8]| {
@@ -687,11 +759,40 @@ impl Layout {
                 .filter(|&e| e <= b.len())
                 .ok_or_else(bad_format)?;
         }
-        // Nothing after the last column: a file of another layout doesn't pass for this one.
+        let mut extensions = Vec::new();
+        if v9 {
+            // The extension area: a count, then each tag, length and bytes, 8-aligned.
+            let le32 = |at: usize| -> io::Result<u32> {
+                b.get(at..at + 4)
+                    .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+                    .ok_or_else(bad_format)
+            };
+            let le64 = |at: usize| -> io::Result<u64> {
+                b.get(at..at + 8).map(u64_at).ok_or_else(bad_format)
+            };
+            align(&mut cur);
+            let count = le32(cur)? as usize;
+            cur += 8;
+            for _ in 0..count {
+                let tag = le32(cur)?;
+                let len = usize::try_from(le64(cur + 8)?).map_err(|_too_big| bad_format())?;
+                let at = cur + 16;
+                let end = at
+                    .checked_add(len)
+                    .filter(|&e| e <= b.len())
+                    .ok_or_else(bad_format)?;
+                extensions.push((tag, at, len));
+                cur = end;
+                align(&mut cur);
+            }
+        }
+        // Nothing after the last column (or extension): a file of another layout doesn't pass
+        // for this one.
         if cur != b.len() {
             return Err(bad_format());
         }
         Ok(Self {
+            extensions,
             roots,
             cursors,
             built_at,

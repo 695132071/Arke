@@ -56,6 +56,7 @@ mod align;
 mod cache;
 mod changes;
 mod checkpoint;
+mod delta_log;
 mod folders;
 mod hot;
 mod journal;
@@ -242,6 +243,9 @@ pub struct IndexOptions {
     /// Rewalks list again only the folders that may have changed since the last one (see
     /// [`Index::refresh`]); network locations, where every listing is a round trip.
     pub incremental: bool,
+    /// This process's private memory now, in bytes, where the system tells: each merge logs it
+    /// before and at its height (the platform layer has it; `|| None` where it doesn't).
+    pub private_bytes: fn() -> Option<u64>,
 }
 
 impl IndexOptions {
@@ -364,6 +368,8 @@ struct Shared {
     last_checkpoint: Mutex<Option<(Instant, u64)>>,
     /// Held while a checkpoint is written ([`Shared::save_checkpoint`]).
     saving: Mutex<()>,
+    /// The log of changes on disk (`index.delta`) that checkpoints append to.
+    delta_file: Mutex<delta_log::DeltaFile>,
     /// Checkpoints written and their total bytes (to keep SSD writes in check; tests read them).
     checkpoint_writes: std::sync::atomic::AtomicU64,
     checkpoint_bytes: std::sync::atomic::AtomicU64,
@@ -542,6 +548,7 @@ impl IndexService {
             resumed_from: Mutex::new(Vec::new()),
             last_checkpoint: Mutex::new(None),
             saving: Mutex::new(()),
+            delta_file: Mutex::new(delta_log::DeltaFile::default()),
             checkpoint_writes: std::sync::atomic::AtomicU64::new(0),
             checkpoint_bytes: std::sync::atomic::AtomicU64::new(0),
             no_index: Mutex::new(Rebuild::NoIndex),
