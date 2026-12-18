@@ -1216,9 +1216,7 @@ fn move_virtual_drop(
     ));
     // The move reports its own progress. The items are counted once, as the drop wrote them:
     // the move of what was written counts them again (#456).
-    progress.work_done.store(0, Ordering::Relaxed);
-    progress.work_total.store(0, Ordering::Relaxed);
-    progress.work_in_bytes.store(false, Ordering::Relaxed);
+    progress.reset_work();
     let written = progress.done.swap(0, Ordering::Relaxed);
     let op = FileOp::Move {
         sources: extracted.top,
@@ -1693,12 +1691,11 @@ fn verify_copies(
     use arke_core::verify::Problem;
     use std::sync::atomic::Ordering;
     progress.verifying.store(true, Ordering::Relaxed);
-    progress.work_done.store(0, Ordering::Relaxed);
-    progress.work_in_bytes.store(true, Ordering::Relaxed);
-    progress.work_total.store(
-        progress.bytes_total.load(Ordering::Relaxed),
-        Ordering::Relaxed,
-    );
+    progress.set_work(arke_platform::types::Work {
+        done: 0,
+        total: progress.bytes_total.load(Ordering::Relaxed),
+        in_bytes: true,
+    });
     let mut failed = Vec::new();
     let count = pairs.len();
     for (source, copy) in pairs {
@@ -1710,7 +1707,7 @@ fn verify_copies(
             continue;
         };
         let found = arke_core::verify::compare(&source, &copy, &progress.cancel, &mut |n| {
-            progress.work_done.fetch_add(n, Ordering::Relaxed);
+            progress.add_work_done(n);
             // Between two blocks read: a paused job waits here.
             progress.wait_if_paused();
         });

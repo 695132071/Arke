@@ -620,7 +620,7 @@ fn copying_from_a_phone_downloads_nothing_and_pasting_downloads_with_progress() 
         2,
         "each file read once"
     );
-    assert!(progress.work_in_bytes.load(Ordering::Relaxed));
+    assert!(progress.work().in_bytes);
     assert_eq!(progress.bytes_total.load(Ordering::Relaxed), 22);
     assert_eq!(progress.bytes.load(Ordering::Relaxed), 22);
 

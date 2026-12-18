@@ -330,10 +330,7 @@ impl VirtualDrop {
         let known: u64 = items.iter().filter_map(|i| i.size).sum();
         let files = items.iter().filter(|i| !i.is_dir).count() as u64;
         progress.bytes_total.store(known, Ordering::Relaxed);
-        progress.work_in_bytes.store(known > 0, Ordering::Relaxed);
-        progress
-            .work_total
-            .store(if known > 0 { known } else { files }, Ordering::Relaxed);
+        progress.set_work_total(if known > 0 { known } else { files }, known > 0);
         let later = matches!(source, Source::Later { .. });
         let mut writer = Writer::new(stage, progress, known > 0);
         // A paste: the thread that read the clipboard writes its files too, and can call the
@@ -773,7 +770,7 @@ impl<'a> Writer<'a> {
             Ok(()) => {
                 self.progress.done.fetch_add(1, Ordering::Relaxed);
                 if !self.by_bytes && !item.is_dir {
-                    self.progress.work_done.fetch_add(1, Ordering::Relaxed);
+                    self.progress.add_work_done(1);
                 }
                 true
             }
@@ -826,8 +823,7 @@ impl<'a> Writer<'a> {
         let known: u64 = paths.iter().map(PathBuf::as_path).map(bytes_in).sum();
         self.by_bytes = true;
         self.progress.bytes_total.store(known, Ordering::Relaxed);
-        self.progress.work_in_bytes.store(true, Ordering::Relaxed);
-        self.progress.work_total.store(known, Ordering::Relaxed);
+        self.progress.set_work_total(known, true);
         for path in &paths {
             let Some(name) = path.file_name() else {
                 continue;
@@ -1018,7 +1014,7 @@ impl<'a> Writer<'a> {
         let bytes = bytes as u64;
         self.progress.bytes.fetch_add(bytes, Ordering::Relaxed);
         if self.by_bytes {
-            self.progress.work_done.fetch_add(bytes, Ordering::Relaxed);
+            self.progress.add_work_done(bytes);
         }
     }
 }
@@ -1155,7 +1151,7 @@ fn copy_file(from: &Path, to: &Path, progress: &OpProgress, refused: &Refused) -
     // Small files report nothing as they go.
     let left = size.saturating_sub(chunks.sent.get());
     progress.bytes.fetch_add(left, Ordering::Relaxed);
-    progress.work_done.fetch_add(left, Ordering::Relaxed);
+    progress.add_work_done(left);
     Ok(())
 }
 

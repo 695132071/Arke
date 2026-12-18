@@ -1023,11 +1023,11 @@ fn large_streams_are_copied_in_chunks() {
     assert!(seen.largest_read.load(Ordering::Relaxed) <= CHUNK);
     assert!(seen.reads.load(Ordering::Relaxed) >= 6);
     assert!(
-        progress.work_in_bytes.load(Ordering::Relaxed),
+        progress.work().in_bytes,
         "the sizes are known: progress counts bytes"
     );
-    assert_eq!(progress.work_total.load(Ordering::Relaxed), len);
-    assert_eq!(progress.work_done.load(Ordering::Relaxed), len);
+    assert_eq!(progress.work().total, len);
+    assert_eq!(progress.work().done, len);
 }
 
 /// Cancel stops mid-stream: the half-written file is removed and nothing after it is written.
@@ -1075,7 +1075,7 @@ fn a_source_that_answers_slowly_is_never_asked_for_more_than_it_gives() {
     );
     assert_eq!(seen.largest_read.load(Ordering::Relaxed), FIRST_CHUNK);
     assert!(keeper.entered.is_empty(), "no read was too big");
-    assert_eq!(progress.work_done.load(Ordering::Relaxed), len);
+    assert_eq!(progress.work().done, len);
 }
 
 /// A source whose read never comes back: Cancel still ends the copy at once and removes the
@@ -1445,7 +1445,7 @@ fn a_pasted_source_bound_to_its_thread_is_read_on_it() {
         "only the check was made on another thread"
     );
     assert_eq!(*seen.ended.lock(), [(S_OK, DROPEFFECT_COPY.0)]);
-    assert_eq!(progress.work_done.load(Ordering::Relaxed), 4 + len);
+    assert_eq!(progress.work().done, 4 + len);
 }
 
 /// The same for a source that hands its streams over while the clipboard is read: they only

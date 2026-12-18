@@ -1473,10 +1473,7 @@ mod tests {
             else {
                 panic!("a start and an end");
             };
-            assert_eq!(
-                progress.work_done.load(Ordering::Relaxed),
-                progress.work_total.load(Ordering::Relaxed)
-            );
+            assert!(progress.work().is_complete());
             // Programs ask more than once.
             assert_eq!(paths_on(&data).unwrap(), paths);
             assert!(heard.is_empty(), "downloaded once");

@@ -1254,9 +1254,11 @@ impl Plan {
             full: AtomicBool::new(false),
             refused: Refused::default(),
         };
-        progress.work_done.store(0, Ordering::Relaxed);
-        progress.work_in_bytes.store(true, Ordering::Relaxed);
-        progress.work_total.store(self.work(), Ordering::Relaxed);
+        progress.set_work(crate::types::Work {
+            done: 0,
+            total: self.work(),
+            in_bytes: true,
+        });
         for level in self.levels() {
             parallel(&level, threads, io, |&at| self.make_folder(at, &state));
         }
@@ -1382,10 +1384,7 @@ impl Plan {
             Err(_) if state.cancelled() => {}
             Err(error) => {
                 state.fail(file.item, file.folder, &src, &error);
-                state
-                    .progress
-                    .work_done
-                    .fetch_add(ITEM_WORK + left, Ordering::Relaxed);
+                state.progress.add_work_done(ITEM_WORK + left);
             }
         }
     }
@@ -1426,7 +1425,7 @@ impl State<'_> {
     /// A file or folder is done, worth `work`.
     fn finished(&self, work: u64) {
         self.progress.done.fetch_add(1, Ordering::Relaxed);
-        self.progress.work_done.fetch_add(work, Ordering::Relaxed);
+        self.progress.add_work_done(work);
     }
 
     /// `path` (a source, `\\?\`, see [`Fail`]) failed. A full drive stops the rest.
@@ -1846,10 +1845,7 @@ unsafe extern "system" fn on_chunk(
         let now = total.min(chunks.size).max(chunks.sent.get());
         let added = now - chunks.sent.replace(now);
         chunks.progress.bytes.fetch_add(added, Ordering::Relaxed);
-        chunks
-            .progress
-            .work_done
-            .fetch_add(added, Ordering::Relaxed);
+        chunks.progress.add_work_done(added);
     }
     COPYFILE2_PROGRESS_CONTINUE
 }
@@ -2324,10 +2320,7 @@ mod tests {
             2 * UNBUFFERED_FILE,
             "counted once"
         );
-        assert_eq!(
-            progress.work_done.load(Ordering::Relaxed),
-            progress.work_total.load(Ordering::Relaxed)
-        );
+        assert!(progress.work().is_complete());
         assert!(dest.join("a.txt.refused").exists(), "a flag was asked for");
         assert!(
             !dest.join("b.txt.refused").exists(),
@@ -2416,10 +2409,7 @@ mod tests {
             222,
             "files and folders"
         );
-        assert_eq!(
-            progress.work_done.load(Ordering::Relaxed),
-            progress.work_total.load(Ordering::Relaxed)
-        );
+        assert!(progress.work().is_complete());
         assert_eq!(progress.bytes_total.load(Ordering::Relaxed), bytes);
     }
 

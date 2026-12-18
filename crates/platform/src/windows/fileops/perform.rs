@@ -383,16 +383,13 @@ fn copy_tracked(
     owner: Option<WindowRef>,
     progress: &std::sync::Arc<crate::types::OpProgress>,
 ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
-    use std::sync::atomic::Ordering;
     let (free, others): (Vec<&Placed>, Vec<&Placed>) =
         op.items.iter().partition(|item| free_in(item, dest));
     let sources: Vec<PathBuf> = free.iter().map(|item| item.source.clone()).collect();
     let fast = fast_copy::copy(&sources, dest, progress);
     finish_copy(op, dest, fast, &free, others, &mut |part| {
         // The engine reports its own work, starting from nothing.
-        progress.work_done.store(0, Ordering::Relaxed);
-        progress.work_total.store(0, Ordering::Relaxed);
-        progress.work_in_bytes.store(false, Ordering::Relaxed);
+        progress.reset_work();
         engine_settled(part, owner, progress, false)
     })
 }

@@ -439,8 +439,8 @@ fn recycle_bin_lists_purges_and_restores_temp_files() {
             .map_err(|e| e.to_string()),
         Ok(OpOutcome::Done)
     );
-    assert_eq!(progress.work_done.load(Ordering::Relaxed), 2);
-    assert_eq!(progress.work_total.load(Ordering::Relaxed), 2);
+    assert_eq!(progress.work().done, 2);
+    assert_eq!(progress.work().total, 2);
     let left = mine();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].name, "keep.txt");
