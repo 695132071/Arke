@@ -12,8 +12,8 @@
 //!   two Chinese ones, a decision of its own that a new UI language doesn't change. They have to
 //!   be languages of the list.
 //! - **The installer.** Inno Setup has the languages of its own translation files
-//!   (`installer/arke.iss`): English and the Chinese ones. Each is named as a language of the
-//!   list, as its code in lower case without the dash (`zhtw`).
+//!   (`installer/arke.iss`), each added only when this Inno Setup has the file. Each is named as
+//!   a language of the list, as its code in lower case without the dash (`zhtw`, `ptbr`).
 //! - **The Windows Explorer menu words, the access letters of each menu row** are texts, not
 //!   places: they are in `locales/menus.yml` and checked with the menus' table by the app's
 //!   `access_tests`.
