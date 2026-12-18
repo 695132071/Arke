@@ -2668,6 +2668,22 @@ eject.done:
   it: "%{name} può essere rimosso in sicurezza"
   pl: Urządzenie %{name} można bezpiecznie usunąć
   uk: Пристрій %{name} можна безпечно вилучити
+eject.disc_done:
+  en: "%{name} ejected"
+  zh-TW: 已退出 %{name}
+  zh-CN: 已弹出 %{name}
+  de: "%{name} wurde ausgeworfen"
+  es: "%{name} expulsado"
+  pt-BR: "%{name} ejetado"
+  ja: "%{name} を取り出しました"
+  ru: "%{name} извлечён"
+  fr: "%{name} éjecté"
+  ko: "%{name}을(를) 꺼냈습니다"
+  th: "ถอด %{name} แล้ว"
+  vi: Đã đẩy %{name} ra
+  it: "%{name} espulso"
+  pl: Wysunięto %{name}
+  uk: "%{name} вилучено"
 eject.failed:
   en: "Couldn't eject %{name}: %{error}"
   zh-TW: 無法退出 %{name}：%{error}
