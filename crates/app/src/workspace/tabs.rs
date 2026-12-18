@@ -941,18 +941,25 @@ impl Workspace {
     /// [`Explorer::keeps_folder`](crate::explorer::Explorer::keeps_folder)).
     pub(super) fn active_pinned_elsewhere(&self, path: &Path, cx: &App) -> bool {
         self.active_keeps_folder(cx)
-            && self
-                .active_view()
-                .read(cx)
-                .display_path()
-                .is_none_or(|here| !crate::explorer::same_folder(here, path))
+            && (self.active_shows_page()
+                || self
+                    .active_view()
+                    .read(cx)
+                    .display_path()
+                    .is_none_or(|here| !crate::explorer::same_folder(here, path)))
+    }
+
+    /// The active side shows a page (Home, the Recycle Bin, Settings...) over its folder.
+    fn active_shows_page(&self) -> bool {
+        self.page_icon(self.active_view().entity_id()).is_some()
     }
 
     /// The active side of the active tab keeps its folder (a pinned tab): any other place,
-    /// Home too (#1558), opens in a new tab.
+    /// Home too (#1558), opens in a new tab. A pinned tab that shows a page keeps the page the
+    /// same way, whether or not a folder is under it.
     pub(super) fn active_keeps_folder(&self, cx: &App) -> bool {
         let view = self.active_view().read(cx);
-        let released = view.locked && !view.keeps_folder();
+        let released = view.locked && !view.keeps_folder() && !self.active_shows_page();
         let tab = &self.tabs[self.active];
         tab.keeps(tab.active_pane) && !released
     }

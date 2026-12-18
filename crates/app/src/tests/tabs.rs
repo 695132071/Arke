@@ -4066,6 +4066,37 @@ fn home_from_a_pinned_tab_opens_in_a_new_tab(cx: &mut TestAppContext) {
     assert_eq!(at(&pinned, cx), Some(p(r"C:\p")));
 }
 
+/// The Recycle Bin from a pinned tab, and from a pinned tab that shows Home, opens in a new tab and
+/// leaves the pinned tab as it was (#1558).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_bin_from_a_pinned_tab_opens_in_a_new_tab(cx: &mut TestAppContext) {
+    let fs = folders(&[r"C:\p"]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\p");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "p", loaded(r"C:\p"));
+    // Home over the folder, then pinned: the tab keeps Home.
+    open_home(cx, false);
+    cx.run_until_parked();
+    ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
+    cx.run_until_parked();
+    assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
+
+    super::recycle_bin::read_bin(cx);
+    open_recycle(cx);
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 2, "the bin has a tab of its own");
+    assert_eq!(active(&ws, cx), 1);
+    assert_eq!(shown_page(cx), Some(t!("recycle.title").into_owned()));
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        shown_page(cx),
+        Some(t!("home.title").into_owned()),
+        "the pinned tab still shows Home"
+    );
+}
+
 /// Up from a pinned tab opens the parent in a new tab with the folder it came from selected.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
