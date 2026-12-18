@@ -312,7 +312,7 @@ impl Index {
 
 /// Index flags for a stat result; the link mark carries over from `old`, and so does the pruned
 /// mark of a folder that stays one. A file's cloud mark comes from the stat.
-const fn seen_flags(seen: &Seen, old: u8) -> u8 {
+pub(super) const fn seen_flags(seen: &Seen, old: u8) -> u8 {
     let mut flags = old & FLAG_LINK;
     if seen.is_dir {
         flags |= FLAG_DIR;

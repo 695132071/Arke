@@ -39,6 +39,13 @@ pub(super) struct Since {
 
 impl Since {
     /// Room for `items` items.
+    /// Room for `items` items in all (a delta grows as changes come).
+    pub(super) fn grow(&mut self, items: usize) {
+        while self.gone.len() < items.div_ceil(64) {
+            self.gone.push(AtomicU64::new(0));
+        }
+    }
+
     pub(super) fn sized(items: usize) -> Self {
         Self {
             gone: (0..items.div_ceil(64)).map(|_| AtomicU64::new(0)).collect(),
@@ -53,7 +60,7 @@ impl Since {
     }
 
     /// Takes `id` out; whether it wasn't already.
-    fn take_out(&self, id: u32) -> bool {
+    pub(super) fn take_out(&self, id: u32) -> bool {
         let Some(word) = self.gone.get(id as usize / 64) else {
             return false;
         };
@@ -112,6 +119,12 @@ impl Index {
     /// Whether item `id` was taken out since the build.
     pub fn is_gone(&self, id: u32) -> bool {
         self.since.is_gone(id)
+    }
+
+    /// Takes item `id` alone out (changed since the build: its copy is in the delta, and what is
+    /// below it stays). Whether it wasn't already.
+    pub fn forget_one(&self, id: u32) -> bool {
+        self.since.take_out(id)
     }
 
     /// Items taken out since the build.
