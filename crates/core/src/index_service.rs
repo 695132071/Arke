@@ -243,6 +243,9 @@ pub struct IndexOptions {
     /// Rewalks list again only the folders that may have changed since the last one (see
     /// [`Index::refresh`]); network locations, where every listing is a round trip.
     pub incremental: bool,
+    /// This process's private memory now, in bytes, where the system tells: each merge logs it
+    /// before and at its height (the platform layer has it; `|| None` where it doesn't).
+    pub private_bytes: fn() -> Option<u64>,
 }
 
 impl IndexOptions {

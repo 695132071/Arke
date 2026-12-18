@@ -415,6 +415,7 @@ impl Shared {
             return false;
         };
         let started = Instant::now();
+        let private_before = (self.opts.private_bytes)();
         // Positions first, then check that every change up to them is applied (like checkpoints).
         // Not quiet: the merged index keeps the old positions and the journal replays a little
         // more after a restart.
@@ -449,9 +450,24 @@ impl Shared {
             merged = merged.with_cursors(cursors);
         }
         let items = merged.len();
-        // What the merge held at most besides the index it read: the new one before it is written
-        // and mapped, and its copy of the changes.
-        let peak = merged.heap_bytes() + recorded * merge_policy::RECORD_BYTES;
+        // The process's private memory at the merge's height: the new index in memory before it
+        // is written and mapped, beside its copy of the changes. Where the system doesn't tell,
+        // what those two hold.
+        let peak = (self.opts.private_bytes)().map_or_else(
+            || {
+                format!(
+                    "about {} MB more",
+                    (merged.heap_bytes() + recorded * merge_policy::RECORD_BYTES) >> 20
+                )
+            },
+            |height| {
+                format!(
+                    "private memory {} MB before, {} MB at its height",
+                    private_before.unwrap_or(0) >> 20,
+                    height >> 20
+                )
+            },
+        );
         let written_before = self.index_bytes_written.load(Ordering::Relaxed);
         let (merged, replaced) = self.save_and_map(merged);
         let written = self.index_bytes_written.load(Ordering::Relaxed);
@@ -477,15 +493,15 @@ impl Shared {
         // in, how long since the last one, what it took in time, memory and writes.
         log::info!(
             "global search: merged {} changes into the index of {}, no rewalk ({} items, {} \
-             left over, {} since the last merge, took {:.1} s, about {} MB in memory, wrote {} \
-             MB, {} MB of index files this run)",
+             left over, {} since the last merge, took {:.1} s, {}, wrote {} MB, {} MB of index \
+             files this run)",
             recorded - unplaced.len(),
             crate::index::roots_label(&self.opts.roots),
             items,
             unplaced.len(),
             since.map_or_else(|| "first".to_owned(), |s| format!("{} s", s.as_secs())),
             took.as_secs_f32(),
-            peak >> 20,
+            peak,
             written.saturating_sub(written_before) >> 20,
             written >> 20
         );

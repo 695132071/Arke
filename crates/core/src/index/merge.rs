@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::sizes::skipped_words;
-use super::storage::{Column, Names, push_name};
+use super::storage::{Column, Names, entry_name, push_name};
 use super::{
-    BuildRules, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, NAME_MAX,
-    NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, attrs_of, lists_into, rel_components,
+    BuildRules, CHANGE_PART, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index,
+    NAME_MAX, NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, attrs_of, lists_into, rel_components,
 };
 
 /// Output of [`Index::merged`].
@@ -45,6 +45,11 @@ impl Index {
             .map(|r| MergeTrie::new(r, overlay))
             .collect();
         let added = overlay.added.len();
+        // Names no item uses any more pile up in the pool with each merge (removed items,
+        // temporary files): past 1/16 of it the pool is made anew, each name once, the new ones
+        // sharing the entries there are. Otherwise it is copied and the new names appended.
+        let dead = self.pool_waste();
+        let anew = dead * CHANGE_PART >= self.names.len().max(1);
         let mut out = Self {
             roots: self.roots.clone(),
             built_at: self.built_at + 1,
@@ -54,12 +59,18 @@ impl Index {
             excluded_hash: rules.fingerprint(),
             // What this version doesn't know of goes on as it was.
             extensions: self.extensions.clone(),
-            names: Names::Owned(String::with_capacity(self.names.len() + added * 16)),
+            names: Names::Owned(String::with_capacity(
+                self.names.len().saturating_sub(if anew { dead } else { 0 }) + added * 16,
+            )),
             ..Self::default()
         };
-        out.names.push_str(&self.names);
-        out.name_marks = Column::Owned(self.name_marks.to_vec());
-        out.name_count = self.name_count;
+        if anew {
+            out.dedup = Some(hashbrown::HashTable::with_capacity(self.name_count));
+        } else {
+            out.names.push_str(&self.names);
+            out.name_marks = Column::Owned(self.name_marks.to_vec());
+            out.name_count = self.name_count;
+        }
         out.nodes.owned().reserve(self.nodes.len() + added);
         out.sizes.owned().reserve(self.nodes.len() + added);
         out.mtimes.owned().reserve(self.nodes.len() + added);
@@ -103,7 +114,8 @@ impl Index {
             };
             let (mut flags, mut size, mut mtime) = (node.flags(), self.size(i), self.mtimes[i]);
             let mut attrs = self.attrs[i];
-            let mut name_start = node.name;
+            // Renamed in letter case only: the name it has now.
+            let mut renamed: Option<&str> = None;
             let mut drop_children = false;
             if let Some((r, c)) = here.filter(|&(_, c)| c != 0) {
                 let t = &tries[r].nodes[c];
@@ -118,17 +130,10 @@ impl Index {
                         attrs = seen.attrs;
                         drop_children = was_dir && !seen.is_dir;
                         if t.name != name {
-                            // Renamed in letter case only.
                             if t.name.len() > NAME_MAX {
                                 return None;
                             }
-                            name_start = u32::try_from(out.names.len()).ok()?;
-                            push_name(
-                                &mut out.names,
-                                &mut out.name_marks,
-                                &mut out.name_count,
-                                &t.name,
-                            );
+                            renamed = Some(&t.name);
                         }
                     }
                 }
@@ -141,11 +146,30 @@ impl Index {
                     flags &= !FLAG_PRUNED;
                 }
             }
-            let new = u32::try_from(out.nodes.len()).ok()?;
-            out.nodes.push(Node::new(parent, name_start, flags));
-            out.push_size(new, size);
-            out.mtimes.push(mtime);
-            out.attrs.push(attrs);
+            let new = if anew {
+                // Into the new pool, through its dedup table, as a build adds an item.
+                out.push_item(parent, renamed.unwrap_or(name), flags, size, mtime, attrs)?
+            } else {
+                let name_start = match renamed {
+                    Some(now) => {
+                        let start = u32::try_from(out.names.len()).ok()?;
+                        push_name(
+                            &mut out.names,
+                            &mut out.name_marks,
+                            &mut out.name_count,
+                            now,
+                        );
+                        start
+                    }
+                    None => node.name,
+                };
+                let new = u32::try_from(out.nodes.len()).ok()?;
+                out.nodes.push(Node::new(parent, name_start, flags));
+                out.push_size(new, size);
+                out.mtimes.push(mtime);
+                out.attrs.push(attrs);
+                new
+            };
             new_id[i] = new;
             if drop_children {
                 barren.insert(id);
@@ -244,10 +268,45 @@ impl Index {
                 placed[r][c] = new;
             }
         }
+        // Build-time only, as after a build.
+        out.dedup = None;
         Some(Merged {
             index: out,
             unplaced,
         })
+    }
+
+    /// Bytes of the name pool that no item uses any more (removed since, or taken out): a bit
+    /// per 4-byte slot of the pool for the entries items point at (1/32 of the pool, while it
+    /// runs), then one pass over the pool's entries.
+    fn pool_waste(&self) -> usize {
+        let pool: &str = &self.names;
+        let mut used = vec![0u64; (pool.len() / 4 + 1).div_ceil(64)];
+        for (i, node) in self.nodes.iter().enumerate() {
+            if self.is_gone(u32::try_from(i).unwrap_or(NO_PARENT)) {
+                continue;
+            }
+            let slot = node.name as usize / 4;
+            if let Some(word) = used.get_mut(slot / 64) {
+                *word |= 1 << (slot % 64);
+            }
+        }
+        let mut dead = 0;
+        let mut at = 0;
+        while at < pool.len() {
+            let Some((_, next)) = entry_name(pool, at) else {
+                break;
+            };
+            let slot = at / 4;
+            if used
+                .get(slot / 64)
+                .is_none_or(|word| word & (1 << (slot % 64)) == 0)
+            {
+                dead += next - at;
+            }
+            at = next;
+        }
+        dead
     }
 }
 

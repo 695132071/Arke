@@ -71,6 +71,10 @@ mod tree;
 
 /// No parent (root).
 const NO_PARENT: u32 = u32::MAX;
+/// The part of the saved index that changes since it was built may come to before it is saved
+/// again (a merge, see `index_service::merge_policy`), and that a merge lets the name pool carry
+/// of names no item uses any more before making it anew: one rule for both.
+pub(crate) const CHANGE_PART: usize = 16;
 const FLAG_DIR: u8 = 1;
 const FLAG_HIDDEN: u8 = 2;
 /// Symlink, junction or mount point (to a file or a folder).

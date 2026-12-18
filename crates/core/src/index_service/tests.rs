@@ -45,6 +45,7 @@ fn opts(cache: Option<PathBuf>) -> IndexOptions {
         defaults: crate::index::DefaultExclusions::default(),
         max_items: None,
         incremental: false,
+        private_bytes: || None,
     }
 }
 
