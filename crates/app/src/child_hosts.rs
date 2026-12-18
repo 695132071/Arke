@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::video_host;
 #[cfg(windows)]
-use crate::{platform, shell_host, thumb_host};
+use crate::{phone_host, platform, shell_host, thumb_host};
 
 /// `arke.exe --thumb-host`: the video thumbnail process (see `thumb_host.rs`). No window, no
 /// residency or settings.
@@ -33,6 +33,20 @@ pub(crate) fn run_video_host() -> bool {
         return false;
     }
     video_host::run();
+    true
+}
+
+/// `arke.exe --phone-host`: reaches phones and other portable devices (see `phone_host.rs`). No
+/// window, no residency or settings.
+#[cfg(windows)]
+pub(crate) fn run_phone_host() -> bool {
+    if std::env::args_os()
+        .nth(1)
+        .is_none_or(|a| a != phone_host::HOST_ARG)
+    {
+        return false;
+    }
+    phone_host::run();
     true
 }
 
@@ -79,6 +93,12 @@ pub(crate) fn run_thumb_host() -> bool {
 /// There is no menu host here: never this process's job.
 #[cfg(not(windows))]
 pub(crate) fn run_shell_host() -> bool {
+    false
+}
+
+/// There is no phone host here: never this process's job.
+#[cfg(not(windows))]
+pub(crate) fn run_phone_host() -> bool {
     false
 }
 

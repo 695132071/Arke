@@ -192,7 +192,10 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   them, open files, copy and move to and from them, and rename, delete (for good, after asking) and
   make folders on them, as far as each device allows. What a device can't do (an iPhone or camera
   that is read-only, a locked card) isn't offered, and a copy that doesn't fit is refused before it
-  starts. A file cut off partway is removed from the device, or named when it can't be.
+  starts. A file cut off partway is removed from the device, or named when it can't be. When
+  Windows stops to read a whole device again (minutes on a full phone), the status bar says so
+  instead of failing after a minute; the tab can go elsewhere meanwhile, and quitting Arke never
+  leaves the device stuck until it is plugged in again.
 - A BitLocker drive that is locked has an Unlock button where its contents would be, which shows
   Windows' own dialog and opens the drive once it is unlocked.
 - A drive Windows can't read (an unformatted or damaged stick) is listed like File Explorer lists
