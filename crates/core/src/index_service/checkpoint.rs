@@ -215,7 +215,9 @@ impl Shared {
         let built = crate::index::unix_secs(index.built_at());
         let roots = self.opts.roots.len();
         // One per root, `None` for one without the journal (and for every one before it follows).
-        let cursors: Vec<Option<Cursor>> = (0..roots)
+        // Only for the log: `checkpointed` keeps `cursors` as they came, to compare with `latest`
+        // (empty without the journal), or every tick would count as moved and none as current.
+        let logged: Vec<Option<Cursor>> = (0..roots)
             .map(|i| cursors.get(i).copied().flatten())
             .collect();
         let path = delta_path(cache);
@@ -225,7 +227,7 @@ impl Shared {
         // to twice what it holds.
         let appended = if file.built_at == Some(built) && !file.stale && path.exists() {
             let late = realigned.then(|| index.late_rules());
-            self.delta_appended(&file, late.map(|l| (&followed, l)), &cursors, roots)
+            self.delta_appended(&file, late.map(|l| (&followed, l)), &logged, roots)
         } else {
             None
         };
@@ -242,7 +244,7 @@ impl Shared {
             })
         } else {
             let (out, seq, skipped_seq) =
-                self.delta_anew(built, &followed, &index.late_rules(), &cursors, roots);
+                self.delta_anew(built, &followed, &index.late_rules(), &logged, roots);
             let tmp = path.with_extension("delta.tmp");
             let result = std::fs::write(&tmp, &out).and_then(|()| std::fs::rename(&tmp, &path));
             result.map(|()| {
