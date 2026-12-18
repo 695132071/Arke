@@ -224,79 +224,35 @@ impl Shared {
         // index, after something was dropped that the log can't say, or once the log has grown
         // to twice what it holds.
         let appended = if file.built_at == Some(built) && !file.stale && path.exists() {
-            let mut out = Vec::new();
-            if realigned {
-                delta_log::rules(&mut out, &followed, &index.late_rules());
-            }
-            delta_log::cursors(&mut out, &cursors);
-            let (seq, full) = {
-                let overlay = self.overlay.lock();
-                for (changed, seen) in overlay.changed_since(file.seq) {
-                    delta_log::change(&mut out, &changed, seen.as_ref());
-                }
-                let skipped = self.skipped.lock();
-                (
-                    overlay.seq(),
-                    delta_log::full_size(&overlay, skipped.changed.len(), roots),
-                )
-            };
-            let skipped_seq = {
-                let skipped = self.skipped.lock();
-                for (key, _) in skipped
-                    .changed
-                    .iter()
-                    .filter(|(_, s)| **s > file.skipped_seq)
-                {
-                    delta_log::skipped(&mut out, key);
-                }
-                skipped.seq
-            };
-            (file.len + out.len() as u64 <= 2 * full as u64).then_some((out, seq, skipped_seq))
+            let late = realigned.then(|| index.late_rules());
+            self.delta_appended(&file, late.map(|l| (&followed, l)), &cursors, roots)
         } else {
             None
         };
-        let written = match appended {
-            Some((out, seq, skipped_seq)) => {
-                // Not flushed to disk: a record cut short by a power loss ends the log there,
-                // and the journal is replayed from the positions before it.
-                let result = std::fs::OpenOptions::new()
-                    .append(true)
-                    .open(&path)
-                    .and_then(|mut f| std::io::Write::write_all(&mut f, &out));
-                result.map(|()| {
-                    file.len += out.len() as u64;
-                    (out.len(), seq, skipped_seq)
-                })
-            }
-            None => {
-                let mut out = delta_log::header(built, roots);
-                delta_log::rules(&mut out, &followed, &index.late_rules());
-                delta_log::cursors(&mut out, &cursors);
-                let seq = {
-                    let overlay = self.overlay.lock();
-                    for (changed, seen) in overlay.changed_since(0) {
-                        delta_log::change(&mut out, &changed, seen.as_ref());
-                    }
-                    overlay.seq()
-                };
-                let skipped_seq = {
-                    let skipped = self.skipped.lock();
-                    for key in skipped.changed.keys() {
-                        delta_log::skipped(&mut out, key);
-                    }
-                    skipped.seq
-                };
-                let tmp = path.with_extension("delta.tmp");
-                let result = std::fs::write(&tmp, &out).and_then(|()| std::fs::rename(&tmp, &path));
-                result.map(|()| {
-                    file.built_at = Some(built);
-                    file.len = out.len() as u64;
-                    file.stale = false;
-                    // The log replaces the checkpoint of earlier versions.
-                    let _ = std::fs::remove_file(checkpoint_path(cache));
-                    (out.len(), seq, skipped_seq)
-                })
-            }
+        let written = if let Some((out, seq, skipped_seq)) = appended {
+            // Not flushed to disk: a record cut short by a power loss ends the log there, and
+            // the journal is replayed from the positions before it.
+            let result = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .and_then(|mut f| std::io::Write::write_all(&mut f, &out));
+            result.map(|()| {
+                file.len += out.len() as u64;
+                (out.len(), seq, skipped_seq)
+            })
+        } else {
+            let (out, seq, skipped_seq) =
+                self.delta_anew(built, &followed, &index.late_rules(), &cursors, roots);
+            let tmp = path.with_extension("delta.tmp");
+            let result = std::fs::write(&tmp, &out).and_then(|()| std::fs::rename(&tmp, &path));
+            result.map(|()| {
+                file.built_at = Some(built);
+                file.len = out.len() as u64;
+                file.stale = false;
+                // The log replaces the checkpoint of earlier versions.
+                let _ = std::fs::remove_file(checkpoint_path(cache));
+                (out.len(), seq, skipped_seq)
+            })
         };
         match written {
             Ok((bytes, seq, skipped_seq)) => {
@@ -317,6 +273,73 @@ impl Shared {
                 log::warn!("failed to save index changes {}: {err}", path.display());
             }
         }
+    }
+
+    /// The records to append to the log `file` for what changed since it was written (the rules
+    /// too, when given): `None` when the log would then be over twice what it holds, and is
+    /// better written anew. With the overlay's and the skipped folders' sequence numbers.
+    fn delta_appended(
+        &self,
+        file: &delta_log::DeltaFile,
+        rules: Option<(&Followed, LateRules)>,
+        cursors: &[Option<Cursor>],
+        roots: usize,
+    ) -> Option<(Vec<u8>, u64, u64)> {
+        let mut out = Vec::new();
+        if let Some((followed, late)) = rules {
+            delta_log::rules(&mut out, followed, &late);
+        }
+        delta_log::cursors(&mut out, cursors);
+        let (seq, full) = {
+            let overlay = self.overlay.lock();
+            for (changed, seen) in overlay.changed_since(file.seq) {
+                delta_log::change(&mut out, &changed, seen.as_ref());
+            }
+            let held = self.skipped.lock().changed.len();
+            (overlay.seq(), delta_log::full_size(&overlay, held, roots))
+        };
+        let skipped_seq = {
+            let skipped = self.skipped.lock();
+            for (key, _) in skipped
+                .changed
+                .iter()
+                .filter(|(_, s)| **s > file.skipped_seq)
+            {
+                delta_log::skipped(&mut out, key);
+            }
+            skipped.seq
+        };
+        (file.len + out.len() as u64 <= 2 * full as u64).then_some((out, seq, skipped_seq))
+    }
+
+    /// The whole log for the index built at `built`: its rules, positions and every change, with
+    /// the overlay's and the skipped folders' sequence numbers.
+    fn delta_anew(
+        &self,
+        built: u64,
+        followed: &Followed,
+        late: &LateRules,
+        cursors: &[Option<Cursor>],
+        roots: usize,
+    ) -> (Vec<u8>, u64, u64) {
+        let mut out = delta_log::header(built, roots);
+        delta_log::rules(&mut out, followed, late);
+        delta_log::cursors(&mut out, cursors);
+        let seq = {
+            let overlay = self.overlay.lock();
+            for (changed, seen) in overlay.changed_since(0) {
+                delta_log::change(&mut out, &changed, seen.as_ref());
+            }
+            overlay.seq()
+        };
+        let skipped_seq = {
+            let skipped = self.skipped.lock();
+            for key in skipped.changed.keys() {
+                delta_log::skipped(&mut out, key);
+            }
+            skipped.seq
+        };
+        (out, seq, skipped_seq)
     }
 
     /// Loads the checkpoint (after the saved index): if it belongs to the same index, puts its
@@ -361,6 +384,7 @@ impl Shared {
             file.skipped_seq = self.skipped.lock().seq;
             // A damaged end: appending after it would be lost too.
             file.stale = good < bytes.len();
+            drop(file);
             return;
         }
         // An earlier version's checkpoint: read once, then replaced by the log.

@@ -50,6 +50,10 @@ impl Index {
     /// 8-aligned.
     ///
     /// [`pool_entry`]: super::storage::pool_entry
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the file's fields, one after another"
+    )]
     pub fn write_to(&self, w: &mut impl Write) -> io::Result<()> {
         let mut w = Counting { w, pos: 0 };
         w.put(MAGIC)?;
@@ -691,6 +695,10 @@ impl Layout {
 }
 
 impl Layout {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the file's fields, one after another"
+    )]
     pub(super) fn parse(b: &[u8]) -> io::Result<Self> {
         let mut pos = 0usize;
         let mut take = |len: usize| -> io::Result<&[u8]> {

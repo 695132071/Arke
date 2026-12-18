@@ -90,6 +90,8 @@ impl Shared {
                     dropped = true;
                 }
             }
+            drop(skipped);
+            drop(overlay);
         }
         if dropped {
             // A log can't say records were dropped: it is written anew at the next save.

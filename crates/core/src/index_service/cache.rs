@@ -98,7 +98,8 @@ impl Shared {
     /// Stamps the rules the index follows into `index` (format 9's extension area), so its file
     /// says which rules it follows whatever becomes of its log.
     fn stamp_rules(&self, index: &mut Index) {
-        if let Some(followed) = self.followed.lock().clone() {
+        let followed = self.followed.lock().clone();
+        if let Some(followed) = followed {
             let mut bytes = Vec::new();
             put_rules(&mut bytes, &followed, &crate::index::LateRules::default());
             index.set_extension(crate::index::extension_tags::RULES, bytes);
