@@ -285,8 +285,14 @@ enum Step {
     Measure,
     /// Free `$I` and `$R` names ([`free_names`]).
     Names,
-    /// Writing its `$I` record and checking it is whole.
-    Record,
+    /// Creating its `$I` record.
+    Create,
+    /// Writing the record.
+    Write,
+    /// Closing it.
+    Close,
+    /// Checking it is there whole.
+    Check,
     /// Renaming it into the bin.
     Rename,
     /// Counting it in the bin's total ([`Drive::add`]).
@@ -294,8 +300,10 @@ enum Step {
 }
 
 impl Step {
-    const COUNT: usize = 5;
-    const NAMES: [&str; Self::COUNT] = ["measure", "names", "record", "rename", "count"];
+    const COUNT: usize = 8;
+    const NAMES: [&str; Self::COUNT] = [
+        "measure", "names", "create", "write", "close", "check", "rename", "count",
+    ];
 }
 
 impl Steps {
@@ -344,6 +352,9 @@ struct Drive {
     unconfirmed: Option<u64>,
     /// `$I` names of the items this batch moved here: never deleted to make room.
     mine: HashSet<String>,
+    /// `$I` names this batch wrote or began to, which the bin's watcher leaves alone until the
+    /// batch ends ([`crate::windows::bin_usage::Tracker::writing`]).
+    writing: Vec<String>,
     /// Bytes this batch moved here.
     mine_bytes: u64,
     /// Bytes the engine will bring here for the same delete ([`Batch::left_to_engine`]).
@@ -417,7 +428,8 @@ impl Batch {
             // Windows would delete it permanently: Arke asks instead.
             Room::TooBig => return Outcome::TooBig,
         }
-        let Some(placed) = place(path, &drive.bin, size, &mut self.steps) else {
+        let Some(placed) = place(path, &drive.bin, size, &mut drive.writing, &mut self.steps)
+        else {
             declined(|| format!("{}: left to the engine by place()", path.display()));
             return measured;
         };
@@ -523,6 +535,13 @@ impl Batch {
     }
 }
 
+/// However the batch ends, the bin's watcher looks at what it wrote again.
+impl Drop for Drive {
+    fn drop(&mut self) {
+        tracker().settled(&self.bin, &self.writing);
+    }
+}
+
 impl Drive {
     /// The drive's bin, if it can take items directly; `None` leaves the drive to the engine.
     /// `stop` says the delete was cancelled, which ends a wait for the bin to be counted.
@@ -564,6 +583,7 @@ impl Drive {
             used,
             unconfirmed,
             mine: HashSet::new(),
+            writing: Vec::new(),
             mine_bytes: 0,
             engine_bytes: 0,
             evictor: None,
@@ -762,7 +782,13 @@ struct Placed {
 
 /// Writes the `$I` record of `path` (`size` bytes) and renames it into `bin`. `None` when nothing
 /// moved; no record is left behind then.
-fn place(path: &Path, bin: &Path, size: u64, steps: &mut Steps) -> Option<Placed> {
+fn place(
+    path: &Path,
+    bin: &Path,
+    size: u64,
+    writing: &mut Vec<String>,
+    steps: &mut Steps,
+) -> Option<Placed> {
     let started = std::time::Instant::now();
     let ext = bin_extension(path);
     let names = free_names(bin, &ext);
@@ -771,6 +797,11 @@ fn place(path: &Path, bin: &Path, size: u64, steps: &mut Steps) -> Option<Placed
         declined(|| format!("{}: no free name in the bin", path.display()));
         return None;
     };
+    // The bin's watcher leaves it alone while it is written ([`Tracker::writing`]).
+    if let Some(name) = info.file_name().and_then(|n| n.to_str()) {
+        tracker().writing(bin, name);
+        writing.push(name.to_owned());
+    }
     let deleted = now_filetime();
     let record = encode(VERSION, size, deleted, &arke_core::path::unverbatim(path));
     // The whole record must be in place before anything moves: after it is closed (when
@@ -778,15 +809,24 @@ fn place(path: &Path, bin: &Path, size: u64, steps: &mut Steps) -> Option<Placed
     // is read: reading it back opened it again right after it was written, which real-time
     // antivirus scans before letting the read through (with Defender two thirds of each
     // item), and it only read the cache anyway.
-    let written = fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&info)
-        .and_then(|mut f| f.write_all(&record));
+        .open(&info);
+    let started = steps.lap(Step::Create, started);
+    let written = file.and_then(|mut f| {
+        let wrote = f.write_all(&record);
+        steps.lap(Step::Write, started);
+        let closing = std::time::Instant::now();
+        drop(f);
+        steps.lap(Step::Close, closing);
+        wrote
+    });
+    let started = std::time::Instant::now();
     let in_place = fs::symlink_metadata(&info)
         .ok()
         .filter(|m| m.len() == record.len() as u64);
-    let started = steps.lap(Step::Record, started);
+    let started = steps.lap(Step::Check, started);
     let (Ok(()), Some(meta)) = (&written, &in_place) else {
         declined(|| {
             format!(
