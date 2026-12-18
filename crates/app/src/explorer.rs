@@ -54,6 +54,7 @@ mod frame;
 mod fresh;
 mod get_access;
 pub(crate) mod groups;
+mod held_up;
 mod icons;
 mod late_files;
 mod layout;
@@ -1235,6 +1236,8 @@ pub(crate) struct Explorer {
     /// (#612).
     refresh_flash: refresh_flash::RefreshFlash,
     pub(crate) show_loading: bool,
+    /// What holds up the folder being opened, when its place says (`held_up.rs`).
+    held_up: held_up::HeldUpWatch,
     pub(crate) error: Option<String>,
     /// Failed on first open: the list shows an error page instead of a toast.
     pub(crate) failed: Option<FailedNav>,
@@ -1597,6 +1600,7 @@ impl Explorer {
             measured: view::Measured::new(),
             refresh_flash: refresh_flash::RefreshFlash::default(),
             show_loading: false,
+            held_up: held_up::HeldUpWatch::default(),
             error: None,
             failed: None,
             blank_disc: None,
@@ -1843,6 +1847,7 @@ impl Focusable for Explorer {
 impl Drop for Explorer {
     fn drop(&mut self) {
         self.dir_service.cancel();
+        self.give_up_if_held_up();
         self.search.service.stop();
     }
 }

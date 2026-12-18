@@ -1033,7 +1033,11 @@ impl Explorer {
             }
         }
         if self.pending.is_some() {
-            parts.push(t!("info.loading").into_owned());
+            // A folder slow to open says why instead, when its place knows (`held_up.rs`).
+            parts.push(
+                self.held_up_text()
+                    .unwrap_or_else(|| t!("info.loading").into_owned()),
+            );
         }
         parts
     }

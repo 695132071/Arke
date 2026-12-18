@@ -57,6 +57,7 @@ mod focus_back_by_size;
 mod folder_merge;
 mod folder_views;
 mod follow_rename;
+mod held_up;
 mod idle;
 mod integration_api;
 mod item_decoration;

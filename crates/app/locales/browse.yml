@@ -2639,6 +2639,24 @@ info.loading:
   it: Caricamento…
   pl: Wczytywanie…
   uk: Завантаження…
+# A phone or other portable device answers nothing while Windows' driver reads all of it again
+# (`explorer/held_up.rs`).
+info.device_rereading:
+  en: Windows is re-reading the device, which can take a few minutes
+  zh-TW: Windows 正在重新讀取裝置，可能需要幾分鐘
+  zh-CN: Windows 正在重新读取设备，可能需要几分钟
+  de: Windows liest das Gerät neu ein, das kann einige Minuten dauern
+  es: Windows está volviendo a leer el dispositivo, lo que puede tardar unos minutos
+  pt-BR: O Windows está relendo o dispositivo, o que pode levar alguns minutos
+  ja: Windows がデバイスを読み込み直しています。数分かかることがあります
+  ru: "Windows заново считывает устройство, это может занять несколько минут"
+  fr: "Windows relit l'appareil, ce qui peut prendre quelques minutes"
+  ko: "Windows에서 장치를 다시 읽는 중이며 몇 분 정도 걸릴 수 있습니다"
+  th: "Windows กำลังอ่านอุปกรณ์ใหม่ ซึ่งอาจใช้เวลาหลายนาที"
+  vi: Windows đang đọc lại thiết bị, việc này có thể mất vài phút
+  it: Windows sta rileggendo il dispositivo, l'operazione può richiedere alcuni minuti
+  pl: Windows ponownie odczytuje urządzenie, co może potrwać kilka minut
+  uk: Windows повторно зчитує пристрій, це може тривати кілька хвилин
 # ─── List
 col.name:
   en: Name
