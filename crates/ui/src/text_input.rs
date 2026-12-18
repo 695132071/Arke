@@ -2616,6 +2616,21 @@ impl Render for TextInput {
             }));
         }
         let menu = self.render_menu(window, cx);
+        // The menu is drawn in a window of its own, and the box keeps the keys: the row chosen
+        // is told here, in the box's window, as the one that has the focus, so a screen reader
+        // reads it (the row in the menu's window never is, #1842).
+        let chosen = crate::a11y::active()
+            .then(|| self.menu.as_ref().and_then(|menu| menu.highlighted))
+            .flatten()
+            .map(|ix| {
+                gpui::StatefulInteractiveElement::a11y_focus_override(
+                    div()
+                        .id("text-input-menu-focus")
+                        .absolute()
+                        .size(px(1.))
+                        .a11y_menu_item(edit_label(MENU_ROWS[ix]), true, false, false),
+                )
+            });
         let a11y = crate::a11y::active().then(|| self.a11y_text());
         div()
             .id("text-input")
@@ -2669,6 +2684,7 @@ impl Render for TextInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .child(TextElement { input: cx.entity() })
             .children(menu)
+            .children(chosen)
     }
 }
 
