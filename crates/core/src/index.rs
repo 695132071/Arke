@@ -47,7 +47,7 @@ use storage::{Column, Names, name_entry, push_name};
 use tree::Children;
 
 pub use defaults::{DefaultExclusions, DefaultRule, KnownFolders};
-pub use delta::{Delta, merge_hits};
+pub use delta::{Delta, Look, Recorded, merge_hits};
 pub use gone::{Aligned, LateRules};
 pub use merge::Merged;
 pub use persist::{IndexHeader, Readahead, tags as extension_tags};
@@ -948,9 +948,20 @@ impl Index {
             return None;
         }
         let id = u32::try_from(self.nodes.len()).ok()?;
+        let name_start = self.name_start(id, name)?;
+        self.nodes.push(Node::new(parent, name_start, flags));
+        self.push_size(id, size);
+        self.mtimes.push(mtime);
+        self.attrs.push(attrs);
+        Some(id)
+    }
+
+    /// Where `name`'s pool entry starts for item `id`: the one the pool has (found through the
+    /// dedup table, while there is one) or a new one.
+    fn name_start(&mut self, id: u32, name: &str) -> Option<u32> {
         // Repeated names (`index.js`, `package.json`, `mod.rs`...) are stored once in the pool,
         // which saves more than half on a developer's disk.
-        let name_start = if let Some(dedup) = self.dedup.as_mut() {
+        let start = if let Some(dedup) = self.dedup.as_mut() {
             let (nodes, names) = (&*self.nodes, &*self.names);
             let name_of = |id: u32| name_entry(names, nodes[id as usize].name).unwrap_or("");
             match dedup.entry(
@@ -981,11 +992,56 @@ impl Index {
             );
             start
         };
-        self.nodes.push(Node::new(parent, name_start, flags));
-        self.push_size(id, size);
-        self.mtimes.push(mtime);
-        self.attrs.push(attrs);
-        Some(id)
+        Some(start)
+    }
+
+    /// Changes item `id` in place (a delta's: its columns are its own): its name when spelled
+    /// otherwise, flags, size, time and attribute byte. `None` when the name is too long.
+    fn set_item(
+        &mut self,
+        id: u32,
+        name: &str,
+        flags: u8,
+        size: u64,
+        mtime: u32,
+        attrs: u8,
+    ) -> Option<()> {
+        let i = id as usize;
+        let node = *self.nodes.get(i)?;
+        let name_start = if self.name(&node) == name {
+            node.name
+        } else {
+            if name.len() > NAME_MAX {
+                return None;
+            }
+            self.name_start(id, name)?
+        };
+        self.nodes.owned()[i] = Node::new(node.parent(), name_start, flags);
+        self.set_size(id, size);
+        self.mtimes.owned()[i] = mtime;
+        self.attrs.owned()[i] = attrs;
+        Some(())
+    }
+
+    /// Sets item `id`'s size in place, moving it in or out of the big sizes as it needs.
+    fn set_size(&mut self, id: u32, size: u64) {
+        let i = id as usize;
+        let small = u32::try_from(size).ok().filter(|&s| s != SIZE_BIG);
+        let at = self.big_ids.binary_search(&id);
+        match (small, at) {
+            (Some(small), Err(_)) => self.sizes.owned()[i] = small,
+            (Some(small), Ok(k)) => {
+                self.sizes.owned()[i] = small;
+                self.big_ids.owned().remove(k);
+                self.big_sizes.owned().remove(k);
+            }
+            (None, Ok(k)) => self.big_sizes.owned()[k] = size,
+            (None, Err(k)) => {
+                self.sizes.owned()[i] = SIZE_BIG;
+                self.big_ids.owned().insert(k, id);
+                self.big_sizes.owned().insert(k, size);
+            }
+        }
     }
 
     /// Full path of item `id`. In a delta ([`Delta`]) `id` is its own; its items' parents below
