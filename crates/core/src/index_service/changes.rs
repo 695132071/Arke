@@ -1,5 +1,5 @@
 //! Recording changes: the folder watches, and stat'ing changed paths (from a watch or the
-//! journal) into the overlay.
+//! journal) into the delta.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -9,13 +9,16 @@ use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use super::{
-    NEEDLESS_REMOVALS_EVERY, RELIST_COST_FACTOR, RELIST_KEPT, RELIST_WAIT_MAX, RESCAN_MIN_GAP,
-    Rebuild, SETTLE, Shared, spawn,
+    CHANGES_PER_LOCK, NEEDLESS_REMOVALS_EVERY, RELIST_COST_FACTOR, RELIST_KEPT, RELIST_WAIT_MAX,
+    RESCAN_MIN_GAP, Rebuild, SETTLE, Shared, spawn,
 };
 use crate::entry::EntryKind;
 use crate::fs::WatchEvent;
-use crate::index::{PrunedFolders, RootFailure, Seen, descends_into, is_indexable};
+use crate::index::{PrunedFolders, Recorded, RootFailure, Seen, descends_into, is_indexable};
 use crate::journal::Cursor;
+
+/// What a stat saw at a path, `None` for nothing there: a change to record.
+type Change = (PathBuf, Option<Seen>);
 
 impl Shared {
     /// Watches the roots that don't use the journal.
@@ -170,18 +173,20 @@ impl Shared {
 
     /// The folders the current index doesn't go into (#2009): the same folders a build leaves
     /// out, so a change inside one is dropped before it is stat'ed, counted or recorded, instead
-    /// of staying an overlay record no merge can place. Made once per index, on the thread that
-    /// stats changes (a pass over its nodes).
+    /// of staying a record no merge can place. Made once per index, on the thread that stats
+    /// changes (a pass over its nodes); a folder changed since the build counts as its copy in
+    /// the delta says (it stays one the index doesn't go into).
     fn pruned_folders(&self) -> Option<Arc<PrunedFolders>> {
-        let index = self.index.read().clone()?;
+        let delta = self.delta.read().clone()?;
+        let index = delta.main();
         let mut pruned = self.pruned.lock();
         if let Some((of, set)) = &*pruned
-            && Weak::ptr_eq(of, &Arc::downgrade(&index))
+            && Weak::ptr_eq(of, &Arc::downgrade(index))
         {
             return Some(Arc::clone(set));
         }
-        let set = Arc::new(index.pruned_folders());
-        *pruned = Some((Arc::downgrade(&index), Arc::clone(&set)));
+        let set = Arc::new(index.pruned_folders_with(Some(&*delta)));
+        *pruned = Some((Arc::downgrade(index), Arc::clone(&set)));
         drop(pruned);
         Some(set)
     }
@@ -239,7 +244,7 @@ impl Shared {
         }
     }
 
-    /// Stats accumulated paths one by one into the overlay.
+    /// Stats accumulated paths one by one, then records what was seen into the delta.
     fn drain(self: &Arc<Self>) {
         loop {
             std::thread::sleep(SETTLE);
@@ -274,6 +279,9 @@ impl Shared {
             self.count_changes(&paths);
             // What the folders walked just now hold (lowercase names), so they aren't listed again.
             let mut listed: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+            // What the stats saw, in order, recorded together once the batch is stat'ed (the
+            // delta's lock isn't held while the disk is asked).
+            let mut changes: Vec<Change> = Vec::with_capacity(paths.len());
             for (path, moved_in) in paths {
                 if self.stopped.load(Ordering::Relaxed) {
                     return;
@@ -281,32 +289,38 @@ impl Shared {
                 let entry = match self.fs.stat(&path) {
                     Ok(entry) => entry,
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                        self.record_gone(path);
+                        changes.push((path, None));
                         continue;
                     }
                     // Access denied etc.: unknown, don't record.
                     Err(_) => continue,
                 };
-                // Found under another spelling (the case changed, or a short 8.3 name): nothing is
-                // left under this one, and the item is recorded under the name it has (#310).
+                // Found under another spelling: the item is recorded under the name it has
+                // (#310). Another letter case is the same item, renamed in place; another name
+                // (a short 8.3 one) leaves nothing under this one.
                 let path = match self.fs.listed_name(&path) {
                     Some(listed) => {
-                        self.overlay.lock().record(path.clone(), None);
+                        let other = path.file_name().is_none_or(|old| {
+                            old.to_string_lossy().to_lowercase() != listed.to_lowercase()
+                        });
+                        if other {
+                            changes.push((path.clone(), None));
+                        }
                         path.with_file_name(listed)
                     }
                     None => path,
                 };
                 let walk = moved_in && descends_into(&entry);
-                self.overlay
-                    .lock()
-                    .record(path.clone(), Some(Seen::of(&entry)));
+                changes.push((path.clone(), Some(Seen::of(&entry))));
                 if descends_into(&entry) {
                     dirs.push(path.clone());
                 }
-                if walk && !self.record_tree(&path, &mut dirs, &mut listed) {
+                if walk && !self.record_tree(&path, &mut dirs, &mut listed, &mut changes) {
                     self.request_build(Rebuild::LargeMoveIn(self.burst_limit()));
                 }
             }
+            self.record_changes(&changes);
+            drop(changes);
             self.forget_what_is_gone(&dirs, &listed);
             self.applied_up_to(positions);
             self.drop_needless_removals();
@@ -348,8 +362,77 @@ impl Shared {
         (follow, self.latest.lock().clone())
     }
 
+    /// Records what the stats saw into the delta, in order, a part at a time under its lock
+    /// ([`CHANGES_PER_LOCK`]: a search waits for one part at most), noting each change for the
+    /// log and, while a merge or a rebuild makes the next index, keeping it by path for that
+    /// one ([`Shared::replay`]). A change whose folder is in neither the index nor the delta
+    /// (its own change never came, or was lost) gets the folders missing on the way stat'ed,
+    /// outside the lock, and recorded before it.
+    fn record_changes(&self, changes: &[Change]) {
+        let mut waiting: Vec<Change> = Vec::new();
+        for part in changes.chunks(CHANGES_PER_LOCK) {
+            waiting.extend(self.record_part(part, false));
+        }
+        if waiting.is_empty() {
+            return;
+        }
+        // The folders on their way, from the top: those the delta has are passed over.
+        let mut folders: Vec<&Path> = waiting
+            .iter()
+            .flat_map(|(path, _)| path.ancestors().skip(1))
+            .collect();
+        folders.sort_unstable();
+        folders.dedup();
+        let mut filled: Vec<Change> = folders
+            .into_iter()
+            .filter(|dir| is_indexable(&self.opts.roots, dir))
+            .filter_map(|dir| {
+                let entry = self.fs.stat(dir).ok()?;
+                descends_into(&entry).then(|| (dir.to_path_buf(), Some(Seen::of(&entry))))
+            })
+            .collect();
+        filled.sort_by(|a, b| a.0.cmp(&b.0));
+        let lost = self.record_part(&filled, true).len() + self.record_part(&waiting, false).len();
+        if lost > 0 {
+            log::debug!("global search: {lost} changes whose folder is gone, not recorded");
+        }
+    }
+
+    /// Records `part` into the delta under one hold of its lock (see [`Self::record_changes`]);
+    /// returns the changes whose folder it doesn't have. `fill`: these are folders on the way
+    /// to such changes, recorded only where missing.
+    fn record_part(&self, part: &[Change], fill: bool) -> Vec<Change> {
+        let mut no_folder = Vec::new();
+        // In this order everywhere: the delta's lock, the changes kept by path, the log's.
+        let mut current = self.delta.write();
+        let mut replay = self.replay.lock();
+        let Some(delta) = current.as_mut().map(Arc::make_mut) else {
+            // No index yet (a first build): only kept for the one it makes.
+            if let Some(replay) = replay.as_mut() {
+                replay.extend_from_slice(part);
+            }
+            return no_folder;
+        };
+        let mut unsaved = self.unsaved.lock();
+        for (path, seen) in part {
+            if fill && delta.find(path).is_some() {
+                continue;
+            }
+            let recorded = delta.record(path, seen.as_ref());
+            if recorded == Recorded::NoFolder {
+                no_folder.push((path.clone(), *seen));
+                continue;
+            }
+            unsaved.note(&recorded, seen.as_ref());
+            if let Some(replay) = replay.as_mut() {
+                replay.push((path.clone(), *seen));
+            }
+        }
+        no_folder
+    }
+
     /// The changes up to `positions` (from [`Self::positions_before_taking`]) are all in the
-    /// overlay now, so checkpoints may save them; not if following started over since.
+    /// delta now, so checkpoints may save them; not if following started over since.
     fn applied_up_to(&self, (follow, positions): (u64, Vec<Option<Cursor>>)) {
         let mut applied = self.applied.lock();
         if applied.0 == follow {
@@ -357,91 +440,54 @@ impl Shared {
         }
     }
 
-    /// Each temporary file made and deleted since the index was built leaves a removal record that
-    /// changes nothing, and they pile up until the next merge (tens of thousands, over 10 MB). Once
-    /// [`NEEDLESS_REMOVALS_EVERY`] more are in, drops those whose path the index doesn't have, in
-    /// one pass over the index. Not while a walk or a merge is making a new index: that one may
-    /// still have them.
+    /// Each temporary file made and deleted since the index was built leaves an item taken out
+    /// again in the delta, and they pile up until the next merge. Once [`NEEDLESS_REMOVALS_EVERY`]
+    /// more are in (or a quarter of what the delta holds, so a large delta isn't made again
+    /// every few seconds), the delta is made again without them ([`Delta::compacted`], one pass
+    /// over it): its ids change, so its log is written anew. Not while a walk or a merge makes a
+    /// new index: that one gets a delta of its own.
+    ///
+    /// [`Delta::compacted`]: crate::index::Delta::compacted
     fn drop_needless_removals(&self) {
-        let count = self.overlay.lock().removed_count();
+        let (dead, live) = self
+            .delta
+            .read()
+            .as_ref()
+            .map_or((0, 0), |d| (d.dead_len(), d.live_len()));
         let looked_at = self.removals_looked_at.load(Ordering::Relaxed);
-        if count < looked_at {
-            // A merge or build took records away since.
-            self.removals_looked_at.store(count, Ordering::Relaxed);
+        if dead < looked_at {
+            // A merge or build made the delta anew since.
+            self.removals_looked_at.store(dead, Ordering::Relaxed);
             return;
         }
-        if count < looked_at + NEEDLESS_REMOVALS_EVERY {
+        if dead < looked_at + NEEDLESS_REMOVALS_EVERY.max(live / 4) {
             return;
         }
-        let state = || {
-            (
-                self.building.load(Ordering::Acquire) || self.merging.load(Ordering::Acquire),
-                self.rebuilds.load(Ordering::Acquire),
-                self.merges.load(Ordering::Acquire),
-            )
-        };
-        let before = state();
-        if before.0 {
+        if self.building.load(Ordering::Acquire) || self.merging.load(Ordering::Acquire) {
             return;
         }
-        let Some(index) = self.index.read().clone() else {
+        let mut current = self.delta.write();
+        let Some(delta) = current.as_mut() else {
             return;
         };
-        let candidates = self.overlay.lock().removed_hiding_nothing_added();
-        let mut parents: Vec<PathBuf> = candidates
-            .iter()
-            .filter_map(|p| p.parent().map(Path::to_path_buf))
-            .collect();
-        parents.sort_unstable();
-        parents.dedup();
-        let indexed: HashMap<PathBuf, HashSet<String>> = index
-            .children_of(&parents, &self.stopped)
-            .into_iter()
-            .map(|(dir, names)| {
-                (
-                    dir,
-                    names.into_iter().map(|(n, _)| n.to_lowercase()).collect(),
-                )
-            })
-            .collect();
-        if self.stopped.load(Ordering::Relaxed) {
-            return;
-        }
-        let needless: Vec<PathBuf> = candidates
-            .into_iter()
-            .filter(|path| {
-                let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-                    return false;
-                };
-                !indexed
-                    .get(dir)
-                    .is_some_and(|names| names.contains(&name.to_string_lossy().to_lowercase()))
-            })
-            .collect();
-        let mut overlay = self.overlay.lock();
-        // A new index came, or is being made, meanwhile: it was looked at for the old one.
-        let dropped = state() == before && !needless.is_empty();
-        if dropped {
-            overlay.forget_removed(&needless);
-        }
-        self.removals_looked_at
-            .store(overlay.removed_count(), Ordering::Relaxed);
-        drop(overlay);
-        if dropped {
-            // A log can't say a record was dropped: it is written anew at the next save (after
-            // the overlay's lock: a save takes the log's first).
-            self.delta_file.lock().stale = true;
-        }
+        let compact = delta.compacted();
+        // In the delta's lock: no change is noted for the old ids after this.
+        self.unsaved.lock().start_over();
+        *delta = Arc::new(compact);
+        drop(current);
+        self.removals_looked_at.store(0, Ordering::Relaxed);
+        log::debug!("global search: {dead} items taken out again dropped from the changes");
     }
 
-    /// Moved-in (or renamed) folder: record its contents in the overlay too (the index has the old
-    /// paths), add the folders inside to `dirs` and what each folder holds to `listed`. Returns
+    /// Moved-in (or renamed) folder: its contents go into `changes` too (the index has the old
+    /// paths), the folders inside into `dirs` and what each folder holds into `listed`. Returns
     /// `false` if there are more than [`Self::burst_limit`] (left to a rebuild).
     fn record_tree(
         &self,
         dir: &Path,
         dirs: &mut Vec<PathBuf>,
         listed: &mut HashMap<PathBuf, HashSet<String>>,
+        changes: &mut Vec<Change>,
     ) -> bool {
         let mut stack = vec![dir.to_path_buf()];
         let mut count = 0usize;
@@ -479,7 +525,7 @@ impl Shared {
                     stack.push(path.clone());
                     dirs.push(path.clone());
                 }
-                self.overlay.lock().record(path, Some(Seen::of(entry)));
+                changes.push((path, Some(Seen::of(entry))));
             }
         }
         true
@@ -552,10 +598,10 @@ impl Shared {
         }
     }
 
-    /// For folders that changed: whatever the index or the overlay still has inside one of them
-    /// that's no longer there is recorded as removed. A folder deleted and made again (or replaced
-    /// by one moved in) is reported only as the folder itself, so this is where its old contents
-    /// go. Folders that can't be listed are left as they are.
+    /// For folders that changed: whatever the index or the delta still has inside one of them
+    /// that's no longer there is taken out. A folder deleted and made again (or replaced by one
+    /// moved in) is reported only as the folder itself, so this is where its old contents go.
+    /// Folders that can't be listed are left as they are.
     fn forget_what_is_gone(
         self: &Arc<Self>,
         dirs: &[PathBuf],
@@ -564,7 +610,7 @@ impl Shared {
         if dirs.is_empty() {
             return;
         }
-        let Some(index) = self.index.read().clone() else {
+        let Some(delta) = self.delta.read().clone() else {
             return;
         };
         // The same folder can come in many times (once per change inside it).
@@ -585,19 +631,15 @@ impl Shared {
         if dirs.is_empty() {
             return;
         }
-        let indexed = index.children_of(&dirs, &self.stopped);
-        let mut known: HashMap<&Path, Vec<String>> = HashMap::new();
-        for (dir, children) in &indexed {
-            known
-                .entry(dir.as_path())
-                .or_default()
-                .extend(children.iter().map(|(name, _)| name.clone()));
-        }
-        // One lock and one pass over the overlay for all folders, not one per folder.
-        let added = self.overlay.lock().added_names_in(&dirs);
-        for (dir, names) in added {
-            known.entry(dir).or_default().extend(names);
-        }
+        // What the index and the delta have in each, as they are now: through the children
+        // table and the delta's own (#2006), not a pass over the index.
+        let epoch = delta.version().0;
+        let known: Vec<(&Path, Vec<(String, u32)>)> = dirs
+            .iter()
+            .filter_map(|dir| delta.names_in(dir).map(|names| (dir.as_path(), names)))
+            .collect();
+        drop(delta);
+        let mut gone: Vec<u32> = Vec::new();
         for (dir, names) in known {
             if names.is_empty() || self.stopped.load(Ordering::Relaxed) {
                 continue;
@@ -623,28 +665,38 @@ impl Shared {
                 after.insert(dir.to_path_buf(), now + wait.min(RELIST_WAIT_MAX));
                 here
             };
-            for name in names {
-                if here.contains(&name.to_lowercase()) {
-                    continue;
-                }
-                let path = dir.join(name);
-                // Recorded already (the index still lists it, taken out).
-                if !self.overlay.lock().has_removal(&path) {
-                    self.record_gone(path);
-                }
+            gone.extend(
+                names
+                    .into_iter()
+                    .filter(|(name, _)| !here.contains(&name.to_lowercase()))
+                    .map(|(_, id)| id),
+            );
+        }
+        if gone.is_empty() {
+            return;
+        }
+        // Taken out with what was below them, noted for the log and kept by path for an index
+        // being made; not if the delta was made again meanwhile (its ids are others).
+        let mut current = self.delta.write();
+        let Some(delta) = current
+            .as_mut()
+            .filter(|d| d.version().0 == epoch)
+            .map(Arc::make_mut)
+        else {
+            return;
+        };
+        let mut replay = self.replay.lock();
+        let mut unsaved = self.unsaved.lock();
+        for id in gone {
+            // Taken out meanwhile (with a folder above it).
+            if !delta.is_there(id) {
+                continue;
             }
+            if let Some(replay) = replay.as_mut() {
+                replay.push((delta.path_of(id), None));
+            }
+            delta.remove(id);
+            unsaved.removed(id);
         }
-    }
-
-    /// `path` is gone: recorded in the overlay (saved with the changes, folded in by the next
-    /// merge) and taken out of the installed index with what was below it, so searches skip it
-    /// now instead of returning it for the overlay to drop.
-    fn record_gone(&self, path: PathBuf) {
-        if let Some(index) = self.index.read().clone()
-            && let Some(id) = index.locate_exactly(&path)
-        {
-            index.forget_tree(id);
-        }
-        self.overlay.lock().record(path, None);
     }
 }

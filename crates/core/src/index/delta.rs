@@ -24,7 +24,7 @@ use super::search::{Search, SearchResult};
 use super::storage::name_entry;
 use super::{
     FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, IndexHit, NO_PARENT, Seen,
-    eq_ignore_case, is_cloud_file, name_hash, rel_components,
+    eq_ignore_case, is_cloud_file, is_indexable, name_hash, rel_components,
 };
 
 /// Each delta made anew (for an installed index, or compacted) gets the next one: its local ids
@@ -34,9 +34,11 @@ static EPOCHS: AtomicU64 = AtomicU64::new(1);
 /// What an item holds now, the main index's or the delta's ([`Delta::look`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look<'a> {
+    /// Its name.
     pub name: &'a str,
     /// Index flags (folder, hidden, link, pruned or cloud).
     pub flags: u8,
+    /// Size in bytes (0 for a folder).
     pub size: u64,
     /// Modified time in Unix seconds, 0 if unknown.
     pub mtime: u32,
@@ -68,8 +70,11 @@ impl Look<'_> {
 pub enum Recorded {
     /// [`Delta::put`] with these (and the stat it was given).
     Put {
+        /// The folder (a global id).
         parent: u32,
+        /// The item's name.
         name: String,
+        /// The main item it took the place of.
         replaces: Option<u32>,
     },
     /// [`Delta::remove`] of this id.
@@ -261,6 +266,27 @@ impl Delta {
             .map(|local| self.global(local))
     }
 
+    /// Whether folder `folder` (a global id) holds a file whose lowercase name `marks` accepts,
+    /// in the main index or here: a build folder is known by its project file beside it.
+    pub fn any_file_in(&self, folder: u32, marks: fn(&str) -> bool) -> bool {
+        let file = |look: Option<Look<'_>>| {
+            look.is_some_and(|l| l.flags & FLAG_DIR == 0 && marks(&l.name.to_lowercase()))
+        };
+        if folder < self.len
+            && let Some(children) = &self.main.children
+            && children
+                .of_folder(folder)
+                .iter()
+                .any(|&id| !self.main.is_gone(id) && file(self.main.look(id)))
+        {
+            return true;
+        }
+        self.kids.get(&folder).is_some_and(|kids| {
+            kids.iter()
+                .any(|&local| !self.items.is_gone(local) && file(self.items.look(local)))
+        })
+    }
+
     /// Item `name` (any letter case) in folder `folder` (a global id) now: its main id when the
     /// main index has it (changed since or not), else its global id here.
     pub fn child(&self, folder: u32, name: &str) -> Option<u32> {
@@ -378,7 +404,9 @@ impl Delta {
     /// stat'ed again.
     pub fn record_filling(&mut self, path: &Path, seen: Option<&Seen>) -> Recorded {
         match self.record(path, seen) {
-            Recorded::NoFolder => {}
+            // A folder no rule goes into (a snapshot, the recycle bin) isn't made up.
+            Recorded::NoFolder if is_indexable(&self.main.roots, path) => {}
+            Recorded::NoFolder => return Recorded::Nothing,
             done => return done,
         }
         let folder = Seen {
@@ -667,6 +695,11 @@ impl Delta {
                 self.items.is_gone(local),
             );
         }
+    }
+
+    /// Removals of main items recorded (about how many [`Self::removed_main`] gives).
+    pub const fn removed_len(&self) -> usize {
+        self.removed_main.len()
     }
 
     /// The main items removed since the build with what was below them, each once.

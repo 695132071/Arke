@@ -13,7 +13,7 @@ fn followed_of(mut bytes: &[u8]) -> Option<Followed> {
     take_rules(&mut bytes).map(|(followed, _)| followed)
 }
 use super::{Followed, Rebuild, Shared, spawn};
-use crate::index::{Index, IndexHeader};
+use crate::index::{Delta, Index, IndexHeader, Seen};
 
 impl Shared {
     /// Loads the saved index: picks the newer of `cache` and its alternate (see [`alt_path`]),
@@ -92,7 +92,7 @@ impl Shared {
                 )
             })
         });
-        self.set_index(index);
+        self.install(index, Vec::new());
     }
 
     /// Stamps the rules the index follows into `index` (format 9's extension area), so its file
@@ -108,12 +108,31 @@ impl Shared {
 
     /// Installs a loaded, built, refreshed or merged index, with the table of each folder's
     /// children that lets a search visit just a subtree (built here, on the service's thread, so
-    /// no search waits for it).
-    pub(super) fn set_index(&self, mut index: Index) {
+    /// no search waits for it), and a delta of its own over it. Recorded into that again by
+    /// path: `carried` (changes the new index took over without, below roots that were away),
+    /// then the changes recorded while it was made ([`Shared::replay`]), whose ids in the old
+    /// delta mean nothing in the new one. Its log is written anew.
+    pub(super) fn install(&self, mut index: Index, carried: Vec<(PathBuf, Option<Seen>)>) {
         index.index_children();
-        // What the changes kept since record as removed is taken out of it, so searches skip it.
-        index.forget_removed(&self.overlay.lock());
-        *self.index.write() = Some(Arc::new(index));
+        let index = Arc::new(index);
+        let mut delta = Delta::new(Arc::clone(&index));
+        {
+            // Held while the index is swapped: the thread recording changes waits, then records
+            // into the new delta.
+            let mut current = self.delta.write();
+            let replay = self.replay.lock().take().unwrap_or_default();
+            let again = carried.len() + replay.len();
+            for (path, seen) in carried.into_iter().chain(replay) {
+                delta.record_filling(&path, seen.as_ref());
+            }
+            if again > 0 {
+                log::debug!("global search: {again} changes recorded again into the new index");
+            }
+            *self.index.write() = Some(Arc::clone(&index));
+            // The log's records were the old delta's: it is written anew for this one.
+            self.unsaved.lock().start_over();
+            *current = Some(Arc::new(delta));
+        }
         (self.on_change)();
     }
 

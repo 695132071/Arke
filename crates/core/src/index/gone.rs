@@ -1,10 +1,9 @@
 //! What changed in an installed index without making a new one: items taken out since it was
-//! built (a bit per item, so a search skips them instead of returning them for the overlay to
-//! drop, which left fewer results than asked for), and folders whose contents the rules leave out
-//! now, or go into again, since the exclusions changed. Excluding a folder, or adding one back,
-//! needs no rebuild: what was inside is taken out (its totals counted first, so folder sizes stay
-//! right), or the folder is listed again into the overlay. A merge bakes all of it into the next
-//! saved index.
+//! built (a bit per item, so a search skips them; removed, or changed with a copy in the delta,
+//! [`super::Delta`]), and folders whose contents the rules leave out now, or go into again,
+//! since the exclusions changed. Excluding a folder, or adding one back, needs no rebuild: what
+//! was inside is taken out (its totals counted first, so folder sizes stay right), or the folder
+//! is listed again into the delta. A merge bakes all of it into the next saved index.
 //!
 //! Only the installed index's children table can find a subtree, so all of it needs
 //! [`Index::index_children`] first; without it nothing is ever taken out.
@@ -17,7 +16,7 @@ use parking_lot::RwLock;
 
 use super::{
     ATTR_HIDDEN, ATTR_SYSTEM, BuildRules, Delta, FLAG_DIR, FLAG_LINK, FLAG_PRUNED, Index,
-    NO_PARENT, Overlay, SKIPPED_CLUSTER, attrs_of, eq_ignore_case, is_cloud_file, rel_components,
+    NO_PARENT, SKIPPED_CLUSTER, attrs_of, eq_ignore_case, is_cloud_file, rel_components,
 };
 use crate::dirsize::Usage;
 
@@ -117,7 +116,7 @@ pub struct Aligned {
     pub left_out: usize,
     /// The folders whose contents are left out now.
     pub folders_left_out: Vec<PathBuf>,
-    /// The folders gone into again: what they hold now is to be listed into the overlay.
+    /// The folders gone into again: what they hold now is to be listed into the delta.
     pub taken_back: Vec<PathBuf>,
     /// About how many items they hold, from the totals counted when they were left out; `None`
     /// when not known for one of them (left out by a walk, which doesn't count them).
@@ -312,7 +311,7 @@ impl Index {
     }
 
     /// Goes into folder `id` again, which the rules left out (an exclusion removed): what it
-    /// holds now is listed again by the caller into the overlay. Whether anything changed.
+    /// holds now is listed again by the caller into the delta. Whether anything changed.
     pub fn take_back(&self, id: u32) -> bool {
         self.take_back_now(id, None)
     }
@@ -379,23 +378,6 @@ impl Index {
         }
     }
 
-    /// Takes out what `overlay` records as removed (once a new index is installed, or the
-    /// changes are read back after a restart), so searches skip it. A record under another
-    /// spelling of a name the index has (a rename in letter case only, recorded as the old
-    /// spelling removed and the new one added) takes nothing out: the item is still there.
-    /// Returns how many items were taken out.
-    pub fn forget_removed(&self, overlay: &Overlay) -> usize {
-        if self.children.is_none() {
-            return 0;
-        }
-        overlay
-            .removed
-            .keys()
-            .filter_map(|path| self.locate_exactly(path))
-            .map(|id| self.forget_tree(id))
-            .sum()
-    }
-
     /// [`Self::locate`], if the item's own name is spelled as in `path` (any letter case on the
     /// way to it).
     pub fn locate_exactly(&self, path: &Path) -> Option<u32> {
@@ -407,7 +389,7 @@ impl Index {
     /// Brings the installed index in line with `rules`, where it followed `before` (as built, or
     /// as brought in line last time): a folder `rules` leave out and the index goes into has its
     /// contents taken out ([`Self::leave_out`]), and one `before` left out that `rules` don't is
-    /// gone into again ([`Self::take_back`]): list what those hold now into the overlay. Each
+    /// gone into again ([`Self::take_back`]): list what those hold now into the delta. Each
     /// folder is judged by [`BuildRules::skips_folder`], the one rule a build goes by, so this
     /// does what a rebuild with `rules` would without one: for exclusions changed, default ones
     /// changed or added back, and build folders skipped. One pass over the folders; `None` if

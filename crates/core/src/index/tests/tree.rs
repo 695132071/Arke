@@ -31,8 +31,6 @@ fn items_under_a_folder_include_changes_and_leave_out_hidden_ones() {
         &|| {},
         false,
     );
-    let mut overlay = Overlay::default();
-    overlay.record(PathBuf::from(r"\\nas\s\docs\gone.txt"), None);
     let seen = Seen {
         is_dir: false,
         hidden: false,
@@ -41,14 +39,18 @@ fn items_under_a_folder_include_changes_and_leave_out_hidden_ones() {
         size: 7,
         modified: 0,
     };
-    overlay.record(PathBuf::from(r"\\nas\s\docs\new.txt"), Some(seen));
-    overlay.record(PathBuf::from(r"\\nas\s\docs\a.txt"), Some(seen));
+    let changes: Changes = vec![
+        (PathBuf::from(r"\\nas\s\docs\gone.txt"), None),
+        (PathBuf::from(r"\\nas\s\docs\new.txt"), Some(seen)),
+        (PathBuf::from(r"\\nas\s\docs\a.txt"), Some(seen)),
+    ];
+    let (index, delta) = with_changes(index, &changes);
     let cancel = AtomicBool::new(false);
     let items = |show_hidden: bool| {
         let mut items: Vec<(String, u64)> = collect_under(
             &index,
             Path::new(r"\\nas\s\docs"),
-            &overlay,
+            Some(&delta),
             show_hidden,
             &cancel,
         )
@@ -77,7 +79,7 @@ fn items_under_a_folder_include_changes_and_leave_out_hidden_ones() {
         collect_under(
             &index,
             Path::new(r"\\nas\elsewhere"),
-            &overlay,
+            Some(&delta),
             true,
             &cancel
         )
@@ -106,17 +108,17 @@ fn items_under_stream_and_stop_when_asked() {
         index.push(big, &format!("g{i}.txt"), 0, 1, 0);
     }
     index.push(sub, "two.txt", 0, 1, 0);
-    let overlay = Overlay::default();
+    let overlay: Option<&Delta> = None;
     let cancel = AtomicBool::new(false);
     let (mut items, unindexed) =
-        collect_under(&index, Path::new(r"C:\small"), &overlay, false, &cancel).unwrap();
+        collect_under(&index, Path::new(r"C:\small"), overlay, false, &cancel).unwrap();
     items.sort_by(|a, b| a.0.cmp(&b.0));
     let rels: Vec<&str> = items.iter().map(|(rel, _)| rel.as_str()).collect();
     assert_eq!(rels, ["one.txt", "sub", r"sub\two.txt"]);
     assert!(unindexed.is_empty());
 
     let mut seen = 0;
-    let stopped = index.items_under(Path::new(r"C:\"), &overlay, false, &cancel, &mut |_, _| {
+    let stopped = index.items_under(Path::new(r"C:\"), overlay, false, &cancel, &mut |_, _| {
         seen += 1;
         if seen == 10 {
             std::ops::ControlFlow::Break(())
@@ -128,7 +130,7 @@ fn items_under_stream_and_stop_when_asked() {
     assert_eq!(seen, 10, "nothing after the break");
 
     cancel.store(true, Ordering::Relaxed);
-    assert!(collect_under(&index, Path::new(r"C:\"), &overlay, false, &cancel).is_none());
+    assert!(collect_under(&index, Path::new(r"C:\"), overlay, false, &cancel).is_none());
 }
 
 /// What [`Index::items_under`] hands over below `dir`, sorted: each item's relative path with
@@ -136,13 +138,13 @@ fn items_under_stream_and_stop_when_asked() {
 fn under_sorted(
     index: &Index,
     dir: &str,
-    overlay: &Overlay,
+    delta: Option<&Delta>,
     show_hidden: bool,
 ) -> Option<Under<String>> {
     let mut items = Vec::new();
     let tree = index.items_under(
         Path::new(dir),
-        overlay,
+        delta,
         show_hidden,
         &AtomicBool::new(false),
         &mut |rel, e| {
@@ -244,7 +246,7 @@ fn items_under_through_the_table_equals_the_full_pass() {
         );
         let (plain, table) = with_and_without_table(&built);
         // Changes since: new items (some in new folders, some hidden), changed and removed ones.
-        let mut overlay = Overlay::default();
+        let mut overlay: Changes = Vec::new();
         let seen_as = |is_dir: bool, hidden: bool, size: u64| Seen {
             is_dir,
             hidden,
@@ -256,66 +258,77 @@ fn items_under_through_the_table_equals_the_full_pass() {
         for k in 0..next(8) {
             let d = &dirs[next(dirs.len())];
             match next(5) {
-                0 => overlay.record(
+                0 => overlay.push((
                     PathBuf::from(format!(r"{d}\new{k}.txt")),
                     Some(seen_as(false, false, 3)),
-                ),
+                )),
                 1 => {
-                    overlay.record(
+                    overlay.push((
                         PathBuf::from(format!(r"{d}\nd{k}")),
                         Some(seen_as(true, k % 2 == 0, 0)),
-                    );
-                    overlay.record(
+                    ));
+                    overlay.push((
                         PathBuf::from(format!(r"{d}\nd{k}\in.txt")),
                         Some(seen_as(false, false, 1)),
-                    );
+                    ));
                 }
                 2 if !files.is_empty() => {
                     let f = &files[next(files.len())];
-                    overlay.record(PathBuf::from(f), Some(seen_as(false, false, 99)));
+                    overlay.push((PathBuf::from(f), Some(seen_as(false, false, 99))));
                 }
                 3 if !files.is_empty() => {
                     let f = &files[next(files.len())];
-                    overlay.record(PathBuf::from(f), None);
+                    overlay.push((PathBuf::from(f), None));
                 }
                 _ if dirs.len() > 1 => {
                     let gone = &dirs[1 + next(dirs.len() - 1)];
-                    overlay.record(PathBuf::from(gone), None);
+                    overlay.push((PathBuf::from(gone), None));
                 }
                 _ => {}
             }
         }
-        let none = Overlay::default();
         let mut asked = dirs.clone();
         asked.extend(dirs.iter().map(|d| d.to_uppercase()));
         asked.push(format!(r"{root}\missing"));
         asked.push(format!(r"{root}\node_modules"));
         for d in &asked {
             for show_hidden in [false, true] {
-                for changes in [&none, &overlay] {
-                    assert_eq!(
-                        under_sorted(&table, d, changes, show_hidden),
-                        under_sorted(&plain, d, changes, show_hidden),
-                        "round {round}, {d}, hidden shown: {show_hidden}"
-                    );
-                }
+                assert_eq!(
+                    under_sorted(&table, d, None, show_hidden),
+                    under_sorted(&plain, d, None, show_hidden),
+                    "round {round}, {d}, hidden shown: {show_hidden}"
+                );
             }
         }
-        // Built again after merging the changes in.
+        // The changes recorded in a delta (the table needed), then merged in: what is below a
+        // folder is the same either way, and built again after the merge.
+        let (table, delta) = with_changes(table, &overlay);
         let rules = BuildRules {
             skip_build_dirs: true,
             ..BuildRules::default()
         };
         let cancel = AtomicBool::new(false);
-        let merged = plain.merged(&overlay, &rules, &cancel).unwrap().index;
+        let merged = table
+            .merged(Some(&delta), None, &rules, &cancel)
+            .unwrap()
+            .index;
         let (merged_plain, merged_table) = with_and_without_table(&merged);
-        for d in &dirs {
+        for d in &asked {
             for show_hidden in [false, true] {
+                let merged_items = under_sorted(&merged_table, d, None, show_hidden);
                 assert_eq!(
-                    under_sorted(&merged_table, d, &none, show_hidden),
-                    under_sorted(&merged_plain, d, &none, show_hidden),
+                    merged_items,
+                    under_sorted(&merged_plain, d, None, show_hidden),
                     "merged, round {round}, {d}"
                 );
+                // A folder made since the build isn't in the index the delta is over: walked.
+                if let Some(with_delta) = under_sorted(&table, d, Some(&delta), show_hidden) {
+                    assert_eq!(
+                        Some(with_delta),
+                        merged_items,
+                        "with the delta, round {round}, {d}, hidden shown: {show_hidden}"
+                    );
+                }
             }
         }
     }
@@ -347,16 +360,10 @@ fn a_folder_is_found_through_the_table() {
     let names = |index: &Index, dir: &str| {
         let mut rels = Vec::new();
         index
-            .items_under(
-                Path::new(dir),
-                &Overlay::default(),
-                false,
-                &cancelled,
-                &mut |rel, _| {
-                    rels.push(rel.to_owned());
-                    std::ops::ControlFlow::Continue(())
-                },
-            )
+            .items_under(Path::new(dir), None, false, &cancelled, &mut |rel, _| {
+                rels.push(rel.to_owned());
+                std::ops::ControlFlow::Continue(())
+            })
             .map(|_| {
                 rels.sort();
                 rels
@@ -430,12 +437,14 @@ fn items_under_follow_changes_and_name_what_is_not_indexed() {
         size: 0,
         modified: 0,
     };
-    let mut overlay = Overlay::default();
-    overlay.record(PathBuf::from(r"\\nas\s\.cache\new.bin"), Some(seen(false)));
-    overlay.record(PathBuf::from(r"\\nas\s\swap"), Some(seen(true)));
+    let changes: Changes = vec![
+        (PathBuf::from(r"\\nas\s\.cache\new.bin"), Some(seen(false))),
+        (PathBuf::from(r"\\nas\s\swap"), Some(seen(true))),
+    ];
+    let (index, mut delta) = with_changes(index, &changes);
     let cancel = AtomicBool::new(false);
     let (items, unindexed) =
-        collect_under(&index, Path::new(r"\\nas\s"), &overlay, false, &cancel).unwrap();
+        collect_under(&index, Path::new(r"\\nas\s"), Some(&delta), false, &cancel).unwrap();
     let mut names: Vec<(String, EntryKind)> = items
         .iter()
         .map(|(rel, entry)| (rel.clone(), entry.kind))
@@ -452,8 +461,17 @@ fn items_under_follow_changes_and_name_what_is_not_indexed() {
         ]
     );
     assert_eq!(unindexed, ["node_modules"]);
-    overlay.record(PathBuf::from(r"\\nas\s\docs"), None);
-    assert!(collect_under(&index, Path::new(r"\\nas\s\docs"), &overlay, false, &cancel).is_none());
+    delta.record(Path::new(r"\\nas\s\docs"), None);
+    assert!(
+        collect_under(
+            &index,
+            Path::new(r"\\nas\s\docs"),
+            Some(&delta),
+            false,
+            &cancel
+        )
+        .is_none()
+    );
 }
 
 /// The contents of several folders in one pass: names in any letter case find the folder,

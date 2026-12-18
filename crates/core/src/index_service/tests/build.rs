@@ -440,8 +440,8 @@ fn rebuilds_say_why() {
         wait("first build", || ready(&svc));
         assert_eq!(svc.last_rebuild(), Some(Rebuild::NoIndex));
 
-        // Changes trickle in until the overlay holds more than OVERLAY_MAX records: merged,
-        // not walked again.
+        // Changes trickle in until the delta holds more than OVERLAY_MAX records: merged, not
+        // walked again.
         let walked = fs.read_dir_calls();
         for i in 0..=OVERLAY_MAX {
             let name = format!("note-{i}.txt");
@@ -457,7 +457,7 @@ fn rebuilds_say_why() {
         wait("merged", || svc.merges() == 1 && ready(&svc));
         assert_eq!(fs.read_dir_calls(), walked, "no rewalk");
         assert_eq!(svc.last_rebuild(), Some(Rebuild::NoIndex));
-        assert_eq!(svc.shared.overlay.lock().len(), 0);
+        assert_eq!(svc.shared.delta.read().as_ref().map(|d| d.len()), Some(0));
         assert_eq!(found(&svc, "note-20.txt"), [r"C:\Users\me\note-20.txt"]);
 
         // More than BURST_MAX at once: rebuilt.

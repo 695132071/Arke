@@ -5,12 +5,13 @@
 //!   too old we rebuild in the background and swap it in. Also rechecked periodically.
 //! - **Changes**: one recursive watch per root. Changed paths accumulate briefly, then get `stat`ed
 //!   in the background (attributes only, no open, so cloud placeholders aren't downloaded) and
-//!   recorded in the [`Overlay`], which checkpoints save (also when quitting), so a restart that
-//!   loads the saved index as is still has what was seen while Arke ran.
-//! - **Merge**: once the overlay takes 1/16 of the saved index, it is folded into a new saved
-//!   index ([`Index::merged`]) without walking again, at a quiet moment and at most 1% of the time
-//!   ([`merge_policy`]). Changes inside folders the index doesn't go into are dropped before
-//!   they are stat'ed, by the same rules the build goes by (#2009).
+//!   recorded in the [`Delta`] over the installed index (an index of its own that searches scan
+//!   beside it), whose log (`index.delta`) checkpoints append to (also when quitting), so a
+//!   restart that loads the saved index as is still has what was seen while Arke ran.
+//! - **Merge**: once the changes come to 1/16 of the saved index, they are folded into a new
+//!   saved index ([`Index::merged`]) without walking again, at a quiet moment and at most 1% of
+//!   the time ([`merge_policy`]). Changes inside folders the index doesn't go into are dropped
+//!   before they are stat'ed, by the same rules the build goes by (#2009).
 //! - **Rebuild**: when too many changes arrive at once or watch events are lost (buffer overflow);
 //!   each one logs its [`Rebuild`] reason. Records already reflected in the new index are dropped
 //!   afterwards.
@@ -45,7 +46,7 @@ use std::time::{Duration, Instant};
 
 use crate::dirsize::Usage;
 use crate::fs::Fs;
-use crate::index::{BuildProgress, BuildRules, Index, Overlay, RootDrive, SKIPPED_CLUSTER};
+use crate::index::{BuildProgress, BuildRules, Delta, Index, RootDrive, SKIPPED_CLUSTER, Seen};
 use crate::journal::{Cursor, Journal};
 use hot::HotFolders;
 pub use hot::RootStatus;
@@ -65,11 +66,15 @@ mod merge_policy;
 mod rebuild;
 mod search;
 
-/// Removal records looked over again once this many more have piled up ([`Shared::drop_needless_removals`]).
+/// The delta is made again without the items taken out again once this many more have piled up
+/// ([`Shared::drop_needless_removals`]).
 #[cfg(not(test))]
 const NEEDLESS_REMOVALS_EVERY: usize = 4096;
 #[cfg(test)]
 const NEEDLESS_REMOVALS_EVERY: usize = 4;
+/// Changes put into the delta under one hold of its lock: a large folder moved in is recorded in
+/// parts, so a search waits for one part at most.
+const CHANGES_PER_LOCK: usize = 8192;
 /// The machine counts as idle for a merge once no search ran for this long
 /// ([`merge_policy`]).
 #[cfg(not(test))]
@@ -345,7 +350,17 @@ struct Shared {
     /// current index was built with, so it stays right.
     next_rules: Mutex<Option<Arc<BuildRules>>>,
     index: RwLock<Option<Arc<Index>>>,
-    overlay: Mutex<Overlay>,
+    /// The changes since the installed index was built, over it: made again for each index
+    /// installed ([`Shared::install`]). Searches clone the `Arc`; the thread that records
+    /// changes changes it in place through [`Arc::make_mut`] (a copy only while a search holds
+    /// it).
+    delta: RwLock<Option<Arc<Delta>>>,
+    /// While a merge or a rebuild makes the next index: the changes recorded meanwhile, by path,
+    /// to record again into the new index's delta once it is installed (ids of the old one mean
+    /// nothing there).
+    replay: Mutex<Option<Vec<(PathBuf, Option<Seen>)>>>,
+    /// What changed in the delta since its log was last written to, as the log's records.
+    unsaved: Mutex<delta_log::Unsaved>,
     progress: BuildProgress,
     building: AtomicBool,
     stopped: AtomicBool,
@@ -356,7 +371,7 @@ struct Shared {
     /// Journal position per root (after the last batch received; same order as `opts.roots`).
     /// Its changes may still be waiting to be stat'ed.
     latest: Mutex<Vec<Option<Cursor>>>,
-    /// Journal positions whose changes are all in the overlay (same order as `opts.roots`), and
+    /// Journal positions whose changes are all in the delta (same order as `opts.roots`), and
     /// the [`Shared::follow_all`] call they belong to (a count). What a checkpoint saves while
     /// changes keep coming: on a busy system drive the queue is hardly ever empty (#1389).
     applied: Mutex<(u64, Vec<Option<Cursor>>)>,
@@ -364,7 +379,8 @@ struct Shared {
     checkpointed: Mutex<Vec<Option<Cursor>>>,
     /// Positions read from the checkpoint at startup (newer than the ones saved at build time).
     resumed_from: Mutex<Vec<Option<Cursor>>>,
-    /// When the last checkpoint was written in this run and the overlay sequence it covered.
+    /// When the last checkpoint was written in this run and the changes it covered
+    /// ([`delta_log::Unsaved::seq`]).
     last_checkpoint: Mutex<Option<(Instant, u64)>>,
     /// Held while a checkpoint is written ([`Shared::save_checkpoint`]).
     saving: Mutex<()>,
@@ -388,15 +404,12 @@ struct Shared {
     gap_rebuilds: Mutex<Vec<Instant>>,
     /// Reason of the last rebuild started.
     last_rebuild: Mutex<Option<Rebuild>>,
-    /// Folding the overlay into the index ([`Shared::merge`]): not a walk, no progress to show.
+    /// Folding the delta into the index ([`Shared::merge`]): not a walk, no progress to show.
     merging: AtomicBool,
     /// Merges done so far.
     merges: std::sync::atomic::AtomicU64,
     /// When the last merge ended and what it took ([`merge_policy`]).
     last_merge: Mutex<Option<(Instant, Duration)>>,
-    /// Records the last merge couldn't place (their folder isn't in the index): they stay in the
-    /// overlay but don't count toward the next merge, which couldn't place them either.
-    stuck: AtomicUsize,
     /// When the last search ran: merges wait for a quiet moment ([`IDLE_AFTER`]).
     last_query: Mutex<Option<Instant>>,
     /// Bytes of saved index files written in this run (merges and rebuilds), for the log.
@@ -410,7 +423,7 @@ struct Shared {
     /// The folders the current index doesn't go into, made for it once
     /// ([`Shared::pruned_folders`]).
     pruned: Mutex<Option<(std::sync::Weak<Index>, Arc<crate::index::PrunedFolders>)>>,
-    /// Removal records left after [`Shared::drop_needless_removals`] last looked them over.
+    /// Items of the delta taken out again when [`Shared::drop_needless_removals`] last looked.
     removals_looked_at: AtomicUsize,
     /// When each folder listed to find what left it may be listed again ([`RELIST_COST_FACTOR`]).
     relist_after: Mutex<std::collections::HashMap<PathBuf, Instant>>,
@@ -536,7 +549,9 @@ impl IndexService {
             next_rules: Mutex::new(None),
             opts,
             index: RwLock::new(None),
-            overlay: Mutex::new(Overlay::default()),
+            delta: RwLock::new(None),
+            replay: Mutex::new(None),
+            unsaved: Mutex::new(delta_log::Unsaved::default()),
             progress: BuildProgress::default(),
             building: AtomicBool::new(true),
             stopped: AtomicBool::new(false),
@@ -561,7 +576,6 @@ impl IndexService {
             merging: AtomicBool::new(false),
             merges: std::sync::atomic::AtomicU64::new(0),
             last_merge: Mutex::new(None),
-            stuck: AtomicUsize::new(0),
             last_query: Mutex::new(None),
             index_bytes_written: std::sync::atomic::AtomicU64::new(0),
             pruned: Mutex::new(None),
@@ -695,8 +709,17 @@ impl IndexService {
 
     /// Current status for display; cheap, fine on the UI thread.
     pub fn status(&self) -> IndexStatus {
-        // Less what was taken out since the build (removed, or in folders left out since).
-        let count = self.shared.index.read().as_ref().map(|i| i.live_len());
+        // Less what was taken out since the build (removed, changed, or in folders left out
+        // since), plus what the delta has (new, and copies of the changed ones).
+        // One lock at a time: installing an index takes the delta's, then the index's.
+        let main = self.shared.index.read().as_ref().map(|i| i.live_len());
+        let recorded = self
+            .shared
+            .delta
+            .read()
+            .as_ref()
+            .map_or(0, |d| d.live_len());
+        let count = main.map(|n| n + recorded);
         let scanning = (self.shared.building.load(Ordering::Relaxed)
             && !self.shared.merging.load(Ordering::Relaxed))
         .then(|| self.shared.progress.scanned.load(Ordering::Relaxed));
@@ -788,7 +811,7 @@ impl IndexService {
     #[cfg(test)]
     fn checkpoint_is_current(&self) -> bool {
         let shared = &self.shared;
-        let seq = shared.overlay.lock().seq();
+        let seq = shared.unsaved.lock().seq;
         shared.last_checkpoint.lock().is_some_and(|(_, s)| s == seq)
             && *shared.checkpointed.lock() == *shared.latest.lock()
     }

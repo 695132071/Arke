@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
-    ATTR_HIDDEN, ATTR_RECALL_ON_DATA_ACCESS, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index,
-    IndexedTree, ItemSink, NO_PARENT, Node, Overlay, Seen, attrs_of, eq_ignore_case, is_cloud_file,
+    ATTR_HIDDEN, ATTR_RECALL_ON_DATA_ACCESS, Delta, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED,
+    Index, IndexedTree, ItemSink, Look, NO_PARENT, Node, attrs_of, eq_ignore_case, is_cloud_file,
     is_skipped_dir, rel_components, to_system_time,
 };
 use crate::entry::{Entry, EntryKind};
@@ -119,16 +119,9 @@ fn indexed_entry(
     Entry::new(name, kind, size, to_system_time(mtime), attributes)
 }
 
-/// What [`Index::items_under`] keeps while it goes over the nodes below a folder.
+/// What [`Index::items_under`] keeps while it goes over the items below a folder.
 struct Below {
-    /// Changes since the build below the folder, by relative path (lowercase).
-    added: HashMap<String, (String, Seen)>,
-    removed: HashSet<String>,
-    /// Hidden folders left out (lowercase relative paths), so changes recorded inside them are
-    /// left out too.
-    hidden_folders: HashSet<String>,
     show_hidden: bool,
-    track_hidden: bool,
     tree: IndexedTree,
 }
 
@@ -143,125 +136,51 @@ enum Visited {
 }
 
 impl Below {
-    fn new(dir: &Path, overlay: &Overlay, show_hidden: bool) -> Self {
-        let mut added: HashMap<String, (String, Seen)> = HashMap::new();
-        let mut removed: HashSet<String> = HashSet::new();
-        for (path, (seen, _)) in &overlay.added {
-            if let Some(rel) = rel_components(path, dir).filter(|r| !r.is_empty()) {
-                let rel = rel.join("\\");
-                added.insert(rel.to_lowercase(), (rel, *seen));
-            }
-        }
-        for path in overlay.removed.keys() {
-            if let Some(rel) = rel_components(path, dir) {
-                removed.insert(rel.join("\\").to_lowercase());
-            }
-        }
-        let track_hidden = !show_hidden && !added.is_empty();
-        Self {
-            added,
-            removed,
-            hidden_folders: HashSet::new(),
-            show_hidden,
-            track_hidden,
-            tree: IndexedTree::default(),
-        }
-    }
-
-    /// Hands node `i` of `index`, inside the folder at `parent_rel`, to `found` with the changes
-    /// since the build applied (or leaves it out: removed, or hidden). Leaves its relative path in
-    /// `rel`.
+    /// Hands an item (`look`: what it holds now), inside the folder at `parent_rel`, to `found`,
+    /// or leaves it out (hidden). `enters`: the index goes into it, so its contents come next.
+    /// Leaves its relative path in `rel`.
     fn visit(
         &mut self,
-        index: &Index,
-        i: usize,
+        look: &Look<'_>,
+        enters: bool,
         parent_rel: &str,
         rel: &mut String,
         found: &mut ItemSink<'_>,
     ) -> Visited {
-        let node = index.nodes[i];
-        let id = u32::try_from(i).unwrap_or(NO_PARENT);
-        // Taken out since the build (removed, or inside a folder left out since).
-        if index.is_gone(id) {
-            return Visited::Item;
-        }
-        let name = index.name(&node);
+        let flags = look.flags;
         rel.clear();
         if !parent_rel.is_empty() {
             rel.push_str(parent_rel);
             rel.push('\\');
         }
-        rel.push_str(name);
-        // Lowercase only when there are changes to look up (a path per item otherwise).
-        let lower = if self.added.is_empty() && self.removed.is_empty() {
-            String::new()
-        } else {
-            rel.to_lowercase()
-        };
-        if self.removed.contains(&lower) {
-            return Visited::Item;
-        }
-        let indexed_dir = node.flags() & FLAG_DIR != 0;
-        let mut kind = if node.flags() & FLAG_LINK != 0 {
-            EntryKind::Link {
-                is_dir: indexed_dir,
-            }
-        } else if indexed_dir {
+        rel.push_str(look.name);
+        let is_dir = flags & FLAG_DIR != 0;
+        let kind = if flags & FLAG_LINK != 0 {
+            EntryKind::Link { is_dir }
+        } else if is_dir {
             EntryKind::Dir
         } else {
             EntryKind::File
         };
-        let changed = if self.added.is_empty() {
-            None
-        } else {
-            self.added.remove(&lower)
-        };
-        let (size, mtime, hidden, cloud, attrs) = match changed {
-            Some((_, seen)) => {
-                // A file replaced by a folder of the same name, or the other way round.
-                if seen.is_dir != indexed_dir {
-                    kind = if seen.is_dir {
-                        EntryKind::Dir
-                    } else {
-                        EntryKind::File
-                    };
-                }
-                (
-                    seen.size,
-                    u32::try_from(seen.modified).unwrap_or(u32::MAX),
-                    seen.hidden,
-                    seen.cloud,
-                    seen.attrs,
-                )
-            }
-            None => (
-                index.size(i),
-                index.mtimes[i],
-                node.flags() & FLAG_HIDDEN != 0,
-                is_cloud_file(node.flags()),
-                index.attrs[i],
-            ),
-        };
+        let hidden = flags & FLAG_HIDDEN != 0;
+        // What is inside a hidden folder isn't gone into either, as a walk leaves it.
         if hidden && !self.show_hidden {
-            if self.track_hidden && kind != EntryKind::File {
-                self.hidden_folders.insert(rel.to_lowercase());
-            }
             return Visited::Item;
         }
         let mut folder = false;
         if kind == EntryKind::Dir {
-            if index.goes_into(id) {
+            if enters {
                 folder = true;
-            } else if node.flags() & FLAG_DIR != 0
-                && node.flags() & FLAG_LINK == 0
-                && !is_skipped_dir(&name.to_lowercase())
-            {
+            } else if !is_skipped_dir(&look.name.to_lowercase()) {
                 // Not entered by the index (build folders, exclusions, hidden system folders),
                 // but a walk would find what's inside.
                 self.tree.unindexed.push(rel.clone());
             }
         }
-        let entry = indexed_entry(name, kind, size, mtime, hidden, cloud, attrs);
+        let cloud = is_cloud_file(flags);
+        let entry = indexed_entry(
+            look.name, kind, look.size, look.mtime, hidden, cloud, look.attrs,
+        );
         if found(rel.as_str(), entry).is_break() {
             Visited::Stop
         } else if folder {
@@ -269,52 +188,6 @@ impl Below {
         } else {
             Visited::Item
         }
-    }
-
-    /// Hands over what was recorded since the build and isn't in the index (new items), and
-    /// returns the folders the index doesn't enter.
-    fn fresh(mut self, cancel: &AtomicBool, found: &mut ItemSink<'_>) -> Option<IndexedTree> {
-        let key = |rel: &str| rel.to_lowercase();
-        let mut fresh: Vec<(String, Seen)> =
-            std::mem::take(&mut self.added).into_values().collect();
-        fresh.sort_by(|a, b| a.0.cmp(&b.0));
-        for (rel, seen) in fresh {
-            if cancel.load(Ordering::Relaxed) {
-                return None;
-            }
-            let gone_or_hidden = Path::new(&rel).ancestors().skip(1).any(|a| {
-                let a = key(&a.to_string_lossy());
-                self.removed.contains(&a) || self.hidden_folders.contains(&a)
-            });
-            if (seen.hidden && !self.show_hidden) || gone_or_hidden {
-                if seen.is_dir && seen.hidden && self.track_hidden {
-                    self.hidden_folders.insert(key(&rel));
-                }
-                continue;
-            }
-            let name = Path::new(&rel)
-                .file_name()
-                .map_or_default(|n| n.to_string_lossy().into_owned());
-            let kind = if seen.is_dir {
-                EntryKind::Dir
-            } else {
-                EntryKind::File
-            };
-            let mtime = u32::try_from(seen.modified).unwrap_or(u32::MAX);
-            let entry = indexed_entry(
-                &name,
-                kind,
-                seen.size,
-                mtime,
-                seen.hidden,
-                seen.cloud,
-                seen.attrs,
-            );
-            if found(&rel, entry).is_break() {
-                return None;
-            }
-        }
-        Some(self.tree)
     }
 }
 
@@ -334,10 +207,10 @@ impl Index {
         self.children.is_some()
     }
 
-    /// Everything the index has below `dir`, at any depth, with `overlay`'s changes applied, handed
-    /// to `found` one item at a time as they are found (nothing is collected first): each item's
-    /// path relative to `dir` and an entry like a listing gives (attributes: the ones the
-    /// Attributes column shows, and whether a file is a cloud placeholder). Without
+    /// Everything the index has below `dir`, at any depth, with `delta`'s changes (this index's
+    /// delta), handed to `found` one item at a time as they are found (nothing is collected
+    /// first): each item's path relative to `dir` and an entry like a listing gives (attributes:
+    /// the ones the Attributes column shows, and whether a file is a cloud placeholder). Without
     /// `show_hidden`, hidden items and everything inside hidden folders are left out, as a walk
     /// leaves them. Folders below that the index doesn't enter are listed in
     /// [`IndexedTree::unindexed`]. `None` when the index doesn't have `dir`'s contents (not under
@@ -345,21 +218,21 @@ impl Index {
     /// also when cancelled or when `found` breaks.
     ///
     /// With the children table ([`Self::index_children`]) only `dir`'s subtree is visited, folder
-    /// by folder; without it, one pass goes over every node after `dir`'s.
+    /// by folder, the delta's items in each folder after the index's; without it, one pass goes
+    /// over every node after `dir`'s, and the delta (which needs the table) isn't looked at.
     pub fn items_under(
         &self,
         dir: &Path,
-        overlay: &Overlay,
+        delta: Option<&Delta>,
         show_hidden: bool,
         cancel: &AtomicBool,
         found: &mut ItemSink<'_>,
     ) -> Option<IndexedTree> {
-        // The folder itself (or one above it) is gone since the build.
-        if overlay.is_removed(dir) {
-            return None;
-        }
-        let top = self.resolve(dir, cancel)?;
-        let mut below = Below::new(dir, overlay, show_hidden);
+        let top = self.resolve(dir, delta, cancel)?;
+        let mut below = Below {
+            show_hidden,
+            tree: IndexedTree::default(),
+        };
         // The current item's relative path, reused so an item costs no allocation of its own.
         let mut rel = String::new();
         if let Some(children) = &self.children {
@@ -367,12 +240,27 @@ impl Index {
             let mut folders = vec![(top, String::new())];
             let mut visited = 0usize;
             while let Some((folder, folder_rel)) = folders.pop() {
-                for &child in children.of_folder(folder) {
+                // The index's items there (changed since the build: as their copy is now), then
+                // the delta's new ones; a folder of the delta's has only those.
+                let fresh = delta.into_iter().flat_map(|d| d.fresh_in(folder));
+                let all = children.of_folder(folder).iter().copied().chain(fresh);
+                for child in all {
                     visited += 1;
                     if visited.is_multiple_of(64 * 1024) && cancel.load(Ordering::Relaxed) {
                         return None;
                     }
-                    match below.visit(self, child as usize, &folder_rel, &mut rel, found) {
+                    let (look, enters) = if (child as usize) < self.nodes.len() {
+                        let Some(look) = self.look_now(child, delta) else {
+                            continue;
+                        };
+                        (look, self.goes_into_now(child, delta))
+                    } else {
+                        let Some(look) = delta.and_then(|d| d.look(child)) else {
+                            continue;
+                        };
+                        (look, look.is_plain_folder())
+                    };
+                    match below.visit(&look, enters, &folder_rel, &mut rel, found) {
                         Visited::Stop => return None,
                         Visited::Folder => folders.push((child, rel.clone())),
                         Visited::Item => {}
@@ -405,10 +293,14 @@ impl Index {
                 let Some(parent_rel) = folders.get(&node.parent()) else {
                     continue;
                 };
-                match below.visit(self, i, parent_rel, &mut rel, found) {
+                let id = u32::try_from(i).ok()?;
+                // Taken out since the build (removed, or inside a folder left out since).
+                let Some(look) = self.look(id).filter(|_| !self.is_gone(id)) else {
+                    continue;
+                };
+                match below.visit(&look, self.goes_into(id), parent_rel, &mut rel, found) {
                     Visited::Stop => return None,
                     Visited::Folder => {
-                        let id = u32::try_from(i).ok()?;
                         folders.insert(id, rel.clone());
                         enter(&mut entered, id);
                     }
@@ -416,37 +308,40 @@ impl Index {
                 }
             }
         }
-        below.fresh(cancel, found)
+        Some(below.tree)
     }
 
-    /// Node of `dir` (any letter case), if the index has its contents. With the children table it
-    /// goes down from the root by name; without, one pass over the nodes up to `dir`'s.
-    pub(super) fn resolve(&self, dir: &Path, cancel: &AtomicBool) -> Option<u32> {
+    /// Node of `dir` (any letter case), if the index has its contents (with `delta`'s changes: a
+    /// folder changed since the build is there as its copy). With the children table it goes
+    /// down from the root by name; without, one pass over the nodes up to `dir`'s.
+    pub(super) fn resolve(
+        &self,
+        dir: &Path,
+        delta: Option<&Delta>,
+        cancel: &AtomicBool,
+    ) -> Option<u32> {
         let (root, rel) = self
             .roots
             .iter()
             .find_map(|r| rel_components(dir, r).map(|rel| (r, rel)))?;
         let root_name = root.to_string_lossy();
-        let entered = |node: &Node| node.flags() & (FLAG_PRUNED | FLAG_LINK) == 0;
+        let entered = |flags: u8| flags & (FLAG_PRUNED | FLAG_LINK) == 0;
         if let Some(children) = &self.children {
             let name_of = |id: u32| self.name(&self.nodes[id as usize]);
-            let mut cur = *children
-                .roots
-                .iter()
-                .find(|&&id| name_of(id) == root_name)?;
+            let mut cur = self.root_id(root)?;
             for part in &rel {
-                // The first of that name not taken out, as the pass below finds it.
+                // The first of that name there, as the pass below finds it.
                 cur = *children
                     .of_folder(cur)
                     .iter()
-                    .find(|&&id| !self.is_gone(id) && eq_ignore_case(name_of(id), part))?;
+                    .find(|&&id| self.is_there(id, delta) && eq_ignore_case(name_of(id), part))?;
             }
             // Gone into as the rules are now (a file has no children, as before).
-            let node = &self.nodes[cur as usize];
-            let now = if node.flags() & FLAG_DIR == 0 {
-                entered(node)
+            let flags = self.look_now(cur, delta)?.flags;
+            let now = if flags & FLAG_DIR == 0 {
+                entered(flags)
             } else {
-                self.goes_into(cur)
+                self.goes_into_now(cur, delta)
             };
             return now.then_some(cur);
         }
@@ -474,7 +369,7 @@ impl Index {
             }
         }
         let node = self.nodes.get(cur as usize)?;
-        (depth == rel.len() && entered(node)).then_some(cur)
+        (depth == rel.len() && entered(node.flags())).then_some(cur)
     }
 
     /// What the index holds directly inside each folder of `dirs`: (name, is a folder) per entry,
@@ -495,7 +390,7 @@ impl Index {
                 if k % 256 == 0 && cancel.load(Ordering::Relaxed) {
                     return Vec::new();
                 }
-                let Some(id) = self.resolve(dir, cancel) else {
+                let Some(id) = self.resolve(dir, None, cancel) else {
                     continue;
                 };
                 if self.nodes[id as usize].flags() & FLAG_DIR == 0 {
@@ -523,6 +418,12 @@ impl Index {
     /// built or as the rules changed since) and links to folders. One pass over the nodes, and
     /// the path of each such folder.
     pub fn pruned_folders(&self) -> PrunedFolders {
+        self.pruned_folders_with(None)
+    }
+
+    /// [`Self::pruned_folders`] with `delta`'s changes: a folder changed since the build (its
+    /// time, when something inside it changed) is still one, as its copy says.
+    pub fn pruned_folders_with(&self, delta: Option<&Delta>) -> PrunedFolders {
         let mut keys = HashSet::new();
         for (i, node) in self.nodes.iter().enumerate() {
             let flags = node.flags();
@@ -536,7 +437,7 @@ impl Index {
             } else {
                 self.is_left_out_late(id)
             };
-            if !left_out || self.is_gone(id) {
+            if !left_out || !self.is_there(id, delta) {
                 continue;
             }
             // Never gone into by any rule: `is_indexable` drops those already.
