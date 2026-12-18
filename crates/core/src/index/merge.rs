@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::storage::{Column, Names, push_name};
 use super::{
-    BuildRules, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, NAME_MAX,
-    NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, is_named_build_dir, is_skipped_dir,
-    rel_components,
+    ATTR_SYSTEM, BuildRules, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index,
+    NAME_MAX, NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, attr_byte, is_named_build_dir,
+    is_skipped_dir, rel_components,
 };
 
 /// Output of [`Index::merged`].
@@ -181,8 +181,13 @@ impl Index {
                 }
                 let mut flags = seen_flags(seen, 0);
                 let lower = t.name.to_lowercase();
+                // A hidden system folder is not gone into, as by a build ([`lists_into`]): the
+                // changes inside it are dropped, so it is marked as having no contents.
+                let hidden_system =
+                    seen.hidden && seen.attrs & attr_byte(ATTR_SYSTEM) == attr_byte(ATTR_SYSTEM);
                 if seen.is_dir
                     && (is_skipped_dir(&lower)
+                        || hidden_system
                         || (rules.skip_build_dirs && is_named_build_dir(&lower))
                         || rules.excludes(&t.path))
                 {

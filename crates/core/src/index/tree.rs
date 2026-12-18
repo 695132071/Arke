@@ -461,11 +461,72 @@ impl Index {
     }
 
     /// What the index holds directly inside each folder of `dirs`: (name, is a folder) per entry,
-    /// for the folders the index has with their contents (others are left out). One pass over the
-    /// index for all of them, so a batch of changed folders costs one pass.
+    /// for the folders the index has with their contents (others are left out). With the children
+    /// table ([`Self::index_children`]) each folder is found by name from its root and only its
+    /// children are read (#2006: a pass over every node per batch of changes kept a core busy on
+    /// a large index); without it, one pass over the index for all of them.
     ///
     /// Relies on parents being added before their children, which both build paths do.
     pub fn children_of(
+        &self,
+        dirs: &[PathBuf],
+        cancel: &AtomicBool,
+    ) -> Vec<(PathBuf, Vec<(String, bool)>)> {
+        if let Some(children) = &self.children {
+            let mut out = Vec::new();
+            for (k, dir) in dirs.iter().enumerate() {
+                if k % 256 == 0 && cancel.load(Ordering::Relaxed) {
+                    return Vec::new();
+                }
+                let Some(id) = self.resolve(dir, cancel) else {
+                    continue;
+                };
+                if self.nodes[id as usize].flags() & FLAG_DIR == 0 {
+                    continue;
+                }
+                let kids = children
+                    .of_folder(id)
+                    .iter()
+                    .map(|&kid| {
+                        let node = self.nodes[kid as usize];
+                        (self.name(&node).to_owned(), node.flags() & FLAG_DIR != 0)
+                    })
+                    .collect();
+                out.push((dir.clone(), kids));
+            }
+            return out;
+        }
+        self.children_of_by_pass(dirs, cancel)
+    }
+
+    /// The folders this index doesn't go into ([`PrunedFolders`]): folders it has without their
+    /// contents (build folders, exclusions, hidden system folders, cloud placeholder folders) and
+    /// links to folders. One pass over the nodes, and the path of each such folder.
+    pub fn pruned_folders(&self) -> PrunedFolders {
+        let mut keys = HashSet::new();
+        for (i, node) in self.nodes.iter().enumerate() {
+            let flags = node.flags();
+            if flags & FLAG_DIR == 0
+                || flags & (FLAG_PRUNED | FLAG_LINK) == 0
+                || node.parent() == NO_PARENT
+            {
+                continue;
+            }
+            // Never gone into by any rule: `is_indexable` drops those already.
+            if is_skipped_dir(&self.name(node).to_lowercase()) {
+                continue;
+            }
+            let id = u32::try_from(i).unwrap_or(NO_PARENT);
+            let key = crate::path::key(&self.path_of(id));
+            keys.insert(crate::hash::fnv1a(key.as_bytes()));
+        }
+        keys.shrink_to_fit();
+        PrunedFolders { keys }
+    }
+
+    /// [`Self::children_of`] without the children table: one pass over the index for all of
+    /// `dirs`.
+    fn children_of_by_pass(
         &self,
         dirs: &[PathBuf],
         cancel: &AtomicBool,
@@ -557,5 +618,45 @@ impl Index {
             .zip(found)
             .filter_map(|(dir, children)| children.map(|c| (dir, c)))
             .collect()
+    }
+}
+
+/// The folders an index doesn't go into ([`Index::pruned_folders`]), so a change recorded after
+/// the build is dropped by the same rules the build went by (#2009). Holds the hash of each
+/// folder's [`crate::path::key`] (8 bytes a folder; usually a few thousand folders), and finds the
+/// one a path is inside with one hash per folder on its way, computed as the path is read once.
+#[derive(Debug, Default)]
+pub struct PrunedFolders {
+    keys: HashSet<u64>,
+}
+
+impl PrunedFolders {
+    /// No folders.
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// The outermost folder of the set that `path` is inside (`path` itself doesn't count), as
+    /// its key.
+    pub fn folder_of(&self, path: &Path) -> Option<PathBuf> {
+        if self.keys.is_empty() {
+            return None;
+        }
+        let key = crate::path::key(path);
+        let bytes = key.as_bytes();
+        let sep = std::path::MAIN_SEPARATOR as u8;
+        let mut hash = crate::hash::FNV1A_START;
+        let mut from = 0;
+        for (i, &b) in bytes.iter().enumerate() {
+            if b != sep || i == 0 {
+                continue;
+            }
+            hash = crate::hash::fnv1a_more(hash, &bytes[from..i]);
+            from = i;
+            if self.keys.contains(&hash) {
+                return Some(PathBuf::from(&key[..i]));
+            }
+        }
+        None
     }
 }

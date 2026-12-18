@@ -103,6 +103,8 @@ impl IndexService {
         show_hidden: bool,
         cancel: &AtomicBool,
     ) -> Option<Vec<IndexHit>> {
+        // Merges wait for a quiet moment: not while someone is searching.
+        *self.shared.last_query.lock() = Some(std::time::Instant::now());
         // Before the first build ends: what it has walked so far.
         let index = self.shared.index.read().clone();
         let Some(index) = index.or_else(|| self.shared.progress.partial.lock().clone()) else {

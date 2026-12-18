@@ -51,6 +51,7 @@ pub use persist::{IndexHeader, Readahead};
 pub(crate) use search::{PathMatcher, split_query};
 pub use search::{Search, SearchResult};
 pub use sizes::IndexedDirSize;
+pub use tree::PrunedFolders;
 
 mod build;
 #[cfg(target_os = "linux")]
@@ -234,15 +235,44 @@ const BUILD_DIRS: [&str; 12] = [
 /// same folder (lowercase), used to recognize projects: `target` next to `Cargo.toml`,
 /// `bin`/`obj` next to a `.csproj` and the like.
 pub fn is_build_dir<'a>(name_lower: &str, siblings: &mut impl Iterator<Item = &'a str>) -> bool {
+    match build_dir_rule(name_lower) {
+        Some(BuildDir::Named) => true,
+        Some(BuildDir::Beside(marks)) => siblings.any(marks),
+        None => false,
+    }
+}
+
+/// How a folder name can be build output ([`build_dir_rule`]).
+#[derive(Clone, Copy, Debug)]
+pub enum BuildDir {
+    /// By its name alone (`node_modules`, `.git`...).
+    Named,
+    /// Only beside a project file: one of the other names in its folder (lowercase) that this
+    /// accepts (`target` beside `Cargo.toml`, `bin`/`obj` beside a `.csproj`...).
+    Beside(fn(&str) -> bool),
+}
+
+/// Which kind of build folder a folder named `name_lower` can be; `None` for none. The one rule
+/// both the build ([`is_build_dir`]) and changes recorded after it go by (#2007).
+pub fn build_dir_rule(name_lower: &str) -> Option<BuildDir> {
     if is_named_build_dir(name_lower) {
-        return true;
+        return Some(BuildDir::Named);
     }
     match name_lower {
-        "target" => siblings.any(|s| s == "cargo.toml"),
-        "bin" | "obj" => siblings
-            .any(|s| s.ends_with(".csproj") || s.ends_with(".fsproj") || s.ends_with(".vbproj")),
-        _ => false,
+        "target" => Some(BuildDir::Beside(is_cargo_manifest)),
+        "bin" | "obj" => Some(BuildDir::Beside(is_dotnet_project)),
+        _ => None,
     }
+}
+
+fn is_cargo_manifest(name_lower: &str) -> bool {
+    name_lower == "cargo.toml"
+}
+
+fn is_dotnet_project(name_lower: &str) -> bool {
+    name_lower.ends_with(".csproj")
+        || name_lower.ends_with(".fsproj")
+        || name_lower.ends_with(".vbproj")
 }
 
 /// Build or package cache folder by name alone (`node_modules`, `.git`...; not ones like

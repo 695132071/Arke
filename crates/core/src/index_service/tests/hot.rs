@@ -110,7 +110,7 @@ fn the_service_counts_what_it_records_but_not_excluded_folders() {
             );
         }
     };
-    // Fewer than the test build's OVERLAY_MAX (20) in all, or the batch becomes a rebuild.
+    // Fewer than the test build's OVERLAY_MAX (20) in all, or the changes are merged.
     emit(&busy, 12);
     emit(&quiet, 3);
     emit(&skipped, 12);

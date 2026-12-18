@@ -92,6 +92,9 @@ impl Shared {
             match save(&target, &index) {
                 Ok(()) => match Index::open(&target) {
                     Ok(mapped) if mapped.len() == index.len() => {
+                        let bytes = std::fs::metadata(&target).map_or(0, |m| m.len());
+                        self.index_bytes_written
+                            .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
                         index = mapped;
                         replaced = self.cache_file.lock().replace(target);
                     }

@@ -501,4 +501,55 @@ fn children_of_finds_each_folder_once() {
     );
     assert_eq!(names(r"C:\"), Some(vec![("Users".to_owned(), true)]));
     assert_eq!(got.len(), 3, "{got:?}");
+    // Through the children table (#2006): the same folders, without a pass over every node.
+    index.index_children();
+    assert_eq!(index.children_of(&dirs, &AtomicBool::new(false)), got);
+}
+
+/// The folders an index doesn't go into: hidden system folders, links, build folders; a path
+/// inside one is found by the outermost, the folder itself and paths beside it aren't (#2009).
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn pruned_folders_catch_what_is_inside_them() {
+    let mut index = Index {
+        roots: vec![PathBuf::from(r"C:\")],
+        ..Index::default()
+    };
+    let root = index.push(NO_PARENT, r"C:\", FLAG_DIR, 0, 0).unwrap();
+    index
+        .push(root, "$Extend", FLAG_DIR | FLAG_HIDDEN | FLAG_PRUNED, 0, 0)
+        .unwrap();
+    let users = index.push(root, "Users", FLAG_DIR, 0, 0).unwrap();
+    index
+        .push(users, "Link", FLAG_DIR | FLAG_LINK, 0, 0)
+        .unwrap();
+    let app = index.push(users, "app", FLAG_DIR, 0, 0).unwrap();
+    index
+        .push(app, "node_modules", FLAG_DIR | FLAG_PRUNED, 0, 0)
+        .unwrap();
+    // A cloud placeholder file has the pruned bit too, but isn't a folder.
+    index.push(users, "cloud.docx", FLAG_CLOUD, 1, 0).unwrap();
+    let pruned = index.pruned_folders();
+    let of = |p: &str| pruned.folder_of(Path::new(p));
+    assert_eq!(
+        of(r"C:\$Extend\$Deleted\0001"),
+        Some(PathBuf::from(r"c:\$extend"))
+    );
+    assert_eq!(
+        of(r"C:\Users\APP\node_modules\x\y.js"),
+        Some(PathBuf::from(r"c:\users\app\node_modules"))
+    );
+    assert_eq!(
+        of(r"C:\Users\Link\x"),
+        Some(PathBuf::from(r"c:\users\link"))
+    );
+    assert_eq!(of(r"C:\$Extend"), None, "the folder itself is recorded");
+    assert_eq!(of(r"C:\Users\app\main.rs"), None);
+    assert_eq!(of(r"C:\Users\cloud.docx\x"), None);
+    assert_eq!(of(r"C:\Users\node_modules_old\x"), None);
+    assert!(
+        PrunedFolders::default()
+            .folder_of(Path::new(r"C:\a\b"))
+            .is_none()
+    );
 }

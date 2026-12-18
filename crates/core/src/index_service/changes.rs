@@ -9,11 +9,14 @@ use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use super::{
-    MOVED_IN_MAX, NEEDLESS_REMOVALS_EVERY, OVERLAY_MAX, RELIST_COST_FACTOR, RELIST_KEPT,
-    RELIST_WAIT_MAX, RESCAN_MIN_GAP, Rebuild, SETTLE, Shared, spawn,
+    NEEDLESS_REMOVALS_EVERY, RELIST_COST_FACTOR, RELIST_KEPT, RELIST_WAIT_MAX, RESCAN_MIN_GAP,
+    Rebuild, SETTLE, Shared, spawn,
 };
+use crate::entry::EntryKind;
 use crate::fs::WatchEvent;
-use crate::index::{RootFailure, Seen, descends_into, is_indexable};
+use crate::index::{
+    BuildDir, PrunedFolders, RootFailure, Seen, build_dir_rule, descends_into, is_indexable,
+};
 use crate::journal::Cursor;
 
 impl Shared {
@@ -121,7 +124,9 @@ impl Shared {
 
     /// With skip-build-dirs: the `node_modules`, Rust project's `target` and the like the path is
     /// inside (the outermost; the last segment itself is still recorded, so a path that is one
-    /// isn't inside it). `target` only counts next to a `Cargo.toml`; results are cached.
+    /// isn't inside it). The same rule as the build's ([`build_dir_rule`]): `target` only counts
+    /// next to a `Cargo.toml`, `bin` and `obj` next to a `.csproj` and the like (#2007); what a
+    /// project folder holds is listed once and cached.
     fn build_dir_of(&self, path: &Path) -> Option<PathBuf> {
         if !self.opts.skip_build_dirs {
             return None;
@@ -130,15 +135,11 @@ impl Shared {
         let mut prefix = PathBuf::new();
         for part in parts.iter().take(parts.len().saturating_sub(1)) {
             let name = part.as_os_str().to_string_lossy().to_lowercase();
-            let build = crate::index::is_named_build_dir(&name)
-                || (name == "target" && {
-                    let known = self.cargo_targets.lock().get(&prefix).copied();
-                    known.unwrap_or_else(|| {
-                        let found = self.fs.stat(&prefix.join("Cargo.toml")).is_ok();
-                        self.cargo_targets.lock().insert(prefix.clone(), found);
-                        found
-                    })
-                });
+            let build = match build_dir_rule(&name) {
+                Some(BuildDir::Named) => true,
+                Some(BuildDir::Beside(marks)) => self.has_project_file(&prefix, &name, marks),
+                None => false,
+            };
             prefix.push(part);
             if build {
                 return Some(prefix);
@@ -147,11 +148,45 @@ impl Shared {
         None
     }
 
+    /// Whether folder `dir` holds a project file `marks` accepts, which makes its subfolder `name`
+    /// build output. Cached per subfolder: a build changes the same ones thousands of times.
+    fn has_project_file(&self, dir: &Path, name: &str, marks: fn(&str) -> bool) -> bool {
+        let key = dir.join(name);
+        if let Some(&known) = self.project_dirs.lock().get(&key) {
+            return known;
+        }
+        let found = self.fs.read_dir(dir).is_ok_and(|iter| {
+            iter.filter_map(Result::ok)
+                .any(|entry| entry.kind != EntryKind::Dir && marks(&entry.sort_key))
+        });
+        self.project_dirs.lock().insert(key, found);
+        found
+    }
+
     /// The folder the index skips that `path` is inside (a build folder, an exclusion), whose
-    /// changes aren't recorded.
+    /// changes aren't recorded. Folders the index doesn't go into for what they are (hidden
+    /// system folders, links, cloud placeholders) are left out later, by [`Self::drop_left_out`],
+    /// which needs the index.
     fn skipped_folder_of(&self, path: &Path) -> Option<PathBuf> {
         self.build_dir_of(path)
             .or_else(|| self.rules().excluded_folder_of(path).map(Path::to_path_buf))
+    }
+
+    /// The folders the current index doesn't go into (#2009): the same folders a build leaves
+    /// out, so a change inside one is dropped before it is stat'ed, counted or recorded, instead
+    /// of staying an overlay record no merge can place. Made once per index, on the thread that
+    /// stats changes (a pass over its nodes).
+    fn pruned_folders(&self) -> Option<Arc<PrunedFolders>> {
+        let index = self.index.read().clone()?;
+        let mut pruned = self.pruned.lock();
+        if let Some((of, set)) = &*pruned
+            && Weak::ptr_eq(of, &Arc::downgrade(&index))
+        {
+            return Some(Arc::clone(set));
+        }
+        let set = Arc::new(index.pruned_folders());
+        *pruned = Some((Arc::downgrade(&index), Arc::clone(&set)));
+        Some(set)
     }
 
     /// Takes possibly changed paths and stats them in the background. A change inside a folder
@@ -161,8 +196,10 @@ impl Shared {
     pub(super) fn enqueue(self: &Arc<Self>, paths: impl Iterator<Item = (PathBuf, bool)>) {
         let roots = &self.opts.roots;
         let mut skipped: Vec<PathBuf> = Vec::new();
-        let too_many = {
+        let limit = self.burst_limit();
+        let (too_many, queued) = {
             let mut pending = self.pending.lock();
+            let before = pending.len();
             pending.extend(paths.filter(|(p, _)| {
                 if !is_indexable(roots, p) {
                     return false;
@@ -176,12 +213,13 @@ impl Shared {
                 }
                 false
             }));
-            // Too many at once (e.g. replaying a long absence): a rebuild is faster.
-            let too_many = (pending.len() > OVERLAY_MAX).then_some(pending.len());
+            // Too many at once (e.g. replaying a long absence): a rebuild is faster. As many as
+            // would make a merge due twice over, so a larger index takes more.
+            let too_many = (pending.len() > limit).then_some(pending.len());
             if too_many.is_some() {
                 pending.clear();
             }
-            too_many
+            (too_many, pending.len() > before)
         };
         if !skipped.is_empty() {
             let mut changes = self.skipped.lock();
@@ -193,7 +231,8 @@ impl Shared {
             self.request_build(Rebuild::TooManyChanges(count));
             return;
         }
-        if !self.draining.swap(true, Ordering::AcqRel) {
+        // Nothing new to stat (all of it in skipped folders): no thread to start (#2006).
+        if queued && !self.draining.swap(true, Ordering::AcqRel) {
             let weak = Arc::downgrade(self);
             spawn("index-update", &self.opts.thread_init, move || {
                 if let Some(shared) = weak.upgrade() {
@@ -228,6 +267,7 @@ impl Shared {
                 }
                 same
             });
+            self.drop_left_out(&mut paths);
             // Folders that changed: the old contents of a folder replaced at the same path aren't
             // reported (their records name a parent that's gone), so these are compared with the
             // index once the batch is in.
@@ -267,15 +307,37 @@ impl Shared {
                     dirs.push(path.clone());
                 }
                 if walk && !self.record_tree(&path, &mut dirs, &mut listed) {
-                    self.request_build(Rebuild::LargeMoveIn(MOVED_IN_MAX));
+                    self.request_build(Rebuild::LargeMoveIn(self.burst_limit()));
                 }
             }
             self.forget_what_is_gone(&dirs, &listed);
             self.applied_up_to(positions);
             self.drop_needless_removals();
-            let recorded = self.overlay.lock().len();
-            if recorded > OVERLAY_MAX {
-                self.request_build(Rebuild::OverlayFull(recorded));
+            self.merge_if_due();
+        }
+    }
+
+    /// Drops from a batch (sorted) the paths inside folders the current index doesn't go into
+    /// ([`Self::pruned_folders`]); those folders are only marked changed, like build folders, so
+    /// their sizes are counted again.
+    fn drop_left_out(&self, paths: &mut Vec<(PathBuf, bool)>) {
+        let Some(pruned) = self.pruned_folders().filter(|p| !p.is_empty()) else {
+            return;
+        };
+        let mut skipped: Vec<PathBuf> = Vec::new();
+        paths.retain(|(path, _)| {
+            let Some(folder) = pruned.folder_of(path) else {
+                return true;
+            };
+            if skipped.last() != Some(&folder) {
+                skipped.push(folder);
+            }
+            false
+        });
+        if !skipped.is_empty() {
+            let mut changes = self.skipped.lock();
+            for folder in &skipped {
+                changes.mark(folder);
             }
         }
     }
@@ -370,7 +432,7 @@ impl Shared {
 
     /// Moved-in (or renamed) folder: record its contents in the overlay too (the index has the old
     /// paths), add the folders inside to `dirs` and what each folder holds to `listed`. Returns
-    /// `false` if there are too many (left to a rebuild).
+    /// `false` if there are more than [`Self::burst_limit`] (left to a rebuild).
     fn record_tree(
         &self,
         dir: &Path,
@@ -379,6 +441,7 @@ impl Shared {
     ) -> bool {
         let mut stack = vec![dir.to_path_buf()];
         let mut count = 0usize;
+        let limit = self.burst_limit();
         while let Some(dir) = stack.pop() {
             let Ok(iter) = self.fs.read_dir(&dir) else {
                 continue;
@@ -390,7 +453,7 @@ impl Shared {
                     return true;
                 }
                 count += 1;
-                if count > MOVED_IN_MAX {
+                if count > limit {
                     return false;
                 }
                 let path = dir.join(&*entry.name);

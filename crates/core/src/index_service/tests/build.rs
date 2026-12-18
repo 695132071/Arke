@@ -455,8 +455,8 @@ fn rebuilds_say_why() {
         assert_eq!(svc.shared.overlay.lock().len(), 0);
         assert_eq!(found(&svc, "note-20.txt"), [r"C:\Users\me\note-20.txt"]);
 
-        // More than OVERLAY_MAX at once: rebuilt.
-        let burst: Vec<PathBuf> = (0..=OVERLAY_MAX)
+        // More than BURST_MAX at once: rebuilt.
+        let burst: Vec<PathBuf> = (0..=BURST_MAX)
             .map(|i| {
                 let name = format!("burst-{i}.txt");
                 fs.add_file(me, &name, 1);
@@ -465,7 +465,7 @@ fn rebuilds_say_why() {
             .collect();
         fs.emit(Path::new(r"C:\"), &WatchEvent::Changed(burst));
         wait("burst rebuild", || {
-            svc.last_rebuild() == Some(Rebuild::TooManyChanges(OVERLAY_MAX + 1))
+            svc.last_rebuild() == Some(Rebuild::TooManyChanges(BURST_MAX + 1))
         });
         wait("rebuilt", || {
             ready(&svc) && found(&svc, "burst-3.txt").contains(&r"C:\Users\me\burst-3.txt".into())

@@ -7,8 +7,10 @@
 //!   in the background (attributes only, no open, so cloud placeholders aren't downloaded) and
 //!   recorded in the [`Overlay`], which checkpoints save (also when quitting), so a restart that
 //!   loads the saved index as is still has what was seen while Arke ran.
-//! - **Merge**: when the overlay grows too large, it is folded into a new saved index
-//!   ([`Index::merged`]) without walking again.
+//! - **Merge**: once the overlay takes 1/16 of the saved index, it is folded into a new saved
+//!   index ([`Index::merged`]) without walking again, at a quiet moment and at most 1% of the time
+//!   ([`merge_policy`]). Changes inside folders the index doesn't go into are dropped before
+//!   they are stat'ed, by the same rules the build goes by (#2009).
 //! - **Rebuild**: when too many changes arrive at once or watch events are lost (buffer overflow);
 //!   each one logs its [`Rebuild`] reason. Records already reflected in the new index are dropped
 //!   afterwards.
@@ -57,24 +59,21 @@ mod folders;
 mod hot;
 mod journal;
 mod left_out;
+mod merge_policy;
 mod rebuild;
 mod search;
 
-/// Rebuild once the overlay exceeds this many records.
-#[cfg(not(test))]
-const OVERLAY_MAX: usize = 100_000;
 /// Removal records looked over again once this many more have piled up ([`Shared::drop_needless_removals`]).
 #[cfg(not(test))]
 const NEEDLESS_REMOVALS_EVERY: usize = 4096;
 #[cfg(test)]
-const OVERLAY_MAX: usize = 20;
-#[cfg(test)]
 const NEEDLESS_REMOVALS_EVERY: usize = 4;
-/// List at most this many items in a moved-in folder; more means rebuild.
+/// The machine counts as idle for a merge once no search ran for this long
+/// ([`merge_policy`]).
 #[cfg(not(test))]
-const MOVED_IN_MAX: usize = 50_000;
+const IDLE_AFTER: Duration = Duration::from_mins(1);
 #[cfg(test)]
-const MOVED_IN_MAX: usize = 10;
+const IDLE_AFTER: Duration = Duration::ZERO;
 /// After lost watch events, minimum time since the last rebuild before rebuilding again (busy
 /// system drives overflow often, and a rebuild takes tens of seconds). Sooner than that, the
 /// rebuild is scheduled for when it's up.
@@ -284,11 +283,12 @@ pub enum Rebuild {
     JournalGap,
     /// The folder watcher lost events (its buffer overflowed).
     WatchOverflow,
-    /// This many changes recorded since the build.
+    /// This many changes recorded since the build (folded in by a merge, not walked).
     OverlayFull(usize),
-    /// This many changes arrived at once (e.g. replaying a long absence).
+    /// This many changes arrived at once (e.g. replaying a long absence): more than twice what
+    /// makes a merge due ([`merge_policy::burst_limit`]).
     TooManyChanges(usize),
-    /// A folder moved in holds more than this many items.
+    /// A folder moved in holds more than this many items (the same limit).
     LargeMoveIn(usize),
     /// Asked for ("Rebuild" in settings).
     Requested,
@@ -378,6 +378,18 @@ struct Shared {
     merging: AtomicBool,
     /// Merges done so far.
     merges: std::sync::atomic::AtomicU64,
+    /// When the last merge ended and what it took ([`merge_policy`]).
+    last_merge: Mutex<Option<(Instant, Duration)>>,
+    /// Records the last merge couldn't place (their folder isn't in the index): they stay in the
+    /// overlay but don't count toward the next merge, which couldn't place them either.
+    stuck: AtomicUsize,
+    /// When the last search ran: merges wait for a quiet moment ([`IDLE_AFTER`]).
+    last_query: Mutex<Option<Instant>>,
+    /// Bytes of saved index files written in this run (merges and rebuilds), for the log.
+    index_bytes_written: std::sync::atomic::AtomicU64,
+    /// The folders the current index doesn't go into, made for it once
+    /// ([`Shared::pruned_folders`]).
+    pruned: Mutex<Option<(std::sync::Weak<Index>, Arc<crate::index::PrunedFolders>)>>,
     /// Removal records left after [`Shared::drop_needless_removals`] last looked them over.
     removals_looked_at: AtomicUsize,
     /// When each folder listed to find what left it may be listed again ([`RELIST_COST_FACTOR`]).
@@ -388,8 +400,9 @@ struct Shared {
     relist_timer: AtomicBool,
     /// Rebuilds (walks or MFT listings) started so far.
     rebuilds: std::sync::atomic::AtomicU64,
-    /// Cache of which folders are Rust projects (their `target` is build output).
-    cargo_targets: Mutex<std::collections::HashMap<PathBuf, bool>>,
+    /// Cache of which `target`, `bin` and `obj` folders are a project's build output (by their
+    /// path), from what their folder holds.
+    project_dirs: Mutex<std::collections::HashMap<PathBuf, bool>>,
     /// Changed paths waiting for stat (`true`: moved-in folder, list its contents too).
     pending: Mutex<Vec<(PathBuf, bool)>>,
     draining: AtomicBool,
@@ -526,12 +539,17 @@ impl IndexService {
             last_rebuild: Mutex::new(None),
             merging: AtomicBool::new(false),
             merges: std::sync::atomic::AtomicU64::new(0),
+            last_merge: Mutex::new(None),
+            stuck: AtomicUsize::new(0),
+            last_query: Mutex::new(None),
+            index_bytes_written: std::sync::atomic::AtomicU64::new(0),
+            pruned: Mutex::new(None),
             removals_looked_at: AtomicUsize::new(0),
             relist_after: Mutex::new(std::collections::HashMap::new()),
             relist_waiting: Mutex::new(std::collections::HashMap::new()),
             relist_timer: AtomicBool::new(false),
             rebuilds: std::sync::atomic::AtomicU64::new(0),
-            cargo_targets: Mutex::new(std::collections::HashMap::new()),
+            project_dirs: Mutex::new(std::collections::HashMap::new()),
             pending: Mutex::new(Vec::new()),
             draining: AtomicBool::new(false),
             watchers: Mutex::new(Vec::new()),
@@ -619,6 +637,8 @@ impl IndexService {
                         shared.request_build(reason);
                     }
                     shared.start_scheduled();
+                    // A merge that waited for a quiet moment, or for its share of time.
+                    shared.merge_if_due();
                     shared.look_if_due();
                     if since_check >= REFRESH_CHECK {
                         since_check = Duration::ZERO;
