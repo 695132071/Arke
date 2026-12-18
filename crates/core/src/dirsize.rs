@@ -284,19 +284,42 @@ impl Space {
 /// `FILE_ATTRIBUTE_SPARSE_FILE` and `FILE_ATTRIBUTE_COMPRESSED`: files whose size on disk is not
 /// their size rounded up to clusters.
 const ATTR_SPARSE_OR_COMPRESSED: u32 = 0x200 | 0x800;
+/// `FILE_ATTRIBUTE_REPARSE_POINT`: a file compressed by Windows itself (`compact /exe`, "Compress
+/// this drive's OS files") is a reparse point whose data lives in a hidden compressed stream, with
+/// no compressed attribute.
+const ATTR_REPARSE_POINT: u32 = 0x400;
+/// `FILE_ATTRIBUTE_PINNED` and `FILE_ATTRIBUTE_UNPINNED`: set on files of a cloud sync folder,
+/// which are reparse points that are not compressed.
+const ATTR_CLOUD_PIN: u32 = 0x8_0000 | 0x10_0000;
+
+/// Whether the space this file takes may be less than its size rounded up to clusters, so it must
+/// be asked from the file system (what Windows' Properties shows). Never a cloud placeholder:
+/// asking could be a download, and it takes nothing anyway.
+fn takes_less_than_its_size(entry: &Entry) -> bool {
+    !entry.is_cloud_placeholder()
+        && (entry.attributes & ATTR_SPARSE_OR_COMPRESSED != 0
+            || entry.attributes & (ATTR_REPARSE_POINT | ATTR_CLOUD_PIN) == ATTR_REPARSE_POINT)
+}
+
+/// The space `path` takes as Windows' Properties shows it: what the file system stores (the
+/// compressed or allocated size), taken in whole clusters. `None` when it can't be read.
+fn stored_on_disk(path: &Path, cluster: u64) -> Option<u64> {
+    real_on_disk(path).map(|stored| round_to_clusters(stored, cluster))
+}
 
 /// Counts one listed file into `total`.
 pub fn count_file(total: &mut Usage, entry: &Entry, cluster: u64) {
     count_with(total, entry, file_on_disk(entry, cluster));
 }
 
-/// [`count_file`] for a file listed in `dir`. Sparse and NTFS-compressed files take less than
-/// their size rounded up to clusters, so their real allocation is asked from the file system (one
-/// call each, and only those few files); every other file keeps the cluster estimate.
+/// [`count_file`] for a file listed in `dir`. Sparse, NTFS-compressed and Windows-compressed
+/// files take less than their size rounded up to clusters, so their real allocation is asked from
+/// the file system (one call each, and only those few files); every other file keeps the cluster
+/// estimate.
 pub fn count_file_in(total: &mut Usage, entry: &Entry, dir: &Path, cluster: u64) {
     let mut on_disk = file_on_disk(entry, cluster);
-    if entry.attributes & ATTR_SPARSE_OR_COMPRESSED != 0 && !entry.is_cloud_placeholder() {
-        on_disk = real_on_disk(&dir.join(&*entry.name)).unwrap_or(on_disk);
+    if takes_less_than_its_size(entry) {
+        on_disk = stored_on_disk(&dir.join(&*entry.name), cluster).unwrap_or(on_disk);
     }
     count_with(total, entry, on_disk);
 }
@@ -749,6 +772,9 @@ pub fn usage_from_listing(
     let mut target_ix = LISTED_ROOT;
     // Folders below `dir` the listing doesn't go into: (listing index, slot).
     let mut unlisted: Vec<(u32, u32)> = Vec::new();
+    // Files whose space on disk is asked from the file system: (parent index, name, estimate
+    // counted).
+    let mut stored: Vec<(u32, String, u64)> = Vec::new();
     let mut sink = |batch: Vec<crate::journal::Listed>| -> bool {
         for item in batch {
             let ix = u32::try_from(level.len()).unwrap_or(OUT);
@@ -819,7 +845,16 @@ pub fn usage_from_listing(
                     }
                     dirs.insert(ix, (item.parent, item.name));
                 } else {
-                    count_file(&mut space.usage, &item.to_entry(), cluster);
+                    let entry = item.to_entry();
+                    count_file(&mut space.usage, &entry, cluster);
+                    // The listing has no allocated size: those few files are asked after it.
+                    if takes_less_than_its_size(&entry) {
+                        stored.push((
+                            item.parent,
+                            item.name.clone(),
+                            file_on_disk(&entry, cluster),
+                        ));
+                    }
                     if parent_slot != TARGET
                         && let Some(child) = space.children.get_mut(parent_slot as usize)
                     {
@@ -847,6 +882,15 @@ pub fn usage_from_listing(
             std::io::ErrorKind::Unsupported,
             ReadToEnd("the file table listing doesn't go into it"),
         ));
+    }
+    for (parent, name, estimate) in stored {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        let path = listed_path(dir, target_ix, &dirs, parent).join(name);
+        if let Some(real) = stored_on_disk(&path, cluster) {
+            space.usage.on_disk = space.usage.on_disk.saturating_sub(estimate) + real;
+        }
     }
     let paths = unlisted
         .into_iter()
@@ -1369,6 +1413,23 @@ mod tests {
         count_file_in(&mut usage, &file("b", 10), missing, 4096);
         assert_eq!(usage.on_disk, 8192 + 4096);
         assert_eq!(usage.bytes, 5010);
+    }
+
+    /// #1995: which files are asked for their stored size. Windows-compressed files (reparse
+    /// points) count with the NTFS-compressed and sparse ones; cloud placeholders and the
+    /// reparse points of a sync folder don't.
+    #[test]
+    fn only_files_that_may_take_less_than_their_size_are_asked() {
+        let with = |attributes| {
+            takes_less_than_its_size(&Entry::new("f", EntryKind::File, 10, None, attributes))
+        };
+        assert!(!with(0));
+        assert!(with(0x800), "NTFS compressed");
+        assert!(with(0x200), "sparse");
+        assert!(with(0x400), "compressed by Windows");
+        assert!(!with(0x400 | 0x40_0000), "cloud placeholder");
+        assert!(!with(0x400 | 0x8_0000), "pinned file of a sync folder");
+        assert!(!with(0x400 | 0x10_0000), "unpinned file of a sync folder");
     }
 
     fn file(name: &str, size: u64) -> Entry {
