@@ -122,6 +122,24 @@ pub fn web_address(text: &str) -> Option<RemoteUrl> {
     RemoteUrl::parse_input(text).filter(|url| url.user.is_none())
 }
 
+/// A path as the log shows it: a remote location without the user name in its address, since a log
+/// is shared (Report a problem) and `https://alice@host/dir` names who signed in where. Everything
+/// else prints as it is, so this costs a local path no more than `Path::display` does.
+pub struct Logged<'a>(pub &'a Path);
+
+impl fmt::Display for Logged<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(text) = self.0.to_str()
+            && split_scheme(text).is_some()
+            && let Some(url) = RemoteUrl::from_path(self.0)
+            && url.user.is_some()
+        {
+            return write!(f, "{}", RemoteUrl { user: None, ..url });
+        }
+        write!(f, "{}", self.0.display())
+    }
+}
+
 /// `scheme://rest` -> (scheme, rest). Also accepts `scheme:\\rest`, which is what a URL becomes
 /// after a round trip through Windows path normalization.
 /// What was typed or pasted as a remote address with a password in it, as File Explorer takes one
@@ -428,6 +446,21 @@ mod tests {
         assert_eq!(url("http://h:8080/x").port, 8080);
         assert_eq!(url("davs://h/x").scheme, Scheme::Davs);
         assert_eq!(url("webdav://h/x").to_string(), "http://h/x");
+    }
+
+    /// The log names a location without who signed in to it; other paths print as they are.
+    #[test]
+    fn the_log_leaves_the_user_out_of_an_address() {
+        let logged = |text: &str| Logged(Path::new(text)).to_string();
+        assert_eq!(
+            logged("http://admin@192.168.4.3/dav/a"),
+            "http://192.168.4.3/dav/a"
+        );
+        assert_eq!(logged("sftp://me@corp.com@host:2222"), "sftp://host:2222");
+        assert_eq!(logged("https://host/dav"), "https://host/dav");
+        for same in [r"C:\Users\me@work", "me@host", "sftp://", r"\\nas\share"] {
+            assert_eq!(logged(same), same);
+        }
     }
 
     #[test]

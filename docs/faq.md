@@ -34,6 +34,10 @@ the window already open. Arke then never sees a new window to take the folder fr
 stays in File Explorer. Without File Explorer windows open, or without the add-on, folders open in
 Arke ([#1974](https://github.com/Koimsurai/Arke/issues/1974)).
 
+The two features work against each other, so use one of them: turn off the add-on's option that
+opens new windows as tabs (or uninstall the add-on), or turn off **Open folders in Arke** and keep
+the add-on.
+
 ### This PC or Win+E opens my user folder, not the drives
 
 Both open what **Settings › Tabs and windows › New windows open to** says. Pick Home there to see your
