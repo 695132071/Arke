@@ -222,6 +222,16 @@ pub(crate) fn set_thread_background_priority() -> std::io::Result<()> {
     arke_platform::linux::system::set_thread_background_priority()
 }
 
+/// The program that replaced the running one on disk while it ran (a package manager upgraded
+/// Arke and the resident process kept the old file open, #1920): the kernel names the old file
+/// `<path> (deleted)` once it was unlinked or renamed over, so the new one is at `<path>`. `None`
+/// while the file is the one running.
+pub(crate) fn replaced_program() -> Option<std::path::PathBuf> {
+    let running = std::fs::read_link("/proc/self/exe").ok()?;
+    let path = std::path::PathBuf::from(running.to_str()?.strip_suffix(" (deleted)")?);
+    path.is_file().then_some(path)
+}
+
 /// Whether background work may run now: memory isn't short, the system isn't saving energy.
 pub(crate) fn background_work_ok() -> bool {
     arke_platform::linux::system::background_work_ok()

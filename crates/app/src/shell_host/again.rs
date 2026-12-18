@@ -31,6 +31,16 @@ pub(super) enum Source {
     },
 }
 
+impl Source {
+    /// The single extension it was read from; `None` for the whole menu.
+    pub(super) const fn handler(&self) -> Option<&MenuHandler> {
+        match self {
+            Self::Whole { .. } => None,
+            Self::Handler { handler, .. } | Self::Drop { handler, .. } => Some(handler),
+        }
+    }
+}
+
 /// A menu that was read and not released yet.
 pub(super) struct Read {
     session: u64,

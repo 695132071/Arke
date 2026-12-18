@@ -1617,6 +1617,7 @@ const CHECK_EVERY_SECS: u64 = 50 * 60;
 /// Automatic check after startup and on the hourly timer: when enabled and at least
 /// [`CHECK_EVERY_SECS`] since the last check.
 pub(crate) fn auto_check(cx: &mut App) {
+    landed_while_resident(cx);
     let settings = crate::settings::SettingsStore::global(cx)
         .read(cx)
         .settings
@@ -1630,6 +1631,73 @@ pub(crate) fn auto_check(cx: &mut App) {
     } else {
         // Found on a metered connection: download it once the connection allows.
         crate::update_quiet::resume(cx);
+    }
+}
+
+/// A package manager upgraded Arke while this process kept running in the background (#1920): the
+/// new program is on disk, but this one still shows the old version. It is told as a downloaded
+/// update waiting for a restart is ([`UpdateState::Ready`]): the sidebar badge, and Settings >
+/// About with "Restart", which starts the new program and quits this one ([`restart`]). Looked at on
+/// the hourly timer ([`auto_check`]) and when a window is activated or opened (at most once a
+/// minute), and cheap: the system says whether the file was replaced
+/// (`platform::sys::replaced_program`, one link read), and only then is the new program asked its
+/// version, on a thread of its own.
+pub(crate) fn landed_while_resident(cx: &mut App) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST_LOOK: AtomicU64 = AtomicU64::new(0);
+    if package_manager().is_none() || matches!(UpdateState::get(cx), UpdateState::Ready(..)) {
+        return;
+    }
+    let now = unix_now();
+    let last = LAST_LOOK.load(Ordering::Relaxed);
+    if now >= last && now - last < 60 {
+        return;
+    }
+    LAST_LOOK.store(now, Ordering::Relaxed);
+    let Some(exe) = crate::platform::sys::replaced_program() else {
+        return;
+    };
+    let (tx, rx) = flume::bounded(1);
+    crate::explorer::spawn_thread("update-replaced", move || {
+        let version = program_version(&exe);
+        let _ = tx.send((exe, version));
+    });
+    cx.spawn(async move |cx| {
+        let Ok((exe, version)) = rx.recv_async().await else {
+            return;
+        };
+        cx.update(|cx| {
+            log::info!("update: the program was replaced on disk by {version}; restart to use it");
+            UpdateState::set(cx, UpdateState::Ready(release_on_disk(version), exe));
+        });
+    })
+    .detach();
+}
+
+/// The version `exe` says it is (`arke --version` prints `arke 0.13.2`), as far as it tells.
+fn program_version(exe: &Path) -> String {
+    std::process::Command::new(exe)
+        .arg("--version")
+        .output()
+        .ok()
+        .and_then(|out| {
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.split_whitespace().last().map(str::to_owned)
+        })
+        .unwrap_or_default()
+}
+
+/// A release that is only on disk already: nothing to download, so only its version is filled in.
+fn release_on_disk(version: String) -> Release {
+    Release {
+        version,
+        exe_url: String::new(),
+        exe_name: String::new(),
+        size: 0,
+        sha_url: None,
+        sig_url: String::new(),
+        notes: String::new(),
+        page: String::new(),
     }
 }
 

@@ -344,6 +344,14 @@ pub(crate) use super::windows::redirection_guard::{
 };
 
 // Arke's processes: priority and memory while waiting in the background, and starting helpers
+/// The program that replaced the running one on disk while it ran (a package manager's upgrade):
+/// Linux only. Windows' installer closes Arke before it replaces the file.
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::replaced_program;
+#[cfg(windows)]
+pub(crate) const fn replaced_program() -> Option<std::path::PathBuf> {
+    None
+}
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
     Crash, attach_parent_console, end_with_arke, memory_use, on_crash, process_running,
