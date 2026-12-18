@@ -125,7 +125,8 @@ pub(super) struct Meter<'a> {
 
 impl<'a> Meter<'a> {
     pub(super) fn new(to: &'a OpProgress) -> Self {
-        to.work_in_bytes.store(true, Ordering::Relaxed);
+        // Counts bytes from here on, on top of any total the operation has already.
+        to.grow_work_total(0, true);
         to.log.ran("archive");
         Self {
             to,
@@ -159,9 +160,9 @@ impl<'a> Meter<'a> {
             to.fetch_add(now.saturating_sub(before), Ordering::Relaxed);
         };
         let to = self.to;
-        add(&to.work_total, now.total, before.total);
+        to.grow_work_total(now.total.saturating_sub(before.total), true);
         add(&to.bytes_total, now.total, before.total);
-        add(&to.work_done, now.done, before.done);
+        to.add_work_done(now.done.saturating_sub(before.done));
         add(&to.bytes, now.done, before.done);
         add(&to.done, now.files, before.files);
         to.wait_if_paused();

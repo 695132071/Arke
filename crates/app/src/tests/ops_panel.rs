@@ -267,3 +267,33 @@ fn the_ops_list_fits_a_short_narrow_window(cx: &mut TestAppContext) {
         "the header's buttons inside the list: {actions:?} / {panel:?}"
     );
 }
+
+/// However a producer counted, an operation that ended well shows complete: one that never
+/// reported, and one that stopped short of its own total. One that was cancelled keeps what it
+/// did.
+#[gpui::test]
+fn a_finished_job_always_shows_complete(cx: &mut TestAppContext) {
+    let start = |cx: &mut TestAppContext| {
+        cx.update(|cx| OpCenter::begin(cx, "op.copy", Some(("a.txt".to_owned(), 1))))
+    };
+    let (silent, silent_progress) = start(cx);
+    let (short, short_progress) = start(cx);
+    short_progress.set_work_total(4, false);
+    short_progress.add_work_done(1);
+    let (stopped, stopped_progress) = start(cx);
+    stopped_progress.set_work_total(4, false);
+    stopped_progress.add_work_done(1);
+    assert_eq!(silent_progress.work().fraction(), None);
+    assert_eq!(short_progress.work().fraction(), Some(0.25));
+
+    cx.update(|cx| {
+        OpCenter::finish::<String>(cx, silent, "op.copy", &Ok(OpOutcome::Done));
+        OpCenter::finish::<String>(cx, short, "op.copy", &Ok(OpOutcome::Done));
+        OpCenter::finish::<String>(cx, stopped, "op.copy", &Ok(OpOutcome::Cancelled));
+    });
+    assert!(silent_progress.work().is_complete());
+    assert_eq!(silent_progress.work().fraction(), Some(1.0));
+    assert!(short_progress.work().is_complete());
+    assert_eq!(short_progress.work().fraction(), Some(1.0));
+    assert_eq!(stopped_progress.work().fraction(), Some(0.25));
+}
