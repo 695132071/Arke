@@ -710,7 +710,9 @@ impl Remotes {
     }
 
     /// Uploads `len` bytes from `reader` to `url`, replacing a file of that name (callers pick
-    /// free names first). `source` is only for messages.
+    /// free names first). `source` is the local file read, if any (an empty path when there is
+    /// none): a copy on a phone is dated with the original's last change, not the time of the
+    /// copy.
     pub fn upload_file(
         &self,
         source: &Path,
@@ -719,9 +721,12 @@ impl Remotes {
         len: u64,
         sink: &dyn TransferSink,
     ) -> RemoteResult<()> {
-        let _ = source;
         if url.scheme.is_mtp() {
-            return self.phone_upload(url, reader, len, sink);
+            let modified = (!source.as_os_str().is_empty())
+                .then(|| std::fs::metadata(source).and_then(|m| m.modified()).ok())
+                .flatten();
+            let file = crate::mtp::NewFile { len, modified };
+            return self.phone_upload(url, reader, file, sink);
         }
         if url.scheme.is_dav() {
             let mut last = 0u64;

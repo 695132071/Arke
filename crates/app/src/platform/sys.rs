@@ -38,13 +38,13 @@ pub(crate) const fn search_service_from_config() -> bool {
 }
 
 // Remote places: where remembered passwords go (Windows: Credential Manager), and phones and
-// other portable devices (Windows: WPD)
+// other portable devices (Windows: WPD, in a process of its own, `phone_host.rs`)
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{SystemPortable, SystemSecrets};
 #[cfg(windows)]
-pub(crate) use arke_remote::{
-    creds::CredentialManager as SystemSecrets, wpd::Wpd as SystemPortable,
-};
+pub(crate) use crate::phone_host::PhoneHost as SystemPortable;
+#[cfg(windows)]
+pub(crate) use arke_remote::creds::CredentialManager as SystemSecrets;
 
 // Text: bytes in a code page to and from Unicode (`None`: a character has no place in it), and
 // an indirect string such as `@%SystemRoot%\system32\shell32.dll,-21769` resolved (empty when it

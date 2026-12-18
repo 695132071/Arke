@@ -15,7 +15,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
 use crate::entry::{Entry, EntryKind};
-use crate::fs::{DirIter, Fs, WatchCallback, WatchEvent, is_ui_thread};
+use crate::fs::{DirIter, Fs, HeldUp, WatchCallback, WatchEvent, is_ui_thread};
 
 #[derive(Default)]
 struct State {
@@ -36,6 +36,10 @@ struct State {
     /// Whether names match whatever their case ([`Fs::folds_case`]); yes if unset, as the fake
     /// finds items whatever their case, the way Windows does.
     folds_case: Option<bool>,
+    /// What holds up each path ([`FakeFs::hold_up`]).
+    held_up: HashMap<PathBuf, HeldUp>,
+    /// The paths the user stopped waiting for ([`Fs::give_up`]), in order.
+    given_up: Vec<PathBuf>,
 }
 
 /// In-memory [`Fs`] with configurable delays, hangs and manual watch events.
@@ -192,6 +196,20 @@ impl FakeFs {
         self.released.notify_all();
     }
 
+    /// Has `path` say what holds it up ([`Fs::held_up`]), or nothing again with `None`.
+    pub fn hold_up(&self, path: impl Into<PathBuf>, why: Option<HeldUp>) {
+        let mut state = self.state.lock();
+        match why {
+            Some(why) => state.held_up.insert(path.into(), why),
+            None => state.held_up.remove(&path.into()),
+        };
+    }
+
+    /// The paths given up on so far ([`Fs::give_up`]), in order.
+    pub fn given_up(&self) -> Vec<PathBuf> {
+        self.state.lock().given_up.clone()
+    }
+
     /// Unblocks every hung path.
     pub fn release_all(&self) {
         self.state.lock().hung.clear();
@@ -293,6 +311,15 @@ impl FakeFs {
 }
 
 impl Fs for FakeFs {
+    /// Memory only, as the trait says: the UI thread may ask.
+    fn held_up(&self, path: &Path) -> Option<HeldUp> {
+        self.state.lock().held_up.get(path).copied()
+    }
+
+    fn give_up(&self, path: &Path) {
+        self.state.lock().given_up.push(path.to_path_buf());
+    }
+
     fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
         Self::guard("read_link", path);
         self.block_on(path);

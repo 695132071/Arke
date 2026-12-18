@@ -12,8 +12,8 @@ use arke_core::Entry;
 use arke_core::archive_fs::{ArchiveFs, FolderFacts, NoArchives};
 use arke_core::archive_path::ArchivePath;
 use arke_core::fs::{
-    ChangeCallback, ChangeEvent, DirIter, Fs, Listed, SizeItem, Stale, WatchCallback, WatchEvent,
-    scan_sizes_by_listing,
+    ChangeCallback, ChangeEvent, DirIter, Fs, HeldUp, Listed, SizeItem, Stale, WatchCallback,
+    WatchEvent, scan_sizes_by_listing,
 };
 use arke_core::site::{Site, off_disk, site_of};
 
@@ -221,6 +221,26 @@ impl Fs for RoutingFs {
             return self.open(path);
         }
         self.local.open_sequential(path)
+    }
+
+    /// A phone whose driver is reading it all again; servers and archives say nothing.
+    fn held_up(&self, path: &Path) -> Option<HeldUp> {
+        match site_of(path) {
+            Site::Disk => self.local.held_up(path),
+            Site::Server(url) => self
+                .remotes
+                .phone_stalled(&url)
+                .then_some(HeldUp::DeviceRereading),
+            Site::Archive(_) | Site::Unknown => None,
+        }
+    }
+
+    fn give_up(&self, path: &Path) {
+        match site_of(path) {
+            Site::Disk => self.local.give_up(path),
+            Site::Server(url) => self.remotes.give_up_on_phone(&url),
+            Site::Archive(_) | Site::Unknown => {}
+        }
     }
 }
 

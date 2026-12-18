@@ -215,6 +215,26 @@ pub trait Fs: Send + Sync + 'static {
     fn watch_tree(&self, path: &Path, on_event: WatchCallback) -> io::Result<Box<dyn Send>> {
         self.watch(path, on_event)
     }
+    /// Why what was asked at `path` has had no answer for a while, when the place knows: the UI
+    /// says so instead of only "Loading" (`explorer/held_up.rs`). Memory only, for the UI thread;
+    /// `None` when nothing is known to hold it up.
+    fn held_up(&self, path: &Path) -> Option<HeldUp> {
+        let _ = path;
+        None
+    }
+    /// The user stopped waiting for `path` (left the folder) while it was [`Fs::held_up`]: what
+    /// only looked at it may be withdrawn where the place can. Returns at once.
+    fn give_up(&self, path: &Path) {
+        let _ = path;
+    }
+}
+
+/// What holds up a place that has stopped answering ([`Fs::held_up`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldUp {
+    /// Windows is reading everything on a phone or other portable device again, which takes
+    /// minutes on a full one; it answers nothing else meanwhile.
+    DeviceRereading,
 }
 
 /// [`Fs::scan_sizes`] over [`Fs::read_dir`]: what the trait does unless the file system has a

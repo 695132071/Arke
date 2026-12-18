@@ -264,6 +264,7 @@ impl Explorer {
             self.close_quick_look(cx);
         }
         self.probe_disc(&path, cx);
+        self.watch_held_up(generation, path.clone(), cx);
         self.pending = Some(PendingNav {
             generation,
             path,

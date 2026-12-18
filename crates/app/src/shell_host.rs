@@ -53,7 +53,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -62,6 +62,7 @@ use parking_lot::Mutex;
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
+use crate::host_pipe::{self, Out, start_writer, wait_written};
 use crate::platform::context_menu::ReadTiming;
 use crate::shell::MenuHandler;
 use crate::shell::WindowRef;
@@ -282,7 +283,7 @@ pub(crate) fn run() {
         spare::begin();
     }
     idle::watch();
-    notes::install();
+    host_pipe::notes::install();
     serve(
         BufReader::new(std::io::stdin()),
         std::io::stdout(),
@@ -310,9 +311,9 @@ where
     R: BufRead + Send + 'static,
     W: Write + Send + 'static,
 {
-    let (out_tx, writer) = start_writer(output);
+    let (out_tx, writer) = start_writer(output, "shell-host-out");
     let send_reply = reply_sender(out_tx.clone());
-    notes::send_with(send_reply.clone());
+    send_notes_with(send_reply.clone());
     let (tx, rx) = flume::unbounded::<HostRequest>();
     start_reader(input, tx, send_reply.clone());
     let watch = watch_whole_reads(send_reply.clone());
@@ -411,7 +412,7 @@ where
         }
     }
     // Write what is queued, then stop the writer (extension threads still running are dropped).
-    notes::stop();
+    host_pipe::notes::stop();
     let _ = out_tx.send(Out::End);
     if let Some(writer) = writer {
         let _ = writer.join();
@@ -467,53 +468,6 @@ fn watch_whole_reads(send_reply: impl Fn(&HostReply) + Send + 'static) -> flume:
     tx
 }
 
-/// What the thread that owns the output is sent.
-enum Out {
-    /// A line to write.
-    Line(String),
-    /// Answered once everything sent before is written.
-    Written(flume::Sender<()>),
-    /// Ends the thread once everything sent before is written.
-    End,
-}
-
-/// The thread that owns the output: replies come from the request loop and from extension
-/// threads.
-fn start_writer<W: Write + Send + 'static>(
-    output: W,
-) -> (flume::Sender<Out>, Option<std::thread::JoinHandle<()>>) {
-    let (out_tx, out_rx) = flume::unbounded::<Out>();
-    let writer = std::thread::Builder::new()
-        .name("shell-host-out".into())
-        .spawn(move || {
-            let mut output = output;
-            for out in out_rx {
-                match out {
-                    Out::Line(line) => {
-                        let _ = output
-                            .write_all(line.as_bytes())
-                            .and_then(|()| output.flush());
-                    }
-                    Out::Written(done) => {
-                        let _ = done.send(());
-                    }
-                    Out::End => break,
-                }
-            }
-        })
-        .ok();
-    (out_tx, writer)
-}
-
-/// Waits until everything sent so far is written, so Arke gets it even if this process ends now.
-fn wait_written(out_tx: &flume::Sender<Out>) {
-    let (done, written) = flume::bounded(1);
-    if out_tx.send(Out::Written(done)).is_ok() {
-        // An error means the writer is gone, and Arke with it.
-        let _ = written.recv();
-    }
-}
-
 fn reply_sender(out_tx: flume::Sender<Out>) -> impl Fn(&HostReply) + Clone + Send + 'static {
     move |reply: &HostReply| {
         if let Ok(mut line) = serde_json::to_string(reply) {
@@ -523,99 +477,16 @@ fn reply_sender(out_tx: flume::Sender<Out>) -> impl Fn(&HostReply) + Clone + Sen
     }
 }
 
-/// The host's log. It has no file of its own, so while it serves Arke ([`serve`]) its lines go to
-/// Arke as [`Reply::Note`], and Arke writes them to its log: what a menu command did in the host
-/// shows there (#1877). Lines from before or after are dropped.
-mod notes {
-    use parking_lot::Mutex;
-
-    use super::{HostReply, NOTE_REPLY, Reply};
-
-    type Sink = Box<dyn Fn(&HostReply) + Send>;
-
-    /// Where lines go while requests are served.
-    static SINK: Mutex<Option<Sink>> = Mutex::new(None);
-
-    struct Forward;
-
-    static FORWARD: Forward = Forward;
-
-    impl log::Log for Forward {
-        fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-            metadata.level() <= log::Level::Info
-        }
-
-        fn log(&self, record: &log::Record<'_>) {
-            let Some(note) = note(record) else {
-                return;
-            };
-            if let Some(send) = SINK.lock().as_ref() {
-                send(&note);
-            }
-        }
-
-        fn flush(&self) {}
-    }
-
-    /// The line Arke is sent for `record`: info and above, with where it comes from.
-    pub(super) fn note(record: &log::Record<'_>) -> Option<HostReply> {
-        (record.level() <= log::Level::Info).then(|| HostReply {
+/// While it serves Arke ([`serve`]), the host's log lines go to Arke as [`Reply::Note`]
+/// (`host_pipe::notes`), and Arke writes them to its log: what a menu command did in the host
+/// shows there (#1877).
+fn send_notes_with(send_reply: impl Fn(&HostReply) + Send + 'static) {
+    host_pipe::notes::send_with(move |text| {
+        send_reply(&HostReply {
             id: NOTE_REPLY,
-            result: Ok(Reply::Note(format!(
-                "{} {}: {}",
-                record.level(),
-                record.target(),
-                record.args()
-            ))),
-        })
-    }
-
-    /// Makes this process's log the host's: once, as the host starts.
-    pub(super) fn install() {
-        if log::set_logger(&FORWARD).is_ok() {
-            log::set_max_level(log::LevelFilter::Info);
-        }
-    }
-
-    /// Lines go out with `send` from now on.
-    pub(super) fn send_with(send: impl Fn(&HostReply) + Send + 'static) {
-        *SINK.lock() = Some(Box::new(send));
-    }
-
-    /// Lines are dropped from now on.
-    pub(super) fn stop() {
-        SINK.lock().take();
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        /// Info and above go to Arke with their level and source; debug lines stay out.
-        #[test]
-        fn info_lines_become_notes() {
-            let sent = note(
-                &log::Record::builder()
-                    .args(format_args!("send to Desktop: taken"))
-                    .level(log::Level::Info)
-                    .target("menu")
-                    .build(),
-            )
-            .expect("an info line is sent");
-            assert_eq!(sent.id, NOTE_REPLY);
-            assert!(
-                matches!(&sent.result, Ok(Reply::Note(text)) if text == "INFO menu: send to Desktop: taken"),
-                "{sent:?}"
-            );
-            let debug = note(
-                &log::Record::builder()
-                    .args(format_args!("detail"))
-                    .level(log::Level::Debug)
-                    .build(),
-            );
-            assert!(debug.is_none());
-        }
-    }
+            result: Ok(Reply::Note(text)),
+        });
+    });
 }
 
 /// Reads requests. Extension requests are answered on their own threads, so they don't wait
@@ -1502,34 +1373,22 @@ impl SpawnError {
 /// The reply on a line of the host's output. What an extension printed without ending its line
 /// comes before it; a line with only such output has none.
 fn parse_reply(line: &[u8]) -> Option<HostReply> {
-    const START: &[u8] = b"{\"id\":";
-    let at = line.windows(START.len()).position(|w| w == START)?;
-    serde_json::from_slice(&line[at..]).ok()
+    host_pipe::parse_reply(line)
 }
 
 /// The command that starts a host: this exe with [`HOST_ARG`]; in tests the test binary running
 /// only `again::tests::host_child`, a stand-in.
 fn host_command(spare: bool) -> std::io::Result<Command> {
-    let mut command = Command::new(std::env::current_exe()?);
-    if cfg!(test) {
-        command
-            .args([
-                "shell_host::again::tests::host_child",
-                "--exact",
-                "--ignored",
-                "--nocapture",
-                "--test-threads",
-                "1",
-            ])
-            .env("ARKE_SHELL_HOST_CHILD", "1");
+    const STAND_IN: host_pipe::StandIn = host_pipe::StandIn {
+        test: "shell_host::again::tests::host_child",
+        env: "ARKE_SHELL_HOST_CHILD",
+    };
+    let args: &[&str] = if spare {
+        &[HOST_ARG, SPARE_ARG]
     } else {
-        command.arg(HOST_ARG).args(spare.then_some(SPARE_ARG));
-    }
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    Ok(command)
+        &[HOST_ARG]
+    };
+    host_pipe::host_command(args, &STAND_IN)
 }
 
 /// Starts a host. One on `standby`, not started for a menu, warms up with the kinds of items
