@@ -241,7 +241,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   empty space's, several items', in an archive, on a server or phone, a search result's, the
   sidebar's) as a right click shows it: drag its rows into one order shared by all of them, Cut,
   Copy, Rename and Delete out of the icon row or back, pinned commands of other programs among
-  Arke's own, add or remove separators, and drag what you don't use into Hidden items. The menus of
+  Arke's own, add or remove separators, and drag what you don't use into Hidden items. From the
+  keyboard the menu and Hidden items are one Tab stop each: the arrows go from row to row, Alt (or
+  Shift+Alt) with Up or Down moves the row, and Space hides it or shows it again. The menus of
   tabs, the title bar, the sidebar's headings, the Recycle Bin page and the path bar keep their own
   order.
 - Optionally (experimental) open folders in Arke instead of File Explorer (folders opened from other
