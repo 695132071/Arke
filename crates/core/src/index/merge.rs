@@ -6,9 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::storage::{Column, Names, push_name};
 use super::{
-    ATTR_SYSTEM, BuildRules, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index,
-    NAME_MAX, NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, attr_byte, is_named_build_dir,
-    is_skipped_dir, rel_components,
+    BuildRules, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, NAME_MAX,
+    NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, attrs_of, lists_into, rel_components,
 };
 
 /// Output of [`Index::merged`].
@@ -180,17 +179,26 @@ impl Index {
                     continue;
                 }
                 let mut flags = seen_flags(seen, 0);
-                let lower = t.name.to_lowercase();
-                // A hidden system folder is not gone into, as by a build ([`lists_into`]): the
-                // changes inside it are dropped, so it is marked as having no contents.
-                let hidden_system =
-                    seen.hidden && seen.attrs & attr_byte(ATTR_SYSTEM) == attr_byte(ATTR_SYSTEM);
-                if seen.is_dir
-                    && (is_skipped_dir(&lower)
-                        || hidden_system
-                        || (rules.skip_build_dirs && is_named_build_dir(&lower))
-                        || rules.excludes(&t.path))
-                {
+                // Gone into by the same rules as a build's: what the folder is (a hidden system
+                // folder isn't, `lists_into`) and what the rules leave out (build folders beside
+                // their project file among the changes here, exclusions). The changes inside one
+                // that isn't are dropped as they come, so it is marked as having no contents.
+                let entered = || {
+                    let entry = crate::entry::Entry::new(
+                        t.name.as_str(),
+                        crate::entry::EntryKind::Dir,
+                        0,
+                        None,
+                        attrs_of(seen.attrs),
+                    );
+                    lists_into(&entry)
+                        && !rules.skips_folder(
+                            &entry.sort_key,
+                            || t.path.clone(),
+                            |marks| trie.nodes[t.parent].children.keys().any(|name| marks(name)),
+                        )
+                };
+                if seen.is_dir && !entered() {
                     flags |= FLAG_PRUNED;
                 }
                 let mtime = u32::try_from(seen.modified).unwrap_or(u32::MAX);

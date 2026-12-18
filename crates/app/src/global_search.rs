@@ -361,6 +361,7 @@ impl GlobalSearch {
                 can_build(real),
                 skip_build_dirs,
                 excluded,
+                arke_core::index::DefaultExclusions::default(),
             );
             let service = IndexService::start(fs, options, move || {
                 let _ = changed_tx.send(());
@@ -481,6 +482,8 @@ impl GlobalSearch {
                 skip_build_dirs,
                 passive: !online,
                 excluded: Vec::new(),
+                // The default exclusions are this PC's system folders, not a share's.
+                defaults: arke_core::index::DefaultExclusions::default(),
                 max_items: Some(NET_MAX_ITEMS),
                 // After the first walk, folders whose contents can't have changed aren't listed again.
                 incremental: true,
@@ -928,6 +931,7 @@ pub(crate) fn local_index_options(
     can_build: Arc<dyn Fn() -> bool + Send + Sync>,
     skip_build_dirs: bool,
     excluded: Vec<PathBuf>,
+    defaults: arke_core::index::DefaultExclusions,
 ) -> IndexOptions {
     // Half the cores (max 8) so indexing doesn't saturate small machines. Drives with a seek
     // penalty get one thread each instead (`drives`, #1329).
@@ -947,6 +951,7 @@ pub(crate) fn local_index_options(
         skip_build_dirs,
         passive: false,
         excluded,
+        defaults,
         max_items: None,
         incremental: false,
     }

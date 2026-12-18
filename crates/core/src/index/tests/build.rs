@@ -53,7 +53,7 @@ fn builds_from_a_listing_with_the_same_rules_and_walks_the_rest() {
             &BuildRules {
                 skip_build_dirs: true,
                 excluded: vec![PathBuf::from(r"c:\users\me\proj\SRC")],
-                max_items: None,
+                ..BuildRules::default()
             },
             list,
         )

@@ -275,7 +275,7 @@ fn exclusion_rules_compare_paths_loosely() {
     let rules = BuildRules {
         skip_build_dirs: false,
         excluded: vec![PathBuf::from(r"D:\Media\"), PathBuf::from(r"E:\")],
-        max_items: None,
+        ..BuildRules::default()
     };
     assert!(rules.is_inside_excluded(Path::new(r"d:\media\a.mp4")));
     assert!(!rules.is_inside_excluded(Path::new(r"D:\Media")));
@@ -285,7 +285,7 @@ fn exclusion_rules_compare_paths_loosely() {
     let same = BuildRules {
         skip_build_dirs: true,
         excluded: vec![PathBuf::from(r"e:\"), PathBuf::from(r"d:\media")],
-        max_items: None,
+        ..BuildRules::default()
     };
     assert_eq!(rules.fingerprint(), same.fingerprint());
     assert_ne!(rules.fingerprint(), 0);

@@ -14,9 +14,7 @@ use super::{
 };
 use crate::entry::EntryKind;
 use crate::fs::WatchEvent;
-use crate::index::{
-    BuildDir, PrunedFolders, RootFailure, Seen, build_dir_rule, descends_into, is_indexable,
-};
+use crate::index::{PrunedFolders, RootFailure, Seen, descends_into, is_indexable};
 use crate::journal::Cursor;
 
 impl Shared {
@@ -122,26 +120,33 @@ impl Shared {
         }
     }
 
-    /// With skip-build-dirs: the `node_modules`, Rust project's `target` and the like the path is
-    /// inside (the outermost; the last segment itself is still recorded, so a path that is one
-    /// isn't inside it). The same rule as the build's ([`build_dir_rule`]): `target` only counts
-    /// next to a `Cargo.toml`, `bin` and `obj` next to a `.csproj` and the like (#2007); what a
-    /// project folder holds is listed once and cached.
-    fn build_dir_of(&self, path: &Path) -> Option<PathBuf> {
-        if !self.opts.skip_build_dirs {
-            return None;
-        }
+    /// The folder the rules leave out that `path` is inside (the outermost; the last segment
+    /// itself is still recorded, so a path that is one isn't inside it): a build folder, an
+    /// exclusion, a default exclusion. Each folder on the way goes through the build's own
+    /// [`BuildRules::skips_folder`], so `target` only counts next to a `Cargo.toml`, `bin` and
+    /// `obj` next to a `.csproj` and the like (#2007); what a project folder holds is listed once
+    /// and cached. Folders the index doesn't go into for what they are (hidden system folders,
+    /// links, cloud placeholders) are left out later, by [`Self::drop_left_out`], which needs the
+    /// index.
+    ///
+    /// [`BuildRules::skips_folder`]: crate::index::BuildRules::skips_folder
+    fn skipped_folder_of(&self, path: &Path) -> Option<PathBuf> {
+        let rules = self.rules();
         let parts: Vec<_> = path.components().collect();
         let mut prefix = PathBuf::new();
         for part in parts.iter().take(parts.len().saturating_sub(1)) {
             let name = part.as_os_str().to_string_lossy().to_lowercase();
-            let build = match build_dir_rule(&name) {
-                Some(BuildDir::Named) => true,
-                Some(BuildDir::Beside(marks)) => self.has_project_file(&prefix, &name, marks),
-                None => false,
-            };
             prefix.push(part);
-            if build {
+            let skipped = rules.skips_folder(
+                &name,
+                || prefix.clone(),
+                |marks| {
+                    prefix
+                        .parent()
+                        .is_some_and(|dir| self.has_project_file(dir, &name, marks))
+                },
+            );
+            if skipped {
                 return Some(prefix);
             }
         }
@@ -161,15 +166,6 @@ impl Shared {
         });
         self.project_dirs.lock().insert(key, found);
         found
-    }
-
-    /// The folder the index skips that `path` is inside (a build folder, an exclusion), whose
-    /// changes aren't recorded. Folders the index doesn't go into for what they are (hidden
-    /// system folders, links, cloud placeholders) are left out later, by [`Self::drop_left_out`],
-    /// which needs the index.
-    fn skipped_folder_of(&self, path: &Path) -> Option<PathBuf> {
-        self.build_dir_of(path)
-            .or_else(|| self.rules().excluded_folder_of(path).map(Path::to_path_buf))
     }
 
     /// The folders the current index doesn't go into (#2009): the same folders a build leaves

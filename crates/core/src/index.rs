@@ -46,6 +46,7 @@ use crate::path::key as path_key;
 use storage::{Column, Names, name_entry, push_name};
 use tree::Children;
 
+pub use defaults::{DefaultExclusions, DefaultRule, KnownFolders};
 pub use merge::Merged;
 pub use persist::{IndexHeader, Readahead};
 pub(crate) use search::{PathMatcher, split_query};
@@ -54,6 +55,7 @@ pub use sizes::IndexedDirSize;
 pub use tree::PrunedFolders;
 
 mod build;
+mod defaults;
 #[cfg(target_os = "linux")]
 pub(crate) use build::Boundary;
 mod merge;
@@ -442,9 +444,54 @@ pub struct BuildRules {
     /// Stop entering folders once the index holds this many items (network shares, which can be
     /// far larger than anyone searches); `None` for no limit.
     pub max_items: Option<usize>,
+    /// The folders left out by default (temporary files, caches, Windows' own stores), less the
+    /// ones the user added back. Not in the [`Self::fingerprint`]: a saved index built with other
+    /// defaults is brought in line without a rebuild.
+    pub defaults: DefaultExclusions,
 }
 
 impl BuildRules {
+    /// Whether the rules leave out what is inside the folder named `name_lower`: a build folder
+    /// (with [`Self::skip_build_dirs`]; `beside` tells whether its folder holds a name the
+    /// project rule accepts, see [`build_dir_rule`]), one the user excluded, or one a default
+    /// rule leaves out. `path` makes the folder's path, asked only when a rule needs it.
+    ///
+    /// The one rule a build, a merge and the changes recorded after a build all go by, so what
+    /// one leaves out the others do too (#2007, #2009). What a folder is (hidden system folders,
+    /// links, cloud placeholders) is [`lists_into`]'s and [`descends_into`]'s to say.
+    pub fn skips_folder(
+        &self,
+        name_lower: &str,
+        path: impl FnOnce() -> PathBuf,
+        beside: impl FnOnce(fn(&str) -> bool) -> bool,
+    ) -> bool {
+        if self.skip_build_dirs {
+            match build_dir_rule(name_lower) {
+                Some(BuildDir::Named) => return true,
+                Some(BuildDir::Beside(marks)) if beside(marks) => return true,
+                _ => {}
+            }
+        }
+        if !self.may_exclude(name_lower) && !self.defaults.may_take(name_lower) {
+            return false;
+        }
+        self.excludes_folder(&path())
+    }
+
+    /// Whether one of the user's exclusions can be a folder of this name (a cheap first check,
+    /// without the folder's path): one by that name, or a whole drive.
+    fn may_exclude(&self, name_lower: &str) -> bool {
+        self.excluded.iter().any(|e| {
+            e.file_name()
+                .is_none_or(|n| eq_ignore_case(&n.to_string_lossy(), name_lower))
+        })
+    }
+
+    /// The part of [`Self::skips_folder`] that goes by the folder's path alone: the user's
+    /// exclusions and the default ones.
+    pub fn excludes_folder(&self, dir: &Path) -> bool {
+        self.excludes(dir) || self.defaults.excludes(dir)
+    }
     /// Fingerprint of the exclusion list, stored in the saved index so changing the list
     /// invalidates it. 0 when nothing is excluded (also what older saves have).
     ///
@@ -476,10 +523,15 @@ impl BuildRules {
         }
     }
 
-    /// Whether the path is inside an excluded folder (the folder itself doesn't count); decides
-    /// whether watch or journal changes are recorded.
+    /// Whether the path is inside a folder the user excluded or a default rule leaves out (the
+    /// folder itself doesn't count).
     pub fn is_inside_excluded(&self, path: &Path) -> bool {
         self.excluded_folder_of(path).is_some()
+            || (!self.defaults.is_empty()
+                && path
+                    .ancestors()
+                    .skip(1)
+                    .any(|dir| self.defaults.excludes(dir)))
     }
 
     /// The excluded folder the path is inside ([`Self::is_inside_excluded`]).
