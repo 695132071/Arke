@@ -194,6 +194,10 @@ const RELIST_KEPT: usize = 10_000;
 /// How long a folder's changes are counted for the index status (#884).
 const HOT_WINDOW: Duration = Duration::from_secs(3600);
 
+/// Changes kept by path while a merge or a rebuild makes the next index (`None`: gone), in the
+/// order they were recorded ([`Shared::replay`]).
+type Replay = Vec<(PathBuf, Option<Seen>)>;
+
 /// Items under each root, with the index they were counted for (its address and length).
 type RootCounts = ((usize, usize), Vec<usize>);
 /// Slices the window is counted in (so a count is of the last 55 to 60 minutes).
@@ -358,7 +362,7 @@ struct Shared {
     /// While a merge or a rebuild makes the next index: the changes recorded meanwhile, by path,
     /// to record again into the new index's delta once it is installed (ids of the old one mean
     /// nothing there).
-    replay: Mutex<Option<Vec<(PathBuf, Option<Seen>)>>>,
+    replay: Mutex<Option<Replay>>,
     /// What changed in the delta since its log was last written to, as the log's records.
     unsaved: Mutex<delta_log::Unsaved>,
     progress: BuildProgress,

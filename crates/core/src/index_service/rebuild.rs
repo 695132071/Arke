@@ -357,8 +357,7 @@ impl Shared {
             .delta
             .read()
             .as_ref()
-            .map(|d| d.changes_below(&away))
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |d| d.changes_below(&away));
         self.fresh_epoch.store(watched_from, Ordering::Release);
         self.build_saved();
         self.rules_unsaved.store(true, Ordering::Release);
@@ -416,12 +415,15 @@ impl Shared {
         })?;
         // The delta as it is and the bits taken out with it, while changes go on being recorded.
         let (delta, gone) = {
-            let delta = self.delta.read();
-            let delta = delta
+            let guard = self.delta.read();
+            let delta = guard
                 .as_ref()
                 .filter(|d| Arc::ptr_eq(d.main(), old))
                 .map(Arc::clone);
-            (delta, old.gone_bits())
+            // Taken in the delta's lock: no change comes between the two.
+            let gone = old.gone_bits();
+            drop(guard);
+            (delta, gone)
         };
         let Some(delta) = delta.filter(|d| !d.is_empty() || d.removed_len() > 0) else {
             return Some((Arc::clone(old), Vec::new()));
@@ -448,16 +450,19 @@ impl Shared {
         // The delta as it is and the bits taken out with it; the changes from now on are kept by
         // path as well, to record again into the merged index's delta.
         let (delta, gone) = {
-            let delta = self.delta.read();
-            let Some(delta) = delta
+            let guard = self.delta.read();
+            let Some(delta) = guard
                 .as_ref()
                 .filter(|d| Arc::ptr_eq(d.main(), &index))
                 .map(Arc::clone)
             else {
                 return false;
             };
+            // In the delta's lock: no change comes between the delta, the bits and the replay.
             *self.replay.lock() = Some(Vec::new());
-            (delta, index.gone_bits())
+            let gone = index.gone_bits();
+            drop(guard);
+            (delta, gone)
         };
         self.merging.store(true, Ordering::Release);
         (self.on_change)();
