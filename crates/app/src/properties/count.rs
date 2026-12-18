@@ -320,7 +320,12 @@ pub(super) fn count_space(
     let mut base = Usage::default();
     for row in rows.iter().filter(|r| !r.entry.is_dir_like()) {
         let before = base.on_disk;
-        dirsize::count_file(&mut base, &row.entry, cluster);
+        // The folder it is in: a compressed file takes what the file system stores for it.
+        let dir = row
+            .path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new(""));
+        dirsize::count_file_in(&mut base, &row.entry, dir, cluster);
         if single {
             base.on_disk = before + on_disk_of(&row.entry, details, cluster);
         }

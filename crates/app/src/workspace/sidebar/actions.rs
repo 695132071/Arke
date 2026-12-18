@@ -13,6 +13,31 @@ use crate::settings::SettingsStore;
 use crate::shell::PlaceKind;
 use crate::workspace::Workspace;
 
+/// What is said once `name` is ejected. A disc drive stays in place with its tray open, so
+/// "safe to remove" (the words for a USB drive) would be wrong (#1997).
+fn eject_done_notice(optical: bool, name: &str) -> String {
+    if optical {
+        t!("eject.disc_done", name = name).into_owned()
+    } else {
+        t!("eject.done", name = name).into_owned()
+    }
+}
+
+#[cfg(test)]
+mod eject_notice_tests {
+    use super::*;
+
+    #[test]
+    fn a_disc_is_said_ejected_and_a_removable_drive_safe_to_remove() {
+        let disc = eject_done_notice(true, r"D:\");
+        let usb = eject_done_notice(false, r"E:\");
+        assert_eq!(disc, t!("eject.disc_done", name = r"D:\"));
+        assert_eq!(usb, t!("eject.done", name = r"E:\"));
+        assert_ne!(disc, usb);
+        assert!(!disc.contains("safely"));
+    }
+}
+
 impl Workspace {
     /// Does what the sidebar asked.
     pub(in crate::workspace) fn on_sidebar_event(
@@ -411,6 +436,8 @@ impl Workspace {
         self.leave_drive(&drive, cx);
         let shell = Arc::clone(&self.active_view().read(cx).services.shell);
         let offer_windows = shell.ejects_with_windows();
+        // Asked before the eject: it only reads the drive type, and the disc is gone afterwards.
+        let optical = shell.is_optical(&drive);
         let view = self.active_view().clone();
         let (tx, rx) = flume::bounded(1);
         let target = drive.clone();
@@ -443,7 +470,7 @@ impl Workspace {
                     let notice = match result {
                         Ok(true) => {
                             this.reload_all_places(cx);
-                            t!("eject.done", name = name).into_owned()
+                            eject_done_notice(optical, &name)
                         }
                         // Windows' own dialog (or the administrator prompt for a mounted VHD) was
                         // cancelled: nothing happened.

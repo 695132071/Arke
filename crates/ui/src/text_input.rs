@@ -891,7 +891,7 @@ impl TextInput {
             self.set_clicked_side(at, side);
             self.set_clicked_row(at, event.position);
         }
-        self.show_menu(event.position, cx);
+        self.show_menu_for_pointer(event.position, window, cx);
     }
 
     /// Opens the edit menu at `position` (window coordinates), focusing the box. For a box drawn
@@ -904,7 +904,24 @@ impl TextInput {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
+        self.show_menu_for_pointer(position, window, cx);
+    }
+
+    /// [`Self::show_menu`] for a menu opened with the mouse (or a screen reader's click). With a
+    /// screen reader attached the first usable row is chosen at once, as it is when the keyboard
+    /// opens the menu: the menu never takes focus itself, so without a row reported as focused
+    /// the reader says nothing and the arrow keys have nothing it follows (#1842). Sighted mouse
+    /// users see no row lit until they press a key.
+    fn show_menu_for_pointer(
+        &mut self,
+        position: Point<Pixels>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         self.show_menu(position, cx);
+        if window.is_a11y_active() {
+            self.move_in_menu(true, cx);
+        }
     }
 
     fn show_menu(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
