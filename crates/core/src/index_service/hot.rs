@@ -185,6 +185,28 @@ impl IndexService {
         self.hot_folders_at(threshold, max, Instant::now())
     }
 
+    /// [`Self::hot_folders`] with at most `per_root` folders of each root, so a busy system drive
+    /// doesn't hide the others, and none a default exclusion covers (those changes aren't
+    /// recorded any more; some may still be counted from before).
+    pub fn hot_folders_per_root(&self, threshold: u32, per_root: usize) -> Vec<(PathBuf, u32)> {
+        let all = self.hot_folders_at(threshold, usize::MAX, Instant::now());
+        let roots = &self.shared.opts.roots;
+        let defaults = self.shared.rules().defaults.clone();
+        let mut taken = vec![0usize; roots.len()];
+        all.into_iter()
+            .filter(|(dir, _)| {
+                if !defaults.is_empty() && dir.ancestors().any(|a| defaults.excludes(a)) {
+                    return false;
+                }
+                let Some(i) = roots.iter().position(|r| crate::path::is_within(dir, r)) else {
+                    return false;
+                };
+                taken[i] += 1;
+                taken[i] <= per_root
+            })
+            .collect()
+    }
+
     pub(super) fn hot_folders_at(
         &self,
         threshold: u32,

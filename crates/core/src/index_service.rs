@@ -196,7 +196,8 @@ const HOT_BUCKETS: usize = 12;
 const HOT_FOLDERS_KEPT: usize = 4096;
 /// Changes in the last hour above which the index status lists a folder as updated often.
 pub const HOT_FOLDER_THRESHOLD: u32 = 200;
-/// Most folders the index status lists as updated often.
+/// Most folders of each drive the index status lists as updated often
+/// ([`IndexService::hot_folders_per_root`]).
 pub const HOT_FOLDERS_MAX: usize = 5;
 
 /// Hook run at the start of each background thread.
