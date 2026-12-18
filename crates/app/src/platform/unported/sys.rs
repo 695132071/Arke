@@ -673,6 +673,12 @@ pub(crate) fn set_thread_background_priority() -> Result<(), impl std::fmt::Disp
     Err::<(), _>(PlatformError::Unsupported)
 }
 
+/// The program that replaced the running one on disk while it ran: not told here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) const fn replaced_program() -> Option<PathBuf> {
+    None
+}
+
 /// Waits for the process `pid` to end: not told here, so it returns at once.
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn wait_for_process(_pid: u32, _timeout: Duration) {}

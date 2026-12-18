@@ -82,7 +82,8 @@ the phone shows only some folders, or none, until it is unlocked.
 ### On Linux, Settings › About still shows the old version after an upgrade
 
 Arke keeps running in the background after its windows close, so the old version stays in memory
-until it quits. Run `arke --quit` and open Arke again.
+until it quits. Within the hour Arke notices the new program and offers "Restart" in Settings ›
+About; or run `arke --quit` and open Arke again.
 
 ### Where is the log if Arke won't start?
 
