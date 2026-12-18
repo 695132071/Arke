@@ -903,6 +903,7 @@ impl Index {
             dedup: None,
             children: None,
             since: super::gone::Since::default(),
+            extensions: Vec::new(),
         }
     }
 

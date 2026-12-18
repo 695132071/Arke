@@ -52,6 +52,8 @@ impl Index {
             // The rules changed since the build are in it now ([`Index::leave_out`]).
             skipped_build_dirs: rules.skip_build_dirs,
             excluded_hash: rules.fingerprint(),
+            // What this version doesn't know of goes on as it was.
+            extensions: self.extensions.clone(),
             names: Names::Owned(String::with_capacity(self.names.len() + added * 16)),
             ..Self::default()
         };
