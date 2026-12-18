@@ -524,8 +524,9 @@ pub(crate) enum AppEvent {
         folder: Option<PathBuf>,
     },
     /// Where the folder shortcut just opened leads; `token` is the pane's `retry_token` when it was
-    /// looked up.
+    /// looked up. `from` is the folder shortcut itself.
     ShortcutTarget {
+        from: PathBuf,
         target: PathBuf,
         token: u64,
     },
@@ -1267,6 +1268,9 @@ pub(crate) struct Explorer {
     /// they look like a folder shortcut themselves: a share whose root holds a `desktop.ini` and
     /// `target.lnk` pointing back at it was opened over and over (#1007).
     shortcut_targets: Vec<PathBuf>,
+    /// The folder shortcuts this pane went through and where they led (shortcut, target), so a
+    /// folder asked for by the shortcut again finds the tab showing its target.
+    shortcut_origins: Vec<(PathBuf, PathBuf)>,
     last_timing: Option<ListTiming>,
     started_at: Instant,
     pub(crate) metrics: Metrics,
@@ -1610,6 +1614,7 @@ impl Explorer {
             showing_cached: false,
             retry_token: 0,
             shortcut_targets: Vec::new(),
+            shortcut_origins: Vec::new(),
             last_timing: None,
             started_at,
             metrics: Metrics {

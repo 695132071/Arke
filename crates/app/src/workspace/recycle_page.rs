@@ -43,6 +43,9 @@ impl Workspace {
         if self.go_to_page(existing.as_ref(), window, cx) {
             return;
         }
+        // A pinned tab keeps what it shows: the bin gets a tab of its own, as Home and a folder do
+        // (#1558).
+        let new_tab = self.needs_own_tab(new_tab, cx);
         if new_tab {
             self.open_page_tab(window, cx);
         } else {

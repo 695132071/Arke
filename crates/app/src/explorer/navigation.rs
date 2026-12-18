@@ -32,6 +32,16 @@ impl Explorer {
             .or_else(|| self.failed.as_ref().map(|f| f.path.as_path()))
     }
 
+    /// This pane shows where the folder shortcut `shortcut` leads, having gone through it.
+    pub(crate) fn reached_through(&self, shortcut: &Path) -> bool {
+        let Some(here) = self.display_path() else {
+            return false;
+        };
+        self.shortcut_origins
+            .iter()
+            .any(|(from, to)| same_folder(from, shortcut) && same_folder(to, here))
+    }
+
     pub(crate) fn current_path(&self) -> Option<&Path> {
         self.model.as_ref().map(|m| m.path.as_path())
     }

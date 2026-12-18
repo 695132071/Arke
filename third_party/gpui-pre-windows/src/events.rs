@@ -40,8 +40,7 @@ const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 /// Arke: `WM_APPCOMMAND` and the parts of its `lparam` (`GET_DEVICE_LPARAM`, `GET_APPCOMMAND_LPARAM`).
 const WM_APPCOMMAND_MSG: u32 = 0x0319;
 const APPCOMMAND_DEVICE_MASK: u32 = 0xF000;
-const APPCOMMAND_DEVICE_KEY: u32 = 0;
-const APPCOMMAND_BACK: u32 = 1;
+const APPCOMMAND_DEVICE_KEY: u32 = 0;const APPCOMMAND_BACK: u32 = 1;
 const APPCOMMAND_FORWARD: u32 = 2;
 
 /// zed#63821: height of the border DWM draws along the top edge of a window. It
@@ -156,7 +155,10 @@ impl WindowsWindowInner {
             WM_LBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Left, lparam),
             WM_RBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Right, lparam),
             WM_MBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Middle, lparam),
-            WM_XBUTTONDOWN => {
+            // Arke: the second press of a quick pair arrives as a double click, which is a second
+            // single press here (as for the other buttons; GPUI counts clicks itself). Left to
+            // `DefWindowProc` it became a `WM_APPCOMMAND` as well, and one press stepped twice.
+            WM_XBUTTONDOWN | WM_XBUTTONDBLCLK => {
                 self.handle_xbutton_msg(handle, wparam, lparam, Self::handle_mouse_down_msg)
             }
             WM_LBUTTONUP => self.handle_mouse_up_msg(handle, MouseButton::Left, lparam),

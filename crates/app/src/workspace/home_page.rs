@@ -280,7 +280,7 @@ impl Workspace {
             return;
         }
         // A pinned tab keeps its folder: Home gets a tab of its own, as a folder does (#1558).
-        let new_tab = new_tab || self.active_keeps_folder(cx);
+        let new_tab = self.needs_own_tab(new_tab, cx);
         self.open_home_fresh(new_tab, start || new_tab, window, cx);
     }
 
