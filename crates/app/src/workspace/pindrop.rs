@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, ExternalPaths, Global, IntoElement, Pixels, Point,
-    SharedString, Styled, Window, div, prelude::*, px,
+    SharedString, Window, prelude::*, px,
 };
 use rust_i18n::t;
 
@@ -27,7 +27,6 @@ use super::{DraggedTab, Workspace};
 use crate::explorer::drop_policy::{Folders, Highlight, Insert, Op, Source, Target, Zone};
 use crate::explorer::{DraggedFiles, FileDrag};
 use crate::settings::{PinSlot, SettingsStore};
-use crate::theme;
 
 /// The favorites' lists, as their drop places name them (`DropPlace::item`).
 pub(crate) const TILES: u32 = 0;
@@ -452,26 +451,12 @@ impl Workspace {
     }
 }
 
-/// The insertion mark: a short accent bar beside a tile (`vertical`) or a line over a row,
-/// placed in the item's `relative` wrapper at its start (`before`) or end.
+/// The insertion mark every reordered list shares ([`crate::reorder::insertion_mark`]): a short
+/// accent bar beside a tile (`vertical`) or a line over a row, placed in the item's `relative`
+/// wrapper at its start (`before`) or end.
 pub(super) fn insertion_mark(vertical: bool, before: bool) -> AnyElement {
-    let bar = div().absolute().rounded(theme::R_FULL).bg(theme::signal());
-    let bar = if vertical {
-        let bar = bar.top(theme::s_4()).bottom(theme::s_4()).w(px(2.));
-        if before {
-            bar.left(px(-3.))
-        } else {
-            bar.right(px(-3.))
-        }
-    } else {
-        let bar = bar.left(theme::s_4()).right(theme::s_4()).h(px(2.));
-        if before {
-            bar.top(px(-2.))
-        } else {
-            bar.bottom(px(-2.))
-        }
-    };
-    bar.debug_selector(|| "pin-insertion-mark".to_owned())
+    crate::reorder::insertion_mark(vertical, before)
+        .debug_selector(|| "pin-insertion-mark".to_owned())
         .into_any_element()
 }
 

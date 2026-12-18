@@ -1437,7 +1437,7 @@ impl SettingsPanel {
             if let Some(editor) = &self.menu_editor
                 && def.id == registry::PageId::ContextMenu
             {
-                return super::menu_editor::draw(editor, s, &ui, cx);
+                return super::menu_editor::draw(editor, s, &ui, window, cx);
             }
             search::page(selected);
             let cards = registry::draw_page(def.id, &page, cx);

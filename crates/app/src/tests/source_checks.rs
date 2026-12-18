@@ -2565,10 +2565,17 @@ fn window_refreshes_are_listed() {
 
 /// Locale texts that name a key a command has by default although it isn't Arke's key, each with
 /// why.
-const KEY_IN_TEXT_ALLOWED: &[(&str, &str)] = &[(
-    "report.paste_hint",
-    "Ctrl+V in a web form of another program, not Paste in Arke",
-)];
+const KEY_IN_TEXT_ALLOWED: &[(&str, &str)] = &[
+    (
+        "report.paste_hint",
+        "Ctrl+V in a web form of another program, not Paste in Arke",
+    ),
+    (
+        "menuorder.keys",
+        "Alt with the arrows on a row of the menu order's lists: the rows' own keys in their own \
+         key context (menu_editor::bind_keys), not Go up",
+    ),
+];
 
 /// The ways a default key chord (`ctrl-shift-n`) is written in a text: the modifiers as the
 /// languages call them, the arrow keys as arrows or names. Empty for a chord too plain to look for

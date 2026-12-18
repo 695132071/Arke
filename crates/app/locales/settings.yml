@@ -1173,22 +1173,38 @@ menuorder.edit:
   it: Modifica…
   pl: Edytuj…
   uk: Редагувати…
-menuorder.hint:
-  en: "Drag items to reorder them; drag one into “Hidden items” to leave it out of the menu."
-  zh-TW: "拖曳項目可調整順序，拖到「不顯示的項目」就不會出現在選單裡。"
-  zh-CN: "拖动项目可调整顺序，拖到“不显示的项目”就不会出现在菜单里。"
-  de: "Ziehen Sie Einträge, um sie umzusortieren, oder in „Ausgeblendete Einträge“, um sie aus dem Menü zu nehmen."
-  es: "Arrastre los elementos para reordenarlos, o a «Elementos ocultos» para quitarlos del menú."
-  pt-BR: "Arraste os itens para reordená-los, ou para “Itens ocultos” para tirá-los do menu."
-  ja: "項目をドラッグして並べ替えます。「表示しない項目」にドラッグするとメニューに表示されません。"
-  ru: "Перетаскивайте пункты, чтобы изменить порядок, или в «Скрытые пункты», чтобы убрать их из меню."
-  fr: "Faites glisser les éléments pour les réorganiser, ou dans « Éléments masqués » pour les retirer du menu."
-  ko: "항목을 끌어 순서를 바꾸고, '숨긴 항목'으로 끌면 메뉴에 나타나지 않습니다."
-  th: "ลากรายการเพื่อจัดลำดับใหม่ หรือลากไปที่ “รายการที่ซ่อน” เพื่อไม่ให้แสดงในเมนู"
-  vi: Kéo các mục để sắp xếp lại; kéo một mục vào “Mục bị ẩn” để bỏ nó khỏi menu.
-  it: Trascina gli elementi per riordinarli; trascinane uno in “Elementi nascosti” per escluderlo dal menu.
-  pl: Przeciągaj elementy, aby zmienić kolejność; przeciągnij element do obszaru „Ukryte elementy”, aby pominąć go w menu.
-  uk: Перетягніть елементи, щоб змінити порядок; перетягніть елемент до «Приховані елементи», щоб не показувати його в меню.
+menuorder.kind:
+  en: "Menu"
+  zh-TW: "選單"
+  zh-CN: "菜单"
+  de: "Menü"
+  es: "Menú"
+  pt-BR: "Menu"
+  ja: "メニュー"
+  ru: "Меню"
+  fr: "Menu"
+  ko: "메뉴"
+  th: "เมนู"
+  vi: "Menu"
+  it: "Menu"
+  pl: "Menu"
+  uk: "Меню"
+menuorder.keys:
+  en: "Alt+Up or Alt+Down moves the item; Space hides it or shows it again"
+  zh-TW: "Alt+上/下鍵移動項目；空白鍵隱藏或重新顯示"
+  zh-CN: "Alt+上/下键移动项目；空格键隐藏或重新显示"
+  de: "Alt+Nach-oben oder Alt+Nach-unten verschiebt den Eintrag, die Leertaste blendet ihn aus oder wieder ein"
+  es: "Alt+Arriba o Alt+Abajo mueve el elemento; Espacio lo oculta o lo vuelve a mostrar"
+  pt-BR: "Alt+Seta para cima ou Alt+Seta para baixo move o item; Espaço o oculta ou o mostra de novo"
+  ja: "Alt+↑/↓ キーで項目を移動、Space キーで非表示または再表示"
+  ru: "Alt+Вверх или Alt+Вниз перемещает пункт, Пробел скрывает его или показывает снова"
+  fr: "Alt+Haut ou Alt+Bas déplace l'élément ; Espace le masque ou l'affiche à nouveau"
+  ko: "Alt+위쪽/아래쪽 화살표로 항목을 옮기고, Space 키로 숨기거나 다시 표시합니다"
+  th: "Alt+ลูกศรขึ้น/ลง เพื่อย้ายรายการ, Space เพื่อซ่อนหรือแสดงอีกครั้ง"
+  vi: "Alt+Lên hoặc Alt+Xuống để di chuyển mục; Space để ẩn hoặc hiện lại"
+  it: "Alt+Su o Alt+Giù sposta l'elemento; Spazio lo nasconde o lo mostra di nuovo"
+  pl: "Alt+Strzałka w górę lub w dół przenosi element; Spacja ukrywa go lub pokazuje ponownie"
+  uk: "Alt+Вгору або Alt+Вниз переміщує елемент, Пробіл приховує його або показує знову"
 menuorder.hidden:
   en: "Hidden items"
   zh-TW: "不顯示的項目"
