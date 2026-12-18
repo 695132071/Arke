@@ -41,6 +41,7 @@ const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 const WM_APPCOMMAND_MSG: u32 = 0x0319;
 const APPCOMMAND_DEVICE_MASK: u32 = 0xF000;
 const APPCOMMAND_DEVICE_KEY: u32 = 0;
+const APPCOMMAND_DEVICE_MOUSE: u32 = 0x8000;
 const APPCOMMAND_BACK: u32 = 1;
 const APPCOMMAND_FORWARD: u32 = 2;
 
@@ -156,7 +157,10 @@ impl WindowsWindowInner {
             WM_LBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Left, lparam),
             WM_RBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Right, lparam),
             WM_MBUTTONDOWN => self.handle_mouse_down_msg(handle, MouseButton::Middle, lparam),
-            WM_XBUTTONDOWN => {
+            // Arke: the second press of a quick pair arrives as a double click, which is a second
+            // single press here (as for the other buttons; GPUI counts clicks itself). Left to
+            // `DefWindowProc` it became a `WM_APPCOMMAND` as well, and one press stepped twice.
+            WM_XBUTTONDOWN | WM_XBUTTONDBLCLK => {
                 self.handle_xbutton_msg(handle, wparam, lparam, Self::handle_mouse_down_msg)
             }
             WM_LBUTTONUP => self.handle_mouse_up_msg(handle, MouseButton::Left, lparam),
@@ -620,6 +624,11 @@ impl WindowsWindowInner {
         let hi = u32::from(lparam.hiword());
         if hi & APPCOMMAND_DEVICE_MASK == APPCOMMAND_DEVICE_KEY {
             return None;
+        }
+        // A command that `DefWindowProc` made of a side button press: the button messages are
+        // delivered already (`handle_xbutton_msg`), so this one would step a second time.
+        if hi & APPCOMMAND_DEVICE_MASK == APPCOMMAND_DEVICE_MOUSE {
+            return Some(1);
         }
         let key = match hi & !APPCOMMAND_DEVICE_MASK {
             APPCOMMAND_BACK => "back",

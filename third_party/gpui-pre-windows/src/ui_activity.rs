@@ -149,6 +149,7 @@ pub fn message_name(message: u32) -> Option<&'static str> {
         WM_MBUTTONUP => "WM_MBUTTONUP",
         WM_XBUTTONDOWN => "WM_XBUTTONDOWN",
         WM_XBUTTONUP => "WM_XBUTTONUP",
+        WM_XBUTTONDBLCLK => "WM_XBUTTONDBLCLK",
         WM_CAPTURECHANGED => "WM_CAPTURECHANGED",
         WM_MOUSEWHEEL => "WM_MOUSEWHEEL",
         WM_MOUSEHWHEEL => "WM_MOUSEHWHEEL",
