@@ -20,7 +20,9 @@ use super::load::{gzip_summary, shows_pixel_size};
 use super::pane::{
     PANE_IMAGE_RATIO, PreviewEvent, PreviewPane, archive_summary, media_placeholder, preview_icon,
 };
-use super::zoom::{DOC_ZOOM_NORMAL, actual_size, fit_rect, shown_rect};
+use super::zoom::{
+    DOC_ZOOM_NORMAL, actual_size, fit_rect, pinch_notches, shown_rect, wheel_notches,
+};
 use super::{PageTurn, PdfView, Preview, PreviewBody};
 use crate::a11y::A11yExt as _;
 use crate::splitter::{DragEnd, Splitter};
@@ -834,6 +836,24 @@ impl PreviewPane {
         canvas(
             |bounds, _, _| bounds,
             move |_, bounds, window, _| {
+                // A pinch on a precision touchpad zooms by what the fingers did (#1921).
+                let pinched = this.clone();
+                window.on_mouse_event(move |e: &gpui::PinchEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture || !bounds.contains(&e.position) {
+                        return;
+                    }
+                    let scale = window.scale_factor();
+                    let used = pinched.update(cx, |this, cx| {
+                        if !this.props.look_open {
+                            return false;
+                        }
+                        this.look_zoom_wheel(e.position, pinch_notches(e.delta), scale, cx);
+                        true
+                    });
+                    if used {
+                        cx.stop_propagation();
+                    }
+                });
                 window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                     if phase != DispatchPhase::Capture || !bounds.contains(&e.position) {
                         return;
@@ -846,7 +866,7 @@ impl PreviewPane {
                             return false;
                         }
                         if e.modifiers.control {
-                            this.look_zoom_wheel(e.position, delta.y / (line * 3.), scale, cx);
+                            this.look_zoom_wheel(e.position, wheel_notches(delta.y, line), scale, cx);
                             return true;
                         }
                         this.look_wheel_pages(delta, cx)
@@ -1165,7 +1185,7 @@ impl PreviewPane {
             // make one zoom step.
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                 let line = crate::theme::scaled_px(20.);
-                let notches = e.delta.pixel_delta(line).y / (line * 3.);
+                let notches = wheel_notches(e.delta.pixel_delta(line).y, line);
                 this.wheel_zoom(e.position, notches, window.scale_factor(), cx);
                 cx.stop_propagation();
             }));
