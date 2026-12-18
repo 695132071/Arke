@@ -48,18 +48,17 @@ impl Shared {
 
     /// The work of [`Self::align_if_due`], with `building` held by the caller (also the start,
     /// before it follows changes): returns the folders gone into again, to list into the overlay.
-    /// Going into every build folder again (skipping them turned off) is a rebuild instead: they
-    /// are often most of a developer's disk.
+    /// Only those are listed (build folders, when skipping them is turned off): unless they hold
+    /// more than a rebuild is cheaper for ([`merge_policy::burst_limit`]), or how much isn't
+    /// known (a walk doesn't count what it skips), when the index is rebuilt instead.
+    ///
+    /// [`merge_policy::burst_limit`]: super::merge_policy::burst_limit
     pub(super) fn align_held(self: &Arc<Self>) -> Vec<PathBuf> {
         let rules = self.rules();
         let before = match &*self.followed.lock() {
             Some(followed) if !followed.matches(&rules) => followed.rules(&rules),
             _ => return Vec::new(),
         };
-        if before.skip_build_dirs && !rules.skip_build_dirs {
-            self.schedule(Rebuild::SettingsChanged, Instant::now());
-            return Vec::new();
-        }
         let Some(index) = self.index.read().clone() else {
             return Vec::new();
         };
@@ -67,6 +66,18 @@ impl Shared {
         let Some(aligned) = index.align(&before, &rules, &self.stopped) else {
             return Vec::new();
         };
+        let limit = super::merge_policy::burst_limit(index.size_bytes()) as u64;
+        if aligned.taken_back_items.is_none_or(|items| items > limit) {
+            log::info!(
+                "global search: {} folders to go into again hold {} items, rebuilding instead",
+                aligned.taken_back.len(),
+                aligned
+                    .taken_back_items
+                    .map_or_else(|| "an unknown number of".to_owned(), |n| n.to_string())
+            );
+            self.schedule(Rebuild::SettingsChanged, Instant::now());
+            return Vec::new();
+        }
         {
             let mut overlay = self.overlay.lock();
             let mut skipped = self.skipped.lock();

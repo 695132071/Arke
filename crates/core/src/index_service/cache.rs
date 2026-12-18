@@ -23,13 +23,12 @@ impl Shared {
         let fingerprint = rules.fingerprint();
         // Other roots: unusable. Other rules are brought in line without a rebuild
         // ([`super::align`]) when it is known which ones it follows: those it was built with
-        // (the same exclusions), or the ones its checkpoint says. Not when build folders were
-        // skipped and no longer are: going into every one of them again is a rebuild.
+        // (the same exclusions), or the ones its checkpoint says. Build folders skipped then and
+        // gone into now are listed again, or the index rebuilt when they hold too much
+        // (`Shared::align_held`).
         let (candidates, mut missing) = usable_caches(path, |header| {
             let built = crate::index::unix_secs(header.built_at);
             header.roots == self.opts.roots
-                && (header.skipped_build_dirs == self.opts.skip_build_dirs
-                    || self.opts.skip_build_dirs)
                 && (header.excluded_hash == fingerprint
                     || followed_in_checkpoint(path, built).is_some())
         });

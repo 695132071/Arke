@@ -186,6 +186,7 @@ fn an_index_is_brought_in_line_with_other_rules() {
     // The rule added back.
     let back = index.align(&with, &without, &cancel).unwrap();
     assert_eq!(back.taken_back, [PathBuf::from(r"C:\Windows\WinSxS")]);
+    assert_eq!(back.taken_back_items, Some(1), "what it held when left out");
     assert!(index.goes_into(sxs));
 }
 
