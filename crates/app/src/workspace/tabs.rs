@@ -251,12 +251,14 @@ impl Workspace {
             tab.panes
                 .iter()
                 .position(|pane| {
-                    self.page_title(pane.view.entity_id()).is_none()
-                        && pane
-                            .view
-                            .read(cx)
-                            .display_path()
+                    self.page_title(pane.view.entity_id()).is_none() && {
+                        let view = pane.view.read(cx);
+                        view.display_path()
                             .is_some_and(|p| crate::explorer::same_folder(p, path))
+                            // A folder shortcut asked for again (#1891): the tab that went
+                            // through it shows its target.
+                            || view.reached_through(path)
+                    }
                 })
                 .map(|pane| (t, pane))
         })
