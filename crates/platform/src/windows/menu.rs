@@ -66,8 +66,10 @@ use arke_core::wide;
 /// Registry and packaged-app commands read on their own (#278).
 mod one;
 mod stuck;
+mod timing;
 
 pub use stuck::{StuckRead, whole_read_stuck};
+pub use timing::{OpenContext, open_context, set_open_context};
 
 const CMIC_MASK_UNICODE: u32 = 0x0000_4000;
 /// Submenu depth and total item limits; some extensions add very long lists.
@@ -989,20 +991,9 @@ const fn query_flags(extended: bool) -> u32 {
 }
 
 /// Reads `menu` into a [`Session`] that becomes this thread's current menu, asked for with
-/// `flags` ([`query_flags`] for a context menu).
-fn fill(
-    menu: IContextMenu,
-    owner: HWND,
-    pidls: Pidls,
-    directory: Vec<u16>,
-    flags: u32,
-) -> Result<ShellMenu, PlatformError> {
-    fill_timed(menu, owner, pidls, directory, flags, &[]).map(|(menu, _)| menu)
-}
-
-/// [`fill`], leaving the submenus labelled as in `defer` to fill right after
-/// ([`Reader::defer`]), and how long it took (all but [`ReadTiming::read_ms`], which the caller
-/// knows).
+/// `flags` ([`query_flags`] for a context menu), leaving the submenus labelled as in `defer` to
+/// fill right after ([`Reader::defer`]), and how long it took (all but [`ReadTiming::read_ms`],
+/// which the caller knows).
 fn fill_timed(
     menu: IContextMenu,
     owner: HWND,
@@ -1081,22 +1072,36 @@ fn build_handler(
     } else {
         (None, Some(items_object(paths, &pidls.0, owner)?))
     };
-    let menu: IContextMenu = init_extension(handler, folder, data.as_ref())?.cast()?;
+    let mut steps = timing::Steps::default();
+    let init = init_extension(handler, folder, data.as_ref(), &mut steps);
+    if init.is_err() {
+        timing::report(handler, "menu", &steps);
+    }
+    let menu: IContextMenu = init?.cast()?;
     // Send To: listed from its folder, not filled by the extension (`one.rs`, #278).
     if !background && handler.is_send_to() {
+        let reading = Instant::now();
         let label = one::send_to_label(&menu).unwrap_or_else(|| handler.name.clone());
+        steps.query = reading.elapsed();
+        timing::report(handler, "menu", &steps);
         return one::send_to(paths, label, owner);
     }
     if background {
         set_background_site(&menu, &paths[0]);
     }
-    fill(
+    let filled = fill_timed(
         menu,
         owner,
         pidls,
         menu_directory(paths, background),
         query_flags(extended),
-    )
+        &[],
+    );
+    if let Ok((_, read)) = &filled {
+        steps.query = Duration::from_millis(read.add_ms);
+    }
+    timing::report(handler, "menu", &steps);
+    filled.map(|(menu, _)| menu)
 }
 
 /// One drag-and-drop handler's menu for `paths` let go on `folder`: created and initialized the
@@ -1119,9 +1124,26 @@ fn build_drop_handler(
     let pidls = parse_pidls(&all)?;
     let folder_pidl = pidls.0[paths.len()].cast_const();
     let data: IDataObject = items_object(paths, &pidls.0[..paths.len()], window)?;
-    let menu: IContextMenu = init_extension(handler, Some(folder_pidl), Some(&data))?.cast()?;
+    let mut steps = timing::Steps::default();
+    let init = init_extension(handler, Some(folder_pidl), Some(&data), &mut steps);
+    if init.is_err() {
+        timing::report(handler, "drop menu", &steps);
+    }
+    let menu: IContextMenu = init?.cast()?;
     // A drop menu is asked for with no flags, as the shell's drop target asks for it.
-    fill(menu, window, pidls, wide(folder.as_os_str()), CMF_NORMAL)
+    let filled = fill_timed(
+        menu,
+        window,
+        pidls,
+        wide(folder.as_os_str()),
+        CMF_NORMAL,
+        &[],
+    );
+    if let Ok((_, read)) = &filled {
+        steps.query = Duration::from_millis(read.add_ms);
+    }
+    timing::report(handler, "drop menu", &steps);
+    filled.map(|(menu, _)| menu)
 }
 
 /// Creates extension `handler` and initializes it as File Explorer does: with `data` (the selected
@@ -1131,13 +1153,18 @@ fn init_extension(
     handler: &MenuHandler,
     folder: Option<*const ITEMIDLIST>,
     data: Option<&IDataObject>,
+    steps: &mut timing::Steps,
 ) -> Result<IShellExtInit, PlatformError> {
     let clsid_text = wide(&handler.clsid);
     // SAFETY: NUL-terminated.
     let clsid = unsafe { CLSIDFromString(PCWSTR(clsid_text.as_ptr())) }?;
+    let creating = Instant::now();
     // SAFETY: plain COM creation on this STA thread.
-    let init: IShellExtInit =
-        unsafe { CoCreateInstance(&raw const clsid, None, CLSCTX_INPROC_SERVER) }?;
+    let created: windows::core::Result<IShellExtInit> =
+        unsafe { CoCreateInstance(&raw const clsid, None, CLSCTX_INPROC_SERVER) };
+    steps.create = creating.elapsed();
+    let init = created?;
+    let initializing = Instant::now();
     let key_name = wide(&handler.key);
     let mut key = HKEY::default();
     // SAFETY: key_name is NUL-terminated; the key is closed by the Owned below.
@@ -1156,6 +1183,7 @@ fn init_extension(
     // SAFETY: folder and data are valid for the call (the caller holds them); the key only
     // while it is open.
     let initialized = unsafe { init.Initialize(folder, data, key.as_deref().copied()) };
+    steps.initialize = initializing.elapsed();
     // Closed right away; extensions that keep the key duplicate it.
     drop(key);
     initialized?;

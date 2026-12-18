@@ -743,8 +743,32 @@ fn read_menu(
     defer: &[String],
 ) -> Result<Reply, String> {
     crate::platform::context_menu::query_timed(paths, background, extended, defer)
-        .map(|(menu, timing)| Reply::Menu { menu, timing })
+        .map(|(menu, timing)| {
+            note_slow_add(&timing);
+            Reply::Menu { menu, timing }
+        })
         .map_err(|e| e.to_string())
+}
+
+/// A whole menu whose extensions took [`SLOW_EXTENSIONS`] or more to add their items is described
+/// with what the host was doing before it (#1925): Windows loads the extensions inside that one
+/// call, so the extension that was slow is named by the single-extension reads
+/// (`platform/src/windows/menu/timing.rs`) when Arke asks for those. A warning from [`SLOW_READ`].
+fn note_slow_add(timing: &ReadTiming) {
+    let added = Duration::from_millis(timing.add_ms);
+    if added < SLOW_EXTENSIONS {
+        return;
+    }
+    let line = format!(
+        "menu host: the extensions took {} ms to add their items to the whole menu; {}",
+        timing.add_ms,
+        crate::platform::context_menu::open_context().describe()
+    );
+    if added >= SLOW_READ {
+        log::warn!("{line}");
+    } else {
+        log::info!("{line}");
+    }
 }
 
 /// [`read_menu`], with the watch told ([`watch_whole_reads`]).
@@ -839,14 +863,62 @@ fn warm_up(
 mod idle {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    use parking_lot::Mutex;
+
+    use crate::platform::context_menu::OpenContext;
 
     /// How long without requests counts as idle.
     pub(super) const AFTER: Duration = Duration::from_secs(30);
+    /// Requests this close together are of one menu being opened (a whole menu and each of its
+    /// extensions are asked at once).
+    const SAME_MENU: Duration = Duration::from_secs(2);
     /// Each request, for the watcher (only in a real host: tests serve in their own process).
     static ASKED: OnceLock<flume::Sender<()>> = OnceLock::new();
     /// Memory priority is low now.
     static LOW: AtomicBool = AtomicBool::new(false);
+    /// The working set was handed back since the last request.
+    static TRIMMED: AtomicBool = AtomicBool::new(false);
+    /// This host started as a spare, which waits at low priority with its memory handed back.
+    static WAS_SPARE: AtomicBool = AtomicBool::new(false);
+    /// When the watcher started, which is when the host did.
+    static STARTED: OnceLock<Instant> = OnceLock::new();
+    /// What the log says of the menu being opened (#1925).
+    static MENU: Mutex<Menu> = Mutex::new(Menu {
+        last_request: None,
+        context: OpenContext {
+            idle_ms: 0,
+            after_idle: false,
+            lowered: false,
+            trimmed: false,
+        },
+    });
+
+    /// The requests of the menu being opened, as far as they are told apart.
+    struct Menu {
+        last_request: Option<Instant>,
+        context: OpenContext,
+    }
+
+    /// A request comes in at `now`, `quiet_for` after the one before it (since the host started,
+    /// for the first), when the host's priority had been lowered (`lowered`) and its memory handed
+    /// back (`trimmed`): what the log says of the menu it is for. Requests close to the one before
+    /// are of the same menu and get its account, as the first of them is the one that found the host
+    /// idle.
+    fn account(menu: &mut Menu, quiet_for: Duration, now: Instant, lowered: bool, trimmed: bool) {
+        let same_menu = menu.last_request.is_some() && quiet_for < SAME_MENU;
+        menu.last_request = Some(now);
+        if same_menu {
+            return;
+        }
+        menu.context = OpenContext {
+            idle_ms: u64::try_from(quiet_for.as_millis()).unwrap_or(u64::MAX),
+            after_idle: quiet_for >= AFTER || lowered,
+            lowered,
+            trimmed,
+        };
+    }
 
     /// What the watcher does once the host is idle.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -859,6 +931,7 @@ mod idle {
 
     /// Starts the watcher thread.
     pub(super) fn watch() {
+        let _ = STARTED.set(Instant::now());
         let (tx, rx) = flume::unbounded::<()>();
         if ASKED.set(tx).is_err() {
             return;
@@ -918,9 +991,16 @@ mod idle {
     /// Moves this process's pages out of its working set; they stay in memory as standby pages
     /// until Windows needs the memory.
     fn trim() {
-        if !crate::platform::sys::trim_working_set() {
+        if crate::platform::sys::trim_working_set() {
+            TRIMMED.store(true, Ordering::Release);
+        } else {
             log::debug!("menu host: working set not trimmed");
         }
+    }
+
+    /// This host is a spare: it waits at low priority with its memory handed back until asked.
+    pub(super) fn started_as_spare() {
+        WAS_SPARE.store(true, Ordering::Release);
     }
 
     /// [`AFTER`]; `ARKE_MENU_HOST_IDLE` (seconds) overrides it in debug builds, for measuring.
@@ -940,8 +1020,31 @@ mod idle {
         let Some(tx) = ASKED.get() else {
             return;
         };
-        if LOW.swap(false, Ordering::AcqRel) {
+        let mut lowered = LOW.swap(false, Ordering::AcqRel);
+        let mut trimmed = TRIMMED.swap(false, Ordering::AcqRel);
+        if lowered {
             crate::platform::sys::set_memory_priority_low(false);
+        }
+        let now = Instant::now();
+        {
+            let mut menu = MENU.lock();
+            // The first request of a spare finds it as it waited: at low priority, memory handed back.
+            if menu.last_request.is_none() && WAS_SPARE.load(Ordering::Acquire) {
+                lowered = true;
+                trimmed = true;
+            }
+            let since = menu
+                .last_request
+                .or_else(|| STARTED.get().copied())
+                .unwrap_or(now);
+            account(
+                &mut menu,
+                now.saturating_duration_since(since),
+                now,
+                lowered,
+                trimmed,
+            );
+            crate::platform::context_menu::set_open_context(menu.context);
         }
         let _ = tx.send(());
     }
@@ -952,7 +1055,9 @@ mod idle {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         use std::time::Duration;
 
-        use super::{Step, run};
+        use std::time::Instant;
+
+        use super::{Menu, OpenContext, Step, account, run};
 
         /// Long enough that a test waiting on a step never gives up on a loaded machine.
         const PATIENCE: Duration = Duration::from_secs(20);
@@ -1058,6 +1163,36 @@ mod idle {
             w.stop();
         }
 
+        /// #1925: the first request after a long quiet is the one that found the host idle; the
+        /// requests right behind it, of the same menu, share its account.
+        #[test]
+        fn a_menu_is_accounted_for_by_its_first_request() {
+            let start = Instant::now();
+            let mut menu = Menu {
+                last_request: None,
+                context: OpenContext::default(),
+            };
+            let at = |secs: u64| start + Duration::from_secs(secs);
+            account(&mut menu, Duration::from_secs(45), at(45), true, true);
+            assert!(menu.context.after_idle);
+            assert_eq!(menu.context.idle_ms, 45_000);
+            assert!(menu.context.lowered && menu.context.trimmed);
+            // 50 ms later, same menu: unchanged.
+            account(
+                &mut menu,
+                Duration::from_millis(50),
+                at(45) + Duration::from_millis(50),
+                false,
+                false,
+            );
+            assert_eq!(menu.context.idle_ms, 45_000);
+            assert!(menu.context.lowered);
+            // A menu ten seconds on: not after idle.
+            account(&mut menu, Duration::from_secs(10), at(56), false, false);
+            assert!(!menu.context.after_idle);
+            assert_eq!(menu.context.idle_ms, 10_000);
+        }
+
         #[test]
         fn the_watcher_ends_with_the_requests() {
             let w = Watcher::start(false);
@@ -1094,6 +1229,7 @@ mod spare {
 
     pub(super) fn begin() {
         *STATE.lock() = State::Idle { before_cap: None };
+        super::idle::started_as_spare();
         crate::platform::sys::set_background_priority(true);
     }
 
@@ -1176,6 +1312,9 @@ struct Host {
     warming_at: Arc<Mutex<Option<(usize, Instant)>>>,
     /// Arke ended it: what it was warming up with isn't to blame.
     ended: Arc<AtomicBool>,
+    /// Where the whole menu it is reading is held up and the modules on its stack, as it last said
+    /// ([`Reply::Stuck`]): what a host replaced for a timeout was waiting on (#1925).
+    stuck: Arc<Mutex<Option<String>>>,
 }
 
 impl Host {
@@ -1306,6 +1445,8 @@ const HAND_OVER_AFTER: Duration = Duration::from_secs(1);
 const DEFER_AFTER: Duration = Duration::from_millis(200);
 /// A whole menu that took this long in all is described in the log (#726).
 const SLOW_READ: Duration = Duration::from_secs(1);
+/// The extensions adding their items to a whole menu took this long: the host says so (#1925).
+const SLOW_EXTENSIONS: Duration = Duration::from_millis(500);
 /// When the host last failed to start (antivirus or group policy blocking child
 /// processes). Retries are suppressed for a while and [`ShellError::HostBlocked`] is reported.
 ///
@@ -1416,6 +1557,7 @@ fn spawn_host(standby: bool) -> Result<Host, SpawnError> {
     let warm = Arc::new(AtomicBool::new(false));
     let begun = Arc::new(AtomicBool::new(false));
     let ended = Arc::new(AtomicBool::new(false));
+    let stuck: Arc<Mutex<Option<String>>> = Arc::default();
     let warming = if standby {
         learned::to_warm_up_with()
     } else {
@@ -1442,6 +1584,7 @@ fn spawn_host(standby: bool) -> Result<Host, SpawnError> {
             let warm = Arc::clone(&warm);
             let begun = Arc::clone(&begun);
             let ended = Arc::clone(&ended);
+            let stuck = Arc::clone(&stuck);
             let warming = warming.clone();
             let warming_at = Arc::clone(&warming_at);
             std::thread::Builder::new()
@@ -1487,6 +1630,7 @@ fn spawn_host(standby: bool) -> Result<Host, SpawnError> {
                             }) = reply.result
                             {
                                 log::info!("{}", describe_stuck(secs, &phase, &modules));
+                                *stuck.lock() = Some(held_up_by(&phase, &modules));
                             }
                             continue;
                         }
@@ -1535,6 +1679,7 @@ fn spawn_host(standby: bool) -> Result<Host, SpawnError> {
         warming,
         warming_at,
         ended,
+        stuck,
     })
 }
 
@@ -1776,6 +1921,21 @@ fn wait_for_whole(
     }
 }
 
+/// What a host's whole menu is held up by: where it is, and the modules on its stack (#1925).
+fn held_up_by(phase: &str, modules: &[String]) -> String {
+    if modules.is_empty() {
+        phase.to_owned()
+    } else {
+        format!("{phase}, libraries on its stack: {}", modules.join(", "))
+    }
+}
+
+/// What the log says of a single extension's read that got no answer: the extension by name and COM
+/// class (#1925).
+fn describe_pending(handler: &MenuHandler) -> String {
+    format!("{} {}", handler.name, handler.clsid)
+}
+
 /// A host's account of a whole menu it has been reading `secs`, at `phase`, with `modules` on its
 /// stack. A problem report counts these lines and the libraries on their stacks
 /// (`report_page/diagnostics.rs`, `menu_trouble_line`): keep their wording.
@@ -1939,6 +2099,19 @@ fn query_host(
                 .take_if(|h| h.generation == generation)
                 .or_else(|| RETIRED.lock().take_if(|h| h.generation == generation));
             if let Some(mut host) = stuck {
+                // What it was waiting on, as it last said (#1925): the whole menu loads its
+                // extensions in one call, so the libraries on its stack are the closest to a name.
+                let pending = host
+                    .stuck
+                    .lock()
+                    .clone()
+                    .unwrap_or_else(|| "nothing said of where".to_owned());
+                log::warn!(
+                    "menu host: replaced after a timeout, {} ms since the menu was asked; it was \
+                     waiting on: {pending}; {}",
+                    asked.elapsed().as_millis(),
+                    host.describe()
+                );
                 // Not warmed up with again (#726). A host still warming up never got to this menu:
                 // what hangs is the item it is on.
                 let warming = host.warming_now().map(|(kind, _)| kind.to_owned());
@@ -2049,7 +2222,17 @@ fn read_part(
                 Ok((menu, Duration::from_millis(ms)))
             }
             Ok(Err(e)) => Err(e),
-            Err(flume::RecvTimeoutError::Timeout) => Err(ShellError::HostTimeout),
+            Err(flume::RecvTimeoutError::Timeout) => {
+                // Not killed (see `query_handler`), but named: the extension that didn't answer.
+                if let Some(handler) = source.handler() {
+                    log::warn!(
+                        "menu host: no answer from the extension {} in {} s",
+                        describe_pending(handler),
+                        QUERY_TIMEOUT.as_secs()
+                    );
+                }
+                Err(ShellError::HostTimeout)
+            }
             Err(flume::RecvTimeoutError::Disconnected) if retry && served => {
                 retry = false;
                 continue;
@@ -2838,6 +3021,27 @@ mod tests {
             describe_stuck(6, "the extensions adding their items", &[]),
             "menu host: a menu still not read after 6 s, at the extensions adding their items"
         );
+    }
+
+    /// #1925: a host replaced for a timeout names what it was waiting on.
+    #[test]
+    fn what_a_hung_host_waited_on_is_named() {
+        assert_eq!(
+            held_up_by(
+                "the extensions adding their items",
+                &["slowext.dll".into(), "other.dll".into()]
+            ),
+            "the extensions adding their items, libraries on its stack: slowext.dll, other.dll"
+        );
+        assert_eq!(held_up_by("reading the items", &[]), "reading the items");
+        let handler = MenuHandler {
+            key: "*".into(),
+            clsid: "{1234}".into(),
+            name: "Slow".into(),
+            kind: crate::shell::HandlerKind::Extension,
+            parent: None,
+        };
+        assert_eq!(describe_pending(&handler), "Slow {1234}");
     }
 
     /// #726: submenus that took a while to fill are remembered once each, only the slow ones,
