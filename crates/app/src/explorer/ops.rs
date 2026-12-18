@@ -2355,7 +2355,7 @@ impl Explorer {
 
     // ───────────────────────── Delete ─────────────────────────
 
-    pub(super) fn delete_files(
+    pub(crate) fn delete_files(
         &mut self,
         _: &DeleteFiles,
         window: &mut Window,

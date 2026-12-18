@@ -1407,6 +1407,22 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "shell helper process: who serves menus; never drawn",
     ),
     (
+        "shell_host.rs TRIMMED",
+        "shell helper process: its pages were trimmed while idle, for the log; never drawn",
+    ),
+    (
+        "shell_host.rs WAS_SPARE",
+        "shell helper process: it started as a spare, for the log; never drawn",
+    ),
+    (
+        "shell_host.rs STARTED",
+        "shell helper process: when it started, for the log; never drawn",
+    ),
+    (
+        "shell_host.rs MENU",
+        "shell helper process: the menu being read, for the log; never drawn",
+    ),
+    (
         "shell_host/again.rs READ",
         "shell helper process: what open menus were read from; never drawn",
     ),
@@ -1452,6 +1468,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "thumbnail helper process handle; never drawn",
     ),
     ("update.rs FOUND", "how Arke was installed, read once"),
+    (
+        "update.rs LAST_LOOK",
+        "when the program file was last checked for a replacement; never drawn",
+    ),
     (
         "update.rs MISSING",
         "whether a package install has Arke's repository, read once",
@@ -2331,7 +2351,11 @@ const ASKS_FOR_A_SERVER: &[(&str, usize, &str)] = &[
         1,
         "the name of a saved server",
     ),
-    ("core/remote.rs", 1, "where it is defined"),
+    (
+        "core/remote.rs",
+        2,
+        "where it is defined, and a remote address logged without its user",
+    ),
     (
         "core/site.rs",
         2,

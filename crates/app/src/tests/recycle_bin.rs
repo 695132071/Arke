@@ -1706,10 +1706,7 @@ fn a_file_recycled_while_the_bin_is_open_appears_in_it(cx: &mut TestAppContext) 
         size: 1,
         is_dir: false,
     }];
-    view.update_in(cx, |v, window, cx| {
-        let list = gpui::Focusable::focus_handle(v, cx);
-        window.focus(&list, cx);
-    });
-    cx.dispatch_action(DeleteFiles);
+    // The bin page has the focus: delete in the folder's tab as its toolbar button would.
+    view.update_in(cx, |v, window, cx| v.delete_files(&DeleteFiles, window, cx));
     wait_screen(cx, "the bin shows the file", |cx| bin_rows(cx) == ["a.txt"]);
 }

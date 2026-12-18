@@ -1284,11 +1284,8 @@ mod tests {
             assert!(!exists(&info), "{} is still there", info.display());
         }
         let work = progress.work();
-        assert!(
-            work.total >= 4 + 14,
-            "the items and what the folders held: {}",
-            work.total
-        );
+        // The four items, and the 13 files and folders inside `project`.
+        assert_eq!(work.total, 4 + 13, "the items and what the folders held");
         assert_eq!(work.done, work.total);
         assert!(progress.done.load(Ordering::Relaxed) >= 14);
         assert_eq!(fs::read_to_string(&bystander.data).unwrap(), "keep");

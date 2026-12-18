@@ -789,7 +789,10 @@ fn look_in<'a>(
     for name in names {
         fs.set_content(Path::new(r"C:\q").join(name), b"text".to_vec());
     }
-    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\q");
+    // Deletes take the files out of the fake drive, as Windows would.
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, fs, shell, r"C:\q");
     wait_until(cx, &view, "load", loaded(r"C:\q"));
     cx.simulate_resize(gpui::size(px(1200.), px(800.)));
     cx.simulate_keystrokes(keys);
