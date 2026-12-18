@@ -16,7 +16,7 @@ use parking_lot::RwLock;
 
 use super::{
     ATTR_HIDDEN, ATTR_SYSTEM, BuildRules, Delta, FLAG_DIR, FLAG_LINK, FLAG_PRUNED, Index,
-    NO_PARENT, SKIPPED_CLUSTER, attrs_of, eq_ignore_case, is_cloud_file, rel_components,
+    NO_PARENT, SKIPPED_CLUSTER, attrs_of, is_cloud_file, rel_components,
 };
 use crate::dirsize::Usage;
 
@@ -235,18 +235,13 @@ impl Index {
     /// The node of `path`, file or folder, if the index has it and it wasn't taken out. Goes
     /// down from its root by name through the children table; `None` without one.
     pub fn locate(&self, path: &Path) -> Option<u32> {
-        let children = self.children.as_ref()?;
         let (root, rel) = self
             .roots
             .iter()
             .find_map(|r| rel_components(path, r).map(|rel| (r, rel)))?;
-        let name_of = |id: u32| self.name(&self.nodes[id as usize]);
         let mut cur = self.root_id(root)?;
         for part in &rel {
-            cur = *children
-                .of_folder(cur)
-                .iter()
-                .find(|&&id| !self.is_gone(id) && eq_ignore_case(name_of(id), part))?;
+            cur = self.child_named(cur, part, |id| !self.is_gone(id))?;
         }
         (!self.is_gone(cur)).then_some(cur)
     }

@@ -571,3 +571,54 @@ fn pruned_folders_catch_what_is_inside_them() {
             .is_none()
     );
 }
+
+/// A folder of many children finds them by name through a table of its own, made once and
+/// only for it: any letter case finds the first of that name, as a pass over them would, an
+/// item taken out is passed over, and the delta finds and records a change there the same way.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_large_folder_finds_its_children_by_name() {
+    let mut index = Index {
+        roots: vec![PathBuf::from(r"C:\")],
+        ..Index::default()
+    };
+    let root = index.push(NO_PARENT, r"C:\", FLAG_DIR, 0, 0).unwrap();
+    let big = index.push(root, "big", FLAG_DIR, 0, 0).unwrap();
+    let small = index.push(root, "small", FLAG_DIR, 0, 0).unwrap();
+    index.push(small, "one.txt", 0, 1, 0).unwrap();
+    for i in 0..20_000 {
+        index.push(big, &format!("file-{i}.txt"), 0, 1, 0).unwrap();
+    }
+    // Two spellings of one name (a file system that tells letter case apart): the first listed
+    // is found while it is there.
+    let upper = index.push(big, "Twin.TXT", 0, 1, 0).unwrap();
+    let lower = index.push(big, "twin.txt", 0, 1, 0).unwrap();
+    index.index_children();
+    let tables = |index: &Index| index.children.as_ref().unwrap().named.read().len();
+    assert!(index.locate(Path::new(r"C:\SMALL\One.TXT")).is_some());
+    assert_eq!(tables(&index), 0, "a small folder gets none");
+    let id = index.locate(Path::new(r"c:\BIG\FILE-12345.txt")).unwrap();
+    assert_eq!(index.path_of(id), PathBuf::from(r"C:\big\file-12345.txt"));
+    assert_eq!(tables(&index), 1);
+    assert_eq!(index.locate(Path::new(r"C:\big\TWIN.txt")), Some(upper));
+    index.forget_one(upper);
+    assert_eq!(index.locate(Path::new(r"C:\big\TWIN.txt")), Some(lower));
+    assert!(index.locate(Path::new(r"C:\big\file-20000.txt")).is_none());
+
+    let index = Arc::new(index);
+    let mut delta = Delta::new(Arc::clone(&index));
+    let seven = index.locate(Path::new(r"C:\big\file-7.txt")).unwrap();
+    assert_eq!(delta.find(Path::new(r"C:\big\FILE-7.TXT")), Some(seven));
+    let seen = Seen {
+        is_dir: false,
+        hidden: false,
+        cloud: false,
+        attrs: 0,
+        size: 9,
+        modified: 0,
+    };
+    delta.record(Path::new(r"C:\big\file-7.txt"), Some(&seen));
+    assert_eq!(delta.look_now(seven).map(|look| look.size), Some(9));
+    assert_eq!(delta.find(Path::new(r"C:\big\file-7.txt")), Some(seven));
+    assert_eq!(tables(&index), 1, "kept, not made again");
+}
