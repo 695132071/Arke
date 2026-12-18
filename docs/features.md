@@ -172,8 +172,10 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Network shares that fail fast when a server is offline and show the last known contents;
   `\\server` lists its shares. SFTP, WebDAV and FTP locations (experimental; plain http and FTP
   only after you allow the unencrypted connection for that location; FTP is plain FTP, passive
-  mode, with names in UTF-8 or GBK, no FTPS yet). Mapped drives and network places can get names of
-  their own, kept in Arke only.
+  mode, with names in UTF-8 or GBK, no FTPS yet). An address typed with its password
+  (`ftp://user:password@host`) signs in with it for the session, as File Explorer does, without
+  the password showing anywhere. Mapped drives and network places can get names of their own,
+  kept in Arke only.
 - A shared folder can be added as a network location without a drive letter (choose None in "Add
   network location"): it is kept as one of Windows' own network locations, listed under Network as
   "share on server", signed in with Windows' stored credentials, and still there after a restart.

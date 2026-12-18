@@ -118,14 +118,22 @@ seconds):
 | --- | --- | --- |
 | Copy 20,011 files (154 MB) into another folder | 22.2 s | File Explorer: 208.1 s |
 | Send a folder of 20,011 files to the Recycle Bin | 0.2 s | File Explorer: 22.0 s |
+| Delete a folder of 20,011 files permanently (Shift+Delete) | 9.1 s | File Explorer: 35.3 s |
+| Move 20,000 files into another folder on the same drive | 33.6 s | File Explorer: 82.1 s |
+| Extract 10,019 files from a ZIP | 7.7 s | File Explorer: 120.2 s |
+| Copy 2,050 small files to a network share‡ | 21.8 s | File Explorer: 85.5 s |
+| Copy a 1 GB text log to a network share‡ | 15.8 s | File Explorer: 46.0 s |
 | Find one file anywhere on C:\* | 3.4 s | File Explorer: no result after 90 s |
 | Open a folder with 1,000,000 files† | 2.5 s, 319 MB | File Pilot 0.8.5: 3.1 s, 667 MB · File Explorer: 5.7 s |
 | Index a ReFS drive (1.3 million items) from scratch | 10.2 s | Everything 1.4.1: 118 s |
 
-All on one PC with company-managed antivirus, which slows every program down.<br>
+All on one PC with company-managed antivirus, which slows every program down. With Microsoft Defender
+alone the gaps are smaller: [numbers from another PC](docs/benchmarks.md#with-microsoft-defender-alone).<br>
 \* Outside the folders Windows Search indexes; inside them, File Explorer is much faster.<br>
 † Arke's window took 2 to 4 s to appear at each start while the antivirus checked it. From the
 window appearing to the full list: Arke 0.3 s, File Pilot 2.7 s, File Explorer 5.3 s.<br>
+‡ A Windows share on a laptop over Wi-Fi (about 20 MB/s). Arke copies several files at once and asks
+for SMB compression, which helps text most; already compressed files gain less.<br>
 [How this was measured](docs/benchmarks.md)
 
 ## Install

@@ -119,16 +119,25 @@ cronómetros muestran segundos reales):
 | --- | --- | --- |
 | Copiar 20 011 archivos (154 MB) a otra carpeta | 22,2 s | Explorador de archivos: 208,1 s |
 | Enviar una carpeta de 20 011 archivos a la Papelera de reciclaje | 0,2 s | Explorador de archivos: 22,0 s |
+| Eliminar definitivamente una carpeta de 20 011 archivos (Shift+Delete) | 9,1 s | Explorador de archivos: 35,3 s |
+| Mover 20 000 archivos a otra carpeta de la misma unidad | 33,6 s | Explorador de archivos: 82,1 s |
+| Extraer 10 019 archivos de un ZIP | 7,7 s | Explorador de archivos: 120,2 s |
+| Copiar 2050 archivos pequeños a un recurso compartido de red‡ | 21,8 s | Explorador de archivos: 85,5 s |
+| Copiar un registro de texto de 1 GB a un recurso compartido de red‡ | 15,8 s | Explorador de archivos: 46,0 s |
 | Encontrar un archivo en cualquier parte de C:\* | 3,4 s | Explorador de archivos: sin resultado tras 90 s |
 | Abrir una carpeta con 1 000 000 de archivos† | 2,5 s, 319 MB | File Pilot 0.8.5: 3,1 s, 667 MB · Explorador de archivos: 5,7 s |
 | Indexar desde cero una unidad ReFS (1,3 millones de elementos) | 10,2 s | Everything 1.4.1: 118 s |
 
-Todo en un mismo PC con antivirus gestionado por la empresa, que ralentiza todos los programas.<br>
+Todo en un mismo PC con antivirus gestionado por la empresa, que ralentiza todos los programas. Solo con
+Microsoft Defender las diferencias son menores: [cifras de otro PC](docs/benchmarks.md#with-microsoft-defender-alone) (en inglés).<br>
 \* Fuera de las carpetas que indexa la Búsqueda de Windows; dentro de ellas, el Explorador de
 archivos es mucho más rápido.<br>
 † La ventana de Arke tardó de 2 a 4 s en aparecer en cada inicio mientras el antivirus la revisaba.
 Desde que aparece la ventana hasta la lista completa: Arke 0,3 s, File Pilot 2,7 s, Explorador de
 archivos 5,3 s.<br>
+‡ Un recurso compartido de Windows en un portátil por Wi-Fi (unos 20 MB/s). Arke copia varios archivos
+a la vez y pide compresión SMB, que ayuda sobre todo con el texto; los archivos ya comprimidos
+ganan menos.<br>
 [Cómo se midió](docs/benchmarks.md) (en inglés)
 
 ## Instalación

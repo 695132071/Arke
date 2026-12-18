@@ -121,16 +121,25 @@ Timer zeigen echte Sekunden):
 | --- | --- | --- |
 | 20.011 Dateien (154 MB) in einen anderen Ordner kopieren | 22,2 s | Datei-Explorer: 208,1 s |
 | Einen Ordner mit 20.011 Dateien in den Papierkorb verschieben | 0,2 s | Datei-Explorer: 22,0 s |
+| Einen Ordner mit 20.011 Dateien endgültig löschen (Shift+Delete) | 9,1 s | Datei-Explorer: 35,3 s |
+| 20.000 Dateien in einen anderen Ordner auf demselben Laufwerk verschieben | 33,6 s | Datei-Explorer: 82,1 s |
+| 10.019 Dateien aus einer ZIP-Datei entpacken | 7,7 s | Datei-Explorer: 120,2 s |
+| 2.050 kleine Dateien auf eine Netzwerkfreigabe kopieren‡ | 21,8 s | Datei-Explorer: 85,5 s |
+| Ein 1 GB großes Textprotokoll auf eine Netzwerkfreigabe kopieren‡ | 15,8 s | Datei-Explorer: 46,0 s |
 | Eine Datei irgendwo auf C: finden\* | 3,4 s | Datei-Explorer: kein Ergebnis nach 90 s |
 | Einen Ordner mit 1.000.000 Dateien öffnen† | 2,5 s, 319 MB | File Pilot 0.8.5: 3,1 s, 667 MB · Datei-Explorer: 5,7 s |
 | Ein ReFS-Laufwerk (1,3 Millionen Einträge) von Grund auf indizieren | 10,2 s | Everything 1.4.1: 118 s |
 
-Alles auf einem PC mit vom Unternehmen verwaltetem Virenschutz, der jedes Programm ausbremst.<br>
+Alles auf einem PC mit vom Unternehmen verwaltetem Virenschutz, der jedes Programm ausbremst. Nur mit
+Microsoft Defender sind die Abstände kleiner: [Werte von einem anderen PC](docs/benchmarks.md#with-microsoft-defender-alone) (auf Englisch).<br>
 \* Außerhalb der Ordner, die die Windows-Suche indiziert; innerhalb davon ist der Datei-Explorer
 deutlich schneller.<br>
 † Das Fenster von Arke brauchte bei jedem Start 2 bis 4 s, um zu erscheinen, während der Virenschutz
 es prüfte. Vom Erscheinen des Fensters bis zur vollständigen Liste: Arke 0,3 s, File Pilot 2,7 s,
 Datei-Explorer 5,3 s.<br>
+‡ Eine Windows-Freigabe an einem Laptop über WLAN (etwa 20 MB/s). Arke kopiert mehrere Dateien
+gleichzeitig und fordert SMB-Komprimierung an, die bei Text am meisten bringt; bereits komprimierte
+Dateien profitieren weniger.<br>
 [So wurde gemessen](docs/benchmarks.md) (auf Englisch)
 
 ## Installation

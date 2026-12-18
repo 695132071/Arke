@@ -353,6 +353,39 @@ fn ftp_is_added_in_the_dialog_and_asks_before_going_unencrypted(cx: &mut TestApp
     assert!(allowed.is_empty(), "{allowed:?}");
 }
 
+/// #1169: an FTP address typed with its password, as File Explorer takes one, opens the server
+/// signed in with that password, and the password goes no further: the location and the path bar
+/// show the address without it.
+#[gpui::test]
+fn an_ftp_address_typed_with_its_password_signs_in_with_it(cx: &mut TestAppContext) {
+    let (root, _guard) = temp_dir("ftp-typed");
+    std::fs::write(root.join("hello.txt"), b"hi").unwrap();
+    let server =
+        arke_remote::testing_ftp::serve_ftp(root, arke_remote::testing_ftp::FtpOptions::default());
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_remote(cx, fs, r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    cx.dispatch_action(FocusPathBar);
+    cx.simulate_input(&format!(
+        "ftp://{USER}:{PASSWORD}@127.0.0.1:{}/",
+        server.port
+    ));
+    cx.simulate_keystrokes("enter");
+    let shown = format!("ftp://{USER}@127.0.0.1:{}", server.port);
+    wait_until(cx, &view, "the server's folder", loaded(&shown));
+    let (names, path, bar) = view.update(cx, |v, cx| {
+        let path = v.current_path().unwrap().to_string_lossy().into_owned();
+        (names(v), path, v.path_text(cx))
+    });
+    assert_eq!(names, ["hello.txt"], "signed in with the typed password");
+    let crumbs = super::path_bar::crumbs(cx).join(" ");
+    for text in [path, bar, crumbs] {
+        assert!(!text.contains(PASSWORD), "the password shows: {text}");
+    }
+}
+
 #[gpui::test]
 fn unreachable_server_fails_fast_with_retry(cx: &mut TestAppContext) {
     let fs = FakeFs::new();

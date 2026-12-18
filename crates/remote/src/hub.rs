@@ -256,6 +256,15 @@ impl Remotes {
         result
     }
 
+    /// Signs in to the server of `url` with `password` for the rest of this session, without
+    /// saving it: one typed in the address (`ftp://user:password@host`, #1169). Its open
+    /// connections close, so the next request signs in with it. Whether a server that doesn't
+    /// encrypt may have it is still asked.
+    pub fn use_typed_password(&self, url: &RemoteUrl, password: String) {
+        self.session.lock().insert(url.origin(), password);
+        self.disconnect(url);
+    }
+
     /// Forgets the server: session password, saved password and open connection.
     pub fn forget(&self, url: &RemoteUrl) {
         self.session.lock().remove(&url.origin());

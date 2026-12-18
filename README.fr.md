@@ -124,16 +124,25 @@ Côte à côte sur le même PC et avec les mêmes fichiers, chaque mesure démar
 | --- | --- | --- |
 | Copier 20 011 fichiers (154 Mo) vers un autre dossier | 22,2 s | Explorateur de fichiers : 208,1 s |
 | Envoyer un dossier de 20 011 fichiers dans la Corbeille | 0,2 s | Explorateur de fichiers : 22,0 s |
+| Supprimer définitivement un dossier de 20 011 fichiers (Shift+Delete) | 9,1 s | Explorateur de fichiers : 35,3 s |
+| Déplacer 20 000 fichiers vers un autre dossier du même lecteur | 33,6 s | Explorateur de fichiers : 82,1 s |
+| Extraire 10 019 fichiers d'un ZIP | 7,7 s | Explorateur de fichiers : 120,2 s |
+| Copier 2 050 petits fichiers vers un partage réseau‡ | 21,8 s | Explorateur de fichiers : 85,5 s |
+| Copier un journal texte de 1 Go vers un partage réseau‡ | 15,8 s | Explorateur de fichiers : 46,0 s |
 | Trouver un fichier n'importe où sur C:\* | 3,4 s | Explorateur de fichiers : aucun résultat après 90 s |
 | Ouvrir un dossier de 1 000 000 fichiers† | 2,5 s, 319 Mo | File Pilot 0.8.5 : 3,1 s, 667 Mo · Explorateur de fichiers : 5,7 s |
 | Indexer un lecteur ReFS (1,3 million d'éléments) à partir de zéro | 10,2 s | Everything 1.4.1 : 118 s |
 
-Le tout sur un seul PC doté d'un antivirus géré par l'entreprise, qui ralentit tous les programmes.<br>
+Le tout sur un seul PC doté d'un antivirus géré par l'entreprise, qui ralentit tous les programmes. Avec
+Microsoft Defender seul, les écarts sont plus faibles : [chiffres d'un autre PC](docs/benchmarks.md#with-microsoft-defender-alone) (en anglais).<br>
 \* En dehors des dossiers indexés par la Recherche Windows ; dans ceux-ci, l'Explorateur de fichiers
 est bien plus rapide.<br>
 † La fenêtre d'Arke mettait de 2 à 4 s à apparaître à chaque démarrage, le temps que l'antivirus la
 vérifie. De l'apparition de la fenêtre à la liste complète : Arke 0,3 s, File Pilot 2,7 s,
 Explorateur de fichiers 5,3 s.<br>
+‡ Un partage Windows sur un ordinateur portable en Wi-Fi (environ 20 Mo/s). Arke copie plusieurs
+fichiers à la fois et demande la compression SMB, qui aide surtout pour le texte ; les fichiers déjà
+compressés y gagnent moins.<br>
 [Comment cela a été mesuré](docs/benchmarks.md) (en anglais)
 
 ## Installation

@@ -174,6 +174,22 @@ impl Explorer {
             }
             return;
         }
+        // A password in a typed address (`ftp://user:password@host`, as File Explorer takes it,
+        // #1169) signs in to that server this session and goes no further: the location is the
+        // address without it.
+        let text = match arke_core::remote::split_password(&text) {
+            Some((address, password)) => {
+                if let Some(url) = arke_core::remote::RemoteUrl::parse_input(&address) {
+                    self.services.remotes.use_typed_password(&url, password);
+                }
+                // Nor does it stay in the box, or in its Undo.
+                self.path_bar
+                    .input
+                    .update(cx, |input, cx| input.set_text(address.clone(), cx));
+                address
+            }
+            None => text,
+        };
         let expanded = self.services.shell.expand_env(&text);
         // `shell:...` and `::{CLSID}`: Explorer's places Arke can't list (#504).
         if let Some(arg) = namespace_argument(&expanded) {

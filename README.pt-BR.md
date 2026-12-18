@@ -119,16 +119,25 @@ cronômetros mostram segundos reais):
 | --- | --- | --- |
 | Copiar 20.011 arquivos (154 MB) para outra pasta | 22,2 s | Explorador de Arquivos: 208,1 s |
 | Enviar uma pasta com 20.011 arquivos para a Lixeira | 0,2 s | Explorador de Arquivos: 22,0 s |
+| Excluir permanentemente uma pasta com 20.011 arquivos (Shift+Delete) | 9,1 s | Explorador de Arquivos: 35,3 s |
+| Mover 20.000 arquivos para outra pasta na mesma unidade | 33,6 s | Explorador de Arquivos: 82,1 s |
+| Extrair 10.019 arquivos de um ZIP | 7,7 s | Explorador de Arquivos: 120,2 s |
+| Copiar 2.050 arquivos pequenos para um compartilhamento de rede‡ | 21,8 s | Explorador de Arquivos: 85,5 s |
+| Copiar um log de texto de 1 GB para um compartilhamento de rede‡ | 15,8 s | Explorador de Arquivos: 46,0 s |
 | Encontrar um arquivo em qualquer lugar do C:\* | 3,4 s | Explorador de Arquivos: nenhum resultado após 90 s |
 | Abrir uma pasta com 1.000.000 de arquivos† | 2,5 s, 319 MB | File Pilot 0.8.5: 3,1 s, 667 MB · Explorador de Arquivos: 5,7 s |
 | Indexar do zero uma unidade ReFS (1,3 milhão de itens) | 10,2 s | Everything 1.4.1: 118 s |
 
-Tudo em um único PC com antivírus gerenciado pela empresa, que deixa todos os programas mais lentos.<br>
+Tudo em um único PC com antivírus gerenciado pela empresa, que deixa todos os programas mais lentos.
+Só com o Microsoft Defender as diferenças são menores: [números de outro PC](docs/benchmarks.md#with-microsoft-defender-alone) (em inglês).<br>
 \* Fora das pastas que o Windows Search indexa; dentro delas, o Explorador de Arquivos é muito mais
 rápido.<br>
 † A janela do Arke levou de 2 a 4 s para aparecer a cada inicialização enquanto o antivírus a
 verificava. Da janela aparecendo até a lista completa: Arke 0,3 s, File Pilot 2,7 s, Explorador de
 Arquivos 5,3 s.<br>
+‡ Um compartilhamento do Windows em um notebook via Wi-Fi (cerca de 20 MB/s). O Arke copia vários
+arquivos ao mesmo tempo e pede compressão SMB, que ajuda mais com texto; arquivos já compactados
+ganham menos.<br>
 [Como isso foi medido](docs/benchmarks.md) (em inglês)
 
 ## Instalação
