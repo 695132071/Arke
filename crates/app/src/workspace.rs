@@ -623,6 +623,8 @@ impl Workspace {
             }
             crate::session::activated(window.window_handle(), cx);
             crate::platform::sys::sync_ui_settings(cx);
+            // A package manager may have upgraded Arke while it ran in the background (#1920).
+            crate::update::landed_while_resident(cx);
             // "Follow Windows" accent: the system color may have just changed.
             this.sync_look(window, cx);
             this.recycle_refresh(cx);

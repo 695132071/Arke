@@ -1638,12 +1638,22 @@ pub(crate) fn auto_check(cx: &mut App) {
 /// new program is on disk, but this one still shows the old version. It is told as a downloaded
 /// update waiting for a restart is ([`UpdateState::Ready`]): the sidebar badge, and Settings >
 /// About with "Restart", which starts the new program and quits this one ([`restart`]). Looked at on
-/// the hourly timer ([`auto_check`]), and cheap: the system says whether the file was replaced
-/// (`platform::sys::replaced_program`), and only then is the new program asked its version.
+/// the hourly timer ([`auto_check`]) and when a window is activated or opened (at most once a
+/// minute), and cheap: the system says whether the file was replaced
+/// (`platform::sys::replaced_program`, one link read), and only then is the new program asked its
+/// version, on a thread of its own.
 pub(crate) fn landed_while_resident(cx: &mut App) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST_LOOK: AtomicU64 = AtomicU64::new(0);
     if package_manager().is_none() || matches!(UpdateState::get(cx), UpdateState::Ready(..)) {
         return;
     }
+    let now = unix_now();
+    let last = LAST_LOOK.load(Ordering::Relaxed);
+    if now >= last && now - last < 60 {
+        return;
+    }
+    LAST_LOOK.store(now, Ordering::Relaxed);
     let Some(exe) = crate::platform::sys::replaced_program() else {
         return;
     };
