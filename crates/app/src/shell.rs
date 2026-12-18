@@ -852,14 +852,18 @@ pub(crate) enum KnownFolder {
 /// (a move or recycle cancelled halfway redoes only the items it reached). `None` for operations
 /// that can't be redone (permanent delete).
 pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
+    use std::collections::HashSet;
     let done: Vec<PathBuf> = match undo {
         Undo::PutBack(items) => items.iter().map(|i| i.parent.join(&i.name)).collect(),
         Undo::Remove(_) => Vec::new(),
     };
+    // Looked up once per source, in a set: in the list, recycling 20,000 files held the UI thread
+    // for 8 s when it ended (20,000 × 20,000 path comparisons).
+    let reached_set: HashSet<&Path> = done.iter().map(PathBuf::as_path).collect();
     let reached = |sources: &[PathBuf]| -> Vec<PathBuf> {
         let kept: Vec<PathBuf> = sources
             .iter()
-            .filter(|s| done.contains(s))
+            .filter(|s| reached_set.contains(s.as_path()))
             .cloned()
             .collect();
         if kept.is_empty() { done.clone() } else { kept }
@@ -886,7 +890,7 @@ pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
         FileOp::RenameMany { items } => {
             let items: Vec<_> = items
                 .iter()
-                .filter(|(path, _)| done.contains(path))
+                .filter(|(path, _)| reached_set.contains(path.as_path()))
                 .cloned()
                 .collect();
             (!items.is_empty()).then_some(FileOp::RenameMany { items })
@@ -894,13 +898,13 @@ pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
         // A copy cancelled halfway: copy again the sources whose copies were made (same name),
         // or all of them when the copies were renamed ("x - Copy").
         FileOp::Copy { sources, dest } => {
-            let made: Vec<&std::ffi::OsStr> = match undo {
+            let made: HashSet<&std::ffi::OsStr> = match undo {
                 Undo::Remove(paths) => paths.iter().filter_map(|p| p.file_name()).collect(),
-                Undo::PutBack(_) => Vec::new(),
+                Undo::PutBack(_) => HashSet::new(),
             };
             let kept: Vec<PathBuf> = sources
                 .iter()
-                .filter(|s| s.file_name().is_some_and(|n| made.contains(&n)))
+                .filter(|s| s.file_name().is_some_and(|n| made.contains(n)))
                 .cloned()
                 .collect();
             Some(FileOp::Copy {
