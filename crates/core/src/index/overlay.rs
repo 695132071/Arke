@@ -93,6 +93,11 @@ impl Overlay {
         self.shrink();
     }
 
+    /// Whether `path` itself is recorded as gone.
+    pub fn has_removal(&self, path: &Path) -> bool {
+        self.removed.contains_key(path)
+    }
+
     /// Paths recorded as gone.
     pub fn removed_count(&self) -> usize {
         self.removed.len()

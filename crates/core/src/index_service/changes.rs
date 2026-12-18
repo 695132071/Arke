@@ -616,8 +616,13 @@ impl Shared {
                 here
             };
             for name in names {
-                if !here.contains(&name.to_lowercase()) {
-                    self.record_gone(dir.join(name));
+                if here.contains(&name.to_lowercase()) {
+                    continue;
+                }
+                let path = dir.join(name);
+                // Recorded already (the index still lists it, taken out).
+                if !self.overlay.lock().has_removal(&path) {
+                    self.record_gone(path);
                 }
             }
         }
