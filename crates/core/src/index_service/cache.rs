@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use super::{Rebuild, Shared, spawn};
+use super::checkpoint::followed_in_checkpoint;
+use super::{Followed, Rebuild, Shared, spawn};
 use crate::index::{Index, IndexHeader};
 
 impl Shared {
@@ -18,12 +19,19 @@ impl Shared {
         let Some(path) = &self.opts.cache else {
             return;
         };
-        let fingerprint = self.rules().fingerprint();
-        // Roots or the skip-build-dirs setting changed: the old index is unusable.
+        let rules = self.rules();
+        let fingerprint = rules.fingerprint();
+        // Other roots: unusable. Other rules are brought in line without a rebuild
+        // ([`super::align`]) when it is known which ones it follows: those it was built with
+        // (the same exclusions), or the ones its checkpoint says. Not when build folders were
+        // skipped and no longer are: going into every one of them again is a rebuild.
         let (candidates, mut missing) = usable_caches(path, |header| {
+            let built = crate::index::unix_secs(header.built_at);
             header.roots == self.opts.roots
-                && header.skipped_build_dirs == self.opts.skip_build_dirs
-                && header.excluded_hash == fingerprint
+                && (header.skipped_build_dirs == self.opts.skip_build_dirs
+                    || self.opts.skip_build_dirs)
+                && (header.excluded_hash == fingerprint
+                    || followed_in_checkpoint(path, built).is_some())
         });
         let mut best: Option<(Index, PathBuf)> = None;
         for candidate in candidates {
@@ -63,6 +71,17 @@ impl Shared {
         *self.last_full_walk.lock() = std::fs::read_to_string(walked_path(path))
             .ok()
             .and_then(|s| s.trim().parse().ok());
+        // The rules it was built with, as far as its header tells (its checkpoint may say it
+        // follows others by now): the exclusions, if they are the ones now, and none of the
+        // default ones, which an index saved before 0.14.1 doesn't know. Not known when its
+        // exclusions are others: then only its checkpoint can say, or it is rebuilt.
+        *self.followed.lock() = (index.excluded_hash() == fingerprint).then(|| {
+            Followed::without_defaults(
+                rules.excluded.clone(),
+                index.skipped_build_dirs(),
+                &self.opts,
+            )
+        });
         self.set_index(index);
     }
 
@@ -71,6 +90,8 @@ impl Shared {
     /// no search waits for it).
     pub(super) fn set_index(&self, mut index: Index) {
         index.index_children();
+        // What the changes kept since record as removed is taken out of it, so searches skip it.
+        index.forget_removed(&self.overlay.lock());
         *self.index.write() = Some(Arc::new(index));
         (self.on_change)();
     }

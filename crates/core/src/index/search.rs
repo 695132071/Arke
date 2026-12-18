@@ -255,6 +255,9 @@ impl Index {
         // Each column (owned or mapped) resolved to a plain slice once per chunk, not per item.
         let (nodes, mtimes, sizes) = (&*self.nodes, &*self.mtimes, self.sizes());
         let names: &str = &self.names;
+        // Items taken out since the build are skipped here, so they don't take the places of
+        // others among the results; one bit test each, and none when nothing was taken out.
+        let gone = self.any_gone();
         for k in range {
             let id = match s.within {
                 Some(within) => within[k],
@@ -266,6 +269,9 @@ impl Index {
             let Some(node) = nodes.get(id as usize) else {
                 continue;
             };
+            if gone && self.is_gone(id) {
+                continue;
+            }
             if !s.show_hidden && node.flags() & FLAG_HIDDEN != 0 {
                 continue;
             }

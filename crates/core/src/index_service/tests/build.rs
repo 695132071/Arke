@@ -222,14 +222,15 @@ fn excluded_folders_are_not_indexed_and_invalidate_the_cache() {
         wait("new file", || !found(&svc, "new-report").is_empty());
         assert_eq!(found(&svc, "new-report"), [r"C:\Work\new-report.md"]);
     }
-    // Removing the exclusion invalidates the save; found after the rebuild.
+    // Removing the exclusion while closed: the folder is listed again (by a rebuild, or without
+    // one when the checkpoint says which exclusions the index followed).
     let svc = IndexService::start(fs, excluded(&[]), || {});
     wait("rebuild", || found(&svc, "level-report").len() == 1);
     drop(svc);
 }
 
-/// Leaving a folder out while the index is in use: it keeps answering until the one without the
-/// folder is built, the busiest folders are still known, and the folder can come back.
+/// Leaving a folder out while the index is in use takes what is inside it out of the index there
+/// is, without a rebuild, and the folder can come back the same way.
 #[test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn exclusions_change_while_the_index_answers() {
@@ -252,21 +253,25 @@ fn exclusions_change_while_the_index_answers() {
     assert_eq!(found(&svc, "report").len(), 2);
     let built = svc.rebuilds();
 
+    // Not even a build allowed: leaving a folder out needs none.
     allowed.store(false, Ordering::Relaxed);
     svc.set_excluded(vec![PathBuf::from(r"C:\Games")]);
-    wait("the rebuild is put off", || svc.status().waiting);
-    assert_eq!(found(&svc, "report").len(), 2, "the old index answers");
-    allowed.store(true, Ordering::Relaxed);
     wait("left out", || {
         found(&svc, "report") == [r"C:\Work\q3-report.docx"]
     });
-    assert_eq!(svc.rebuilds(), built + 1);
-    wait("settled", || ready(&svc));
+    assert_eq!(
+        found(&svc, "games"),
+        [r"C:\Games"],
+        "the folder itself stays"
+    );
+    assert_eq!(svc.rebuilds(), built, "no rebuild");
     svc.set_excluded(vec![PathBuf::from(r"c:\games\")]);
-    assert_eq!(svc.rebuilds(), built + 1, "the same folder: nothing to do");
+    assert_eq!(svc.rebuilds(), built, "the same folder: nothing to do");
 
+    // Added back: listed again, no rebuild either.
     svc.set_excluded(Vec::new());
     wait("back again", || found(&svc, "report").len() == 2);
+    assert_eq!(svc.rebuilds(), built);
 }
 
 #[test]
@@ -474,15 +479,30 @@ fn rebuilds_say_why() {
         wait("asked", || svc.last_rebuild() == Some(Rebuild::Requested));
         wait("rebuilt", || ready(&svc));
     }
-    // Saved with build folders indexed; now they are skipped: the save doesn't fit.
-    let svc = IndexService::start(
-        Arc::clone(&fs) as Arc<dyn Fs>,
-        IndexOptions {
-            skip_build_dirs: true,
-            ..opts(Some(cache))
-        },
-        || {},
-    );
+    // Saved with build folders indexed; now they are skipped: brought in line, no rebuild.
+    let skipping = |skip_build_dirs| {
+        IndexService::start(
+            Arc::clone(&fs) as Arc<dyn Fs>,
+            IndexOptions {
+                skip_build_dirs,
+                // Fresh enough to be used as it is.
+                refresh_after: Duration::from_hours(24),
+                ..opts(Some(cache.clone()))
+            },
+            || {},
+        )
+    };
+    let svc = skipping(true);
+    wait("loaded", || ready(&svc));
+    assert_eq!(svc.last_rebuild(), None);
+    svc.rebuild();
+    wait("rebuilt skipping them", || {
+        svc.last_rebuild() == Some(Rebuild::Requested) && ready(&svc)
+    });
+    drop(svc);
+    // Saved with build folders skipped; now they are gone into: every one listed again is a
+    // rebuild.
+    let svc = skipping(false);
     wait("settings rebuild", || ready(&svc));
     assert_eq!(svc.last_rebuild(), Some(Rebuild::SettingsChanged));
     drop(svc);

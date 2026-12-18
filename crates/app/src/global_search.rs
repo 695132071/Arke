@@ -138,6 +138,8 @@ pub(crate) struct GlobalSearch {
     /// Local drives and folders excluded from the index (from settings)
     skipped_drives: Vec<PathBuf>,
     excluded: Vec<PathBuf>,
+    /// The default exclusions added back (from settings).
+    added_back: Vec<String>,
     fs: Arc<dyn Fs>,
     shell: Arc<dyn Shell>,
     roots: Roots,
@@ -193,6 +195,11 @@ impl GlobalSearch {
                     .read(cx)
                     .settings
                     .search_excluded
+                    .clone(),
+                added_back: SettingsStore::global(cx)
+                    .read(cx)
+                    .settings
+                    .search_defaults_added_back
                     .clone(),
                 fs,
                 shell,
@@ -281,12 +288,21 @@ impl GlobalSearch {
             Vec::new()
         };
         let same_drives = skip == self.skip_build_dirs && scope.0 == self.skipped_drives;
+        let added_back = settings.search_defaults_added_back.clone();
+        if added_back != self.added_back {
+            // Default exclusions added back or taken again: the index there is is brought in
+            // line, no rebuild (a service started over below starts with them).
+            if same_drives && let Some(service) = &self.service {
+                service.set_defaults_added_back(&added_back);
+            }
+            self.added_back = added_back;
+        }
         if same_drives
             && scope.1 != self.excluded
             && let Some(service) = &self.service
         {
-            // Only the folders left out: the index keeps answering while it is built without
-            // them, and Settings keeps its list of the busiest folders.
+            // Only the folders left out: what is inside them is taken out of the index there is
+            // (or listed again), no rebuild, and Settings keeps its list of the busiest folders.
             self.excluded = scope.1;
             service.set_excluded(self.excluded.clone());
         } else if !same_drives || scope.1 != self.excluded {
@@ -326,6 +342,7 @@ impl GlobalSearch {
         let skip_build_dirs = self.skip_build_dirs;
         let skipped_drives = self.skipped_drives.clone();
         let excluded = self.excluded.clone();
+        let added_back = self.added_back.clone();
         let cache = self.cache.clone();
         let (changed_tx, changed_rx) = flume::unbounded::<()>();
         let (service_tx, service_rx) =
@@ -361,7 +378,7 @@ impl GlobalSearch {
                 can_build(real),
                 skip_build_dirs,
                 excluded,
-                arke_core::index::DefaultExclusions::default(),
+                default_exclusions(real, &added_back),
             );
             let service = IndexService::start(fs, options, move || {
                 let _ = changed_tx.send(());
@@ -919,6 +936,21 @@ impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
     }
+}
+
+/// The folders the local drives index leaves out by default, bound to this user's system folders,
+/// less the ones added back in settings. None for the fake drives of tests (`real` false).
+pub(crate) fn default_exclusions(
+    real: bool,
+    added_back: &[String],
+) -> arke_core::index::DefaultExclusions {
+    if !real {
+        return arke_core::index::DefaultExclusions::default();
+    }
+    arke_core::index::DefaultExclusions::new(
+        &arke_core::index::KnownFolders::of_this_user(),
+        added_back,
+    )
 }
 
 /// Options for the local drives index. Shared with `--bench index` (see `bench_index.rs`) so the

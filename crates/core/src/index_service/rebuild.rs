@@ -345,6 +345,10 @@ impl Shared {
         self.stuck.store(0, Ordering::Relaxed);
         self.fresh_epoch.store(watched_from, Ordering::Release);
         self.build_saved();
+        // Built with these rules; checkpoints say so from now on.
+        *self.followed.lock() = Some(super::Followed::of(&rules));
+        self.rules_unsaved.store(true, Ordering::Release);
+        *self.pruned.lock() = None;
         self.building.store(false, Ordering::Release);
         self.set_index(index);
         if !away.is_empty() {
@@ -360,6 +364,8 @@ impl Shared {
             let _ = std::fs::remove_file(old);
         }
         self.follow_all(&cursors);
+        // The rules changed while it was built.
+        self.align_if_due();
     }
 
     /// The index an incremental rewalk starts from ([`IndexOptions::incremental`]): the current
@@ -419,7 +425,15 @@ impl Shared {
         };
         self.merging.store(true, Ordering::Release);
         (self.on_change)();
-        let merged = index.merged(&overlay, &self.rules(), &self.stopped);
+        // By the rules the index follows (which a merge saves as the ones it was built with); an
+        // alignment with newer ones waits for the merge to end.
+        let now = self.rules();
+        let rules = self
+            .followed
+            .lock()
+            .as_ref()
+            .map_or_else(|| (*now).clone(), |followed| followed.rules(&now));
+        let merged = index.merged(&overlay, &rules, &self.stopped);
         let recorded = overlay.len();
         drop(overlay);
         let Some(crate::index::Merged {
@@ -474,6 +488,8 @@ impl Shared {
             written.saturating_sub(written_before) >> 20,
             written >> 20
         );
+        // The rules changed while it merged.
+        self.align_if_due();
         true
     }
 

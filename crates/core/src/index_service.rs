@@ -52,6 +52,7 @@ pub use hot::RootStatus;
 use left_out::LeftOut;
 use search::Narrows;
 
+mod align;
 mod cache;
 mod changes;
 mod checkpoint;
@@ -153,8 +154,10 @@ const CHECKPOINTS: CheckpointPolicy = if cfg!(test) {
     CheckpointPolicy::DEFAULT
 };
 /// Checkpoint file magic. 2 (0.11): the folders the index skips that changed since it counted
-/// them follow the changes.
-const CHECKPOINT_MAGIC: &[u8; 8] = b"ARKECKP2";
+/// them follow the changes. 3 (0.14.1): the rules the index follows by now and what changed in
+/// it for them come after the build time. Version 2 is still read.
+const CHECKPOINT_MAGIC: &[u8; 8] = b"ARKECKP3";
+const CHECKPOINT_MAGIC_V2: &[u8; 8] = b"ARKECKP2";
 
 /// How often to ask again when a rebuild is deferred (low memory, power saving).
 #[cfg(not(test))]
@@ -391,6 +394,12 @@ struct Shared {
     last_query: Mutex<Option<Instant>>,
     /// Bytes of saved index files written in this run (merges and rebuilds), for the log.
     index_bytes_written: std::sync::atomic::AtomicU64,
+    /// The rules the installed index follows: as built, or as brought in line with the rules
+    /// since ([`Shared::align_if_due`]); `None` before there is one.
+    followed: Mutex<Option<Followed>>,
+    /// The index was brought in line with other rules since the last checkpoint: write one, so a
+    /// restart knows ([`Shared::save_checkpoint`]).
+    rules_unsaved: AtomicBool,
     /// The folders the current index doesn't go into, made for it once
     /// ([`Shared::pruned_folders`]).
     pruned: Mutex<Option<(std::sync::Weak<Index>, Arc<crate::index::PrunedFolders>)>>,
@@ -548,6 +557,8 @@ impl IndexService {
             last_query: Mutex::new(None),
             index_bytes_written: std::sync::atomic::AtomicU64::new(0),
             pruned: Mutex::new(None),
+            followed: Mutex::new(None),
+            rules_unsaved: AtomicBool::new(false),
             removals_looked_at: AtomicUsize::new(0),
             relist_after: Mutex::new(std::collections::HashMap::new()),
             relist_waiting: Mutex::new(std::collections::HashMap::new()),
@@ -589,9 +600,25 @@ impl IndexService {
                     (shared.on_change)();
                     return;
                 }
+                // Saved with other exclusions and nothing says which: rebuilt. Otherwise brought
+                // in line with the rules now, before following changes (`building` is held).
+                let unknown_rules =
+                    shared.index.read().is_some() && shared.followed.lock().is_none();
+                let taken_back = if unknown_rules {
+                    Vec::new()
+                } else {
+                    shared.align_held()
+                };
                 let back = shared.recall_left_out();
+                // Which roots have the journal, whatever comes next.
                 let resume = shared.choose_sources();
+                let resume = if unknown_rules {
+                    Start::Build(Rebuild::SettingsChanged)
+                } else {
+                    resume
+                };
                 shared.watch_roots(&weak);
+                shared.list_taken_back(taken_back);
                 match resume {
                     Start::Build(reason) => shared.build(reason),
                     _ if back => shared.build(Rebuild::RootReadable),
@@ -659,7 +686,8 @@ impl IndexService {
 
     /// Current status for display; cheap, fine on the UI thread.
     pub fn status(&self) -> IndexStatus {
-        let count = self.shared.index.read().as_ref().map(|i| i.len());
+        // Less what was taken out since the build (removed, or in folders left out since).
+        let count = self.shared.index.read().as_ref().map(|i| i.live_len());
         let scanning = (self.shared.building.load(Ordering::Relaxed)
             && !self.shared.merging.load(Ordering::Relaxed))
         .then(|| self.shared.progress.scanned.load(Ordering::Relaxed));
@@ -678,22 +706,43 @@ impl IndexService {
         self.shared.request_build(Rebuild::Requested);
     }
 
-    /// Changes the folders left out of the index. It is rebuilt for that in the background while
-    /// the current one keeps answering; a change while one is being built follows it.
+    /// Changes the folders left out of the index. No rebuild: what is inside a folder excluded
+    /// now is taken out of the index there is (its totals counted first), and a folder added
+    /// back is listed again, in the background ([`Shared::align_if_due`]). Changes are recorded
+    /// by the new rules from now on.
     pub fn set_excluded(&self, excluded: Vec<PathBuf>) {
         let shared = &self.shared;
-        let mut next = shared.next_rules.lock();
-        let latest = next.clone().unwrap_or_else(|| shared.rules());
+        let current = shared.rules();
         let rules = BuildRules {
             excluded,
-            ..(*latest).clone()
+            ..(*current).clone()
         };
-        if rules.fingerprint() == latest.fingerprint() {
+        if rules.fingerprint() == current.fingerprint() {
             return;
         }
-        *next = Some(Arc::new(rules));
-        drop(next);
-        shared.request_build(Rebuild::SettingsChanged);
+        *shared.rules.write() = Arc::new(rules);
+        shared.align_soon();
+    }
+
+    /// Changes which default exclusions are added back (by their ids,
+    /// [`crate::index::DefaultRule::id`]); like [`Self::set_excluded`], without a rebuild.
+    pub fn set_defaults_added_back(&self, added_back: &[String]) {
+        let shared = &self.shared;
+        let current = shared.rules();
+        let defaults = current.defaults.with_added_back(added_back);
+        if defaults == current.defaults {
+            return;
+        }
+        *shared.rules.write() = Arc::new(BuildRules {
+            defaults,
+            ..(*current).clone()
+        });
+        shared.align_soon();
+    }
+
+    /// The default exclusion rules in effect.
+    pub fn default_exclusions(&self) -> crate::index::DefaultExclusions {
+        self.shared.rules().defaults.clone()
     }
 
     /// Times the recorded changes were folded into the index instead of a rebuild.
@@ -785,6 +834,65 @@ impl Drop for IndexService {
         self.shared.stopped.store(true, Ordering::Relaxed);
         self.shared.watchers.lock().clear();
         self.shared.followers.lock().clear();
+    }
+}
+
+/// The rules an installed index follows (what [`Shared::align_if_due`] compares with the rules
+/// now): the user's exclusions, whether build folders are skipped, and the default exclusions
+/// added back. Saved with the changes, as the index may follow other rules than it was built
+/// with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Followed {
+    excluded: Vec<PathBuf>,
+    skip_build_dirs: bool,
+    /// Ids of the default rules added back, sorted (every one for an index made before there were
+    /// any).
+    added_back: Vec<String>,
+}
+
+impl Followed {
+    fn of(rules: &BuildRules) -> Self {
+        Self {
+            excluded: rules.excluded.clone(),
+            skip_build_dirs: rules.skip_build_dirs,
+            added_back: rules.defaults.added_back().to_vec(),
+        }
+    }
+
+    /// What an index saved before the default exclusions followed: every one added back.
+    fn without_defaults(
+        excluded: Vec<PathBuf>,
+        skip_build_dirs: bool,
+        opts: &IndexOptions,
+    ) -> Self {
+        let mut added_back: Vec<String> =
+            crate::index::DefaultExclusions::all(opts.defaults.known())
+                .iter()
+                .map(|rule| rule.id.to_owned())
+                .collect();
+        added_back.sort();
+        Self {
+            excluded,
+            skip_build_dirs,
+            added_back,
+        }
+    }
+
+    /// Whether these are `rules` (the exclusions compared as [`BuildRules::fingerprint`] does).
+    fn matches(&self, rules: &BuildRules) -> bool {
+        self.skip_build_dirs == rules.skip_build_dirs
+            && self.added_back.as_slice() == rules.defaults.added_back()
+            && self.rules(rules).fingerprint() == rules.fingerprint()
+    }
+
+    /// As build rules, with the rest taken from `now`.
+    fn rules(&self, now: &BuildRules) -> BuildRules {
+        BuildRules {
+            excluded: self.excluded.clone(),
+            skip_build_dirs: self.skip_build_dirs,
+            defaults: now.defaults.with_added_back(&self.added_back),
+            max_items: now.max_items,
+        }
     }
 }
 

@@ -100,7 +100,8 @@ settings! {
         external_preview external_preview_switch global_search search_skip_build_dirs
         search_history remember_folders remember_commands home_recent_files search_network
         search_network_auto search_network_excluded
-        search_skipped_drives search_excluded net_places net_places_removed remote_places
+        search_skipped_drives search_excluded search_defaults_added_back net_places
+        net_places_removed remote_places
         insecure_http dav_redirects place_names favorite_names favorite_files hidden_places sidebar_collapsed
         sidebar_peek sidebar_follow
         layout_tip_seen font background_image background_opacity ui_scale sidebar_width

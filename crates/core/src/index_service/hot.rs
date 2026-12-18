@@ -201,7 +201,8 @@ impl IndexService {
         let shared = &self.shared;
         let index = shared.index.read().clone();
         let counts = index.as_ref().and_then(|index| {
-            let key = (Arc::as_ptr(index) as usize, index.len());
+            // Counted again once items are taken out (a folder left out since, say).
+            let key = (Arc::as_ptr(index) as usize, index.live_len());
             if let Some((known, counts)) = &*shared.root_counts.lock()
                 && *known == key
             {
@@ -213,7 +214,7 @@ impl IndexService {
                 super::spawn("index-root-count", &shared.opts.thread_init, move || {
                     let counts = index.count_per_root();
                     if let Some(shared) = weak.upgrade() {
-                        let key = (Arc::as_ptr(&index) as usize, index.len());
+                        let key = (Arc::as_ptr(&index) as usize, index.live_len());
                         *shared.root_counts.lock() = Some((key, counts));
                         shared.root_counting.store(false, Ordering::Release);
                         (shared.on_change)();

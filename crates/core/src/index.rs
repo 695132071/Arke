@@ -47,6 +47,7 @@ use storage::{Column, Names, name_entry, push_name};
 use tree::Children;
 
 pub use defaults::{DefaultExclusions, DefaultRule, KnownFolders};
+pub use gone::{Aligned, LateRules};
 pub use merge::Merged;
 pub use persist::{IndexHeader, Readahead};
 pub(crate) use search::{PathMatcher, split_query};
@@ -56,6 +57,7 @@ pub use tree::PrunedFolders;
 
 mod build;
 mod defaults;
+mod gone;
 #[cfg(target_os = "linux")]
 pub(crate) use build::Boundary;
 mod merge;
@@ -640,6 +642,10 @@ pub struct Index {
     dedup: Option<hashbrown::HashTable<u32>>,
     /// Each folder's children, once the index is installed ([`Index::index_children`]).
     children: Option<Children>,
+    /// What changed in the installed index since it was built, without a new one: items taken
+    /// out (a bit per item) and folders left out or gone into again as the rules changed
+    /// ([`gone`]).
+    since: gone::Since,
 }
 
 /// Build progress: items listed so far.
@@ -796,7 +802,9 @@ impl Index {
                 top.get(parent as usize).copied().unwrap_or(id)
             };
             top.push(root);
-            *tops.entry(root).or_default() += 1;
+            if !self.is_gone(id) {
+                *tops.entry(root).or_default() += 1;
+            }
         }
         let mut counts = vec![0; self.roots.len()];
         for (id, count) in tops {

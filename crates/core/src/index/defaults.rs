@@ -115,6 +115,10 @@ pub struct DefaultExclusions {
     /// Every name a rule can leave out (lowercase): most folders are rejected by this alone,
     /// without making their path.
     names: Vec<String>,
+    /// The system folders the rules are bound to.
+    known: KnownFolders,
+    /// The ids of the rules added back, sorted.
+    added_back: Vec<String>,
 }
 
 impl DefaultExclusions {
@@ -198,7 +202,31 @@ impl DefaultExclusions {
                 }
             }
         }
-        Self { rules, names }
+        let mut added_back = added_back.to_vec();
+        added_back.sort();
+        added_back.dedup();
+        Self {
+            rules,
+            names,
+            known: known.clone(),
+            added_back,
+        }
+    }
+
+    /// The same system folders with other rules added back (what the index followed before).
+    #[must_use]
+    pub fn with_added_back(&self, added_back: &[String]) -> Self {
+        Self::new(&self.known, added_back)
+    }
+
+    /// The ids of the rules added back, sorted.
+    pub fn added_back(&self) -> &[String] {
+        &self.added_back
+    }
+
+    /// The system folders the rules are bound to.
+    pub const fn known(&self) -> &KnownFolders {
+        &self.known
     }
 
     /// The rules in effect.

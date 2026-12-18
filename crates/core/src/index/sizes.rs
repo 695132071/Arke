@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
-    FLAG_DIR, FLAG_LINK, FLAG_PRUNED, Index, NO_PARENT, Overlay, SKIPPED_UNKNOWN, SKIPPED_WORDS,
-    eq_ignore_case, is_cloud_file, rel_components,
+    FLAG_DIR, FLAG_LINK, Index, NO_PARENT, Overlay, SKIPPED_UNKNOWN, SKIPPED_WORDS, eq_ignore_case,
+    is_cloud_file, rel_components,
 };
 
 /// One subfolder's size from [`Index::child_dir_sizes`].
@@ -103,6 +103,10 @@ impl Index {
                 continue;
             };
             let id = u32::try_from(i).ok()?;
+            // Taken out since the build: nothing below counts either (all taken out with it).
+            if self.is_gone(id) {
+                continue;
+            }
             let mut replaced = false;
             if let Some(t) = trie_parent
                 && let Some(c) = trie.child(t, self.name(node))
@@ -141,10 +145,11 @@ impl Index {
                 if p != target {
                     child.usage.folders += u64::from(detail.is_some());
                 }
-                if flags & FLAG_PRUNED != 0 {
-                    // Counted while building from a listing (a skipped build folder), or walked.
+                if !self.goes_into(id) {
+                    // Counted while building from a listing (a skipped build folder) or when it
+                    // was left out since, or walked.
                     let path = self.path_of(id);
-                    match self.skipped_usage(id) {
+                    match self.skipped_usage(id).or_else(|| self.late_usage(id)) {
                         Some(usage) => child.skipped.push((path, usage)),
                         None => child.unindexed.push(path),
                     }
@@ -183,6 +188,22 @@ impl Index {
         usage.categories.copy_from_slice(&words[4..]);
         Some(usage)
     }
+}
+
+/// A skipped folder's words as the index keeps them ([`Index::skipped_usage`] back); totals that
+/// are partial count as unknown, so the folder is walked.
+pub(super) fn skipped_words(usage: &crate::dirsize::Usage) -> [u64; SKIPPED_WORDS] {
+    let mut words = [0; SKIPPED_WORDS];
+    words[0] = if usage.partial {
+        SKIPPED_UNKNOWN
+    } else {
+        usage.bytes
+    };
+    words[1] = usage.on_disk;
+    words[2] = usage.files;
+    words[3] = usage.folders;
+    words[4..].copy_from_slice(&usage.categories);
+    words
 }
 
 impl Overlay {
@@ -242,7 +263,7 @@ impl Overlay {
 /// Counts a file the index knows of (`name`, `size` bytes) into `usage`, as
 /// [`crate::dirsize::count_file`] counts a listed one: a cloud file that isn't on this device
 /// (`cloud`) takes no space on disk.
-fn count_indexed(
+pub(super) fn count_indexed(
     usage: &mut crate::dirsize::Usage,
     name: &str,
     size: u64,

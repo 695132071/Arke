@@ -280,7 +280,7 @@ impl Shared {
                 let entry = match self.fs.stat(&path) {
                     Ok(entry) => entry,
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                        self.overlay.lock().record(path, None);
+                        self.record_gone(path);
                         continue;
                     }
                     // Access denied etc.: unknown, don't record.
@@ -438,12 +438,15 @@ impl Shared {
         let mut stack = vec![dir.to_path_buf()];
         let mut count = 0usize;
         let limit = self.burst_limit();
+        let rules = self.rules();
         while let Some(dir) = stack.pop() {
             let Ok(iter) = self.fs.read_dir(&dir) else {
                 continue;
             };
+            // The whole listing first: a build folder is known by the names beside it.
+            let entries: Vec<_> = iter.filter_map(Result::ok).collect();
             let names = listed.entry(dir.clone()).or_default();
-            for entry in iter.filter_map(Result::ok) {
+            for entry in &entries {
                 names.insert(entry.name.to_lowercase());
                 if self.stopped.load(Ordering::Relaxed) {
                     return true;
@@ -453,11 +456,22 @@ impl Shared {
                     return false;
                 }
                 let path = dir.join(&*entry.name);
-                if descends_into(&entry) {
+                // Gone into as a build would ([`BuildRules::skips_folder`]).
+                if descends_into(entry)
+                    && !rules.skips_folder(
+                        &entry.sort_key,
+                        || path.clone(),
+                        |marks| {
+                            entries
+                                .iter()
+                                .any(|e| e.kind != EntryKind::Dir && marks(&e.sort_key))
+                        },
+                    )
+                {
                     stack.push(path.clone());
                     dirs.push(path.clone());
                 }
-                self.overlay.lock().record(path, Some(Seen::of(&entry)));
+                self.overlay.lock().record(path, Some(Seen::of(entry)));
             }
         }
         true
@@ -601,12 +615,23 @@ impl Shared {
                 after.insert(dir.to_path_buf(), now + wait.min(RELIST_WAIT_MAX));
                 here
             };
-            let mut overlay = self.overlay.lock();
             for name in names {
                 if !here.contains(&name.to_lowercase()) {
-                    overlay.record(dir.join(name), None);
+                    self.record_gone(dir.join(name));
                 }
             }
         }
+    }
+
+    /// `path` is gone: recorded in the overlay (saved with the changes, folded in by the next
+    /// merge) and taken out of the installed index with what was below it, so searches skip it
+    /// now instead of returning it for the overlay to drop.
+    fn record_gone(&self, path: PathBuf) {
+        if let Some(index) = self.index.read().clone()
+            && let Some(id) = index.locate_exactly(&path)
+        {
+            index.forget_tree(id);
+        }
+        self.overlay.lock().record(path, None);
     }
 }

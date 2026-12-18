@@ -27,7 +27,7 @@ pub(super) struct Children {
     /// Every child, folder by folder, each folder's in id order (the order they were listed).
     kids: Vec<u32>,
     /// The roots' nodes.
-    roots: Vec<u32>,
+    pub(super) roots: Vec<u32>,
 }
 
 impl Children {
@@ -90,7 +90,7 @@ impl Children {
     }
 
     /// The children of node `id` (none for a file or an empty folder).
-    fn of_folder(&self, id: u32) -> &[u32] {
+    pub(super) fn of_folder(&self, id: u32) -> &[u32] {
         let Some(slot) = self.slot(id) else {
             return &[];
         };
@@ -180,6 +180,11 @@ impl Below {
         found: &mut ItemSink<'_>,
     ) -> Visited {
         let node = index.nodes[i];
+        let id = u32::try_from(i).unwrap_or(NO_PARENT);
+        // Taken out since the build (removed, or inside a folder left out since).
+        if index.is_gone(id) {
+            return Visited::Item;
+        }
         let name = index.name(&node);
         rel.clear();
         if !parent_rel.is_empty() {
@@ -245,9 +250,12 @@ impl Below {
         }
         let mut folder = false;
         if kind == EntryKind::Dir {
-            if node.flags() & (FLAG_DIR | FLAG_LINK | FLAG_PRUNED) == FLAG_DIR {
+            if index.goes_into(id) {
                 folder = true;
-            } else if node.flags() & FLAG_PRUNED != 0 && !is_skipped_dir(&name.to_lowercase()) {
+            } else if node.flags() & FLAG_DIR != 0
+                && node.flags() & FLAG_LINK == 0
+                && !is_skipped_dir(&name.to_lowercase())
+            {
                 // Not entered by the index (build folders, exclusions, hidden system folders),
                 // but a walk would find what's inside.
                 self.tree.unindexed.push(rel.clone());
@@ -317,6 +325,8 @@ impl Index {
     /// installs one): three passes over the nodes.
     pub fn index_children(&mut self) {
         self.children = Some(Children::of(&self.nodes));
+        // A bit per item for what is taken out once installed (1.2 MB for 10 million items).
+        self.since = super::gone::Since::sized(self.nodes.len());
     }
 
     /// Whether [`Self::index_children`] ran.
@@ -425,13 +435,20 @@ impl Index {
                 .iter()
                 .find(|&&id| name_of(id) == root_name)?;
             for part in &rel {
-                // The first of that name, as the pass below finds it.
+                // The first of that name not taken out, as the pass below finds it.
                 cur = *children
                     .of_folder(cur)
                     .iter()
-                    .find(|&&id| eq_ignore_case(name_of(id), part))?;
+                    .find(|&&id| !self.is_gone(id) && eq_ignore_case(name_of(id), part))?;
             }
-            return entered(&self.nodes[cur as usize]).then_some(cur);
+            // Gone into as the rules are now (a file has no children, as before).
+            let node = &self.nodes[cur as usize];
+            let now = if node.flags() & FLAG_DIR == 0 {
+                entered(node)
+            } else {
+                self.goes_into(cur)
+            };
+            return now.then_some(cur);
         }
         let mut cur = NO_PARENT;
         let mut depth = 0;
@@ -484,6 +501,8 @@ impl Index {
                 if self.nodes[id as usize].flags() & FLAG_DIR == 0 {
                     continue;
                 }
+                // Items taken out since the build too: their removal records must stay, or a
+                // restart would bring them back.
                 let kids = children
                     .of_folder(id)
                     .iter()
@@ -500,23 +519,30 @@ impl Index {
     }
 
     /// The folders this index doesn't go into ([`PrunedFolders`]): folders it has without their
-    /// contents (build folders, exclusions, hidden system folders, cloud placeholder folders) and
-    /// links to folders. One pass over the nodes, and the path of each such folder.
+    /// contents (build folders, exclusions, hidden system folders, cloud placeholder folders, as
+    /// built or as the rules changed since) and links to folders. One pass over the nodes, and
+    /// the path of each such folder.
     pub fn pruned_folders(&self) -> PrunedFolders {
         let mut keys = HashSet::new();
         for (i, node) in self.nodes.iter().enumerate() {
             let flags = node.flags();
-            if flags & FLAG_DIR == 0
-                || flags & (FLAG_PRUNED | FLAG_LINK) == 0
-                || node.parent() == NO_PARENT
-            {
+            let id = u32::try_from(i).unwrap_or(NO_PARENT);
+            if flags & FLAG_DIR == 0 || node.parent() == NO_PARENT {
+                continue;
+            }
+            let pruned = flags & (FLAG_PRUNED | FLAG_LINK) != 0;
+            let left_out = if pruned {
+                !self.is_taken_back(id)
+            } else {
+                self.is_left_out_late(id)
+            };
+            if !left_out || self.is_gone(id) {
                 continue;
             }
             // Never gone into by any rule: `is_indexable` drops those already.
             if is_skipped_dir(&self.name(node).to_lowercase()) {
                 continue;
             }
-            let id = u32::try_from(i).unwrap_or(NO_PARENT);
             let key = crate::path::key(&self.path_of(id));
             keys.insert(crate::hash::fnv1a(key.as_bytes()));
         }
