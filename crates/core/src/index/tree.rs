@@ -27,7 +27,7 @@ pub(super) struct Children {
     /// Every child, folder by folder, each folder's in id order (the order they were listed).
     kids: Vec<u32>,
     /// The roots' nodes.
-    roots: Vec<u32>,
+    pub(super) roots: Vec<u32>,
 }
 
 impl Children {
@@ -90,7 +90,7 @@ impl Children {
     }
 
     /// The children of node `id` (none for a file or an empty folder).
-    fn of_folder(&self, id: u32) -> &[u32] {
+    pub(super) fn of_folder(&self, id: u32) -> &[u32] {
         let Some(slot) = self.slot(id) else {
             return &[];
         };
@@ -180,6 +180,11 @@ impl Below {
         found: &mut ItemSink<'_>,
     ) -> Visited {
         let node = index.nodes[i];
+        let id = u32::try_from(i).unwrap_or(NO_PARENT);
+        // Taken out since the build (removed, or inside a folder left out since).
+        if index.is_gone(id) {
+            return Visited::Item;
+        }
         let name = index.name(&node);
         rel.clear();
         if !parent_rel.is_empty() {
@@ -245,9 +250,12 @@ impl Below {
         }
         let mut folder = false;
         if kind == EntryKind::Dir {
-            if node.flags() & (FLAG_DIR | FLAG_LINK | FLAG_PRUNED) == FLAG_DIR {
+            if index.goes_into(id) {
                 folder = true;
-            } else if node.flags() & FLAG_PRUNED != 0 && !is_skipped_dir(&name.to_lowercase()) {
+            } else if node.flags() & FLAG_DIR != 0
+                && node.flags() & FLAG_LINK == 0
+                && !is_skipped_dir(&name.to_lowercase())
+            {
                 // Not entered by the index (build folders, exclusions, hidden system folders),
                 // but a walk would find what's inside.
                 self.tree.unindexed.push(rel.clone());
@@ -317,6 +325,8 @@ impl Index {
     /// installs one): three passes over the nodes.
     pub fn index_children(&mut self) {
         self.children = Some(Children::of(&self.nodes));
+        // A bit per item for what is taken out once installed (1.2 MB for 10 million items).
+        self.since = super::gone::Since::sized(self.nodes.len());
     }
 
     /// Whether [`Self::index_children`] ran.
@@ -425,13 +435,20 @@ impl Index {
                 .iter()
                 .find(|&&id| name_of(id) == root_name)?;
             for part in &rel {
-                // The first of that name, as the pass below finds it.
+                // The first of that name not taken out, as the pass below finds it.
                 cur = *children
                     .of_folder(cur)
                     .iter()
-                    .find(|&&id| eq_ignore_case(name_of(id), part))?;
+                    .find(|&&id| !self.is_gone(id) && eq_ignore_case(name_of(id), part))?;
             }
-            return entered(&self.nodes[cur as usize]).then_some(cur);
+            // Gone into as the rules are now (a file has no children, as before).
+            let node = &self.nodes[cur as usize];
+            let now = if node.flags() & FLAG_DIR == 0 {
+                entered(node)
+            } else {
+                self.goes_into(cur)
+            };
+            return now.then_some(cur);
         }
         let mut cur = NO_PARENT;
         let mut depth = 0;
@@ -461,11 +478,81 @@ impl Index {
     }
 
     /// What the index holds directly inside each folder of `dirs`: (name, is a folder) per entry,
-    /// for the folders the index has with their contents (others are left out). One pass over the
-    /// index for all of them, so a batch of changed folders costs one pass.
+    /// for the folders the index has with their contents (others are left out). With the children
+    /// table ([`Self::index_children`]) each folder is found by name from its root and only its
+    /// children are read (#2006: a pass over every node per batch of changes kept a core busy on
+    /// a large index); without it, one pass over the index for all of them.
     ///
     /// Relies on parents being added before their children, which both build paths do.
     pub fn children_of(
+        &self,
+        dirs: &[PathBuf],
+        cancel: &AtomicBool,
+    ) -> Vec<(PathBuf, Vec<(String, bool)>)> {
+        if let Some(children) = &self.children {
+            let mut out = Vec::new();
+            for (k, dir) in dirs.iter().enumerate() {
+                if k % 256 == 0 && cancel.load(Ordering::Relaxed) {
+                    return Vec::new();
+                }
+                let Some(id) = self.resolve(dir, cancel) else {
+                    continue;
+                };
+                if self.nodes[id as usize].flags() & FLAG_DIR == 0 {
+                    continue;
+                }
+                // Items taken out since the build too: their removal records must stay, or a
+                // restart would bring them back.
+                let kids = children
+                    .of_folder(id)
+                    .iter()
+                    .map(|&kid| {
+                        let node = self.nodes[kid as usize];
+                        (self.name(&node).to_owned(), node.flags() & FLAG_DIR != 0)
+                    })
+                    .collect();
+                out.push((dir.clone(), kids));
+            }
+            return out;
+        }
+        self.children_of_by_pass(dirs, cancel)
+    }
+
+    /// The folders this index doesn't go into ([`PrunedFolders`]): folders it has without their
+    /// contents (build folders, exclusions, hidden system folders, cloud placeholder folders, as
+    /// built or as the rules changed since) and links to folders. One pass over the nodes, and
+    /// the path of each such folder.
+    pub fn pruned_folders(&self) -> PrunedFolders {
+        let mut keys = HashSet::new();
+        for (i, node) in self.nodes.iter().enumerate() {
+            let flags = node.flags();
+            let id = u32::try_from(i).unwrap_or(NO_PARENT);
+            if flags & FLAG_DIR == 0 || node.parent() == NO_PARENT {
+                continue;
+            }
+            let pruned = flags & (FLAG_PRUNED | FLAG_LINK) != 0;
+            let left_out = if pruned {
+                !self.is_taken_back(id)
+            } else {
+                self.is_left_out_late(id)
+            };
+            if !left_out || self.is_gone(id) {
+                continue;
+            }
+            // Never gone into by any rule: `is_indexable` drops those already.
+            if is_skipped_dir(&self.name(node).to_lowercase()) {
+                continue;
+            }
+            let key = crate::path::key(&self.path_of(id));
+            keys.insert(crate::hash::fnv1a(key.as_bytes()));
+        }
+        keys.shrink_to_fit();
+        PrunedFolders { keys }
+    }
+
+    /// [`Self::children_of`] without the children table: one pass over the index for all of
+    /// `dirs`.
+    fn children_of_by_pass(
         &self,
         dirs: &[PathBuf],
         cancel: &AtomicBool,
@@ -557,5 +644,45 @@ impl Index {
             .zip(found)
             .filter_map(|(dir, children)| children.map(|c| (dir, c)))
             .collect()
+    }
+}
+
+/// The folders an index doesn't go into ([`Index::pruned_folders`]), so a change recorded after
+/// the build is dropped by the same rules the build went by (#2009). Holds the hash of each
+/// folder's [`crate::path::key`] (8 bytes a folder; usually a few thousand folders), and finds the
+/// one a path is inside with one hash per folder on its way, computed as the path is read once.
+#[derive(Debug, Default)]
+pub struct PrunedFolders {
+    keys: HashSet<u64>,
+}
+
+impl PrunedFolders {
+    /// No folders.
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// The outermost folder of the set that `path` is inside (`path` itself doesn't count), as
+    /// its key.
+    pub fn folder_of(&self, path: &Path) -> Option<PathBuf> {
+        if self.keys.is_empty() {
+            return None;
+        }
+        let key = crate::path::key(path);
+        let bytes = key.as_bytes();
+        let sep = std::path::MAIN_SEPARATOR as u8;
+        let mut hash = crate::hash::FNV1A_START;
+        let mut from = 0;
+        for (i, &b) in bytes.iter().enumerate() {
+            if b != sep || i == 0 {
+                continue;
+            }
+            hash = crate::hash::fnv1a_more(hash, &bytes[from..i]);
+            from = i;
+            if self.keys.contains(&hash) {
+                return Some(PathBuf::from(&key[..i]));
+            }
+        }
+        None
     }
 }

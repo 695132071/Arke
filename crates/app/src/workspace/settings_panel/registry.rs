@@ -1233,7 +1233,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.search_scope",
         search_page::drives,
     )
-    .words(&["exclude", "drives"])
+    .words(&["exclude", "drives", "default", "temp", "cache", "winsxs"])
     .holds(Holds::UserData),
     Row::new(
         (P::Search, G::Network, 10),

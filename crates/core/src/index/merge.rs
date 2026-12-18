@@ -4,11 +4,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::sizes::skipped_words;
 use super::storage::{Column, Names, push_name};
 use super::{
     BuildRules, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, NAME_MAX,
-    NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, is_named_build_dir, is_skipped_dir,
-    rel_components,
+    NO_PARENT, Node, Overlay, SKIPPED_WORDS, Seen, attrs_of, lists_into, rel_components,
 };
 
 /// Output of [`Index::merged`].
@@ -49,8 +49,9 @@ impl Index {
             roots: self.roots.clone(),
             built_at: self.built_at + 1,
             cursors: self.cursors.clone(),
-            skipped_build_dirs: self.skipped_build_dirs,
-            excluded_hash: self.excluded_hash,
+            // The rules changed since the build are in it now ([`Index::leave_out`]).
+            skipped_build_dirs: rules.skip_build_dirs,
+            excluded_hash: rules.fingerprint(),
             names: Names::Owned(String::with_capacity(self.names.len() + added * 16)),
             ..Self::default()
         };
@@ -77,6 +78,10 @@ impl Index {
                 return None;
             }
             let id = u32::try_from(i).ok()?;
+            // Taken out since the build (removed, or inside a folder left out since).
+            if self.is_gone(id) {
+                continue;
+            }
             let name = self.name(node);
             let (parent, here) = if node.parent() == NO_PARENT {
                 let root = self
@@ -126,6 +131,14 @@ impl Index {
                     }
                 }
             }
+            // A folder whose contents the rules leave out since the build, or go into again.
+            if flags & (FLAG_DIR | FLAG_LINK) == FLAG_DIR {
+                if self.is_left_out_late(id) {
+                    flags |= FLAG_PRUNED;
+                } else if self.is_taken_back(id) {
+                    flags &= !FLAG_PRUNED;
+                }
+            }
             let new = u32::try_from(out.nodes.len()).ok()?;
             out.nodes.push(Node::new(parent, name_start, flags));
             out.push_size(new, size);
@@ -141,19 +154,37 @@ impl Index {
             }
         }
         // Skipped folders still there, and still folders, keep their totals (what changed inside
-        // them since is the index service's to follow).
+        // them since is the index service's to follow); so do the ones left out since the build,
+        // with the totals counted then.
+        let mut skipped: Vec<(u32, [u64; SKIPPED_WORDS])> = Vec::new();
+        let still = |new: u32| {
+            out.nodes.get(new as usize).is_some_and(|n| {
+                n.flags() & (FLAG_DIR | FLAG_PRUNED | FLAG_LINK) == FLAG_DIR | FLAG_PRUNED
+            })
+        };
         for (k, &id) in self.skipped_ids.iter().enumerate() {
             let new = new_id.get(id as usize).copied().unwrap_or(NO_PARENT);
-            let still = out.nodes.get(new as usize).is_some_and(|n| {
-                n.flags() & (FLAG_DIR | FLAG_PRUNED | FLAG_LINK) == FLAG_DIR | FLAG_PRUNED
-            });
-            if still
+            if still(new)
                 && let Some(words) = self.skipped.get(k * SKIPPED_WORDS..(k + 1) * SKIPPED_WORDS)
+                && let Ok(words) = <[u64; SKIPPED_WORDS]>::try_from(words)
             {
-                out.skipped_ids.push(new);
-                for &word in words {
-                    out.skipped.push(word);
-                }
+                skipped.push((new, words));
+            }
+        }
+        for (id, usage) in self.late_rules().left_out {
+            let new = new_id.get(id as usize).copied().unwrap_or(NO_PARENT);
+            if still(new)
+                && let Some(usage) = usage
+            {
+                skipped.push((new, skipped_words(&usage)));
+            }
+        }
+        skipped.sort_unstable_by_key(|(id, _)| *id);
+        skipped.dedup_by_key(|(id, _)| *id);
+        for (id, words) in skipped {
+            out.skipped_ids.push(id);
+            for word in words {
+                out.skipped.push(word);
             }
         }
         // Added paths not in the index yet, in trie order (a folder before its contents).
@@ -180,12 +211,26 @@ impl Index {
                     continue;
                 }
                 let mut flags = seen_flags(seen, 0);
-                let lower = t.name.to_lowercase();
-                if seen.is_dir
-                    && (is_skipped_dir(&lower)
-                        || (rules.skip_build_dirs && is_named_build_dir(&lower))
-                        || rules.excludes(&t.path))
-                {
+                // Gone into by the same rules as a build's: what the folder is (a hidden system
+                // folder isn't, `lists_into`) and what the rules leave out (build folders beside
+                // their project file among the changes here, exclusions). The changes inside one
+                // that isn't are dropped as they come, so it is marked as having no contents.
+                let entered = || {
+                    let entry = crate::entry::Entry::new(
+                        t.name.as_str(),
+                        crate::entry::EntryKind::Dir,
+                        0,
+                        None,
+                        attrs_of(seen.attrs),
+                    );
+                    lists_into(&entry)
+                        && !rules.skips_folder(
+                            &entry.sort_key,
+                            || t.path.clone(),
+                            |marks| trie.nodes[t.parent].children.keys().any(|name| marks(name)),
+                        )
+                };
+                if seen.is_dir && !entered() {
                     flags |= FLAG_PRUNED;
                 }
                 let mtime = u32::try_from(seen.modified).unwrap_or(u32::MAX);

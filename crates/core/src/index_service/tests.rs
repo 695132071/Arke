@@ -16,6 +16,11 @@ mod journal;
 mod left_out;
 mod search;
 
+/// Records past which a test's (small) index is due for a merge ([`merge_policy::records_due`]).
+const OVERLAY_MAX: usize = merge_policy::MERGE_FLOOR;
+/// Records at once past which a test's index is rebuilt instead ([`merge_policy::burst_limit`]).
+const BURST_MAX: usize = 2 * merge_policy::MERGE_FLOOR;
+
 fn wait(what: &str, ok: impl Fn() -> bool) {
     let start = Instant::now();
     while !ok() {
@@ -37,6 +42,7 @@ fn opts(cache: Option<PathBuf>) -> IndexOptions {
         skip_build_dirs: false,
         passive: false,
         excluded: Vec::new(),
+        defaults: crate::index::DefaultExclusions::default(),
         max_items: None,
         incremental: false,
     }

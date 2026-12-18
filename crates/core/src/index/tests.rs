@@ -8,6 +8,7 @@ use crate::index_query::{Clock, Query};
 use crate::journal::Listed;
 
 mod build;
+mod gone;
 mod overlay;
 mod persist;
 mod search;

@@ -46,17 +46,23 @@ use crate::path::key as path_key;
 use storage::{Column, Names, name_entry, push_name};
 use tree::Children;
 
+pub use defaults::{DefaultExclusions, DefaultRule, KnownFolders};
+pub use gone::{Aligned, LateRules};
 pub use merge::Merged;
 pub use persist::{IndexHeader, Readahead};
 pub(crate) use search::{PathMatcher, split_query};
 pub use search::{Search, SearchResult};
 pub use sizes::IndexedDirSize;
+pub use tree::PrunedFolders;
 
 mod build;
+mod defaults;
+mod gone;
 #[cfg(target_os = "linux")]
 pub(crate) use build::Boundary;
 mod merge;
 mod overlay;
+mod pace;
 mod persist;
 mod search;
 mod sizes;
@@ -234,15 +240,44 @@ const BUILD_DIRS: [&str; 12] = [
 /// same folder (lowercase), used to recognize projects: `target` next to `Cargo.toml`,
 /// `bin`/`obj` next to a `.csproj` and the like.
 pub fn is_build_dir<'a>(name_lower: &str, siblings: &mut impl Iterator<Item = &'a str>) -> bool {
+    match build_dir_rule(name_lower) {
+        Some(BuildDir::Named) => true,
+        Some(BuildDir::Beside(marks)) => siblings.any(marks),
+        None => false,
+    }
+}
+
+/// How a folder name can be build output ([`build_dir_rule`]).
+#[derive(Clone, Copy, Debug)]
+pub enum BuildDir {
+    /// By its name alone (`node_modules`, `.git`...).
+    Named,
+    /// Only beside a project file: one of the other names in its folder (lowercase) that this
+    /// accepts (`target` beside `Cargo.toml`, `bin`/`obj` beside a `.csproj`...).
+    Beside(fn(&str) -> bool),
+}
+
+/// Which kind of build folder a folder named `name_lower` can be; `None` for none. The one rule
+/// both the build ([`is_build_dir`]) and changes recorded after it go by (#2007).
+pub fn build_dir_rule(name_lower: &str) -> Option<BuildDir> {
     if is_named_build_dir(name_lower) {
-        return true;
+        return Some(BuildDir::Named);
     }
     match name_lower {
-        "target" => siblings.any(|s| s == "cargo.toml"),
-        "bin" | "obj" => siblings
-            .any(|s| s.ends_with(".csproj") || s.ends_with(".fsproj") || s.ends_with(".vbproj")),
-        _ => false,
+        "target" => Some(BuildDir::Beside(is_cargo_manifest)),
+        "bin" | "obj" => Some(BuildDir::Beside(is_dotnet_project)),
+        _ => None,
     }
+}
+
+fn is_cargo_manifest(name_lower: &str) -> bool {
+    name_lower == "cargo.toml"
+}
+
+fn is_dotnet_project(name_lower: &str) -> bool {
+    name_lower.ends_with(".csproj")
+        || name_lower.ends_with(".fsproj")
+        || name_lower.ends_with(".vbproj")
 }
 
 /// Build or package cache folder by name alone (`node_modules`, `.git`...; not ones like
@@ -412,9 +447,54 @@ pub struct BuildRules {
     /// Stop entering folders once the index holds this many items (network shares, which can be
     /// far larger than anyone searches); `None` for no limit.
     pub max_items: Option<usize>,
+    /// The folders left out by default (temporary files, caches, Windows' own stores), less the
+    /// ones the user added back. Not in the [`Self::fingerprint`]: a saved index built with other
+    /// defaults is brought in line without a rebuild.
+    pub defaults: DefaultExclusions,
 }
 
 impl BuildRules {
+    /// Whether the rules leave out what is inside the folder named `name_lower`: a build folder
+    /// (with [`Self::skip_build_dirs`]; `beside` tells whether its folder holds a name the
+    /// project rule accepts, see [`build_dir_rule`]), one the user excluded, or one a default
+    /// rule leaves out. `path` makes the folder's path, asked only when a rule needs it.
+    ///
+    /// The one rule a build, a merge and the changes recorded after a build all go by, so what
+    /// one leaves out the others do too (#2007, #2009). What a folder is (hidden system folders,
+    /// links, cloud placeholders) is [`lists_into`]'s and [`descends_into`]'s to say.
+    pub fn skips_folder(
+        &self,
+        name_lower: &str,
+        path: impl FnOnce() -> PathBuf,
+        beside: impl FnOnce(fn(&str) -> bool) -> bool,
+    ) -> bool {
+        if self.skip_build_dirs {
+            match build_dir_rule(name_lower) {
+                Some(BuildDir::Named) => return true,
+                Some(BuildDir::Beside(marks)) if beside(marks) => return true,
+                _ => {}
+            }
+        }
+        if !self.may_exclude(name_lower) && !self.defaults.may_take(name_lower) {
+            return false;
+        }
+        self.excludes_folder(&path())
+    }
+
+    /// Whether one of the user's exclusions can be a folder of this name (a cheap first check,
+    /// without the folder's path): one by that name, or a whole drive.
+    fn may_exclude(&self, name_lower: &str) -> bool {
+        self.excluded.iter().any(|e| {
+            e.file_name()
+                .is_none_or(|n| eq_ignore_case(&n.to_string_lossy(), name_lower))
+        })
+    }
+
+    /// The part of [`Self::skips_folder`] that goes by the folder's path alone: the user's
+    /// exclusions and the default ones.
+    pub fn excludes_folder(&self, dir: &Path) -> bool {
+        self.excludes(dir) || self.defaults.excludes(dir)
+    }
     /// Fingerprint of the exclusion list, stored in the saved index so changing the list
     /// invalidates it. 0 when nothing is excluded (also what older saves have).
     ///
@@ -446,10 +526,15 @@ impl BuildRules {
         }
     }
 
-    /// Whether the path is inside an excluded folder (the folder itself doesn't count); decides
-    /// whether watch or journal changes are recorded.
+    /// Whether the path is inside a folder the user excluded or a default rule leaves out (the
+    /// folder itself doesn't count).
     pub fn is_inside_excluded(&self, path: &Path) -> bool {
         self.excluded_folder_of(path).is_some()
+            || (!self.defaults.is_empty()
+                && path
+                    .ancestors()
+                    .skip(1)
+                    .any(|dir| self.defaults.excludes(dir)))
     }
 
     /// The excluded folder the path is inside ([`Self::is_inside_excluded`]).
@@ -558,6 +643,10 @@ pub struct Index {
     dedup: Option<hashbrown::HashTable<u32>>,
     /// Each folder's children, once the index is installed ([`Index::index_children`]).
     children: Option<Children>,
+    /// What changed in the installed index since it was built, without a new one: items taken
+    /// out (a bit per item) and folders left out or gone into again as the rules changed
+    /// ([`gone`]).
+    since: gone::Since,
 }
 
 /// Build progress: items listed so far.
@@ -714,7 +803,9 @@ impl Index {
                 top.get(parent as usize).copied().unwrap_or(id)
             };
             top.push(root);
-            *tops.entry(root).or_default() += 1;
+            if !self.is_gone(id) {
+                *tops.entry(root).or_default() += 1;
+            }
         }
         let mut counts = vec![0; self.roots.len()];
         for (id, count) in tops {

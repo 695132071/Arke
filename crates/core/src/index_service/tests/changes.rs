@@ -365,3 +365,75 @@ fn a_partial_watch_is_shown_and_not_rebuilt_for() {
         !svc.status().partial && svc.last_rebuild() == Some(Rebuild::Requested)
     });
 }
+
+/// #2009, #2007: a change inside a folder the build doesn't go into is dropped before it is
+/// stat'ed, by the same rules the build went by: a hidden system folder, and with "skip build
+/// folders" a `bin` beside a `.csproj`. Nothing of them is recorded or counted, and a batch of
+/// nothing but such changes starts no thread (#2006).
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn changes_inside_folders_the_build_skips_are_dropped() {
+    let fs = FakeFs::new();
+    let hidden_system = 0x2 | 0x4;
+    let proj = Path::new(r"C:\proj");
+    fs.insert_dir(
+        r"C:\",
+        vec![
+            Entry::new("$Extend", EntryKind::Dir, 0, None, hidden_system),
+            Entry::new("proj", EntryKind::Dir, 0, None, 0),
+        ],
+    );
+    fs.insert_dir(
+        r"C:\$Extend",
+        vec![Entry::new(
+            "$Deleted",
+            EntryKind::Dir,
+            0,
+            None,
+            hidden_system,
+        )],
+    );
+    fs.insert_dir(
+        proj,
+        vec![
+            Entry::new("app.csproj", EntryKind::File, 1, None, 0),
+            Entry::new("bin", EntryKind::Dir, 0, None, 0),
+        ],
+    );
+    fs.insert_dir(
+        proj.join("bin"),
+        vec![Entry::new("app.dll", EntryKind::File, 1, None, 0)],
+    );
+    let o = IndexOptions {
+        skip_build_dirs: true,
+        ..opts(None)
+    };
+    let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, o, || {});
+    wait("index built", || ready(&svc));
+    assert!(found(&svc, "app.dll").is_empty(), "the build skipped bin");
+
+    // Inside a build folder: dropped as it comes, so nothing is queued and no thread starts.
+    fs.emit(
+        Path::new(r"C:\"),
+        &WatchEvent::Changed(vec![proj.join(r"bin\new.dll")]),
+    );
+    assert!(!svc.shared.draining.load(Ordering::Acquire));
+    assert!(svc.shared.pending.lock().is_empty());
+
+    // Inside a hidden system folder: dropped before the stat. Then a change that is recorded,
+    // to know the batch went through.
+    fs.emit(
+        Path::new(r"C:\"),
+        &WatchEvent::Changed(vec![PathBuf::from(r"C:\$Extend\$Deleted\00000001")]),
+    );
+    fs.add_file(proj, "readme.txt", 1);
+    fs.emit(
+        Path::new(r"C:\"),
+        &WatchEvent::Changed(vec![proj.join("readme.txt")]),
+    );
+    wait("the recorded change found", || {
+        found(&svc, "readme").len() == 1
+    });
+    assert_eq!(svc.shared.overlay.lock().len(), 1, "only the readme");
+    assert_eq!(svc.hot_folders(0, 10), [(proj.to_path_buf(), 1)]);
+}

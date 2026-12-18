@@ -93,6 +93,11 @@ impl Overlay {
         self.shrink();
     }
 
+    /// Whether `path` itself is recorded as gone.
+    pub fn has_removal(&self, path: &Path) -> bool {
+        self.removed.contains_key(path)
+    }
+
     /// Paths recorded as gone.
     pub fn removed_count(&self) -> usize {
         self.removed.len()
@@ -117,6 +122,20 @@ impl Overlay {
             .filter(|p| !holding.contains(&crate::path::key(p)))
             .cloned()
             .collect()
+    }
+
+    /// Drops every record inside `dir` (not `dir`'s own): a folder whose contents are left out
+    /// now keeps nothing of them. Whether there were any.
+    pub fn forget_inside(&mut self, dir: &Path) -> bool {
+        let inside = |path: &Path| rel_components(path, dir).is_some_and(|rel| !rel.is_empty());
+        let before = self.len();
+        self.added.retain(|p, _| !inside(p));
+        self.removed.retain(|p, _| !inside(p));
+        if self.len() == before {
+            return false;
+        }
+        self.shrink();
+        true
     }
 
     /// Drops the removal records of `paths`, which the index doesn't have.

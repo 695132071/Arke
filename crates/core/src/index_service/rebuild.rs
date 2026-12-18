@@ -8,7 +8,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::cache::walked_path;
-use super::{FULL_WALK_EVERY, OVER_BUDGET_RETRY, PROGRESS_TICK, Rebuild, Shared, spawn};
+use super::{
+    FULL_WALK_EVERY, IDLE_AFTER, OVER_BUDGET_RETRY, PROGRESS_TICK, Rebuild, Shared, merge_policy,
+    spawn,
+};
 use crate::index::{BuildRules, Index};
 use crate::journal::Cursor;
 
@@ -323,14 +326,29 @@ impl Shared {
                 let _ = std::fs::write(walked_path(cache), now.to_string());
             }
         }
+        let written_before = self.index_bytes_written.load(Ordering::Relaxed);
         let (index, replaced) = self.save_and_map(index);
+        let written = self.index_bytes_written.load(Ordering::Relaxed);
+        if written > written_before {
+            log::info!(
+                "global search: saved the index of {} ({} MB, {} MB of index files this run)",
+                crate::index::roots_label(&self.opts.roots),
+                (written - written_before) >> 20,
+                written >> 20
+            );
+        }
         self.save_left_out();
         // What the new index has of a root that is away is as old as before: the changes recorded
         // there since still count.
         let away = self.away_roots();
         self.overlay.lock().prune_before_outside(seq, &away);
+        self.stuck.store(0, Ordering::Relaxed);
         self.fresh_epoch.store(watched_from, Ordering::Release);
         self.build_saved();
+        // Built with these rules; checkpoints say so from now on.
+        *self.followed.lock() = Some(super::Followed::of(&rules));
+        self.rules_unsaved.store(true, Ordering::Release);
+        *self.pruned.lock() = None;
         self.building.store(false, Ordering::Release);
         self.set_index(index);
         if !away.is_empty() {
@@ -346,6 +364,8 @@ impl Shared {
             let _ = std::fs::remove_file(old);
         }
         self.follow_all(&cursors);
+        // The rules changed while it was built.
+        self.align_if_due();
     }
 
     /// The index an incremental rewalk starts from ([`IndexOptions::incremental`]): the current
@@ -405,7 +425,15 @@ impl Shared {
         };
         self.merging.store(true, Ordering::Release);
         (self.on_change)();
-        let merged = index.merged(&overlay, &self.rules(), &self.stopped);
+        // By the rules the index follows (which a merge saves as the ones it was built with); an
+        // alignment with newer ones waits for the merge to end.
+        let now = self.rules();
+        let rules = self
+            .followed
+            .lock()
+            .as_ref()
+            .map_or_else(|| (*now).clone(), |followed| followed.rules(&now));
+        let merged = index.merged(&overlay, &rules, &self.stopped);
         let recorded = overlay.len();
         drop(overlay);
         let Some(crate::index::Merged {
@@ -420,27 +448,86 @@ impl Shared {
             merged = merged.with_cursors(cursors);
         }
         let items = merged.len();
+        // What the merge held at most besides the index it read: the new one before it is written
+        // and mapped, and its copy of the changes.
+        let peak = merged.heap_bytes() + recorded * merge_policy::RECORD_BYTES;
+        let written_before = self.index_bytes_written.load(Ordering::Relaxed);
         let (merged, replaced) = self.save_and_map(merged);
+        let written = self.index_bytes_written.load(Ordering::Relaxed);
         self.overlay.lock().prune_merged(seq, &unplaced);
+        self.stuck.store(unplaced.len(), Ordering::Relaxed);
         // The checkpoint on disk belongs to the old index: write one for this one soon.
         *self.last_checkpoint.lock() = None;
         self.checkpointed.lock().clear();
         self.merges.fetch_add(1, Ordering::Relaxed);
+        let took = started.elapsed();
+        let since = self
+            .last_merge
+            .lock()
+            .replace((Instant::now(), took))
+            .map(|(ended, _)| started.saturating_duration_since(ended));
         self.merging.store(false, Ordering::Release);
         self.building.store(false, Ordering::Release);
         self.set_index(merged);
         if let Some(old) = replaced {
             let _ = std::fs::remove_file(old);
         }
+        // One line per merge, with what tells whether the thresholds suit: how much was folded
+        // in, how long since the last one, what it took in time, memory and writes.
         log::info!(
-            "global search: folded {} changes into the index of {}, no rewalk ({} items, {} \
-             left over, {:.1} s)",
+            "global search: merged {} changes into the index of {}, no rewalk ({} items, {} \
+             left over, {} since the last merge, took {:.1} s, about {} MB in memory, wrote {} \
+             MB, {} MB of index files this run)",
             recorded - unplaced.len(),
             crate::index::roots_label(&self.opts.roots),
             items,
             unplaced.len(),
-            started.elapsed().as_secs_f32()
+            since.map_or_else(|| "first".to_owned(), |s| format!("{} s", s.as_secs())),
+            took.as_secs_f32(),
+            peak >> 20,
+            written.saturating_sub(written_before) >> 20,
+            written >> 20
         );
+        // The rules changed while it merged.
+        self.align_if_due();
         true
+    }
+
+    /// Records at once past which a rebuild is cheaper ([`merge_policy::burst_limit`]).
+    pub(super) fn burst_limit(&self) -> usize {
+        let bytes = self.index.read().as_ref().map_or(0, |i| i.size_bytes());
+        merge_policy::burst_limit(bytes)
+    }
+
+    /// Folds the recorded changes into the index if [`merge_policy::merge_call`] says it is time:
+    /// asked after each batch of changes and by the periodic check (a merge that waited for a
+    /// quiet moment).
+    pub(super) fn merge_if_due(self: &Arc<Self>) {
+        if self.building.load(Ordering::Acquire) || self.stopped.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(index_bytes) = self.index.read().as_ref().map(|i| i.size_bytes()) else {
+            return;
+        };
+        let records = self
+            .overlay
+            .lock()
+            .len()
+            .saturating_sub(self.stuck.load(Ordering::Relaxed));
+        let last = *self.last_merge.lock();
+        let searched_lately = self
+            .last_query
+            .lock()
+            .is_some_and(|at| at.elapsed() < IDLE_AFTER);
+        let input = merge_policy::MergeInput {
+            index_bytes,
+            records,
+            since_last: last.map(|(ended, _)| ended.elapsed()),
+            last_took: last.map_or(Duration::ZERO, |(_, took)| took),
+            idle: !searched_lately && (self.opts.can_build)(),
+        };
+        if merge_policy::merge_call(&input) == merge_policy::MergeCall::Now {
+            self.request_build(Rebuild::OverlayFull(records));
+        }
     }
 }

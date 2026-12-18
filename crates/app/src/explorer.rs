@@ -27,7 +27,7 @@ pub(crate) mod ahead;
 mod asked_sizes;
 mod bar_layout;
 mod bin_ask;
-mod checks;
+pub(crate) mod checks;
 mod cloud;
 mod columns;
 mod compare;

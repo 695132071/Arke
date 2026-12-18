@@ -1,0 +1,103 @@
+//! Bringing the installed index in line with the rules when they change (exclusions, default
+//! exclusions added back, build folders skipped), without a rebuild ([`Index::align`]): at
+//! startup for a saved index that followed other rules, and while running when settings change.
+//!
+//! [`Index::align`]: crate::index::Index::align
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+use super::{Followed, Rebuild, Shared, spawn};
+
+impl Shared {
+    /// [`Self::align_if_due`] on a thread of its own (a pass over the index).
+    pub(super) fn align_soon(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        spawn("index-align", &self.opts.thread_init, move || {
+            if let Some(shared) = weak.upgrade() {
+                shared.align_if_due();
+            }
+        });
+    }
+
+    /// Brings the installed index in line with the rules if it follows others, unless a build or
+    /// merge runs (each asks again when it ends). Background threads only.
+    pub(super) fn align_if_due(self: &Arc<Self>) {
+        if self.building.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let taken_back = self.align_held();
+        self.building.store(false, Ordering::Release);
+        self.list_taken_back(taken_back);
+        // The rules may have changed again meanwhile.
+        if self.align_due() {
+            self.align_soon();
+        }
+    }
+
+    /// Whether the installed index follows other rules than the ones now.
+    fn align_due(&self) -> bool {
+        let rules = self.rules();
+        self.followed
+            .lock()
+            .as_ref()
+            .is_some_and(|followed| !followed.matches(&rules))
+    }
+
+    /// The work of [`Self::align_if_due`], with `building` held by the caller (also the start,
+    /// before it follows changes): returns the folders gone into again, to list into the overlay.
+    /// Going into every build folder again (skipping them turned off) is a rebuild instead: they
+    /// are often most of a developer's disk.
+    pub(super) fn align_held(self: &Arc<Self>) -> Vec<PathBuf> {
+        let rules = self.rules();
+        let before = match &*self.followed.lock() {
+            Some(followed) if !followed.matches(&rules) => followed.rules(&rules),
+            _ => return Vec::new(),
+        };
+        if before.skip_build_dirs && !rules.skip_build_dirs {
+            self.schedule(Rebuild::SettingsChanged, Instant::now());
+            return Vec::new();
+        }
+        let Some(index) = self.index.read().clone() else {
+            return Vec::new();
+        };
+        let started = Instant::now();
+        let Some(aligned) = index.align(&before, &rules, &self.stopped) else {
+            return Vec::new();
+        };
+        {
+            let mut overlay = self.overlay.lock();
+            let mut skipped = self.skipped.lock();
+            for dir in &aligned.folders_left_out {
+                // What was recorded inside since the build isn't in the totals counted: count it
+                // by walking.
+                if overlay.forget_inside(dir) {
+                    skipped.mark(dir);
+                }
+            }
+        }
+        *self.followed.lock() = Some(Followed::of(&rules));
+        *self.pruned.lock() = None;
+        self.rules_unsaved.store(true, Ordering::Release);
+        log::info!(
+            "global search: brought the index of {} in line with the exclusions, no rebuild ({} \
+             folders left out with {} items, {} listed again, {:.2} s)",
+            crate::index::roots_label(&self.opts.roots),
+            aligned.folders_left_out.len(),
+            aligned.left_out,
+            aligned.taken_back.len(),
+            started.elapsed().as_secs_f32()
+        );
+        (self.on_change)();
+        aligned.taken_back
+    }
+
+    /// Lists what the folders gone into again hold, as folders moved in.
+    pub(super) fn list_taken_back(self: &Arc<Self>, folders: Vec<PathBuf>) {
+        if !folders.is_empty() {
+            self.enqueue(folders.into_iter().map(|dir| (dir, true)));
+        }
+    }
+}
