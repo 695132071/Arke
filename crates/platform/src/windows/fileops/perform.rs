@@ -180,7 +180,14 @@ fn settled(
 ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
     match &op.op {
         // With fast copy off too when items come from WSL, which the engine can't copy (#594).
-        FileOp::Copy { sources, dest } if fast_copy::takes(sources, fast_copy::enabled()) => {
+        // Also with it off when the engine can't take an item (a path past `MAX_PATH`, #1905):
+        // `fast_copy` copies those itself and leaves the rest to the engine.
+        FileOp::Copy { sources, dest }
+            if fast_copy::takes(sources, fast_copy::enabled())
+                || sources
+                    .iter()
+                    .any(|source| crate::windows::long_path::engine_cannot_copy(source, dest)) =>
+        {
             copy_tracked(op, dest, owner, progress)
         }
         FileOp::Copy { .. } => {

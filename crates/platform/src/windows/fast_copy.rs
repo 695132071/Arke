@@ -30,6 +30,12 @@
 //! - Everything taken fits in the free space of the destination drive, counting a cluster for
 //!   every file and folder; otherwise the engine asks, as it does today.
 //!
+//! Items with a path past `MAX_PATH` (the source or the copy, anywhere in the tree) are the
+//! exception to the drive rules (#1905): the engine can't copy them at all, so where the above
+//! doesn't hold (a hard disk, a file system without streams) they are copied here all the same, one
+//! file at a time as the engine would, by the same steps below, so attributes, times and the rest
+//! come out as in any other copy made here. Everything else there stays with the engine.
+//!
 //! How it copies, with `min(8, cores)` threads:
 //!
 //! 1. Folders are made level by level with `CreateDirectoryExW`, with the source folder as the
@@ -252,23 +258,62 @@ fn copy_watched(
         return out;
     }
     let wsl = sources.iter().any(|source| from_wsl(source));
-    if !local && !wsl {
-        out.rest = everything();
-        return out;
-    }
     let mut volumes = Volumes::new(ssd_only);
-    // From WSL the destination may be any local drive: the engine can't copy those items at
-    // all, so a hard disk is no reason to leave them to it.
-    let target = if wsl && ssd_only {
+    // With fast copy off (and nothing from WSL) there is no fast target: only what is past
+    // `MAX_PATH` is taken, below.
+    let target = if !local && !wsl {
+        None
+    } else if wsl && ssd_only {
+        // From WSL the destination may be any local drive: the engine can't copy those items at
+        // all, so a hard disk is no reason to leave them to it.
         Target::find(dest, &mut Volumes::new(false))
     } else {
         Target::find(dest, &mut volumes)
     };
-    let Some(target) = target else {
-        log::info!("fast copy: the destination doesn't take fast copies; left to Windows");
-        out.rest = everything();
-        return out;
-    };
+    if let Some(target) = target {
+        return copy_to(sources, dest, progress, (target, volumes), local, false, io);
+    }
+    // The engine can't take a path past `MAX_PATH` at all, so what is that long is copied here
+    // all the same: to any local drive or share, a hard disk or a file system without streams
+    // too, one file at a time like the engine. What fits stays with the engine (#1905).
+    match Target::find_long(dest) {
+        Some(target) => {
+            log::debug!(
+                "fast copy: the destination doesn't take fast copies; looking for long paths"
+            );
+            copy_to(
+                sources,
+                dest,
+                progress,
+                (target, Volumes::new(false)),
+                // Items on local drives are taken here whatever the setting says.
+                true,
+                true,
+                io,
+            )
+        }
+        None => {
+            log::info!("fast copy: the destination doesn't take fast copies; left to Windows");
+            out.rest = everything();
+            out
+        }
+    }
+}
+
+/// [`copy_watched`] once the destination `target` is known (with the `volumes` looked up so far).
+/// `long_only`: only the items with a path past `MAX_PATH` are taken, the rest are left to the
+/// engine, which can't copy those.
+fn copy_to(
+    sources: &[PathBuf],
+    dest: &Path,
+    progress: &OpProgress,
+    (target, volumes): (Target, Volumes),
+    local: bool,
+    long_only: bool,
+    io: &IoThreads,
+) -> Copied {
+    let mut out = Copied::default();
+    let everything = || sources.iter().cloned().enumerate().collect::<Vec<_>>();
     let mut admit = Admit {
         volumes,
         local,
@@ -284,6 +329,7 @@ fn copy_watched(
             out.cancelled = true;
             return out;
         }
+        let mark = plan.mark();
         let walked = match admit.item(source, &target) {
             Some((real, entry)) => {
                 let wsl = from_wsl(source);
@@ -292,6 +338,10 @@ fn copy_watched(
             None => Walk::Engine,
         };
         match walked {
+            Walk::Taken if long_only && !plan.long_since(&mark) => {
+                plan.rewind(&mark);
+                out.rest.push((index, source.clone()));
+            }
             Walk::Taken => {}
             Walk::Engine => out.rest.push((index, source.clone())),
             Walk::Cancelled => {
@@ -319,7 +369,14 @@ fn copy_watched(
     }
     let started = std::time::Instant::now();
     let network = on_share(dest) || sources.iter().any(|source| on_share(source));
-    let (mut failed, denied) = plan.run(progress, threads_for(network, threads()), sources, io);
+    // A drive that doesn't take parallel writes (a hard disk) gets one file at a time, as from the
+    // engine: only the paths past `MAX_PATH` come here, which is not worth slowing the disk for.
+    let count = if long_only {
+        1
+    } else {
+        threads_for(network, threads())
+    };
+    let (mut failed, denied) = plan.run(progress, count, sources, io);
     failed.extend(plan.linux.iter().map(|path| linux_special_failure(path)));
     progress.log.ran("fast copy");
     log::info!(
@@ -482,6 +539,19 @@ struct Target {
 
 impl Target {
     fn find(dest: &Path, volumes: &mut Volumes) -> Option<Self> {
+        Self::find_with(dest, volumes, true)
+    }
+
+    /// The destination for what the engine can't copy at all, paths past `MAX_PATH` (#1905): any
+    /// local drive or share, a hard disk, and a file system that keeps no alternate data streams
+    /// too (a file's streams are left behind there, as the engine leaves them once it was told to
+    /// go on).
+    fn find_long(dest: &Path) -> Option<Self> {
+        Self::find_with(dest, &mut Volumes::new(false), false)
+    }
+
+    /// `streams`: the destination must keep alternate data streams.
+    fn find_with(dest: &Path, volumes: &mut Volumes, streams: bool) -> Option<Self> {
         let real = if local_letter(dest) {
             real_path(dest)?
         } else if on_share(dest) {
@@ -493,7 +563,7 @@ impl Target {
             return None;
         }
         let volume = volumes.usable(&real)?;
-        if volume.flags & FILE_NAMED_STREAMS == 0 {
+        if streams && volume.flags & FILE_NAMED_STREAMS == 0 {
             return None;
         }
         let root = HSTRING::from(volume.root.as_os_str());
@@ -948,6 +1018,15 @@ struct Plan {
     linux: Vec<PathBuf>,
 }
 
+/// How much a [`Plan`] held at some point.
+struct Mark {
+    items: usize,
+    folders: usize,
+    files: usize,
+    bytes: u64,
+    linux: usize,
+}
+
 /// How listing an item ended.
 enum Walk {
     Taken,
@@ -974,13 +1053,9 @@ impl Plan {
             self.linux.push(real);
             return Walk::Taken;
         }
-        let (items, folders, files, bytes, linux) = (
-            self.items.len(),
-            self.folders.len(),
-            self.files.len(),
-            self.bytes,
-            self.linux.len(),
-        );
+        let mark = self.mark();
+        let items = mark.items;
+        let folders = mark.folders;
         let copy = target.real.join(&entry.name);
         self.items.push(Item {
             index,
@@ -1012,13 +1087,48 @@ impl Plan {
             Walk::Taken
         };
         if !matches!(walked, Walk::Taken) {
-            self.items.truncate(items);
-            self.folders.truncate(folders);
-            self.files.truncate(files);
-            self.bytes = bytes;
-            self.linux.truncate(linux);
+            self.rewind(&mark);
         }
         walked
+    }
+
+    /// How much is in the plan now, to go back to ([`Self::rewind`]).
+    fn mark(&self) -> Mark {
+        Mark {
+            items: self.items.len(),
+            folders: self.folders.len(),
+            files: self.files.len(),
+            bytes: self.bytes,
+            linux: self.linux.len(),
+        }
+    }
+
+    /// Takes out what was added since `mark`.
+    fn rewind(&mut self, mark: &Mark) {
+        self.items.truncate(mark.items);
+        self.folders.truncate(mark.folders);
+        self.files.truncate(mark.files);
+        self.bytes = mark.bytes;
+        self.linux.truncate(mark.linux);
+    }
+
+    /// Whether anything added since `mark` has a path, as the user sees it, past `MAX_PATH`: the
+    /// source or the copy of an item, a folder or a file. Those are what the engine can't copy.
+    fn long_since(&self, mark: &Mark) -> bool {
+        let long = crate::windows::long_path::engine_cannot_take;
+        self.items[mark.items..]
+            .iter()
+            .any(|item| long(&item.src) || long(&item.dst))
+            || self.folders[mark.folders..]
+                .iter()
+                .any(|folder| long(&folder.src) || long(&folder.dst))
+            || self.files[mark.files..].iter().any(|file| {
+                // A top-level file is its item's, which is looked at above.
+                file.folder.is_some() && {
+                    let (src, dst) = self.paths(file);
+                    long(&src) || long(&dst)
+                }
+            })
     }
 
     /// Lists the tree under the folder `root`, adding its folders and files (and, `wsl`, its
@@ -2098,6 +2208,104 @@ mod tests {
         );
         assert!(matches!(file, Walk::Taken));
         assert_eq!(plan.files.len(), 1, "a plain file from WSL is copied");
+    }
+
+    /// #1905: where fast copy isn't taken (a hard disk, a file system without streams) the engine
+    /// still gets what fits `MAX_PATH`, but an item with a path past it, which it can't copy at all,
+    /// is copied here: its files and folders with their contents and times.
+    #[test]
+    fn items_past_max_path_are_copied_here_when_fast_copy_isnt_taken() {
+        let sb = Scratch::new("long");
+        let top_name = "a".repeat(arke_core::path::NAME_MAX);
+        let inner = "b".repeat(100);
+        let top = sb.src(&top_name);
+        let deep = top.join(&inner);
+        fs::create_dir_all(arke_core::path::verbatim(&deep)).unwrap();
+        let file = deep.join("x.txt");
+        fs::write(arke_core::path::verbatim(&file), b"deep").unwrap();
+        assert!(arke_core::path::over_max_path(&file));
+        let old = SystemTime::UNIX_EPOCH + Duration::from_hours(416_666);
+        set_written(&arke_core::path::verbatim(&file), old);
+        let short = sb.file("short.txt", b"short");
+        let sources = [top, short.clone()];
+        let dest = sb.dst("");
+
+        let target = Target::find_long(&dest).expect("a local folder takes them");
+        let progress = OpProgress::default();
+        let copied = copy_to(
+            &sources,
+            &dest,
+            &progress,
+            (target, Volumes::new(false)),
+            true,
+            true,
+            &IoThreads::default(),
+        );
+        assert_eq!(copied.rest, [(1, short)], "what fits is left to the engine");
+        assert!(
+            copied.failed.is_empty() && copied.denied.is_empty(),
+            "{:?}",
+            copied.failed
+        );
+        assert_eq!(copied.made.len(), 1);
+        assert_eq!(copied.made[0].0, 0);
+        let copy = sb.dst(&top_name).join(&inner).join("x.txt");
+        let copy = arke_core::path::verbatim(&copy);
+        assert_eq!(fs::read(&copy).unwrap(), b"deep");
+        assert_eq!(fs::metadata(&copy).unwrap().modified().unwrap(), old);
+        assert!(!sb.dst("short.txt").exists());
+        assert_eq!(
+            progress.done.load(Ordering::Relaxed),
+            3,
+            "two folders and a file"
+        );
+    }
+
+    /// What is past `MAX_PATH` is told by the longest path in an item, source or copy.
+    #[test]
+    fn a_plan_tells_a_long_item_by_its_longest_path() {
+        let target = Target {
+            real: PathBuf::from(r"\\?\C:\dest"),
+            encrypts: true,
+            free: u64::MAX,
+        };
+        let never = AtomicBool::new(false);
+        let mut plan = Plan::default();
+        let mark = plan.mark();
+        let short = plan.add(
+            0,
+            PathBuf::from(r"\\?\C:\src\a.txt"),
+            Path::new(r"C:\dest"),
+            &target,
+            entry("a.txt", 0x80, 0),
+            false,
+            &never,
+        );
+        assert!(matches!(short, Walk::Taken));
+        assert!(!plan.long_since(&mark));
+        let name = "n".repeat(arke_core::path::NAME_MAX);
+        let long = plan.add(
+            1,
+            PathBuf::from(format!(r"\\?\C:\src\{name}")),
+            Path::new(r"C:\dest"),
+            &target,
+            entry(&name, 0x80, 0),
+            false,
+            &never,
+        );
+        assert!(matches!(long, Walk::Taken));
+        assert!(plan.long_since(&mark));
+        let after_short = Mark {
+            items: 1,
+            folders: 0,
+            files: 1,
+            bytes: 1,
+            linux: 0,
+        };
+        assert!(plan.long_since(&after_short), "the long one is after it");
+        plan.rewind(&after_short);
+        assert!(!plan.long_since(&after_short), "and gone once rewound");
+        assert_eq!(plan.items.len(), 1);
     }
 
     #[test]

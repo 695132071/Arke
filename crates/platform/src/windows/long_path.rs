@@ -33,6 +33,22 @@ use windows::core::HSTRING;
 
 use crate::windows::shell_notify::Change;
 
+/// Whether the Windows copy engine can't take `path` (a `\\?\` form or not) at all: it is past
+/// `MAX_PATH`. The one place that decides it for every copy path, so that what the engine can't
+/// copy is copied by Arke itself (`fast_copy.rs`, #1905).
+pub fn engine_cannot_take(path: &Path) -> bool {
+    over_max_path(&unverbatim(path))
+}
+
+/// Whether a copy of `source` into `folder` has a top-level path the engine can't take: the
+/// source's or the copy's. Counting characters only; what is deeper is found by listing.
+pub fn engine_cannot_copy(source: &Path, folder: &Path) -> bool {
+    engine_cannot_take(source)
+        || source
+            .file_name()
+            .is_some_and(|name| engine_cannot_take(&folder.join(name)))
+}
+
 /// The 8.3 short form of `path`, which must exist; `None` when it has none that differs (8.3
 /// names are off on its volume) or can't be read.
 pub fn short_form(path: &Path) -> Option<PathBuf> {
@@ -188,6 +204,21 @@ pub fn create(path: &Path, folder: bool) -> std::io::Result<Change> {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// #1905: the engine can't take a source or a copy past `MAX_PATH`, written either way.
+    #[test]
+    fn the_engine_cant_take_paths_past_the_limit() {
+        let name = "n".repeat(arke_core::path::NAME_MAX);
+        let long = PathBuf::from(format!(r"C:\src\{name}"));
+        assert!(engine_cannot_take(&long));
+        assert!(engine_cannot_take(&verbatim(&long)));
+        assert!(!engine_cannot_take(Path::new(r"C:\src\a.txt")));
+        assert!(engine_cannot_copy(&long, Path::new(r"C:\dest")));
+        let short = Path::new(r"C:\src\a.txt");
+        assert!(!engine_cannot_copy(short, Path::new(r"C:\dest")));
+        let deep_dest = PathBuf::from(format!(r"C:\{}", "d".repeat(250)));
+        assert!(engine_cannot_copy(short, &deep_dest), "the copy is past it");
+    }
 
     /// A folder under %TEMP% whose path inside goes past `MAX_PATH`: `deep` is two levels of
     /// long names below it. Deleted afterwards; only it is ever touched.
