@@ -3845,8 +3845,9 @@ impl Explorer {
         }
         // Delete, copy and move change free space, so refresh the sidebar capacity bars.
         self.refresh_disk_space();
-        if verb == "recycle.restore" {
-            // Items moved out of the bin by a paste: the Recycle Bin page lists it again.
+        if matches!(verb, "recycle.restore" | "op.recycle") {
+            // Items moved out of the bin by a paste, or into it by a delete: the Recycle Bin page
+            // lists it again (#1881).
             crate::recycle_bin::bin_changed(cx);
         }
         // Shelf items may have been moved or deleted.

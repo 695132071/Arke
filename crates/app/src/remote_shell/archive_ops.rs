@@ -53,6 +53,35 @@ struct State {
     after: ArchiveStamp,
 }
 
+/// Leaves the line that sums up an operation on archives on `progress.log`, as the other ways of
+/// copying do, with the time per file ([`Meter`]): the app puts it in the log when the job ends.
+fn leave_summary(
+    items: usize,
+    started: std::time::Instant,
+    progress: &OpProgress,
+    result: &Result<OpOutcome, ShellError>,
+) {
+    use std::sync::atomic::Ordering;
+    let failed: &[ItemFailure] = match result {
+        Err(ShellError::Items { failed } | ShellError::Stopped { failed, .. }) => failed,
+        _ => &[],
+    };
+    let ran = progress.log.paths();
+    let facts = arke_platform::op_summary::Facts {
+        items,
+        entries: progress.done.load(Ordering::Relaxed),
+        bytes: progress.bytes.load(Ordering::Relaxed),
+        took: started.elapsed(),
+        ran: &ran,
+        files: &progress.log.files,
+        failed,
+    };
+    // Nothing here is held open by a program: no lookup of who holds a file.
+    progress
+        .log
+        .set_line(arke_platform::op_summary::summary(&facts, |_| Vec::new()));
+}
+
 /// Why `op` can't be done, as far as its paths tell: it would change an archive that isn't a zip,
 /// or one in another archive. Asks the disk nothing.
 pub(crate) fn barred(op: &FileOp) -> Option<ShellError> {
@@ -167,9 +196,11 @@ impl RemoteShell {
         owner: Option<WindowRef>,
         progress: &Arc<OpProgress>,
     ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
+        let started = std::time::Instant::now();
         let mut work = Work::new(self, owner, progress, None);
         let result = work.run(op);
         let (result, undo, states) = work.end(result);
+        leave_summary(op.items.len(), started, progress, &result);
         if let Some(undo) = undo.as_ref().filter(|_| !states.is_empty()) {
             let mut done = self.archive_done.lock();
             done.push(Done {

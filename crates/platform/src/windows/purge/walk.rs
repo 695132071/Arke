@@ -264,6 +264,11 @@ impl Walk<'_> {
             }
         };
         let count = children.len();
+        // Each child is one more item to remove: the total grows as folders are listed, so the
+        // progress moves all the way through a big item.
+        self.progress
+            .work_total
+            .fetch_add(count as u64, Ordering::Relaxed);
         let (folders, files): (Vec<Child>, Vec<Child>) =
             children.into_iter().partition(|c| c.kind == Kind::Dir);
         let mut failed = false;

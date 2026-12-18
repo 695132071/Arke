@@ -562,6 +562,12 @@ impl Explorer {
             return;
         }
         let Some((path, entry)) = self.preview_target() else {
+            // A delete in Quick Look has cleared the selection and waits for the list to lose the
+            // item, which then selects the next one: Quick Look stays open for it (it closes by
+            // the check below once that finds nothing left).
+            if self.quick_look.open && self.awaited.reselect.is_some() {
+                return;
+            }
             // Quick Look with nothing to show draws nothing, but left switched on it would pop up
             // again on the next plain click (which moves the cursor). Close it for real.
             self.close_quick_look(cx);

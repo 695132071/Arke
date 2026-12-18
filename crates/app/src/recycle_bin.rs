@@ -605,7 +605,9 @@ impl RecycleBin {
             if !this.only_asks {
                 // What it said last ("Restored 1 item") may be undone now.
                 this.notice = None;
-                this.refresh(cx);
+                // Not `refresh`: a listing still running began before the change and would
+                // miss it (or never end), so it is replaced.
+                this.reload(cx);
             }
         });
         let media = crate::media::MediaStore::existing(cx);
