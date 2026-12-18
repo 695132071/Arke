@@ -475,7 +475,7 @@ impl Index {
                 let parent = node.parent();
                 let ok = *dir_ok.entry(parent).or_insert_with(|| {
                     parent != NO_PARENT && {
-                        let dir = self.path_of(parent).to_string_lossy().into_owned();
+                        let dir = self.parent_path(parent).to_string_lossy().into_owned();
                         dp.score(Utf32Str::new(&dir, &mut buf), &mut matcher)
                             .is_some()
                     }
@@ -489,7 +489,7 @@ impl Index {
                 let is_exact = exact.name_matches(self.name(node), &mut matcher, &mut buf)
                     && *dir_exact.entry(parent).or_insert_with(|| {
                         parent != NO_PARENT && {
-                            let dir = self.path_of(parent).to_string_lossy().into_owned();
+                            let dir = self.parent_path(parent).to_string_lossy().into_owned();
                             exact.dir_matches(&dir, &mut matcher, &mut buf)
                         }
                     });

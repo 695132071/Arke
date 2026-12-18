@@ -47,6 +47,7 @@ use storage::{Column, Names, name_entry, push_name};
 use tree::Children;
 
 pub use defaults::{DefaultExclusions, DefaultRule, KnownFolders};
+pub use delta::{Delta, merge_hits};
 pub use gone::{Aligned, LateRules};
 pub use merge::Merged;
 pub use persist::{IndexHeader, Readahead, tags as extension_tags};
@@ -57,6 +58,7 @@ pub use tree::PrunedFolders;
 
 mod build;
 mod defaults;
+mod delta;
 mod gone;
 #[cfg(target_os = "linux")]
 pub(crate) use build::Boundary;
@@ -654,6 +656,9 @@ pub struct Index {
     /// What a saved file of format 9 carries besides the columns, by tag ([`persist`]); what
     /// this version doesn't know is kept as read and written back.
     extensions: Vec<(u32, Vec<u8>)>,
+    /// Only in a delta ([`Delta`]): the main index and its length. A node's parent below that
+    /// length is the main index's item; from it on, the delta's own (less the length).
+    base: Option<(Arc<Index>, u32)>,
 }
 
 /// Build progress: items listed so far.
@@ -983,18 +988,37 @@ impl Index {
         Some(id)
     }
 
-    /// Full path of item `id`.
+    /// Full path of item `id`. In a delta ([`Delta`]) `id` is its own; its items' parents below
+    /// the main index's length are the main index's, and the path goes on there.
     pub fn path_of(&self, id: u32) -> PathBuf {
         let mut parts = Vec::new();
         let mut cur = id;
         while let Some(node) = self.nodes.get(cur as usize) {
             parts.push(self.name(node));
-            if node.parent() == NO_PARENT {
+            let parent = node.parent();
+            if parent == NO_PARENT {
                 break;
             }
-            cur = node.parent();
+            match &self.base {
+                Some((main, len)) if parent < *len => {
+                    let mut path = main.path_of(parent);
+                    path.extend(parts.iter().rev());
+                    return path;
+                }
+                Some((_, len)) => cur = parent - len,
+                None => cur = parent,
+            }
         }
         parts.iter().rev().collect()
+    }
+
+    /// Path of folder `parent`, a node's parent: in a delta, one of the main index's or its own.
+    fn parent_path(&self, parent: u32) -> PathBuf {
+        match &self.base {
+            Some((main, len)) if parent < *len => main.path_of(parent),
+            Some((_, len)) => self.path_of(parent - len),
+            None => self.path_of(parent),
+        }
     }
 }
 
