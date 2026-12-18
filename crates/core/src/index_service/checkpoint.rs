@@ -261,6 +261,12 @@ impl Shared {
     /// index follows by now, and records the latest positions for `choose_sources`. One written
     /// before 0.14.1 has no rules: the index then follows the ones it was built with.
     pub(super) fn load_checkpoint(&self) {
+        type Parsed = (
+            Option<(Followed, LateRules)>,
+            Vec<Option<Cursor>>,
+            Overlay,
+            Vec<String>,
+        );
         let Some(cache) = &self.opts.cache else {
             return;
         };
@@ -270,12 +276,6 @@ impl Shared {
         let Some(index) = self.index.read().clone() else {
             return;
         };
-        type Parsed = (
-            Option<(Followed, LateRules)>,
-            Vec<Option<Cursor>>,
-            Overlay,
-            Vec<String>,
-        );
         let parsed = (|| -> Option<Parsed> {
             let mut r = bytes.as_slice();
             let (magic, rest) = r.split_at_checked(8)?;

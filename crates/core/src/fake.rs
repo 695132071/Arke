@@ -37,6 +37,10 @@ struct State {
     /// finds items whatever their case, the way Windows does.
     folds_case: Option<bool>,
     /// What holds up each path ([`FakeFs::hold_up`]).
+    #[expect(
+        clippy::zero_sized_map_values,
+        reason = "one reason so far; the map takes the next ones as they come"
+    )]
     held_up: HashMap<PathBuf, HeldUp>,
     /// The paths the user stopped waiting for ([`Fs::give_up`]), in order.
     given_up: Vec<PathBuf>,

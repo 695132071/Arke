@@ -35,7 +35,7 @@ impl Pace {
         let quickest = match self.quickest {
             None => average,
             Some(q) if average < q => average,
-            Some(q) => q + (average - q) / DRIFT,
+            Some(q) => q + average.saturating_sub(q) / DRIFT,
         };
         self.quickest = Some(quickest);
         if average > quickest.saturating_mul(BUSY_FACTOR) {

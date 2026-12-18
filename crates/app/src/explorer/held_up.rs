@@ -82,9 +82,7 @@ impl Explorer {
 
     /// What the status row says of what holds up the folder being opened.
     pub(crate) fn held_up_text(&self) -> Option<String> {
-        if self.pending.is_none() {
-            return None;
-        }
+        self.pending.as_ref()?;
         self.held_up.why.map(|why| match why {
             HeldUp::DeviceRereading => t!("info.device_rereading").into_owned(),
         })

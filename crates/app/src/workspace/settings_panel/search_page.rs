@@ -21,6 +21,9 @@ use crate::assets::Icon;
 use crate::settings::Settings;
 use crate::theme;
 
+/// What a button does to the settings when clicked.
+type ChangeSettings = Box<dyn Fn(&mut Settings)>;
+
 pub(super) fn global_search(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
         Icon::Search,
@@ -469,7 +472,7 @@ fn default_rows(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Vec<AnyElement
             format!("{}{sep}{places}", rule.names.join(", "))
         };
         let id = rule.id;
-        let (action, apply): (String, Box<dyn Fn(&mut Settings)>) = if added_back {
+        let (action, apply): (String, ChangeSettings) = if added_back {
             (
                 t!("settings.index_hot_exclude").into_owned(),
                 Box::new(move |st: &mut Settings| {

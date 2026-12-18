@@ -678,7 +678,8 @@ impl State {
         self.pulse.begin(key);
         let result = self.on_begun(key, f);
         self.pulse.end();
-        if let Some(withdrawn) = self.pulse.withdrawn.lock().take() {
+        let withdrawn = self.pulse.withdrawn.lock().take();
+        if let Some(withdrawn) = withdrawn {
             // What the driver did with a request it was asked to withdraw ([`Wpd::give_up`]).
             log::info!(
                 "portable device: the request under way when they were withdrawn ended {} ms \
@@ -895,16 +896,15 @@ impl Open {
         let mut out = Vec::with_capacity(count);
         let mut seen = HashSet::new();
         for id in ids {
-            let child = match bulk.remove(&id) {
-                Some(child) => child,
-                None => {
-                    let child = self.child(&id)?;
-                    self.pulse.beat();
-                    match child {
-                        Some(child) => child,
-                        None => continue,
-                    }
-                }
+            let child = if let Some(child) = bulk.remove(&id) {
+                child
+            } else {
+                let child = self.child(&id)?;
+                self.pulse.beat();
+                let Some(child) = child else {
+                    continue;
+                };
+                child
             };
             let full = child_path(path, &child.object.name);
             // Two objects of one name (MTP allows it): the first one is the one shown. An id

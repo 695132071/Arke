@@ -23,7 +23,7 @@ fn a_held_up_folder_says_why_and_is_given_up_on_when_left(cx: &mut TestAppContex
     let said = t!("info.device_rereading").into_owned();
 
     view.update(cx, |v, cx| {
-        v.navigate(PathBuf::from(PHONE), NavKind::New, cx)
+        v.navigate(PathBuf::from(PHONE), NavKind::New, cx);
     });
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
@@ -81,7 +81,7 @@ fn a_slow_folder_that_says_nothing_is_left_as_before(cx: &mut TestAppContext) {
         assert_eq!(v.info_parts(cx), [t!("info.loading").into_owned()]);
     });
     view.update(cx, |v, cx| {
-        v.navigate(PathBuf::from(r"C:\home"), NavKind::New, cx)
+        v.navigate(PathBuf::from(r"C:\home"), NavKind::New, cx);
     });
     wait_until(cx, &view, "load C:\\home", loaded(r"C:\home"));
     assert!(fs.given_up().is_empty());

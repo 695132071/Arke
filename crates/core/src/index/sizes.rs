@@ -145,7 +145,9 @@ impl Index {
                 if p != target {
                     child.usage.folders += u64::from(detail.is_some());
                 }
-                if !self.goes_into(id) {
+                if self.goes_into(id) {
+                    slots[i - first] = slot;
+                } else {
                     // Counted while building from a listing (a skipped build folder) or when it
                     // was left out since, or walked.
                     let path = self.path_of(id);
@@ -153,8 +155,6 @@ impl Index {
                         Some(usage) => child.skipped.push((path, usage)),
                         None => child.unindexed.push(path),
                     }
-                } else {
-                    slots[i - first] = slot;
                 }
             } else if !replaced {
                 child.size.bytes += self.size(i);

@@ -902,6 +902,7 @@ impl Index {
             excluded_hash: self.excluded_hash,
             dedup: None,
             children: None,
+            since: super::gone::Since::default(),
         }
     }
 

@@ -42,12 +42,12 @@ use crate::host_pipe::{self, Incoming, Out};
 pub(crate) const HOST_ARG: &str = "--phone-host";
 /// The longest the driver is waited for on one request: it took 13 minutes to read a full phone
 /// again.
-const GIVE_UP: Duration = Duration::from_secs(30 * 60);
+const GIVE_UP: Duration = Duration::from_mins(30);
 /// Arke waits a little longer than the host, which answers once it gives up.
 const ARKE_WAITS: Duration = Duration::from_secs(30 * 60 + 30);
 /// A host with nothing to do for this long exits.
 #[cfg(not(test))]
-const IDLE: Duration = Duration::from_secs(5 * 60);
+const IDLE: Duration = Duration::from_mins(5);
 #[cfg(test)]
 const IDLE: Duration = Duration::from_millis(1500);
 /// After the host failed to start, how long before trying again.
@@ -546,11 +546,13 @@ fn take(devices: &Arc<dyn Served>, ledger: &Arc<Mutex<Ledger>>, say: &Sayer, ask
                 }
                 ledger.waiting.add(&device, id, what.errand());
                 ledger.cancels.insert(id, Arc::clone(&cancelled));
-                matches!(what, What::Write { .. }).then(|| {
+                let pieces = matches!(what, What::Write { .. }).then(|| {
                     let (tx, rx) = flume::unbounded();
                     ledger.writes.insert(id, tx);
                     rx
-                })
+                });
+                drop(ledger);
+                pieces
             };
             let (devices, ledger_for_job, say_for_job) =
                 (Arc::clone(devices), Arc::clone(ledger), say.clone());
@@ -621,7 +623,7 @@ fn answer(
             };
             say.say(id, Answer::Ready);
             let mut reader = Pieces {
-                pieces,
+                from: pieces,
                 id,
                 say: say.clone(),
                 held: Vec::new(),
@@ -699,7 +701,8 @@ impl Write for Chunks {
 
 /// A file written, as its pieces come from Arke; each one taken makes room for another.
 struct Pieces {
-    pieces: flume::Receiver<Option<Vec<u8>>>,
+    /// Where the pieces come from; `None` ends the file.
+    from: flume::Receiver<Option<Vec<u8>>>,
     id: u64,
     say: Sayer,
     held: Vec<u8>,
@@ -709,7 +712,7 @@ struct Pieces {
 impl Read for Pieces {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         while self.at == self.held.len() {
-            match self.pieces.recv() {
+            match self.from.recv() {
                 Ok(Some(piece)) => {
                     self.say.say(self.id, Answer::Took);
                     self.held = piece;
@@ -872,9 +875,11 @@ impl PhoneHost {
                 );
                 let running = Arc::new(running);
                 *link = Some(Arc::clone(&running));
+                drop(link);
                 Ok(running)
             }
             Err(err) => {
+                drop(link);
                 log::warn!(
                     "phone host can't start: {err} (code {})",
                     crate::platform::os_code(&err)

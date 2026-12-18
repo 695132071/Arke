@@ -182,6 +182,7 @@ impl Shared {
         }
         let set = Arc::new(index.pruned_folders());
         *pruned = Some((Arc::downgrade(&index), Arc::clone(&set)));
+        drop(pruned);
         Some(set)
     }
 
