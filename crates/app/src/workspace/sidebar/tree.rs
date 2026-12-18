@@ -404,8 +404,8 @@ impl Sidebar {
     }
 
     /// Opens the tree under This PC down to `here` and closes what an earlier folder opened that
-    /// this one doesn't need. `mapped` says mapped drives are listed under This PC (Network is
-    /// hidden); `off` that following is off, or This PC is collapsed or hidden. Returns the
+    /// this one doesn't need. `off` says following is off, or the section that lists the folder
+    /// (This PC, or Network for a mapped drive) is collapsed or hidden. Returns the
     /// folders on the way still to be listed, in order, or `None` when nothing changed: following
     /// is off, or `here` was followed already with as many places. A favorite that is the current
     /// folder is followed too (#1486); it is the one marked, not its row under This PC.
@@ -413,11 +413,10 @@ impl Sidebar {
         &mut self,
         here: PathBuf,
         places: &[Place],
-        mapped: bool,
         off: bool,
     ) -> Option<Vec<PathBuf>> {
         // Followed again when This PC's places change too: they load after the first frame.
-        let key = (here.clone(), this_pc_count(places, mapped));
+        let key = (here.clone(), this_pc_count(places));
         // Turned off (#299), the tree is the user's alone.
         if off || self.followed.as_ref() == Some(&key) {
             return None;
@@ -426,7 +425,7 @@ impl Sidebar {
         if let Some(cancel) = self.follow_cancel.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let chain = follow_chain(places, &here, mapped);
+        let chain = follow_chain(places, &here);
         let stale: Vec<PathBuf> = self
             .tree_auto
             .iter()
@@ -1177,18 +1176,29 @@ fn place_hidden(path: &Path, cx: &App) -> bool {
     SettingsStore::try_global(cx).is_some_and(|s| s.read(cx).settings.is_place_hidden(path))
 }
 
-/// How many places This PC lists.
-fn this_pc_count(places: &[Place], mapped: bool) -> usize {
-    places.iter().filter(|p| in_this_pc(p.kind, mapped)).count()
+/// How many places the tree can follow into: This PC's, and the mapped drives wherever they are
+/// listed (under Network too, #1830), so the tree follows again once they have loaded.
+fn this_pc_count(places: &[Place]) -> usize {
+    places.iter().filter(|p| in_this_pc(p.kind, true)).count()
 }
 
-/// The folders the tree opens to show `here` (#241): from the This PC root that holds it (the
-/// innermost one, so the user folder wins over its drive) down to its parent. Empty when `here`
-/// is a root itself or isn't under This PC.
-fn follow_chain(places: &[Place], here: &Path, mapped: bool) -> Vec<PathBuf> {
+/// Whether `here` is on a mapped drive that is listed under Network (`mapped` false), not under
+/// This PC.
+fn in_network(places: &[Place], here: &Path, mapped: bool) -> bool {
+    !mapped
+        && places.iter().any(|p| {
+            matches!(p.kind, PlaceKind::Drive { remote: true, .. }) && here.starts_with(&p.path)
+        })
+}
+
+/// The folders the tree opens to show `here` (#241): from the root that holds it (the innermost
+/// one, so the user folder wins over its drive) down to its parent. The roots are This PC's and
+/// the mapped drives, which are under Network or This PC (#1830). Empty when `here` is a root
+/// itself or isn't under one.
+fn follow_chain(places: &[Place], here: &Path) -> Vec<PathBuf> {
     let Some(root) = places
         .iter()
-        .filter(|p| in_this_pc(p.kind, mapped) && here.starts_with(&p.path))
+        .filter(|p| in_this_pc(p.kind, true) && here.starts_with(&p.path))
         .map(|p| p.path.as_path())
         .max_by_key(|root| root.components().count())
     else {
@@ -1488,13 +1498,16 @@ impl Workspace {
         let places = Arc::clone(&self.active_view().read(cx).places);
         let settings = &SettingsStore::global(cx).read(cx).settings;
         let mapped = settings.is_hidden(SidebarSection::Network);
-        let off = settings.is_collapsed(SidebarSection::ThisPc)
-            || settings.is_hidden(SidebarSection::ThisPc)
+        // A mapped drive under Network is followed there (#1830), so that section decides.
+        let section = if in_network(&places, &here, mapped) {
+            SidebarSection::Network
+        } else {
+            SidebarSection::ThisPc
+        };
+        let off = settings.is_collapsed(section)
+            || settings.is_hidden(section)
             || !settings.sidebar_follow;
-        let Some(to_list) = self
-            .sidebar
-            .update(cx, |s, _| s.follow(here, &places, mapped, off))
-        else {
+        let Some(to_list) = self.sidebar.update(cx, |s, _| s.follow(here, &places, off)) else {
             return;
         };
         cx.notify();
@@ -1633,11 +1646,7 @@ impl Sidebar {
         let Some(here) = current else {
             return;
         };
-        let mapped = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .is_hidden(SidebarSection::Network);
-        let count = this_pc_count(places, mapped);
+        let count = this_pc_count(places);
         let followed = self
             .followed
             .as_ref()
@@ -1889,36 +1898,30 @@ mod tests {
             chain.iter().map(|p| p.display().to_string()).collect()
         };
         assert_eq!(
-            paths(follow_chain(
-                &places,
-                Path::new(r"C:\work\reports\2026"),
-                false
-            )),
+            paths(follow_chain(&places, Path::new(r"C:\work\reports\2026"))),
             [r"C:\", r"C:\work", r"C:\work\reports"]
         );
         // The user folder is under This PC as well, and nearer.
         assert_eq!(
-            paths(follow_chain(
-                &places,
-                Path::new(r"C:\Users\me\Desktop\a"),
-                false
-            )),
+            paths(follow_chain(&places, Path::new(r"C:\Users\me\Desktop\a"))),
             [r"C:\Users\me", r"C:\Users\me\Desktop"]
         );
         assert!(
-            follow_chain(&places, Path::new(r"C:\"), false).is_empty(),
+            follow_chain(&places, Path::new(r"C:\")).is_empty(),
             "a root"
         );
-        assert!(
-            follow_chain(&places, Path::new(r"Z:\docs"), false).is_empty(),
-            "network drives are under Network"
-        );
-        // With Network hidden they are listed under This PC, and the tree opens to them (#387).
+        // A mapped drive is followed wherever it is listed: under Network (#1830) or, with
+        // Network hidden, under This PC (#387).
         assert_eq!(
-            paths(follow_chain(&places, Path::new(r"Z:\docs\a"), true)),
+            paths(follow_chain(&places, Path::new(r"Z:\docs\a"))),
             [r"Z:\", r"Z:\docs"]
         );
-        assert!(follow_chain(&places, Path::new(r"\nas\docs\a"), false).is_empty());
+        assert!(follow_chain(&places, Path::new(r"\nas\docs\a")).is_empty());
+        // Which section decides whether the tree follows: Network only for a mapped drive that
+        // sits there.
+        assert!(in_network(&places, Path::new(r"Z:\docs"), false));
+        assert!(!in_network(&places, Path::new(r"Z:\docs"), true));
+        assert!(!in_network(&places, Path::new(r"C:\work"), false));
     }
 
     fn listed_tree() -> Tree {
