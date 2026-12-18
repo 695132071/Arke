@@ -658,7 +658,7 @@ pub struct Index {
     extensions: Vec<(u32, Vec<u8>)>,
     /// Only in a delta ([`Delta`]): the main index and its length. A node's parent below that
     /// length is the main index's item; from it on, the delta's own (less the length).
-    base: Option<(Arc<Index>, u32)>,
+    base: Option<(Arc<Self>, u32)>,
 }
 
 /// Build progress: items listed so far.
