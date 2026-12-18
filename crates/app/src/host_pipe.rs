@@ -1,13 +1,17 @@
 //! What Arke's helper processes and Arke share to talk (the menu host `shell_host.rs`, the
 //! thumbnail host `thumb_host.rs`, the phone host `phone_host.rs`): one JSON message per line
-//! over the host's stdin and stdout.
+//! over the host's stdin and stdout, and raw bytes in frames ([`Out::Bytes`]) for what is big.
 //!
 //! - [`host_command`] starts this exe as a host, or in tests the test binary running the one test
 //!   that stands in for the host.
 //! - [`parse_reply`] finds a reply on a line of the host's output, whatever else is on it (an
-//!   extension's own output, the test harness's); [`read_replies`] reads them on a thread.
-//! - [`start_writer`] owns a host's output, so replies can come from any of its threads.
+//!   extension's own output, the test harness's); [`read_replies`] reads them on a thread, and
+//!   [`each_incoming`] frames as well.
+//! - [`start_writer`] owns one side's output, so messages can come from any of its threads.
 //! - [`notes`] sends a host's log lines to Arke, which writes them to its own log.
+//!
+//! A frame is a header line, [`FRAME`] followed by the request's id and the length, then that many
+//! bytes as they are: a file's bytes go over the pipe once, with nothing to encode or decode.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
@@ -70,7 +74,7 @@ where
 }
 
 /// As [`read_replies`], handing each reply to `each` until it returns false; `ended` is called
-/// once the output ends (the host ended) or `each` stopped.
+/// once the output ends (the host ended) or `each` stopped. Frames are passed over.
 pub(crate) fn on_replies<T, R>(
     output: R,
     name: &str,
@@ -81,26 +85,107 @@ where
     T: DeserializeOwned + Send + 'static,
     R: Read + Send + 'static,
 {
+    on_incoming(
+        output,
+        name,
+        move |incoming| match incoming {
+            Incoming::Message(reply) => each(reply),
+            Incoming::Bytes { .. } => true,
+        },
+        ended,
+    )
+}
+
+/// What came from the other side: a message, or the bytes of a frame for request `id`.
+pub(crate) enum Incoming<T> {
+    Message(T),
+    Bytes { id: u64, bytes: Vec<u8> },
+}
+
+/// What a frame's header line starts with: never in a JSON line, which escapes control characters.
+const FRAME: &[u8] = b"\x01bytes ";
+/// The longest frame taken: a longer one means the stream is garbled.
+const FRAME_MAX: u64 = 64 * 1024 * 1024;
+
+/// As [`on_replies`], with the frames too, on a thread named `name`.
+pub(crate) fn on_incoming<T, R>(
+    output: R,
+    name: &str,
+    each: impl FnMut(Incoming<T>) -> bool + Send + 'static,
+    ended: impl FnOnce() + Send + 'static,
+) -> std::io::Result<()>
+where
+    T: DeserializeOwned + Send + 'static,
+    R: Read + Send + 'static,
+{
     std::thread::Builder::new()
         .name(name.to_owned())
         .spawn(move || {
-            for line in BufReader::new(output).split(b'\n') {
-                let Ok(line) = line else { break };
-                if let Some(reply) = parse_reply(&line)
-                    && !each(reply)
-                {
-                    break;
-                }
-            }
+            each_incoming(output, each);
             ended();
         })?;
     Ok(())
 }
 
-/// What the thread that owns a host's output is sent.
+/// Reads messages and frames from `input` on this thread, handing each to `each`, until the input
+/// ends or `each` returns false. Lines are bytes, not text: one that isn't UTF-8 (an extension's
+/// own output, in the system's code page) would end the reading (#949).
+pub(crate) fn each_incoming<T: DeserializeOwned, R: Read>(
+    input: R,
+    mut each: impl FnMut(Incoming<T>) -> bool,
+) {
+    let mut input = BufReader::new(input);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match input.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let incoming = if let Some((id, len)) = frame_header(&line) {
+            let Some(len) = usize::try_from(len).ok().filter(|_| len <= FRAME_MAX) else {
+                return;
+            };
+            let mut bytes = vec![0u8; len];
+            if input.read_exact(&mut bytes).is_err() {
+                return;
+            }
+            Incoming::Bytes { id, bytes }
+        } else if let Some(message) = parse_reply(&line) {
+            Incoming::Message(message)
+        } else {
+            continue;
+        };
+        if !each(incoming) {
+            return;
+        }
+    }
+}
+
+/// The request and the length a frame's header line gives.
+fn frame_header(line: &[u8]) -> Option<(u64, u64)> {
+    let at = line.windows(FRAME.len()).position(|w| w == FRAME)?;
+    let text = std::str::from_utf8(&line[at + FRAME.len()..]).ok()?;
+    let mut parts = text.split_ascii_whitespace();
+    let id = parts.next()?.parse().ok()?;
+    let len = parts.next()?.parse().ok()?;
+    Some((id, len))
+}
+
+/// Writes `bytes` as a frame for request `id`.
+fn write_frame(output: &mut dyn Write, id: u64, bytes: &[u8]) -> std::io::Result<()> {
+    output.write_all(FRAME)?;
+    output.write_all(format!("{id} {}\n", bytes.len()).as_bytes())?;
+    output.write_all(bytes)?;
+    output.flush()
+}
+
+/// What the thread that owns one side's output is sent.
 pub(crate) enum Out {
     /// A line to write, with its line break.
     Line(String),
+    /// Bytes for request `id`, written as they are in a frame.
+    Bytes { id: u64, bytes: Vec<u8> },
     /// Answered once everything sent before is written.
     Written(flume::Sender<()>),
     /// Ends the thread once everything sent before is written.
@@ -124,6 +209,9 @@ pub(crate) fn start_writer<W: Write + Send + 'static>(
                         let _ = output
                             .write_all(line.as_bytes())
                             .and_then(|()| output.flush());
+                    }
+                    Out::Bytes { id, bytes } => {
+                        let _ = write_frame(&mut output, id, &bytes);
                     }
                     Out::Written(done) => {
                         let _ = done.send(());
@@ -230,7 +318,7 @@ pub(crate) mod notes {
 mod tests {
     use super::*;
 
-    #[derive(serde::Deserialize)]
+    #[derive(Debug, serde::Deserialize)]
     struct Said {
         id: u64,
     }
@@ -244,5 +332,45 @@ mod tests {
         assert_eq!(reply(b"\xff\xfe extension output {\"id\":8}"), Some(8));
         assert_eq!(reply(b"test host_child ... "), None);
         assert_eq!(reply(b""), None);
+    }
+
+    /// Bytes go in frames as they are, line breaks and what looks like a message included, between
+    /// messages that are read as before.
+    #[test]
+    fn frames_carry_bytes_as_they_are() {
+        let tricky = b"line\nbreak {\"id\":9} \x01bytes 1 2\n\xff".to_vec();
+        let mut stream = b"test host_child ... {\"id\":1}\n".to_vec();
+        write_frame(&mut stream, 7, &tricky).unwrap();
+        write_frame(&mut stream, 8, &[]).unwrap();
+        stream.extend_from_slice(b"{\"id\":2}\n");
+        let mut got = Vec::new();
+        each_incoming::<Said, _>(&stream[..], |incoming| {
+            got.push(match incoming {
+                Incoming::Message(said) => (said.id, None),
+                Incoming::Bytes { id, bytes } => (id, Some(bytes)),
+            });
+            true
+        });
+        assert_eq!(
+            got,
+            [
+                (1, None),
+                (7, Some(tricky)),
+                (8, Some(Vec::new())),
+                (2, None)
+            ]
+        );
+    }
+
+    /// A frame longer than any sent ends the reading rather than taking all the memory.
+    #[test]
+    fn a_garbled_frame_ends_the_reading() {
+        let stream = format!("\x01bytes 1 {}\n{{\"id\":2}}\n", FRAME_MAX + 1);
+        let mut count = 0;
+        each_incoming::<Said, _>(stream.as_bytes(), |_| {
+            count += 1;
+            true
+        });
+        assert_eq!(count, 0);
     }
 }

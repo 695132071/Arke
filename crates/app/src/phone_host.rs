@@ -20,11 +20,12 @@
 //!   begun by then goes to the next host.
 //! - Its log lines go to Arke's log, among them what the driver said to a withdrawal.
 //!
-//! Transport: `host_pipe.rs`, as the other hosts. File bytes go as hex in pieces of [`PIECE`]
-//! bytes; a file written goes at most [`WINDOW`] pieces ahead of what the host took.
+//! Transport: `host_pipe.rs`, as the other hosts. A file's bytes go as they are, in frames of
+//! [`PIECE`] bytes at most; a file written goes at most [`WINDOW`] pieces ahead of what the host
+//! took. A thumbnail, some tens of KB, goes as hex in its answer.
 
 use std::collections::HashMap;
-use std::io::{BufRead as _, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -35,7 +36,7 @@ use arke_remote::{RemoteError, RemoteResult, TransferSink};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::host_pipe::{self, Out};
+use crate::host_pipe::{self, Incoming, Out};
 
 /// Starts arke.exe as the phone host only: no window, no tray, no settings.
 pub(crate) const HOST_ARG: &str = "--phone-host";
@@ -117,9 +118,7 @@ enum What {
         path: String,
         len: u64,
     },
-    /// A piece of the file of write `id`, as hex.
-    Piece(String),
-    /// The file of write `id` was all sent.
+    /// The file of write `id` was all sent (its pieces come in frames).
     End,
     /// Arke stopped waiting for request `id`.
     Cancel,
@@ -143,7 +142,7 @@ impl What {
             | Self::MoveInto { device, .. }
             | Self::Read { device, .. }
             | Self::Write { device, .. } => Some(device),
-            Self::Piece(_) | Self::End | Self::Cancel | Self::GiveUp { .. } => None,
+            Self::End | Self::Cancel | Self::GiveUp { .. } => None,
         }
     }
 
@@ -174,9 +173,7 @@ enum Answer {
     Picture(Option<String>),
     Access(Allows),
     Done,
-    /// A piece of the file read, as hex.
-    Chunk(String),
-    /// The file was read: this many bytes.
+    /// The file was read (its pieces came in frames): this many bytes.
     Read(u64),
     /// The write is begun: pieces may come.
     Ready,
@@ -389,6 +386,11 @@ impl Sayer {
             let _ = self.0.send(Out::Line(line));
         }
     }
+
+    /// A piece of the file read for request `id`, in a frame.
+    fn bytes(&self, id: u64, bytes: Vec<u8>) {
+        let _ = self.0.send(Out::Bytes { id, bytes });
+    }
 }
 
 /// The requests under way in the host.
@@ -445,12 +447,18 @@ where
         std::thread::Builder::new()
             .name("phone-host-in".into())
             .spawn(move || {
-                for line in BufReader::new(input).split(b'\n') {
-                    let Ok(line) = line else { break };
-                    if let Some(ask) = host_pipe::parse_reply::<Ask>(&line) {
-                        take(&devices, &ledger, &say, ask);
+                host_pipe::each_incoming::<Ask, _>(input, |incoming| {
+                    match incoming {
+                        Incoming::Message(ask) => take(&devices, &ledger, &say, ask),
+                        // A piece of a file being written.
+                        Incoming::Bytes { id, bytes } => {
+                            if let Some(pieces) = ledger.lock().writes.get(&id) {
+                                let _ = pieces.send(Some(bytes));
+                            }
+                        }
                     }
-                }
+                    true
+                });
                 input_ended.store(true, Ordering::Release);
             })
     };
@@ -501,11 +509,6 @@ where
 fn take(devices: &Arc<dyn Served>, ledger: &Arc<Mutex<Ledger>>, say: &Sayer, ask: Ask) {
     let id = ask.id;
     match ask.what {
-        What::Piece(text) => {
-            if let Some(pieces) = ledger.lock().writes.get(&id) {
-                let _ = pieces.send(Some(from_hex(&text).unwrap_or_default()));
-            }
-        }
         What::End => {
             if let Some(pieces) = ledger.lock().writes.get(&id) {
                 let _ = pieces.send(None);
@@ -626,9 +629,7 @@ fn answer(
                 },
             }
         }
-        What::Piece(_) | What::End | What::Cancel | What::GiveUp { .. } => {
-            failed(RemoteError::Unsupported)
-        }
+        What::End | What::Cancel | What::GiveUp { .. } => failed(RemoteError::Unsupported),
     }
 }
 
@@ -679,7 +680,7 @@ struct Chunks {
 impl Write for Chunks {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         for piece in buf.chunks(PIECE) {
-            self.say.say(self.id, Answer::Chunk(hex(piece)));
+            self.say.bytes(self.id, piece.to_vec());
         }
         Ok(buf.len())
     }
@@ -728,7 +729,7 @@ impl Read for Pieces {
 #[derive(Default)]
 struct Shared {
     /// Who waits for the answers to each request.
-    waiters: Mutex<HashMap<u64, flume::Sender<Answer>>>,
+    waiters: Mutex<HashMap<u64, flume::Sender<Got>>>,
     /// The devices the host said are stalled.
     stalled: Mutex<Vec<String>>,
     /// The host said it leaves: what it hadn't begun may go to the next one.
@@ -737,12 +738,18 @@ struct Shared {
     ended: AtomicBool,
 }
 
+/// What came for a request: an answer, or a piece of the file read.
+enum Got {
+    Answer(Answer),
+    Bytes(Vec<u8>),
+}
+
 /// A running host.
 struct Link {
     pid: u32,
-    /// Lines to the host's input. Dropped with the link, which ends the input: the host then
-    /// finishes what it has and exits by itself.
-    lines: flume::Sender<String>,
+    /// To the host's input. Dropped with the link, which ends the input: the host then finishes
+    /// what it has and exits by itself.
+    out: flume::Sender<Out>,
     shared: Arc<Shared>,
 }
 
@@ -750,8 +757,13 @@ impl Link {
     fn say(&self, id: u64, what: What) {
         if let Ok(mut line) = serde_json::to_string(&Ask { id, what }) {
             line.push('\n');
-            let _ = self.lines.send(line);
+            let _ = self.out.send(Out::Line(line));
         }
+    }
+
+    /// A piece of the file of write `id`, in a frame.
+    fn bytes(&self, id: u64, bytes: Vec<u8>) {
+        let _ = self.out.send(Out::Bytes { id, bytes });
     }
 
     /// Nobody waits for request `id` any more.
@@ -763,6 +775,8 @@ impl Link {
 /// How a wait for the host ended.
 enum Heard {
     Answer(Answer),
+    /// A piece of the file read.
+    Bytes(Vec<u8>),
     /// The host ended.
     Ended,
     /// No answer in [`ARKE_WAITS`]: the host is told the request was given up on.
@@ -775,7 +789,7 @@ enum Heard {
 fn wait(
     link: &Link,
     id: u64,
-    answers: &flume::Receiver<Answer>,
+    answers: &flume::Receiver<Got>,
     cancelled: &dyn Fn() -> bool,
 ) -> Heard {
     let until = Instant::now() + ARKE_WAITS;
@@ -786,7 +800,8 @@ fn wait(
             return Heard::Cancelled;
         }
         match answers.recv_timeout(POLL) {
-            Ok(answer) => return Heard::Answer(answer),
+            Ok(Got::Answer(answer)) => return Heard::Answer(answer),
+            Ok(Got::Bytes(bytes)) => return Heard::Bytes(bytes),
             Err(flume::RecvTimeoutError::Disconnected) => return Heard::Ended,
             Err(flume::RecvTimeoutError::Timeout) if Instant::now() >= until => {
                 link.say(id, What::Cancel);
@@ -863,7 +878,7 @@ impl PhoneHost {
     }
 
     /// Sends a request; the host, its number, and where its answers come.
-    fn send(&self, what: What) -> RemoteResult<(Arc<Link>, u64, flume::Receiver<Answer>)> {
+    fn send(&self, what: What) -> RemoteResult<(Arc<Link>, u64, flume::Receiver<Got>)> {
         let link = self.link()?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let (tx, rx) = flume::unbounded();
@@ -885,6 +900,11 @@ impl PhoneHost {
                 Heard::Answer(answer) => {
                     link.forget(id);
                     return Ok(answer);
+                }
+                Heard::Bytes(_) => {
+                    link.say(id, What::Cancel);
+                    link.forget(id);
+                    return Err(RemoteError::Server("the phone helper sent bytes".into()));
                 }
                 Heard::Silent => return Err(RemoteError::DeviceSilent),
                 Heard::Cancelled => return Err(RemoteError::Cancelled),
@@ -924,39 +944,32 @@ fn spawn() -> std::io::Result<Link> {
     }
     let mut command = host_pipe::host_command(&[HOST_ARG], &STAND_IN)?;
     let mut child = crate::platform::sys::without_console(&mut command).spawn()?;
-    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(std::io::Error::other("no pipes to the phone host"));
     };
-    let (lines, to_write) = flume::unbounded::<String>();
-    std::thread::Builder::new()
-        .name("phone-host-write".into())
-        .spawn(move || {
-            for line in to_write {
-                if stdin
-                    .write_all(line.as_bytes())
-                    .and_then(|()| stdin.flush())
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })?;
+    // Ends, closing the host's input, once the link is dropped.
+    let (out, _writer) = host_pipe::start_writer(stdin, "phone-host-write");
     let shared = Arc::new(Shared::default());
     let heard = Arc::clone(&shared);
     let gone = Arc::clone(&shared);
-    host_pipe::on_replies(
+    let to_waiter = move |id: u64, got: Got| {
+        if let Some(waiter) = heard.waiters.lock().get(&id) {
+            let _ = waiter.send(got);
+        }
+    };
+    let stalled_now = Arc::clone(&shared);
+    host_pipe::on_incoming(
         stdout,
         "phone-host-read",
-        move |said: Said| {
-            match said.what {
-                Answer::Note(text) => log::info!("phone host: {text}"),
-                Answer::Stalled(devices) => *heard.stalled.lock() = devices,
-                Answer::Bye => heard.bye.store(true, Ordering::Release),
-                what => {
-                    if let Some(waiter) = heard.waiters.lock().get(&said.id) {
-                        let _ = waiter.send(what);
-                    }
-                }
+        move |incoming: Incoming<Said>| {
+            match incoming {
+                Incoming::Bytes { id, bytes } => to_waiter(id, Got::Bytes(bytes)),
+                Incoming::Message(said) => match said.what {
+                    Answer::Note(text) => log::info!("phone host: {text}"),
+                    Answer::Stalled(devices) => *stalled_now.stalled.lock() = devices,
+                    Answer::Bye => stalled_now.bye.store(true, Ordering::Release),
+                    what => to_waiter(said.id, Got::Answer(what)),
+                },
             }
             true
         },
@@ -969,7 +982,7 @@ fn spawn() -> std::io::Result<Link> {
     )?;
     Ok(Link {
         pid: child.id(),
-        lines,
+        out,
         shared,
     })
 }
@@ -1057,24 +1070,14 @@ impl Portable for PhoneHost {
             let mut copied = 0u64;
             loop {
                 match wait(&link, id, &answers, &cancelled) {
-                    Heard::Answer(Answer::Chunk(text)) => {
-                        let written = from_hex(&text)
-                            .ok_or_else(|| RemoteError::Server("a garbled piece".into()))
-                            .and_then(|bytes| {
-                                out.write_all(&bytes)?;
-                                Ok(bytes.len() as u64)
-                            });
-                        match written {
-                            Ok(n) => {
-                                copied += n;
-                                sink.add_bytes(n);
-                            }
-                            Err(err) => {
-                                link.say(id, What::Cancel);
-                                link.forget(id);
-                                return Err(err);
-                            }
+                    Heard::Bytes(bytes) => {
+                        if let Err(err) = out.write_all(&bytes) {
+                            link.say(id, What::Cancel);
+                            link.forget(id);
+                            return Err(err.into());
                         }
+                        copied += bytes.len() as u64;
+                        sink.add_bytes(bytes.len() as u64);
                     }
                     Heard::Answer(Answer::Read(_)) => {
                         link.forget(id);
@@ -1148,6 +1151,13 @@ impl Portable for PhoneHost {
                     break;
                 }
                 Heard::Answer(other) => return written(&link, id, other),
+                Heard::Bytes(_) => {
+                    link.say(id, What::Cancel);
+                    link.forget(id);
+                    return Err(WriteFailure::after(RemoteError::Server(
+                        "the phone helper sent bytes".into(),
+                    )));
+                }
                 Heard::Cancelled => return Err(WriteFailure::before(RemoteError::Cancelled)),
                 // It may still begin the file.
                 Heard::Silent => return Err(WriteFailure::after(RemoteError::DeviceSilent)),
@@ -1174,6 +1184,9 @@ impl Portable for PhoneHost {
                 match wait(&link, id, &answers, &cancelled) {
                     Heard::Answer(Answer::Took) => ahead -= 1,
                     Heard::Answer(other) => return written(&link, id, other),
+                    Heard::Bytes(_) => {
+                        return stop(RemoteError::Server("the phone helper sent bytes".into()));
+                    }
                     Heard::Cancelled => return Err(WriteFailure::after(RemoteError::Cancelled)),
                     Heard::Silent => return Err(WriteFailure::after(RemoteError::DeviceSilent)),
                     Heard::Ended => return Err(WriteFailure::after(RemoteError::Lost)),
@@ -1188,7 +1201,7 @@ impl Portable for PhoneHost {
                 // Shorter than said: the device is told it ended, and refuses it as incomplete.
                 break;
             }
-            link.say(id, What::Piece(hex(&buf[..n])));
+            link.bytes(id, buf[..n].to_vec());
             ahead += 1;
             left -= n as u64;
             sink.add_bytes(n as u64);
@@ -1198,7 +1211,7 @@ impl Portable for PhoneHost {
             match wait(&link, id, &answers, &|| false) {
                 Heard::Answer(Answer::Took) => {}
                 Heard::Answer(other) => return written(&link, id, other),
-                Heard::Silent | Heard::Cancelled => {
+                Heard::Silent | Heard::Cancelled | Heard::Bytes(_) => {
                     return Err(WriteFailure::after(RemoteError::DeviceSilent));
                 }
                 Heard::Ended => return Err(WriteFailure::after(RemoteError::Lost)),
@@ -1412,10 +1425,10 @@ pub(crate) mod tests {
         assert_eq!(bytes, b"jpeg bytes");
         assert!(host.access(PHONE, "/Internal").unwrap().create);
 
-        // A file bigger than a piece and the window of pieces ahead.
-        let big: Vec<u8> = (0..PIECE * (WINDOW + 2) + 7)
-            .map(|i| u8::try_from(i % 251).unwrap())
-            .collect();
+        // A file bigger than a piece and the window of pieces ahead, every byte value in it, and
+        // what looks like a frame or a message: it goes in frames as it is, both ways.
+        let mut big = b"\x01bytes 9 9\n{\"id\":3,\"what\":\"Done\"}\n".to_vec();
+        big.extend((0..PIECE * (WINDOW + 2) + 7).map(|i| u8::try_from(i % 251).unwrap()));
         let len = big.len() as u64;
         let size = host
             .write(
