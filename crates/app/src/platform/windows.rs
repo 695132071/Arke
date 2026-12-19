@@ -503,6 +503,15 @@ pub(crate) fn clipboard_thread() -> virtual_drop::ComThread {
     virtual_drop::ComThread::ole()
 }
 
+/// While the guard lives, Cancel of `progress` interrupts the call this thread makes into the
+/// program that copied the clipboard's files, and the log says when it keeps the paste waiting
+/// ([`virtual_drop::CancelsCalls`], #1705). On a [`clipboard_thread`]; dropped there.
+pub(crate) fn cancel_source_calls(
+    progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> virtual_drop::CancelsCalls {
+    virtual_drop::CancelsCalls::on(progress)
+}
+
 /// Asks the program that put files on the clipboard for them, until the result drops
 /// ([`virtual_drop::ask_for_files`]). On a [`clipboard_thread`].
 pub(crate) fn ask_for_clipboard_files() -> Option<virtual_drop::AskedFiles> {

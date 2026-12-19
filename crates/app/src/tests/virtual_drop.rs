@@ -300,6 +300,7 @@ fn virtual_files_on_the_clipboard_are_pasted(cx: &mut TestAppContext) {
         FakeItem::memory("report.txt", b"hello"),
         FakeItem::stream("big.bin", 3000),
     ]);
+    let seen = source.seen();
     *shell.virtual_clipboard.lock() = Some(FakeClipboardData(source.data()));
     assert!(shell.clipboard_has_files(), "Paste is offered");
     cx.simulate_keystrokes("ctrl-v");
@@ -333,6 +334,11 @@ fn virtual_files_on_the_clipboard_are_pasted(cx: &mut TestAppContext) {
         ])
     );
     view.update(cx, |v, _| assert_eq!(v.error, None));
+    // #1705: the program that copied them is told they were copied once they landed, as File
+    // Explorer tells it (`Performed DropEffect`, `Logical Performed DropEffect`).
+    let copy = ::windows::Win32::System::Ole::DROPEFFECT_COPY.0;
+    let told: Vec<u32> = seen.told.lock().iter().map(|(_, effect)| *effect).collect();
+    assert_eq!(told, [copy, copy]);
 }
 
 /// Files listed on disk (`CF_HDROP`) paste the way they always did, even when virtual files

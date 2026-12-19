@@ -204,14 +204,14 @@ pub(crate) use super::windows::eject::run_shell_verb;
 pub(crate) use super::port::sys::take_virtual_drop;
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
-    ask_for_clipboard_files, bring_over_files, clipboard_thread, drop_thread,
+    ask_for_clipboard_files, bring_over_files, cancel_source_calls, clipboard_thread, drop_thread,
     paste_clipboard_object,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::take_virtual_drop;
 #[cfg(windows)]
 pub(crate) use super::windows::{
-    ask_for_clipboard_files, bring_over_files, clipboard_thread, drop_thread,
+    ask_for_clipboard_files, bring_over_files, cancel_source_calls, clipboard_thread, drop_thread,
     paste_clipboard_object,
 };
 // Drags from other programs: what a drop where the cursor is would do, shown on the cursor (while
