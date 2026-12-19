@@ -699,7 +699,7 @@ const LARGE_NETWORK_INDEX: usize = 1_000_000;
 fn network_search_rows(s: &crate::settings::Settings, cx: &App) -> Vec<AnyElement> {
     let global = crate::global_search::GlobalSearch::global(cx);
     let drives = crate::platform::sys::network_drive_roots();
-    let searched = s.searched_network(&drives);
+    let searched = s.searched_network(&drives, crate::global_search::network_target);
     let state_of = |root: &PathBuf| -> Option<String> {
         let g = global.as_ref()?.read(cx);
         let n = g.net.iter().find(|n| n.root == *root)?;
