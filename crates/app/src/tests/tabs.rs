@@ -3075,6 +3075,28 @@ fn a_favorites_menu_opens_it_in_a_window_or_a_split(cx: &mut TestAppContext) {
     assert_eq!(tab_count(&ws, cx), 1, "the same tab, split");
 }
 
+/// "Open in new tab" in the sidebar's menu opens the tab behind the one in front, as the row's
+/// Ctrl+click (named on the menu row) and File Explorer's navigation pane do (#2092).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn open_in_new_tab_from_the_sidebar_menu_stays_behind(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\a", 1);
+    fs.insert_many(r"C:\b", 1);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    favorite_tiles(cx, &[r"C:\b"]);
+    side_menus::right_click(cx, "tile b");
+    side_menus::pick(cx, &t!("sidebar.open_in_new_tab"));
+    cx.run_until_parked();
+    assert_eq!(
+        (tab_count(&ws, cx), active(&ws, cx)),
+        (2, 0),
+        "a second tab, the first still in front"
+    );
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn opening_a_folder_already_in_a_tab_switches_to_it(cx: &mut TestAppContext) {
@@ -3108,13 +3130,13 @@ fn opening_a_folder_already_in_a_tab_switches_to_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 0));
 
-    // The sidebar's Open in new tab (a favorite tile's menu), and the Go to folder box.
+    // The sidebar's Open in new tab (a favorite tile's menu) opens in the background too
+    // (#2092): the tab on b is left where it is. The Go to folder box brings it forward.
     favorite_tiles(cx, &[r"C:\b"]);
     side_menus::right_click(cx, "tile b");
     side_menus::pick(cx, &t!("sidebar.open_in_new_tab"));
     cx.run_until_parked();
-    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 1));
-    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 0));
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
     cx.simulate_input(r"C:\b");

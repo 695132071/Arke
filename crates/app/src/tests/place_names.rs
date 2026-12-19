@@ -564,27 +564,6 @@ fn copy_path_in_the_sidebar_follows_the_setting(cx: &mut TestAppContext) {
     }
 }
 
-/// "Open in new tab" in a sidebar folder's menu opens the tab behind the one in front, as its
-/// Ctrl+click (named on the row) and File Explorer's navigation pane do (#2092).
-#[gpui::test]
-#[cfg_attr(not(windows), ignore = "written with Windows paths")]
-fn open_in_new_tab_from_the_sidebar_stays_behind(cx: &mut TestAppContext) {
-    let (ws, cx) = window(cx);
-    open_drive_c(cx);
-    let tabs = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        ws.update(cx, |ws, _| (ws.tab_views().count(), ws.active))
-    };
-    assert_eq!(tabs(&ws, cx), (1, 0));
-    row_menu(cx, "a");
-    side_menus::pick(cx, &t!("sidebar.open_in_new_tab"));
-    cx.run_until_parked();
-    assert_eq!(
-        tabs(&ws, cx),
-        (2, 0),
-        "a second tab, the first still in front"
-    );
-}
-
 /// A local drive's menu has the drive things (copy path, Terminal, File Explorer, Format, Disk
 /// Cleanup, Properties); the drive Windows runs from can't be formatted; a folder has the folder
 /// things too, but none of a drive's own.
