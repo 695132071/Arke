@@ -406,6 +406,39 @@ pub(crate) struct RightDrag;
 // the window on every mouse move then.
 impl gpui::Global for RightDrag {}
 
+/// Ctrl, Shift or Alt went down or up during a drag (#1474). The places under the pointer hear it
+/// as a move to where the pointer is, so each asks the drop policy again with the keys held now,
+/// and the drag card says at once what letting go would do, as File Explorer's cursor does, rather
+/// than after the next move. The drop asks once more as it is let go, so it never went by stale
+/// keys; only the card did. A drag from another program changes nothing by it: Windows reports
+/// the drag again with its new keys right after, and that answer is the one the cursor shows. One
+/// handed to Windows is Windows' to show. Only a change of the keys does this work.
+pub(crate) fn keys_changed_mid_drag(window: &Window, cx: &mut App) {
+    if !cx.has_active_drag() || cx.has_global::<DraggingOutside>() {
+        return;
+    }
+    // The button a move reports during the drag: a right drag goes on with the right one held.
+    let button = if cx.has_global::<RightDrag>() {
+        MouseButton::Right
+    } else {
+        MouseButton::Left
+    };
+    window.defer(cx, move |window, cx| {
+        if !cx.has_active_drag() || cx.has_global::<DraggingOutside>() {
+            return;
+        }
+        let (position, modifiers) = (window.mouse_position(), window.modifiers());
+        let _ = window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                pressed_button: Some(button),
+                modifiers,
+            }),
+            cx,
+        );
+    });
+}
+
 /// Right button pressed on an item at `at`, not yet moved far enough to count as a drag.
 /// Released in place, it opens the context menu (on release, like Explorer, so it can still
 /// turn into a drag).

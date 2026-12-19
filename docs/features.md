@@ -171,6 +171,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - When some of what you delete doesn't fit the Recycle Bin, Arke asks before anything moves: delete
   all of it, only what fits, or nothing.
 - Ctrl+drag in the same folder makes a copy beside the files ("name - Copy"), as in File Explorer.
+- While dragging, Shift moves, Ctrl copies and Ctrl+Shift makes shortcuts, on any drive, as in File
+  Explorer; the drag card says so as soon as a key goes down or up.
 - Files dropped on a shortcut to a folder go into that folder, as in File Explorer; on a program or a
   shortcut to one they open with it.
 - Batch rename, "Move to new folder", and a move/copy/shortcut menu when you drag with the right mouse
@@ -252,6 +254,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   into the client area can't draw Windows' own caption buttons over Arke's. The system menu itself
   (Restore, Move, Size, Minimize, Maximize, Close) still opens with Alt+Space, a right click on the
   title bar and Shift+right-click on the taskbar button; Arke shows it.
+- A double-click on the empty title bar maximizes or restores the window, also when a program such
+  as a mouse or macro tool sends it.
 - A context menu of its own, with the full Windows menu under "More options" or, if you like, in the
   main menu. Windows commands you pin (Git Bash, Windows Terminal, VS Code, 7-Zip, NanaZip...) show as
   soon as the menu opens, and Shift+right-click shows the whole Windows menu at once, extended
