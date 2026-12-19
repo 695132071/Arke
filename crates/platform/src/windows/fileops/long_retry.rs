@@ -83,8 +83,12 @@ fn owner_of(sources: &[&Path], failed: &Path) -> Option<usize> {
     let has_folder = failed.parent().is_some_and(|p| !p.as_os_str().is_empty());
     if has_folder {
         let long = super::long_form(failed);
+        // A source can be given in 8.3 form too (a temp folder under C:\Users\RUNNER~1): both
+        // sides are compared by their long names as well.
         return sources.iter().position(|source| {
-            relative_to(failed, source).is_some() || relative_to(&long, source).is_some()
+            relative_to(failed, source).is_some()
+                || relative_to(&long, source).is_some()
+                || relative_to(&long, &super::long_form(source)).is_some()
         });
     }
     let name = failed.file_name()?;
