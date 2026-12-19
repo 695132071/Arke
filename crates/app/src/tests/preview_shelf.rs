@@ -719,7 +719,7 @@ fn dragging_the_preview_edge_resizes_and_saves_it(cx: &mut TestAppContext) {
     let wider = shell.pdf_renders.lock().last().map(|(_, _, size)| size.0);
     assert!(wider > first.map(|size| size.0), "{first:?} → {wider:?}");
 
-    // Way past what the list's columns need: the list keeps its room.
+    // Way past what the list can give: the list keeps its minimum (its columns scroll).
     let edge = view.update(cx, |v, _| v.list_bounds_for_test()).right();
     let grab = point(edge + px(3.), y);
     cx.simulate_mouse_down(grab, MouseButton::Left, Modifiers::none());
@@ -733,7 +733,11 @@ fn dragging_the_preview_edge_resizes_and_saves_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let room = view.update(cx, |v, _| v.preview_room_for_test());
     assert_eq!(width(&view, cx), px(room));
-    assert!(room < 960. && room > 400., "{room}");
+    assert!(room > 400., "{room}");
+    let (list, bare) = view.update(cx, |v, _| {
+        (v.list_bounds_for_test().size.width, v.bare_list_width())
+    });
+    assert!(list >= bare - px(1.), "{list:?} keeps {bare:?}");
 
     // Double click on the edge: automatic again.
     let edge = view.update(cx, |v, _| v.list_bounds_for_test()).right();
