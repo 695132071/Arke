@@ -1,10 +1,10 @@
 Arke: all eight resize borders of a window without the system title bar are worked out in one place (`resize_border_at`), with a band never thinner than 8 px at 96 DPI; a side with too thin a frame is resized from inside its edge, and a frame the system gives no resize border gets the window's own answer. Windows 10 1809 resized only by the top edge (#1868).
 
 diff --git a/src/events.rs b/src/events.rs
-index 9a2a9fbdc5ae35552a7838f9bb1023103a685389..eeec41b83adbf58e25b75bd3337fd4fec46988ca 100644
+index 069ddbc876513796fdc59e84153aa671ce4effec..4276eab62e47db16a6b6ffcd56a068eb38128ebd 100644
 --- a/src/events.rs
 +++ b/src/events.rs
-@@ -1420,38 +1420,64 @@ impl WindowsWindowInner {
+@@ -1493,38 +1493,64 @@ impl WindowsWindowInner {
              return None;
          }
  
@@ -95,7 +95,7 @@ index 9a2a9fbdc5ae35552a7838f9bb1023103a685389..eeec41b83adbf58e25b75bd3337fd4fe
              }
          }
  
-@@ -1460,10 +1486,7 @@ impl WindowsWindowInner {
+@@ -1533,10 +1559,7 @@ impl WindowsWindowInner {
          // window controls are areas of the client, and the app answers for the point where it
          // last saw the pointer, not this one: asked out here, a title bar the pointer just left
          // could take the border's place. So it isn't asked.
@@ -107,7 +107,7 @@ index 9a2a9fbdc5ae35552a7838f9bb1023103a685389..eeec41b83adbf58e25b75bd3337fd4fe
              return None;
          }
  
-@@ -2322,10 +2345,138 @@ fn get_frame_thicknessx(dpi: u32) -> i32 {
+@@ -2472,10 +2495,138 @@ fn get_frame_thicknessx(dpi: u32) -> i32 {
      resize_frame_thickness + padding_thickness
  }
  
@@ -250,15 +250,15 @@ index 9a2a9fbdc5ae35552a7838f9bb1023103a685389..eeec41b83adbf58e25b75bd3337fd4fe
  }
  
  /// Arke: whether hit-test code `hit` is one of the resize borders, where the system shows the
-@@ -2456,10 +2607,137 @@ fn notify_frame_changed(handle: HWND) {
- 
+@@ -2607,12 +2758,136 @@ fn notify_frame_changed(handle: HWND) {
  #[cfg(test)]
  mod tests {
--    use super::{in_client_area, is_resize_border, mouse_activate_answer, paste_keystroke};
-+    use super::{
-+        FrameInsets, in_client_area, is_resize_border, mouse_activate_answer, paste_keystroke,
-+        resize_band_width, resize_border_at,
-+    };
+     use super::{
+-        ime_caret_point, ime_physical_rect, in_client_area, is_resize_border,
+-        mouse_activate_answer, paste_keystroke,
++        FrameInsets, ime_caret_point, ime_physical_rect, in_client_area, is_resize_border,
++        mouse_activate_answer, paste_keystroke, resize_band_width, resize_border_at,
+     };
      use windows::Win32::Foundation::{POINT, RECT};
      use windows::Win32::UI::WindowsAndMessaging::*;
  
