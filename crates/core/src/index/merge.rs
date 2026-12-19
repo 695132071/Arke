@@ -207,7 +207,7 @@ impl Index {
         let mut c = 0;
         // Folders renamed or moved since: placed where they are now with all they hold, after
         // the main items ([`Self::place_moved`]); left out where they were.
-        let moves = delta.filter(|d| d.has_moves());
+        let reshaped = delta.filter(|d| d.has_moves());
         for (i, node) in self.nodes.iter().enumerate() {
             if i % (64 * 1024) == 0 && cancel.load(Ordering::Relaxed) {
                 return None;
@@ -216,7 +216,7 @@ impl Index {
             while copies.get(c).is_some_and(|&(main, _, _)| main < id) {
                 c += 1;
             }
-            if let Some(d) = moves
+            if let Some(d) = reshaped
                 && d.is_moved(id)
             {
                 continue;
@@ -306,7 +306,7 @@ impl Index {
         // The delta's new items, in id order (a folder before what it holds).
         let mut placed: Vec<Placed> = Vec::new();
         let mut unplaced = Vec::new();
-        if let Some(delta) = moves {
+        if let Some(delta) = reshaped {
             let mut placing = Placing {
                 index: self,
                 delta,
@@ -404,7 +404,7 @@ impl Index {
                 moved[local as usize] = (new, flags);
             }
         }
-        if moves.is_some() {
+        if reshaped.is_some() {
             // Skipped folders moved since are placed after the others.
             skipped.sort_unstable_by_key(|(id, _)| *id);
             skipped.dedup_by_key(|(id, _)| *id);
@@ -572,7 +572,7 @@ struct Placing<'a, 'p> {
     big_count: &'p mut usize,
 }
 
-impl<'a> Placing<'a, '_> {
+impl Placing<'_, '_> {
     /// Places what hangs under the main items kept (`kept`; their new ids `new_id`, and what
     /// they are in the new index `flags_of`): the delta's new items, and the main folders moved
     /// since with what they hold (taken out as `was_gone` says). Which of the delta's items

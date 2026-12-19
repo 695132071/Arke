@@ -298,11 +298,77 @@ impl Index {
         if !self.goes_into_now(id, delta) {
             return 0;
         }
-        let usage = self.usage_of_tree(id);
+        let usage = self.usage_of_tree_now(id, delta);
         self.since.late.write().insert(id, usage);
         self.since.back.write().remove(&id);
         self.since.rules_changed.store(true, Ordering::Relaxed);
-        self.forget_below(id)
+        self.forget_below_now(id, delta)
+    }
+
+    /// [`Self::forget_below`] with `delta`'s moves: what is in folder `id` now goes ([`Delta`]'s
+    /// members: a folder moved out of it stays, one moved into it goes), this index's items only
+    /// (the delta's own are the caller's to take out). Without moves, as `forget_below`.
+    pub(super) fn forget_below_now(&self, id: u32, delta: Option<&Delta>) -> usize {
+        let Some(delta) = delta.filter(|d| d.has_moves()) else {
+            return self.forget_below(id);
+        };
+        let len = delta.main_len();
+        let mut taken = 0;
+        let mut folders = vec![id];
+        while let Some(folder) = folders.pop() {
+            for kid in delta.members(folder) {
+                if kid < len && self.since.take_out(kid) {
+                    taken += 1;
+                }
+                folders.push(kid);
+            }
+        }
+        taken
+    }
+
+    /// [`Self::usage_of_tree`] with `delta`'s changes when folders moved since the build: what
+    /// folder `id` holds now, the folders moved into it counted and the ones moved out not, and
+    /// the delta's items in it as they are. Without moves, as `usage_of_tree`.
+    fn usage_of_tree_now(&self, id: u32, delta: Option<&Delta>) -> Option<Usage> {
+        let Some(delta) = delta.filter(|d| d.has_moves()) else {
+            return self.usage_of_tree(id);
+        };
+        let mut usage = Usage::default();
+        let mut folders = vec![id];
+        while let Some(folder) = folders.pop() {
+            for kid in delta.members(folder) {
+                if !delta.is_there(kid) {
+                    continue;
+                }
+                let Some(look) = delta.look_now(kid) else {
+                    continue;
+                };
+                let flags = look.flags;
+                if flags & FLAG_LINK != 0 {
+                    continue;
+                }
+                if flags & FLAG_DIR == 0 {
+                    super::sizes::count_indexed(
+                        &mut usage,
+                        look.name,
+                        look.size,
+                        SKIPPED_CLUSTER,
+                        is_cloud_file(flags),
+                    );
+                    continue;
+                }
+                usage.folders += 1;
+                if delta.enters(kid) {
+                    folders.push(kid);
+                } else if kid < delta.main_len() {
+                    usage += self.skipped_usage(kid).or_else(|| self.late_usage(kid))?;
+                } else {
+                    // One of the delta's the index doesn't go into: what it holds isn't known.
+                    return None;
+                }
+            }
+        }
+        Some(usage)
     }
 
     /// Goes into folder `id` again, which the rules left out (an exclusion removed): what it
@@ -432,7 +498,7 @@ impl Index {
             let name = look.name.to_lowercase();
             // Where it is now: it, or a folder above it, may have moved since.
             let moves = delta.filter(|d| d.has_moves());
-            let parent = moves.map_or(node.parent(), |d| d.parent_of(id));
+            let parent = moves.map_or_else(|| node.parent(), |d| d.parent_of(id));
             // The other names in its folder, for a build folder known by its project file.
             let beside = |marks: fn(&str) -> bool| match moves {
                 Some(d) => d.any_file_in(parent, marks),

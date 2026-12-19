@@ -282,6 +282,55 @@ fn a_folder_moved_into_an_excluded_one_is_taken_out() {
     drop(svc);
 }
 
+/// A folder the index doesn't go into (hidden and system) inside a folder that moves: the folders
+/// left out are known by where they are now, so a folder of that name made again where the old
+/// one was has its changes kept.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_folder_left_out_moves_along_with_its_folder() {
+    let (_, cache, _tmp) = temp_cache("rename-pruned");
+    let fs = FakeFs::new();
+    let big = Path::new(r"C:\data\big");
+    fs.insert_dir(
+        big,
+        vec![
+            Entry::new("sys", EntryKind::Dir, 0, None, 0x2 | 0x4),
+            Entry::new("big-report.txt", EntryKind::File, 1, None, 0),
+        ],
+    );
+    fs.insert_dir(
+        big.join("sys"),
+        vec![Entry::new("inner.txt", EntryKind::File, 1, None, 0)],
+    );
+    let journal = FakeJournal::new(5);
+    let svc = IndexService::start(
+        Arc::clone(&fs) as Arc<dyn Fs>,
+        journal_opts(&cache, &journal),
+        || {},
+    );
+    wait("first build", || ready(&svc) && svc.status().live);
+    let moved = Path::new(r"C:\data\moved");
+    fs.rename_dir(big, moved);
+    journal.push_rename(big, moved);
+    wait("moved", || {
+        found(&svc, "big-report") == [r"C:\data\moved\big-report.txt"]
+    });
+    // A plain folder where the one left out was.
+    fs.insert_dir(
+        big.join("sys"),
+        vec![Entry::new("later-report.txt", EntryKind::File, 1, None, 0)],
+    );
+    journal.push_batch(vec![
+        crate::journal::Change::at(big, false),
+        crate::journal::Change::at(big.join("sys"), false),
+        crate::journal::Change::at(big.join(r"sys\later-report.txt"), false),
+    ]);
+    wait("kept where the old one was", || {
+        found(&svc, "later-report") == [r"C:\data\big\sys\later-report.txt"]
+    });
+    drop(svc);
+}
+
 /// Journal gaps that keep coming back wait longer each time, up to a limit.
 #[test]
 fn repeated_journal_gaps_wait_longer() {

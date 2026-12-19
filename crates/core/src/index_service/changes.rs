@@ -526,12 +526,14 @@ impl Shared {
             .filter(|_| replay.is_none())
             .map(Arc::make_mut);
         let mut unsaved = self.unsaved.lock();
+        let mut moved: Vec<u32> = Vec::new();
         for ((from, to, now), seen) in renames.into_iter().zip(seen) {
             let recorded = match (delta.as_deref_mut(), seen.as_ref()) {
                 (Some(delta), Some(seen)) => delta.record_move(&from, &to, seen),
                 _ => Recorded::Nothing,
             };
-            if matches!(recorded, Recorded::Moved { .. }) {
+            if let Recorded::Moved { id, .. } = recorded {
+                moved.push(id);
                 unsaved.note(&recorded, seen.as_ref());
                 continue;
             }
@@ -541,7 +543,28 @@ impl Shared {
         drop(unsaved);
         drop(replay);
         drop(current);
+        self.forget_pruned_if_moved(&moved);
         by_path
+    }
+
+    /// The folders the index doesn't go into ([`Self::pruned_folders`]) are kept by path: one
+    /// inside a folder just moved is somewhere else now, and the old path would drop changes
+    /// made there by whatever comes to stand there. Made again then, at the next batch (a pass
+    /// over the index); not for a move that holds none, which is nearly every one.
+    fn forget_pruned_if_moved(&self, moved: &[u32]) {
+        if moved.is_empty() {
+            return;
+        }
+        let Some(delta) = self.delta.read().clone() else {
+            return;
+        };
+        let mut pruned = self.pruned.lock();
+        let stale = pruned
+            .as_ref()
+            .is_some_and(|(_, set)| moved.iter().any(|&id| set.any_within(id, &delta)));
+        if stale {
+            *pruned = None;
+        }
     }
 
     /// The journal positions just before the drain takes the queue, with the
