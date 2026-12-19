@@ -3094,6 +3094,18 @@ fn settings(cx: &mut VisualTestContext) -> crate::settings::Settings {
     })
 }
 
+/// Changes the Network list (the session's, `session_state.rs`) with `f`, and tells what draws
+/// it, as opening a share does.
+fn change_shares(cx: &mut VisualTestContext, f: impl FnOnce(&mut Vec<PathBuf>)) {
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.state.change(|st| f(&mut st.net_places));
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}
+
 /// The recent folders, the last session and the window places as kept now (`session_state.rs`).
 fn session_state(cx: &mut VisualTestContext) -> crate::session_state::SessionState {
     cx.update(|_, cx| {

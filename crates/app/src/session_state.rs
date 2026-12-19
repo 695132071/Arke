@@ -25,14 +25,15 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::settings::{
-    PropertiesPlace, RECENT_MAX, RESTORED_WINDOWS_MAX, Session, SessionTab, SessionWindow,
-    SettingsStore, WindowPlace,
+    NET_PLACES_MAX, PropertiesPlace, RECENT_MAX, RESTORED_WINDOWS_MAX, Session, SessionTab,
+    SessionWindow, SettingsStore, WindowPlace,
 };
 
 /// The keys versions before 0.14.2 kept this state under in `settings.json`. Dropped from the
 /// settings when they are read (they are never kept as unknown keys), and moved here.
-pub(crate) const OLD_KEYS: [&str; 5] = [
+pub(crate) const OLD_KEYS: [&str; 6] = [
     "recent",
+    "net_places",
     // The first window's tabs, which versions before 0.7 read as the whole last session.
     "session",
     "session_windows",
@@ -45,6 +46,11 @@ pub(crate) const OLD_KEYS: [&str; 5] = [
 pub(crate) struct SessionState {
     /// Folders visited, newest first (the path bar's list, Ctrl+T, the palette, the jump list).
     pub(crate) recent: Vec<PathBuf>,
+    /// Network shares opened (`\\server\share`), the one used last first, at most
+    /// [`NET_PLACES_MAX`]: the sidebar's Network section, Home's network cards, and what global
+    /// search's auto mode indexes. The ones the user took out of the list are a setting
+    /// (`Settings::net_places_removed`).
+    pub(crate) net_places: Vec<PathBuf>,
     /// Every window open when Arke last quit, the one used last first, for "New windows open to:
     /// Last tabs" (`session.rs`).
     pub(crate) session_windows: Vec<SessionWindow>,
@@ -80,6 +86,7 @@ impl SessionState {
     fn from_keys(mut keys: serde_json::Map<String, serde_json::Value>) -> Self {
         let mut state = Self::default();
         take(&mut keys, "recent", &mut state.recent);
+        take(&mut keys, "net_places", &mut state.net_places);
         take(&mut keys, "session_windows", &mut state.session_windows);
         take(&mut keys, "window", &mut state.window);
         take(&mut keys, "properties_window", &mut state.properties_window);
@@ -124,6 +131,12 @@ impl SessionState {
         };
         let mut found = false;
         found |= take(&mut keys, "recent", &mut self.recent);
+        if take(&mut keys, "net_places", &mut self.net_places) {
+            found = true;
+            // Versions before 0.11.1 also remembered WSL paths as network shares.
+            self.net_places
+                .retain(|p| arke_core::net::server_of(p).is_some());
+        }
         found |= take(&mut keys, "window", &mut self.window);
         found |= take(&mut keys, "properties_window", &mut self.properties_window);
         let mut windows: Vec<SessionWindow> = Vec::new();
@@ -157,6 +170,51 @@ impl SessionState {
         self.recent.insert(0, path.to_path_buf());
         self.recent.truncate(RECENT_MAX);
         true
+    }
+
+    /// Puts the share root of a network location that was opened first in the network list,
+    /// unless remembering folders is off (`on`) or the user took the share out of the list
+    /// (`removed`). The one used least recently goes when the list is full. Only real SMB
+    /// servers: WSL distros and localhost already have their own place under This PC. Returns
+    /// whether that changed the list.
+    pub(crate) fn remember_share(&mut self, path: &Path, on: bool, removed: &[PathBuf]) -> bool {
+        if !on || arke_core::net::server_of(path).is_none() {
+            return false;
+        }
+        let Some(share) = arke_core::net::share_root(path) else {
+            return false;
+        };
+        if self.net_places.first() == Some(&share)
+            || removed.iter().any(|p| arke_core::path::same(p, &share))
+        {
+            return false;
+        }
+        self.net_places
+            .retain(|p| !arke_core::path::same(p, &share));
+        self.net_places.insert(0, share);
+        self.net_places.truncate(NET_PLACES_MAX);
+        true
+    }
+
+    /// Takes a share out of the network list (the setting that keeps it out is
+    /// `Settings::forget_share`). Returns whether it was in it.
+    pub(crate) fn forget_share(&mut self, share: &Path) -> bool {
+        let before = self.net_places.len();
+        self.net_places.retain(|p| !arke_core::path::same(p, share));
+        self.net_places.len() != before
+    }
+
+    /// Drops the copies of a share a file saved by 0.11.1 holds (the same share in another letter
+    /// case or with a trailing separator), keeping the newest, and the ones the user removed
+    /// (`removed`). Returns whether any went.
+    pub(crate) fn tidy_shares(&mut self, removed: &[PathBuf]) -> bool {
+        let before = self.net_places.len();
+        let mut seen = std::collections::HashSet::new();
+        self.net_places.retain(|p| {
+            let key = arke_core::path::key(p);
+            !removed.iter().any(|r| arke_core::path::key(r) == key) && seen.insert(key)
+        });
+        self.net_places.len() != before
     }
 
     /// The windows of the last session that have something to restore, the one used last first;
@@ -323,11 +381,19 @@ impl SessionKeeper {
         out
     }
 
-    /// Puts a folder that was opened first in the recent folders ([`SessionState::remember`]).
-    pub(crate) fn remember(&self, path: &Path, on: bool) {
-        if self.0.state.lock().remember(path, on) {
+    /// Changes the state with `f`, which says whether it changed anything; returns that. Like
+    /// [`Self::change`], it is written at the next moment that saves it.
+    pub(crate) fn change_if(&self, f: impl FnOnce(&mut SessionState) -> bool) -> bool {
+        let changed = f(&mut self.0.state.lock());
+        if changed {
             self.0.changed.store(true, Ordering::Release);
         }
+        changed
+    }
+
+    /// Puts a folder that was opened first in the recent folders ([`SessionState::remember`]).
+    pub(crate) fn remember(&self, path: &Path, on: bool) {
+        self.change_if(|st| st.remember(path, on));
     }
 
     /// The file was read: `loaded` is the state from now on, with the folders visited since the
@@ -774,6 +840,84 @@ mod tests {
         assert_eq!(again.writes(), 0, "the same as the file: not written");
         let state = SessionState::parse(&first).unwrap();
         assert_eq!(state.encode().unwrap(), first, "byte for byte");
+    }
+
+    /// The Network list of an older version's settings moves with the rest, without the WSL
+    /// paths versions before 0.11.1 kept in it; at load the copies of one share (0.11.1) and the
+    /// shares the user removed (a setting) are left out.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "UNC paths")]
+    fn an_older_versions_network_list_moves_out() {
+        let (_dir, _, path) = dir();
+        let old: &[u8] =
+            br#"{"net_places": ["\\\\nas\\docs", "\\\\wsl$\\Ubuntu", "\\\\NAS\\Docs\\",
+            "\\\\nas\\gone", "\\\\nas\\media"], "net_places_removed": ["\\\\NAS\\GONE"]}"#;
+        let (keeper, moved) = start(&path, Some(old));
+        assert!(moved);
+        let removed = [p(r"\\NAS\GONE")];
+        assert!(keeper.change_if(|st| st.tidy_shares(&removed)));
+        assert_eq!(
+            keeper.get().net_places,
+            [p(r"\\nas\docs"), p(r"\\nas\media")]
+        );
+        assert!(!keeper.change_if(|st| st.tidy_shares(&removed)), "once");
+    }
+
+    /// Opening a share puts it first; one opened again moves to the front, and when the list is
+    /// full the one used least recently goes. Local and WSL paths aren't remembered, nor a share
+    /// the user removed, nor anything while remembering folders is off.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "UNC paths")]
+    fn the_network_list_is_most_recently_used_first() {
+        let mut s = SessionState::default();
+        let none: [PathBuf; 0] = [];
+        for local in [
+            r"C:\Users",
+            r"\\?\C:\x",
+            r"\\wsl.localhost\Ubuntu\home",
+            r"\\wsl$\Ubuntu",
+        ] {
+            assert!(!s.remember_share(Path::new(local), true, &none), "{local}");
+        }
+        assert!(s.net_places.is_empty());
+        assert!(s.remember_share(Path::new(r"\\nas\docs\2026\report"), true, &none));
+        assert!(s.remember_share(Path::new(r"\\nas\media"), true, &none));
+        assert!(
+            !s.remember_share(Path::new(r"\\nas\media\x"), true, &none),
+            "first already"
+        );
+        assert!(s.remember_share(Path::new(r"\\NAS\DOCS\other"), true, &none));
+        assert_eq!(
+            s.net_places,
+            [p(r"\\NAS\DOCS"), p(r"\\nas\media")],
+            "the share itself, case-insensitive, used last first"
+        );
+        for i in 0..NET_PLACES_MAX {
+            s.remember_share(&p(&format!(r"\\server{i}\share")), true, &none);
+        }
+        s.remember_share(Path::new(r"\\server0\share"), true, &none);
+        s.remember_share(Path::new(r"\\extra\share"), true, &none);
+        assert_eq!(s.net_places.len(), NET_PLACES_MAX);
+        assert_eq!(s.net_places[0], p(r"\\extra\share"));
+        assert!(
+            s.net_places.contains(&p(r"\\server0\share")),
+            "used again, so kept"
+        );
+        assert!(
+            !s.net_places.contains(&p(r"\\server1\share")),
+            "used least recently, so gone"
+        );
+        assert!(s.forget_share(Path::new(r"\\EXTRA\share")));
+        assert!(!s.net_places.contains(&p(r"\\extra\share")));
+        let removed = [p(r"\\nas\docs")];
+        assert!(
+            !s.remember_share(Path::new(r"\\NAS\Docs\b"), true, &removed),
+            "removed"
+        );
+        assert!(
+            !s.remember_share(Path::new(r"\\other\x"), false, &none),
+            "off"
+        );
     }
 
     #[test]

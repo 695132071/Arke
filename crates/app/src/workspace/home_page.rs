@@ -350,7 +350,8 @@ impl Workspace {
         let places = Arc::clone(&self.active_view().read(cx).places);
         let shares = SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .net_places
             .clone();
         let favorites = sidebar_favorites(&places, cx);
@@ -594,10 +595,10 @@ impl Workspace {
         let favorites = sidebar_favorites(&places, cx);
         // This runs on every frame Home is shown: the settings are lent, not copied.
         page.view.update(cx, |home, cx| {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
-            home.set_locations(places, &settings.net_places);
+            let store = SettingsStore::global(cx).read(cx);
+            home.set_locations(places, &store.state.get().net_places);
             home.set_favorites(favorites);
-            home.set_names(&settings.place_names, rename);
+            home.set_names(&store.settings.place_names, rename);
         });
     }
 

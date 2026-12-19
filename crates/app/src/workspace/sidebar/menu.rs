@@ -387,6 +387,7 @@ fn is_plain_folder(
     path: &Path,
     places: &[Place],
     settings: &Settings,
+    shares: &[PathBuf],
     device: Option<DeviceAccess>,
 ) -> bool {
     use arke_core::path::key;
@@ -410,7 +411,7 @@ fn is_plain_folder(
     let mine = key(path);
     let is_it = |place: &PathBuf| key(place) == mine;
     !(places.iter().any(|p| is_it(&p.path))
-        || settings.net_places.iter().any(is_it)
+        || shares.iter().any(is_it)
         || settings.remote_places.iter().any(|p| is_it(&p.url)))
 }
 
@@ -546,6 +547,8 @@ impl Workspace {
         let view = self.active_view().read(cx);
         let places = &view.places;
         let settings = &store.read(cx).settings;
+        // The Network list (the session's), copied once as the menu opens.
+        let shares = store.read(cx).state.get().net_places.clone();
         let favorite = matches!(at, MenuFor::Favorite | MenuFor::HomeFavorite);
         if favorite && settings.is_favorite_file(path) {
             return file_menu(path, true, settings);
@@ -560,7 +563,7 @@ impl Workspace {
         let device = crate::remote_shell::device_allows(&view.services.remotes, path);
         let own = matches!(at, MenuFor::Tree { .. })
             && !top
-            && is_plain_folder(path, places, settings, device);
+            && is_plain_folder(path, places, settings, &shares, device);
         let mut items = vec![row(
             t!("sidebar.open_in_new_tab"),
             SidebarAction::OpenInNewTab(place.clone()),
@@ -615,7 +618,7 @@ impl Workspace {
                 t!("menu.rename"),
                 SidebarAction::RenameFavorite(place.clone()),
             ));
-        } else if top && place_default_name(settings, places, path).is_some() {
+        } else if top && place_default_name(settings, &shares, places, path).is_some() {
             items.push(row(
                 t!("menu.rename"),
                 SidebarAction::RenamePlace(place.clone()),
@@ -635,7 +638,7 @@ impl Workspace {
             let kind = places.iter().find(|p| p.path == path).map(|p| p.kind);
             let mapped = matches!(kind, Some(PlaceKind::Drive { remote: true, .. }));
             let drive = matches!(kind, Some(PlaceKind::Drive { remote: false, .. }));
-            let net_place = settings.net_places.iter().any(|p| p == path);
+            let net_place = shares.iter().any(|p| p == path);
             if mapped {
                 items.push(row(
                     t!("sidebar.disconnect_drive"),
@@ -663,7 +666,7 @@ impl Workspace {
             }
             if mapped || net_place {
                 items.push(row(
-                    if crate::global_search::is_searched(settings, path) {
+                    if crate::global_search::is_searched(settings, &shares, path) {
                         t!("sidebar.unsearch_network")
                     } else {
                         t!("sidebar.search_network")
@@ -1680,7 +1683,6 @@ mod tests {
             place(r"\\wsl.localhost\Ubuntu", PlaceKind::Wsl),
         ];
         let settings = Settings {
-            net_places: vec![r"\\nas\docs\team".into()],
             remote_places: vec![RemotePlace {
                 url: "sftp://me@box/srv".into(),
                 key_file: None,
@@ -1688,7 +1690,8 @@ mod tests {
             }],
             ..Settings::default()
         };
-        let can = |path: &str| is_plain_folder(Path::new(path), &places, &settings, None);
+        let shares = [PathBuf::from(r"\\nas\docs\team")];
+        let can = |path: &str| is_plain_folder(Path::new(path), &places, &settings, &shares, None);
         for path in [
             r"C:\",
             r"E:\",
@@ -1724,7 +1727,7 @@ mod tests {
         }
         // A folder on a phone, as far as the phone lets its folders be renamed and deleted.
         let dcim = Path::new("mtp://phone/Storage/DCIM");
-        let device = |access| is_plain_folder(dcim, &places, &settings, Some(access));
+        let device = |access| is_plain_folder(dcim, &places, &settings, &shares, Some(access));
         assert!(device(DeviceAccess::ALL));
         assert!(!device(DeviceAccess::default()));
         let deletes_only = DeviceAccess {

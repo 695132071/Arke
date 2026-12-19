@@ -353,9 +353,7 @@ impl Workspace {
                 });
             }
             SidebarAction::ForgetShare(share) => {
-                SettingsStore::global(cx).update(cx, |s, cx| {
-                    s.update(|st| st.forget_share(&share), cx);
-                });
+                SettingsStore::global(cx).update(cx, |s, cx| s.forget_share(&share, cx));
             }
             SidebarAction::ForgetRemote(url) => self.forget_remote(&url, cx),
             SidebarAction::RequireSecure(url) => {

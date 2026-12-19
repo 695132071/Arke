@@ -116,9 +116,9 @@ fn window(
     wait_until(cx, &view, "load", |v| {
         loaded(r"C:\work")(v) && v.places.len() > 2
     });
+    change_shares(cx, |shares| *shares = vec![PathBuf::from(r"\\nas\docs")]);
     change(cx, |st| {
         st.favorites = Some(vec![PathBuf::from(r"C:\work")]);
-        st.net_places = vec![PathBuf::from(r"\\nas\docs")];
         st.pin_hint_seen = true;
     });
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
@@ -437,8 +437,8 @@ fn paste_is_offered_wherever_files_can_go(cx: &mut TestAppContext) {
     ]);
     shell.blank_discs.lock().push(PathBuf::from(r"E:\"));
     let (view, cx) = window(cx, Arc::clone(&shell));
+    change_shares(cx, |shares| shares.push(r"\\box".into()));
     change(cx, |st| {
-        st.net_places.push(r"\\box".into());
         st.remote_places.push(crate::settings::RemotePlace {
             url: "sftp://me@files/srv".into(),
             key_file: None,

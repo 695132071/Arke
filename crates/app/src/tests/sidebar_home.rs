@@ -102,6 +102,66 @@ fn pin_folders_favorites_and_expand_the_tree(cx: &mut TestAppContext) {
     );
 }
 
+/// A share opened again moves to the front of Home's network cards (the one used last first),
+/// and opening shares writes nothing: neither the settings file nor, until Arke is left, the
+/// session's (0.14.2).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "UNC paths")]
+fn a_share_opened_again_comes_first_on_home_without_a_write(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let session = crate::session_state::path_beside(&settings);
+    let store =
+        cx.update(|cx| crate::settings::SettingsStore::reading_slowly(settings.clone(), cx));
+    store.update(cx, |s, cx| s.finish_reading(&settings, cx));
+    let fs = FakeFs::new();
+    for folder in [r"C:\t", r"\\nas\one", r"\\nas\two"] {
+        fs.insert_many(folder, 1);
+    }
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\t");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "t", loaded(r"C:\t"));
+    let shares = |cx: &mut VisualTestContext| session_state(cx).net_places;
+    for share in [r"\\nas\one", r"\\nas\two"] {
+        view.update(cx, |v, cx| {
+            v.navigate(PathBuf::from(share), NavKind::New, cx)
+        });
+        wait_until(cx, &view, share, loaded(share));
+    }
+    assert_eq!(
+        shares(cx),
+        [PathBuf::from(r"\\nas\two"), PathBuf::from(r"\\nas\one")]
+    );
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"\\nas\one"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "one again", loaded(r"\\nas\one"));
+    assert_eq!(
+        shares(cx),
+        [PathBuf::from(r"\\nas\one"), PathBuf::from(r"\\nas\two")],
+        "opened again: first"
+    );
+
+    // Home's cards follow the list.
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1600.)));
+    screen::connect(cx);
+    open_home(cx, false);
+    let cards: Vec<String> = screen::Screen::read(cx)
+        .in_order()
+        .into_iter()
+        .filter(|n| n.element().contains("\"home-net\""))
+        .map(|n| n.label().to_owned())
+        .collect();
+    assert_eq!(cards.len(), 2, "{cards:?}");
+    assert!(
+        cards[0].contains("one") && cards[1].contains("two"),
+        "{cards:?}"
+    );
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!settings.exists(), "no setting changed");
+    assert!(!session.exists(), "written when Arke is left, not before");
+}
+
 /// Home lists only the ten most recent files, newest first, even if the shell returns more.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]

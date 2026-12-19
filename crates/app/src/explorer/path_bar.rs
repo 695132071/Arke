@@ -666,7 +666,8 @@ impl Explorer {
         // Network: the shares opened before, by name, as the sidebar's Network lists them.
         let mut shares: Vec<std::path::PathBuf> = crate::settings::SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .net_places
             .iter()
             .filter(|s| !crate::place_names::listed_among(&self.places, s))
