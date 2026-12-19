@@ -672,20 +672,15 @@ fn the_window_fits_its_content_and_remembers_its_place(cx: &mut TestAppContext) 
     assert!(!user);
 
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(
-                |s| {
-                    s.properties_window = Some(PropertiesPlace {
-                        x: 100.,
-                        y: 80.,
-                        width: 800.,
-                        height: None,
-                        scale: None,
-                        other: serde_json::Map::new(),
-                    });
-                },
-                cx,
-            );
+        SettingsStore::global(cx).read(cx).state.change(|s| {
+            s.properties_window = Some(PropertiesPlace {
+                x: 100.,
+                y: 80.,
+                width: 800.,
+                height: None,
+                scale: None,
+                other: serde_json::Map::new(),
+            });
         });
     });
     let bounds = cx.update(|_, cx| crate::properties::start_bounds(None, cx));
@@ -699,20 +694,15 @@ fn the_window_fits_its_content_and_remembers_its_place(cx: &mut TestAppContext) 
     );
     // A width from the old, narrow window would give a single column: the new default is used.
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(
-                |s| {
-                    s.properties_window = Some(PropertiesPlace {
-                        x: 100.,
-                        y: 80.,
-                        width: 500.,
-                        height: None,
-                        scale: None,
-                        other: serde_json::Map::new(),
-                    });
-                },
-                cx,
-            );
+        SettingsStore::global(cx).read(cx).state.change(|s| {
+            s.properties_window = Some(PropertiesPlace {
+                x: 100.,
+                y: 80.,
+                width: 500.,
+                height: None,
+                scale: None,
+                other: serde_json::Map::new(),
+            });
         });
     });
     let bounds = cx.update(|_, cx| crate::properties::start_bounds(None, cx));
@@ -720,20 +710,15 @@ fn the_window_fits_its_content_and_remembers_its_place(cx: &mut TestAppContext) 
     assert_eq!(f32::from(bounds.size.height), 520.);
     // A place that is on no screen any more is not used.
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(
-                |s| {
-                    s.properties_window = Some(PropertiesPlace {
-                        x: 90_000.,
-                        y: 90_000.,
-                        width: 800.,
-                        height: Some(700.),
-                        scale: None,
-                        other: serde_json::Map::new(),
-                    });
-                },
-                cx,
-            );
+        SettingsStore::global(cx).read(cx).state.change(|s| {
+            s.properties_window = Some(PropertiesPlace {
+                x: 90_000.,
+                y: 90_000.,
+                width: 800.,
+                height: Some(700.),
+                scale: None,
+                other: serde_json::Map::new(),
+            });
         });
     });
     let bounds = cx.update(|_, cx| crate::properties::start_bounds(None, cx));

@@ -156,7 +156,8 @@ fn dragging_a_tab_out_of_the_window_opens_it_in_a_new_window(cx: &mut TestAppCon
     let saved = cx.update(|_, cx| {
         SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .session_windows
             .clone()
     });

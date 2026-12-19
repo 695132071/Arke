@@ -1822,6 +1822,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = path;
         Err(ShellError::Unsupported)
     }
+    /// Where the system keeps what [`Shell::recent_files`] and [`Shell::quick_access_pinned`]
+    /// read, to watch it: the folder of the recent files' shortcuts, and the file File
+    /// Explorer's Quick Access pins are kept in. `None` where they aren't files (they are then
+    /// read again each time Arke's window is activated). Background thread.
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
     /// Which physical drive `path` is on, for the operation queue: jobs on the same key run one
     /// after another. The default is the volume (`E:`, or `\\server\share` for network shares). Background thread.
     fn drive_key(&self, path: &Path) -> String {

@@ -2149,6 +2149,21 @@ impl Shell for WinShell {
         out
     }
 
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        use windows::Win32::UI::Shell::FOLDERID_Recent;
+        /// File Explorer's own jump list, which holds Quick Access's pinned and frequent folders
+        /// (its AppID's hash names the file).
+        const QUICK_ACCESS: &str =
+            r"AutomaticDestinations\f01b4d95cf55d32a.automaticDestinations-ms";
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recent_items_paths must not run on the UI thread"
+        );
+        let dir = known_folder(&FOLDERID_Recent)?;
+        let pins = dir.join(QUICK_ACCESS);
+        Some((dir, pins))
+    }
+
     fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
         use windows::Win32::UI::Shell::FOLDERID_Recent;
         debug_assert!(

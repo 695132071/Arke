@@ -88,7 +88,12 @@ impl Workspace {
             }
         }
         // The current folder is already the first entry ("New tab here"); do not list it again.
-        let recent = SettingsStore::global(cx).read(cx).settings.recent.clone();
+        let recent = SettingsStore::global(cx)
+            .read(cx)
+            .state
+            .get()
+            .recent
+            .clone();
         for path in recent.iter().filter(|p| **p != current) {
             push(
                 shown_text(path),

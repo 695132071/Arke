@@ -207,9 +207,10 @@ fn copy_as_path_and_the_path_bar_menu(cx: &mut TestAppContext) {
     );
 
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| st.recent = vec![PathBuf::from(r"C:\x")], cx);
-        });
+        SettingsStore::global(cx)
+            .read(cx)
+            .state
+            .change(|st| st.recent = vec![PathBuf::from(r"C:\x")]);
     });
     let open_menu = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {
@@ -224,7 +225,8 @@ fn copy_as_path_and_the_path_bar_menu(cx: &mut TestAppContext) {
         assert!(
             SettingsStore::global(cx)
                 .read(cx)
-                .settings
+                .state
+                .get()
                 .recent
                 .is_empty()
         );
@@ -327,15 +329,10 @@ fn the_path_bar_lists_recent_locations(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\a"));
     // The settings keep spellings apart; the list shows a place once.
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(
-                |st| {
-                    st.recent = [r"C:\c", r"C:\b", r"c:\B\", r"C:\a"]
-                        .map(PathBuf::from)
-                        .to_vec();
-                },
-                cx,
-            );
+        SettingsStore::global(cx).read(cx).state.change(|st| {
+            st.recent = [r"C:\c", r"C:\b", r"c:\B\", r"C:\a"]
+                .map(PathBuf::from)
+                .to_vec();
         });
     });
     let rows = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
@@ -376,7 +373,8 @@ fn the_path_bar_lists_recent_locations(cx: &mut TestAppContext) {
         assert!(
             SettingsStore::global(cx)
                 .read(cx)
-                .settings
+                .state
+                .get()
                 .recent
                 .is_empty()
         );

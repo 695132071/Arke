@@ -15,6 +15,7 @@
 //!   runs): the renderer drops its Direct3D device, and with it the graphics driver's threads,
 //!   timers and memory pools (#966). A window asked for starts the device again at once, on
 //!   another thread, while the request is handled ([`leave`]).
+//! - Writes what changed of the last session (`session_state.rs`).
 //!
 //! It doesn't force the working set out (`EmptyWorkingSet`): that only pages it out, and the next
 //! window would page it back in.
@@ -47,6 +48,9 @@ pub(crate) fn enter(cx: &mut App) {
     if RESIDENT.swap(true, Ordering::AcqRel) {
         return;
     }
+    // What changed of the session goes into its file (`session_state.rs`): Arke may stay in the
+    // background for days.
+    crate::session_state::save_soon(cx);
     crate::droppable::drop_all(cx);
     crate::platform::sys::set_background_priority(true);
     // What Arke put on the clipboard stops depending on it (#1888).

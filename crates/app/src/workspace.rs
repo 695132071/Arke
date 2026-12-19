@@ -625,6 +625,12 @@ impl Workspace {
         // On window activation, recheck visible network folders once. No polling; watchers cover the rest.
         let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if !window.is_window_active() {
+                // Told after the window taking over was activated: none of Arke's is active
+                // when another program came in front, and the session is saved then (not when
+                // moving between Arke's own windows).
+                if cx.active_window().is_none() {
+                    crate::session_state::save_soon(cx);
+                }
                 return;
             }
             crate::session::activated(window.window_handle(), cx);
@@ -634,12 +640,17 @@ impl Workspace {
             // "Follow Windows" accent: the system color may have just changed.
             this.sync_look(window, cx);
             this.recycle_refresh(cx);
+            // Windows' recent files and Quick Access's pins are read again only when they changed
+            // since they were (`recent_watch.rs`), not at every activation.
+            crate::recent_watch::start(&this.services, cx);
             this.home_refresh(cx);
             // A drive may have come or gone without a notice (#1782).
             crate::drive_check::check(&this.services.shell, cx);
             // A folder pinned to Quick Access in File Explorer shows up in the favorites (#45).
-            let places = this.active_view().read(cx).places.to_vec();
-            crate::quick_access::refresh(&this.services.shell, places, cx);
+            if crate::recent_watch::pins_unread(cx) {
+                let places = this.active_view().read(cx).places.to_vec();
+                crate::quick_access::refresh(&this.services.shell, places, cx);
+            }
             // Another program may have added or deleted files.
             this.refresh_disk_space(cx);
             // Shelf items may have been moved or deleted outside Arke.
@@ -673,9 +684,9 @@ impl Workspace {
                 | Stores::ADMIN_PROGRAMS,
             cx,
         );
-        // Remember window position and size once moving or resizing settles.
-        let bounds = cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
-            this.remember_bounds(window, cx);
+        // Remember window position and size as they change (in memory, `session_state.rs`).
+        let bounds = cx.observe_window_bounds(window, |_: &mut Self, window, cx| {
+            Self::remember_bounds(window, cx);
         });
         // The sidebar's state is its own; what it asks of the window comes as events.
         let this_ws = cx.entity().downgrade();

@@ -323,11 +323,28 @@ pub(crate) fn init() {
             "panic (thread {}): {info}",
             std::thread::current().name().unwrap_or("?")
         );
-        // A panic on the UI thread, or in a callback that can't unwind, ends the process next.
+        // A panic on the UI thread, or in a callback that can't unwind, ends the process next:
+        // what changed of the session is saved first. Skipped by a panic in that save itself,
+        // which holds the lock.
+        let saving = ON_PANIC.try_lock();
+        if let Some(save) = saving.as_deref().and_then(Option::as_ref) {
+            save();
+        }
+        drop(saving);
         flush(PANIC_FLUSH);
         default_hook(info);
     }));
     install_crash_filter();
+}
+
+/// What a panic saves before the process ends ([`on_panic`]).
+static ON_PANIC: parking_lot::Mutex<Option<Box<dyn Fn() + Send>>> = parking_lot::Mutex::new(None);
+
+/// Sets what a panic saves before the process may end (the session, `session_state.rs`); a later
+/// call replaces it. Runs on the panicking thread, so it must not wait for a lock that thread may
+/// hold.
+pub(crate) fn on_panic(save: impl Fn() + Send + 'static) {
+    *ON_PANIC.lock() = Some(Box::new(save));
 }
 
 /// Last-chance crash handler: log one line and let the system go on ending the process.

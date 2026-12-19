@@ -286,7 +286,8 @@ impl Properties {
         let input_focus = name_input.read(cx).focus_handle(cx);
         let user_sized = SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .properties_window
             .as_ref()
             .is_some_and(|p| p.height.is_some());

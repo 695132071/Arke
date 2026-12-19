@@ -133,6 +133,8 @@ pub(crate) fn refresh(shell: &Arc<dyn Shell>, places: Vec<Place>, cx: &mut App) 
         return;
     }
     state.running = true;
+    // A change of the pins from here on is new to this read (`recent_watch.rs`).
+    crate::recent_watch::pins_reading(cx);
     let (tx, rx) = flume::bounded::<Option<Vec<PathBuf>>>(1);
     let shell = Arc::clone(shell);
     crate::explorer::spawn_thread("quick-access", move || {

@@ -96,7 +96,10 @@ fn pin_folders_favorites_and_expand_the_tree(cx: &mut TestAppContext) {
         v.navigate(PathBuf::from(r"C:\p\a"), NavKind::New, cx);
     });
     wait_until(cx, &view, "load", loaded(r"C:\p\a"));
-    assert_eq!(settings(cx).recent.first(), Some(&PathBuf::from(r"C:\p\a")));
+    assert_eq!(
+        session_state(cx).recent.first(),
+        Some(&PathBuf::from(r"C:\p\a"))
+    );
 }
 
 /// Home lists only the ten most recent files, newest first, even if the shell returns more.
@@ -140,6 +143,82 @@ fn home_lists_the_ten_most_recent_files(cx: &mut TestAppContext) {
     assert_eq!(listed.len(), 10, "{listed:?}");
     assert_eq!(listed[0], "file0.txt");
     assert_eq!(listed[9], "file9.txt");
+}
+
+/// Coming back to Arke reads Windows' recent files again only when they changed (the Recent
+/// folder is watched), not at every activation; Quick Access's pins likewise (0.14.2).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn activation_reads_the_recent_items_only_when_they_changed(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);
+    fs.insert_dir(r"C:\Recent", vec![dir("AutomaticDestinations")]);
+    fs.insert_dir(r"C:\Recent\AutomaticDestinations", Vec::new());
+    let recent = PathBuf::from(r"C:\Recent");
+    let jump_lists = recent.join("AutomaticDestinations");
+    let shell = Arc::new(FakeShell::default());
+    *shell.recent_items.lock() = Some((
+        recent.clone(),
+        jump_lists.join("f01b4d95cf55d32a.automaticDestinations-ms"),
+    ));
+    let (_ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\t");
+    open_home(cx, false);
+    let reads = || shell.recent_reads.load(Ordering::Relaxed);
+    fn wait(cx: &mut VisualTestContext, what: &str, done: &dyn Fn(&mut VisualTestContext) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            cx.run_until_parked();
+            if done(cx) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    /// Another program in front, then Arke again; what that started on threads is done.
+    fn come_back(cx: &mut VisualTestContext) {
+        cx.deactivate_window();
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    let pins_unread =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| crate::recent_watch::pins_unread(cx));
+    // The first activation starts the watch, and reads as before until it is up.
+    come_back(cx);
+    wait(cx, "watched", &|cx: &mut VisualTestContext| {
+        cx.update(|_, cx| crate::recent_watch::files_seen(cx).is_some())
+            && fs.watcher_count(&jump_lists) == 1
+    });
+    // The page read before the watch was up: once more.
+    come_back(cx);
+    let read = reads();
+
+    // Nothing changed: coming back reads nothing.
+    come_back(cx);
+    come_back(cx);
+    assert_eq!(reads(), read, "not read again");
+
+    // Another program used a file: the recent files are read again at the next return.
+    fs.emit_changed(&recent, &["report.docx.lnk"]);
+    come_back(cx);
+    wait(cx, "read again", &|_: &mut VisualTestContext| {
+        reads() == read + 1
+    });
+
+    // Quick Access's pins: unread only once File Explorer's own jump list changed, not another
+    // program's.
+    cx.update(|_, cx| crate::recent_watch::pins_reading(cx));
+    assert!(!pins_unread(cx));
+    fs.emit_changed(&jump_lists, &["9b9cdc69c1c24e2b.automaticDestinations-ms"]);
+    cx.run_until_parked();
+    assert!(!pins_unread(cx), "another program's jump list");
+    fs.emit_changed(&jump_lists, &["f01b4d95cf55d32a.automaticDestinations-ms"]);
+    wait(cx, "pins changed", &|cx: &mut VisualTestContext| {
+        cx.update(|_, cx| crate::recent_watch::pins_unread(cx))
+    });
+    assert_eq!(reads(), read + 1, "the recent files didn't change");
 }
 
 /// Home's recent files are named as the list names them: without their extension while extensions

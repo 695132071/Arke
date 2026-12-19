@@ -658,10 +658,11 @@ impl Workspace {
         }
     }
 
-    /// Reloads on window activation; recent files may have changed.
+    /// On window activation: the recent files are read again where they changed since the page
+    /// read them (`recent_watch.rs`).
     pub(super) fn home_refresh(&self, cx: &mut App) {
         for page in &self.pages.homes {
-            page.view.update(cx, HomePage::reload);
+            page.view.update(cx, HomePage::reload_if_changed);
         }
     }
 

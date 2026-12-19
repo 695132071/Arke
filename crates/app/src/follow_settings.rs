@@ -364,15 +364,27 @@ pub(crate) fn follow_win_e_hook(
     .detach();
 }
 
-/// Keep the taskbar jump list in sync with pinned and recent folders. One background thread handles
-/// only the latest request, so quick folder changes don't queue.
+/// The pinned and recent folders the jump list shows.
+type JumpLists = (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>);
+
+/// The jump list's thread, and what it was last given.
+struct JumpList {
+    tx: flume::Sender<JumpLists>,
+    applied: Option<JumpLists>,
+}
+
+impl gpui::Global for JumpList {}
+
+/// Keep the taskbar jump list in sync with pinned and recent folders: when the pins change, and
+/// the recent folders when the session is saved ([`crate::session_state::save_soon`]), which is
+/// before the taskbar button can be right-clicked (Arke is no longer in front then), not at every
+/// folder opened. One background thread handles only the latest request, so changes don't queue.
 pub(crate) fn follow_jump_list(store: &gpui::Entity<settings::SettingsStore>, cx: &mut App) {
-    type Lists = (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>);
     // The jump list lives in the user's profile; portable mode writes nothing there (#345).
     if paths::is_portable() {
         return;
     }
-    let (tx, rx) = flume::unbounded::<Lists>();
+    let (tx, rx) = flume::unbounded::<JumpLists>();
     explorer::spawn_thread("jump-list", move || {
         while let Ok(mut lists) = rx.recv() {
             while let Ok(newer) = rx.try_recv() {
@@ -383,29 +395,39 @@ pub(crate) fn follow_jump_list(store: &gpui::Entity<settings::SettingsStore>, cx
             }
         }
     });
-    let mut applied: Option<Lists> = None;
-    cx.observe(store, move |store, cx| {
-        let store = store.read(cx);
-        if !store.loaded {
-            return;
-        }
-        let s = &store.settings;
-        let pinned: Vec<_> = s
-            .favorites
-            .iter()
-            .flatten()
-            .chain(&s.pinned)
-            .cloned()
-            .collect();
-        let recent: Vec<_> = s.recent.iter().take(12).cloned().collect();
-        let lists = (pinned, recent);
-        if applied.as_ref() == Some(&lists) {
-            return;
-        }
-        applied = Some(lists.clone());
-        let _ = tx.send(lists);
-    })
-    .detach();
+    cx.set_global(JumpList { tx, applied: None });
+    cx.observe(store, |_, cx| update_jump_list(cx)).detach();
+}
+
+/// Gives the jump list the pinned and recent folders, if they changed since it was last given
+/// them. Nothing before the settings are read, or without a jump list (portable mode, tests).
+pub(crate) fn update_jump_list(cx: &mut App) {
+    if !cx.has_global::<JumpList>() {
+        return;
+    }
+    let Some(store) = settings::SettingsStore::try_global(cx) else {
+        return;
+    };
+    let store = store.read(cx);
+    if !store.loaded {
+        return;
+    }
+    let s = &store.settings;
+    let pinned: Vec<_> = s
+        .favorites
+        .iter()
+        .flatten()
+        .chain(&s.pinned)
+        .cloned()
+        .collect();
+    let recent: Vec<_> = store.state.get().recent.iter().take(12).cloned().collect();
+    let lists = (pinned, recent);
+    let jump = cx.global_mut::<JumpList>();
+    if jump.applied.as_ref() == Some(&lists) {
+        return;
+    }
+    jump.applied = Some(lists.clone());
+    let _ = jump.tx.send(lists);
 }
 
 /// "Remember folders you visit" (#977) goes for what is learned of the context menus as well: while
