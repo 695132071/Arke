@@ -197,7 +197,8 @@ impl Workspace {
             }
             SidebarAction::OpenInNewTab(path) => {
                 let at = self.tabs.len();
-                self.open_folder_tab(path, at, true, window, cx);
+                let front = crate::explorer::MENU_NEW_TAB_IN_FRONT;
+                self.open_folder_tab(path, at, front, window, cx);
             }
             SidebarAction::OpenInNewWindow(path) => crate::instance::open_new_window(Some(path)),
             SidebarAction::OpenInSplit(path) => {
