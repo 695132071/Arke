@@ -518,7 +518,8 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   have, and the border visual is in the same tree as the scene. Re-apply on every GPUI upgrade
   until upstream has it, then take upstream's version. (#420)
 - DirectX devices made ahead on another thread (`src/directx_devices.rs` `PendingDevices`;
-  `src/platform.rs` `new`, `pending_devices`, `attach_pending`, `connect_initially`,
+  `src/platform.rs` `new`, `pending_devices`, `attach_pending` (both in `WindowsPlatformState`
+  since the GPU is let go with no window, see below), `connect_initially`,
   `finish_attach`, `attach_gpu`, `detach_gpu`, `is_windowed`, `run` and `open_window`). Upstream
   makes the devices in `run` on the UI thread before the app's launch callback, and loading the
   driver and making the shaders took about 220 ms of a 370 ms cold start. `WindowsPlatform::new`
@@ -603,21 +604,52 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   gpui-pre below) sets `DWMWA_SYSTEMBACKDROP_TYPE` to `DWMSBT_TRANSIENTWINDOW` (3), through the
   same `dwm_set_window_composition_attribute` as Mica and Mica Alt, so it needs the same Windows 11
   build (22621) and does nothing before it. Arke's "Acrylic" background material.
-- GPU memory after the last window (`src/platform.rs` `schedule_idle_gpu_release`,
-  `release_idle_gpu`, `IDLE_GPU_TIMER_ID`, `IDLE_GPU_DELAY_MS`,
-  `WindowsPlatformState::idle_gpu_release`, the `WM_TIMER` arm of `handle_msg`,
-  `handle_gpui_events` and `open_window`;
-  `src/directx_devices.rs` `DirectXDevices::release_idle_memory`). Direct3D 11 destroys released
-  objects only when the immediate context is flushed, and with no window left nothing draws, so
-  upstream kept the closed windows' swap chain buffers, atlas textures and instance buffers, plus
-  the driver's internal buffers, until the next window drew (Arke stays running in the tray). Two
-  seconds after the last window closes (counted from the last close; a window opened meanwhile
-  cancels it before it is made), the platform window's timer calls `ClearState` and `Flush` on
-  the shared immediate context and `IDXGIDevice3::Trim`. The device, the shaders and vsync stay:
-  making the device again costs 0.2–0.6 s. `ClearState` is safe with no window: a new window's
-  renderer sets its rasterizer state when it is made and binds everything else every frame. The
-  log says how long it took (`GPU memory released`). Test:
-  `releasing_idle_memory_keeps_the_device`. Worth offering upstream. (#658)
+- GPU after the last window (`src/platform.rs` `release_gpu_if_idle`, `GpuWanted`, `LetGo`,
+  `Returning`, `release_gpu_when_idle`, `prepare_gpu`, `last_renderer_gone`,
+  `FirstFrameAfterRelease`, `frame_presented`, `VSyncStop`, the `WindowsPlatformState` fields
+  `pending_devices`, `attach_pending`, `vsync_stop` and `gpu_memory_released` with its
+  `is_windowed` and `detach_gpu` (moved there from `WindowsPlatform`), `WindowsPlatform::vsync_wake`,
+  `new`, `run`, `attach_gpu`, `detach_gpu`, `begin_vsync_thread`, `open_window`, `drop`, the
+  `WM_GPUI_RELEASE_GPU` arms of `handle_msg` and `handle_gpui_events` and its
+  `WM_GPUI_CLOSE_ONE_WINDOW` arm; `src/directx_renderer.rs` `LIVE_RENDERERS`, `live_renderers`,
+  `DirectXRenderer::new`, `present` and `drop`; `src/events.rs` `WM_GPUI_RELEASE_GPU`;
+  `src/ui_activity.rs` `message_name`; `src/gpui_windows.rs` exports; `src/directx_devices.rs`
+  `DirectXDevices::release_idle_memory`). Direct3D 11 destroys released objects only when the
+  immediate context is flushed, and with no window left nothing draws, so upstream kept the
+  closed windows' swap chain buffers, atlas textures and instance buffers, plus the driver's
+  internal buffers, until the next window drew (Arke stays running in the tray), and kept the
+  device itself, with the graphics driver's threads, timers and memory pools, for as long as the
+  app ran (#966: on one NVIDIA driver its timer and semaphore handles kept growing).
+  - When no window is left: the last window's close message and its renderer dropped, whichever
+    comes last (a closed window's renderer goes with the last reference to the window, held by a
+    task that runs after the message; `LIVE_RENDERERS` counts them, and the last one's `Drop`
+    posts `WM_GPUI_RELEASE_GPU`). No timer: an earlier version waited two seconds instead.
+  - If the app said it needs no GPU until it asks for a window (`release_gpu_when_idle`, any
+    thread; Arke calls it once the last window closed and no file operation runs), the platform
+    calls `ClearState` and `Flush` and lets go of the devices and vsync (`detach_gpu`) but stays
+    windowed (`attach_pending`), so `open_window` and `graphical_environment` work as before. The
+    next window makes them again in `finish_attach`, from the devices `prepare_gpu` (any thread,
+    called as soon as a window is asked for) started on a thread of their own (`PendingDevices`),
+    else on the UI thread. A failure to make them again is tried again as after a device lost
+    rather than ending the app. A start in the background that says so before launching ends
+    (`run`) lets the devices made ahead go unused without waiting for them. Any window opening
+    undoes the request (`GpuWanted::not_idle`), as does `prepare_gpu`; devices asked back for a
+    window that never came are dropped by the next `release_gpu_when_idle`.
+  - Otherwise the devices stay, and only `ClearState`, `Flush` and `IDXGIDevice3::Trim` give back
+    the memory, once per time no window is open (`gpu_memory_released`). `ClearState` is safe
+    with no window: a new window's renderer sets its rasterizer state when it is made and binds
+    everything else every frame.
+  - Each vsync thread gets a wake event of its own (`WindowsPlatform::vsync_wake`): a thread
+    stopped as the devices go resets and waits on its event until it sees the stop, and could
+    otherwise take or clear the wake-up of the thread started for the next window.
+  - The log says how long letting go took (`GPU devices let go`, or `GPU memory released`), how
+    long the UI thread waited for the devices made again and how long after the window was asked
+    for (`GPU devices back for a window`), and when the first frame after them was presented
+    (`first frame after the GPU devices came back`; one relaxed atomic load per present
+    otherwise).
+
+  Test: `releasing_idle_memory_keeps_the_device`; Arke's side in `crates/app/src/tests/idle.rs`.
+  Worth offering upstream. (#658, #966)
 - Live resizing (`src/directx_renderer.rs` `resize`, `apply_pending_resize`, `resize_buffers`,
   `render_to_image`; `src/events.rs` `handle_size_change`, `handle_timer_msg`; `src/window.rs`
   `draw`). While a window edge is dragged, Windows sends a `WM_SIZE` for every pointer move,

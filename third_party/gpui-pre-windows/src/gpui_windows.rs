@@ -49,6 +49,9 @@ pub(crate) use wrapper::*;
 pub use platform::WindowsPlatform;
 // Arke: the adapter windows render with, for textures other processes share (`gpui::SharedTexture`).
 pub use directx_devices::adapter_luid;
+// Arke: letting the GPU devices go while no window is needed, and making them again ahead of one
+// (see `platform.rs`).
+pub use platform::{prepare_gpu, release_gpu_when_idle};
 // Arke: the keys and the effect of drags from other programs (see `drop_effect.rs`).
 pub use drop_effect::{DropEffect, drop_allows, dragged_with_right_button, set_drop_effect};
 // Arke: drops of virtual files (see `virtual_drop.rs`).

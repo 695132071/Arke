@@ -1,7 +1,11 @@
 use std::{
     ops::Range,
     slice,
-    sync::{Arc, OnceLock},
+    // Arke: `AtomicUsize` and `Ordering` for `LIVE_RENDERERS`.
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use anyhow::{Context, Result};
@@ -263,6 +267,8 @@ impl DirectXRenderer {
             "window renderer made in {:.2} ms",
             started.elapsed().as_secs_f64() * 1000.0
         );
+        // Arke: counted until it is dropped (see `live_renderers`).
+        LIVE_RENDERERS.fetch_add(1, Ordering::AcqRel);
 
         Ok(DirectXRenderer {
             hwnd,
@@ -353,7 +359,10 @@ impl DirectXRenderer {
                 .swap_chain
                 .Present(0, DXGI_PRESENT(0))
         };
-        result.ok().context("Presenting swap chain failed")
+        result.ok().context("Presenting swap chain failed")?;
+        // Arke: timing the first frame after the devices were let go and made again.
+        crate::frame_presented();
+        Ok(())
     }
 
     pub(crate) fn handle_device_lost(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
@@ -1889,7 +1898,23 @@ impl Drop for DirectXRenderer {
         if let Some(devices) = &self.devices {
             report_live_objects(&devices.device).ok();
         }
+        // Arke: with the last one gone, nothing but the platform holds the devices, which may then
+        // go (`release_gpu_if_idle`). The renderer's own objects are released as this returns,
+        // before the posted check runs.
+        if LIVE_RENDERERS.fetch_sub(1, Ordering::AcqRel) == 1 {
+            crate::last_renderer_gone();
+        }
     }
+}
+
+/// Arke: window renderers made and not yet dropped. A closed window's renderer can outlive the
+/// window's close message (it goes with the last reference to the window, held by a task that
+/// runs after), so this, not the list of windows, says when the devices are no longer in use.
+static LIVE_RENDERERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Arke: see [`LIVE_RENDERERS`].
+pub(crate) fn live_renderers() -> usize {
+    LIVE_RENDERERS.load(Ordering::Acquire)
 }
 
 #[inline]
