@@ -10,7 +10,8 @@ use arke_core::takeover::{REPEAT_LIMIT, REPEAT_WINDOW, Repeat, Repeats, Target, 
 use gpui::App;
 
 use crate::app_windows::{
-    Asked, bring_to_front, home_folder, last_window, open_explorer_window, open_in_front,
+    Asked, bring_to_front, home_folder, last_window, last_window_here, open_explorer_window,
+    open_in_front,
 };
 use crate::bench::Bench;
 use crate::cli::Args;
@@ -408,8 +409,8 @@ fn open_target_in(
 }
 
 /// The window a folder from another program, Win+E or Arke started again open in as a tab: the
-/// one used last, else the newest. `None` (open a window) when no window is open or single window
-/// mode is off.
+/// one used last, else the newest, on the virtual desktop in use ([`last_window_here`]). `None`
+/// (open a window) when no window is open there or single window mode is off.
 fn tab_host(cx: &mut App) -> Option<gpui::WindowHandle<Workspace>> {
     if !settings::SettingsStore::global(cx)
         .read(cx)
@@ -418,7 +419,7 @@ fn tab_host(cx: &mut App) -> Option<gpui::WindowHandle<Workspace>> {
     {
         return None;
     }
-    last_window(cx)
+    last_window_here(cx)
 }
 
 /// Shows `target` as a tab in `host` and brings it to the front; `false` if the window is gone.
@@ -514,11 +515,11 @@ pub(crate) fn handle_search(
     true
 }
 
-/// The global hotkey (#293): the window used last comes forward with the cursor in "Search this
-/// PC" (what is typed there stays); with no window (Arke in the background) a window of its own
-/// opens for it.
+/// The global hotkey (#293): the window used last on this virtual desktop comes forward with the
+/// cursor in "Search this PC" (what is typed there stays); with no window there (Arke in the
+/// background, or its windows on other desktops, #664) a window of its own opens for it.
 pub(crate) fn bring_forward_to_search(cx: &mut App, services: &Services) {
-    if let Some(host) = last_window(cx) {
+    if let Some(host) = last_window_here(cx) {
         let shown = host.update(cx, |workspace, window, cx| {
             bring_to_front(window, None);
             workspace.focus_computer_search(window, cx);

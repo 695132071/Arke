@@ -61,6 +61,7 @@ pub mod to_explorer;
 pub mod tray;
 pub mod video;
 pub mod viewsite;
+pub mod virtual_desktop;
 pub mod virtual_drop;
 
 use std::os::windows::ffi::OsStrExt;

@@ -224,6 +224,12 @@ pub(crate) fn windows_front_to_back() -> Vec<isize> {
 /// Brings `window` to the foreground: left to the system here.
 pub(crate) fn bring_to_front(_window: WindowRef, _also: Option<u32>) {}
 
+/// Whether each of `windows` is on the virtual desktop in use: none are told apart here, so all
+/// are.
+pub(crate) fn on_current_desktop(windows: &[WindowRef]) -> Vec<bool> {
+    vec![true; windows.len()]
+}
+
 /// Whether the window in front is one of Arke's: GPUI's active window says it here.
 pub(crate) const fn owns_foreground() -> bool {
     true
