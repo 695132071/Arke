@@ -40,6 +40,18 @@ impl Shared {
         }
     }
 
+    /// The start is done with the index without a build (following changes, or nothing to
+    /// catch up on): `building` is let go, and the rules changed while it was held (settings
+    /// changed during the start; [`Self::align_if_due`] passes over them then) are brought in
+    /// line now, as a build or a merge does when it ends.
+    pub(super) fn done_starting(self: &Arc<Self>) {
+        self.building.store(false, Ordering::Release);
+        (self.on_change)();
+        if self.align_due() {
+            self.align_soon();
+        }
+    }
+
     /// Whether the installed index follows other rules than the ones now.
     fn align_due(&self) -> bool {
         let rules = self.rules();

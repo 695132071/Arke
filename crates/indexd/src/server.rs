@@ -816,6 +816,111 @@ mod tests {
         server.stop();
     }
 
+    /// Serves one connection as a service of version 1 (0.8 to 0.14) does: a first message
+    /// other than the Hello of version 1, byte for byte, ends the connection without a word;
+    /// then a journal position, and following, which says it caught up and stays open.
+    fn serve_as_version_1(pipe: &OwnedHandle) {
+        let mut io = PipeIo(pipe);
+        let Ok(first) = proto::read_frame(&mut io) else {
+            return;
+        };
+        if first != [0, 1, 0, 0, 0] {
+            return;
+        }
+        if proto::write_frame(&mut io, &[0, 1, 0, 0, 0]).is_err() {
+            return;
+        }
+        while let Ok(frame) = proto::read_frame(&mut io) {
+            let reply = match Request::decode(&frame) {
+                Some(Request::Cursor { .. }) => Reply::Cursor(Some(Cursor {
+                    journal: 7,
+                    usn: 100,
+                })),
+                Some(Request::Follow { .. }) => Reply::CaughtUp,
+                _ => return,
+            };
+            if write_reply(&mut io, &reply).is_err() {
+                return;
+            }
+        }
+    }
+
+    /// A service of version 1 on pipe `name`: one thread per connection, as many as come.
+    fn start_version_1(name: &str) {
+        let name = wide(name);
+        std::thread::spawn(move || {
+            loop {
+                // SAFETY: name is NUL-terminated; default security.
+                let pipe = OwnedHandle(unsafe {
+                    CreateNamedPipeW(
+                        PCWSTR(name.as_ptr()),
+                        PIPE_ACCESS_DUPLEX,
+                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                        8,
+                        4096,
+                        4096,
+                        0,
+                        None,
+                    )
+                });
+                // SAFETY: pipe is a valid pipe handle in synchronous mode.
+                let connected = unsafe { ConnectNamedPipe(pipe.0, None) };
+                if let Err(err) = connected
+                    && err.code() != ERROR_PIPE_CONNECTED.to_hresult()
+                {
+                    return;
+                }
+                std::thread::spawn(move || {
+                    serve_as_version_1(&pipe);
+                    // SAFETY: pipe is a valid pipe handle; what the client hasn't read is
+                    // dropped with the connection, as the old service's end of one did.
+                    let _ = unsafe { DisconnectNamedPipe(pipe.0) };
+                });
+            }
+        });
+    }
+
+    /// This Arke with a service of version 1, as at a start that resumes a saved index: the
+    /// journal position (the newer Hello refused, asked again in version 1), then following,
+    /// which catches up; later connections go straight to version 1 and answer at once.
+    #[test]
+    fn a_version_1_service_is_followed_after_the_older_hello() {
+        let pipe = test_pipe("v1");
+        start_version_1(&pipe);
+        let journal = ServiceJournal::at(&pipe);
+        let root = Path::new(r"C:\");
+        let cursor = journal.cursor(root).expect("a journal position");
+        assert_eq!(
+            cursor,
+            Cursor {
+                journal: 7,
+                usn: 100
+            }
+        );
+        let (tx, rx) = flume::unbounded();
+        let guard = journal
+            .follow(
+                root,
+                cursor,
+                Box::new(move |e| {
+                    let _ = tx.send(e);
+                }),
+            )
+            .expect("following");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            JournalEvent::CaughtUp
+        );
+        let started = Instant::now();
+        assert_eq!(journal.cursor(root), Some(cursor));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(guard);
+    }
+
     #[test]
     fn rejects_sids_that_would_rewrite_the_rules() {
         let server = Server::new(Config {
