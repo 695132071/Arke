@@ -584,7 +584,7 @@ fn append_to(path: &Path, out: &[u8]) -> std::io::Result<()> {
 
 /// Journal checkpoint file name (`index.bin` -> `index.checkpoint`). Shared by both saved
 /// files; it records which index it belongs to.
-fn checkpoint_path(cache: &Path) -> PathBuf {
+pub(super) fn checkpoint_path(cache: &Path) -> PathBuf {
     cache.with_extension("checkpoint")
 }
 

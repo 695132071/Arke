@@ -203,6 +203,19 @@ impl Delta {
             .map(|&local| self.global(local))
     }
 
+    /// The main items changed since the build, each with its copy here (a global id), by main
+    /// id: what a merge puts in their place ([`Index::merge_plan`]).
+    pub fn copies(&self) -> Vec<(u32, u32)> {
+        let mut out: Vec<(u32, u32)> = self
+            .replaced
+            .iter()
+            .filter(|&(_, &local)| !self.items.is_gone(local))
+            .map(|(&main, &local)| (main, self.global(local)))
+            .collect();
+        out.sort_unstable_by_key(|&(main, _)| main);
+        out
+    }
+
     /// Whether item `id` (global) is a copy of a main item.
     pub fn is_copy(&self, id: u32) -> bool {
         self.local(id)

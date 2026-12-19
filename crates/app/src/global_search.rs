@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use arke_core::Fs;
 use arke_core::index::{IndexHit, ItemSink, RootDrive};
 use arke_core::index_query::{self as iq, NameMatch};
-use arke_core::index_service::{IndexOptions, IndexService, IndexStatus};
+use arke_core::index_service::{IndexOptions, IndexService, IndexSet, IndexStatus};
 use arke_core::journal::Journal;
 use gpui::{App, AppContext, Context, Entity, Global, Subscription, Task};
 
@@ -87,10 +87,9 @@ const NET_THREADS: usize = 8;
 static NET_SERVICES: parking_lot::RwLock<Vec<Arc<IndexService>>> =
     parking_lot::RwLock::new(Vec::new());
 
-/// The local drives' index service, for searches on background threads (see [`indexed_tree`]).
-/// Weak: turning global search off drops the service, and with it this.
-static LOCAL_SERVICE: parking_lot::RwLock<Weak<IndexService>> =
-    parking_lot::RwLock::new(Weak::new());
+/// The local drives' index (a service per drive), for searches on background threads (see
+/// [`indexed_tree`]). Weak: turning global search off drops the services, and with them this.
+static LOCAL_SERVICE: parking_lot::RwLock<Weak<IndexSet>> = parking_lot::RwLock::new(Weak::new());
 
 /// Everything below `dir` from the index of the drive or network location it is in, handed to
 /// `found` as found, so a search there doesn't walk all of it (#563); `None` when no current
@@ -101,8 +100,7 @@ pub(crate) fn indexed_tree(
     cancel: &AtomicBool,
     found: &mut ItemSink<'_>,
 ) -> Option<arke_core::index::IndexedTree> {
-    let mut services = NET_SERVICES.read().clone();
-    services.extend(LOCAL_SERVICE.read().upgrade());
+    let services = NET_SERVICES.read().clone();
     let mut handed = false;
     for service in services {
         let tree = service.items_under(dir, show_hidden, cancel, &mut |rel, entry| {
@@ -114,7 +112,8 @@ pub(crate) fn indexed_tree(
             return tree;
         }
     }
-    None
+    let local = LOCAL_SERVICE.read().upgrade()?;
+    local.items_under(dir, show_hidden, cancel, found)
 }
 
 /// Index of one network location.
@@ -145,7 +144,7 @@ pub(crate) struct GlobalSearch {
     roots: Roots,
     cache: Option<PathBuf>,
     enabled: bool,
-    service: Option<Arc<IndexService>>,
+    service: Option<Arc<IndexSet>>,
     pub(crate) status: IndexStatus,
     /// Whether the background service is installed (`None`: not asked yet, or a system without
     /// one)
@@ -227,19 +226,23 @@ impl GlobalSearch {
     /// (whose journal would replay it). Written on a background thread; nothing to write, no
     /// write.
     fn save_before_quit(&mut self, cx: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
+        let local = self.service.clone();
         let services: Vec<Arc<IndexService>> = self
-            .service
+            .net
             .iter()
-            .chain(self.net.iter().filter_map(|n| n.service.as_ref()))
+            .filter_map(|n| n.service.as_ref())
             .cloned()
             .collect();
         let background = cx.background_executor().clone();
         async move {
-            if services.is_empty() {
+            if local.is_none() && services.is_empty() {
                 return;
             }
             background
                 .spawn(async move {
+                    if let Some(local) = local {
+                        local.save_changes();
+                    }
                     for service in services {
                         service.save_changes();
                     }
@@ -345,8 +348,7 @@ impl GlobalSearch {
         let added_back = self.added_back.clone();
         let cache = self.cache.clone();
         let (changed_tx, changed_rx) = flume::unbounded::<()>();
-        let (service_tx, service_rx) =
-            flume::bounded::<(Arc<IndexService>, bool, Option<String>)>(1);
+        let (service_tx, service_rx) = flume::bounded::<(Arc<IndexSet>, bool, Option<String>)>(1);
         crate::explorer::spawn_thread("index-roots", move || {
             // The background service only applies to real drives, not the fake ones in tests.
             let installed = matches!(roots, Roots::LocalDrives)
@@ -380,7 +382,8 @@ impl GlobalSearch {
                 excluded,
                 default_exclusions(real, &added_back),
             );
-            let service = IndexService::start(fs, options, move || {
+            // A service per drive, each with a file of its own, searched as one.
+            let service = IndexSet::start(fs, options, move || {
                 let _ = changed_tx.send(());
             });
             // Receiver already gone (turned off again): the service drops here and stops.
@@ -630,7 +633,7 @@ impl GlobalSearch {
 
     /// The local drives' index service, for folder sizes (it answers only for volumes it follows
     /// live through the change journal).
-    pub(crate) fn local_service(cx: &App) -> Option<Arc<IndexService>> {
+    pub(crate) fn local_service(cx: &App) -> Option<Arc<IndexSet>> {
         Self::global(cx).and_then(|g| g.read(cx).service.clone())
     }
 
@@ -822,7 +825,7 @@ pub(crate) struct Found {
 /// What a query looks through: the local drives' index, the network locations', and what the
 /// user visits (for ranking).
 struct Indexes<'a> {
-    local: &'a IndexService,
+    local: &'a IndexSet,
     net: &'a [Arc<IndexService>],
     history: Option<Arc<arke_core::frecency::FrecencySnapshot>>,
 }

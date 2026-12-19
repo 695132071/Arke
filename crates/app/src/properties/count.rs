@@ -19,7 +19,7 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(120);
 /// The faster ways to count a folder than walking it.
 pub(super) struct Fast<'a> {
     /// The search index, when it follows the folder's drive live: one pass in memory.
-    pub(super) index: Option<&'a arke_core::index_service::IndexService>,
+    pub(super) index: Option<&'a arke_core::index_service::IndexSet>,
     /// The index service, which reads a drive's whole file table ($MFT) in seconds, as WizTree
     /// does (admin rights, which it has as a service).
     pub(super) table: Option<&'a dyn arke_core::journal::Journal>,
