@@ -571,12 +571,15 @@ fn copy_path_in_the_sidebar_follows_the_setting(cx: &mut TestAppContext) {
 fn open_in_new_tab_from_the_sidebar_stays_behind(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     open_drive_c(cx);
-    assert_eq!(ws.update(cx, |ws, _| (ws.tabs.len(), ws.active)), (1, 0));
+    let tabs = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, _| (ws.tab_views().count(), ws.active))
+    };
+    assert_eq!(tabs(&ws, cx), (1, 0));
     row_menu(cx, "a");
     side_menus::pick(cx, &t!("sidebar.open_in_new_tab"));
     cx.run_until_parked();
     assert_eq!(
-        ws.update(cx, |ws, _| (ws.tabs.len(), ws.active)),
+        tabs(&ws, cx),
         (2, 0),
         "a second tab, the first still in front"
     );

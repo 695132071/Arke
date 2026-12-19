@@ -616,24 +616,6 @@ fn with_a_root(mask: u32, drive_type: impl Fn(char) -> u32) -> u32 {
         .fold(0u32, |kept, i| kept | (1u32 << i))
 }
 
-#[cfg(test)]
-mod drive_letter_tests {
-    use super::*;
-
-    #[test]
-    fn a_letter_with_nothing_behind_it_is_not_listed() {
-        let kinds = |letter: char| match letter {
-            'C' | 'D' => DRIVE_FIXED,
-            'E' => 5,
-            'G' => DRIVE_NO_ROOT_DIR,
-            _ => DRIVE_UNKNOWN,
-        };
-        let mask = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 7);
-        assert_eq!(with_a_root(mask, kinds), (1 << 2) | (1 << 3) | (1 << 4));
-        assert_eq!(with_a_root(0, kinds), 0);
-    }
-}
-
 /// The drives to list ([`listed_drives`]), each root (`C:\`) with its `GetDriveTypeW` number: what
 /// Windows records about them, no disk access. `None` when Windows lists none (it can't say).
 pub fn drives_now() -> Option<Vec<(PathBuf, u32)>> {
@@ -894,4 +876,22 @@ pub fn reg_value_names(root: windows::Win32::System::Registry::HKEY, key: &str) 
         out.push(String::from_utf16_lossy(&buf[..len as usize]));
     }
     out
+}
+
+#[cfg(test)]
+mod drive_letter_tests {
+    use super::*;
+
+    #[test]
+    fn a_letter_with_nothing_behind_it_is_not_listed() {
+        let kinds = |letter: char| match letter {
+            'C' | 'D' => DRIVE_FIXED,
+            'E' => 5,
+            'G' => DRIVE_NO_ROOT_DIR,
+            _ => DRIVE_UNKNOWN,
+        };
+        let mask = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 7);
+        assert_eq!(with_a_root(mask, kinds), (1 << 2) | (1 << 3) | (1 << 4));
+        assert_eq!(with_a_root(0, kinds), 0);
+    }
 }
