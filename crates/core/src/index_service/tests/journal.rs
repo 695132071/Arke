@@ -389,6 +389,71 @@ fn an_exclusion_set_while_the_start_waits_for_the_service_is_aligned() {
     drop(svc);
 }
 
+/// A drive that doesn't answer when its watch is opened (a network, cloud or virtual one): the
+/// start goes on without the watch after a while instead of holding the index for good (shown as
+/// updating), an exclusion is brought in line, and the watch is kept once the drive answers.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_drive_slow_to_watch_does_not_hold_the_start() {
+    let (_, cache, _tmp) = temp_cache("slow-watch");
+    let fs = FakeFs::new();
+    let root = Path::new(r"X:\");
+    fs.insert_dir(
+        r"X:\hot",
+        vec![Entry::new("hot-report.txt", EntryKind::File, 1, None, 0)],
+    );
+    fs.insert_dir(
+        r"X:\keep",
+        vec![Entry::new("keep-report.txt", EntryKind::File, 1, None, 0)],
+    );
+    let drive_opts = || IndexOptions {
+        roots: vec![root.to_path_buf()],
+        refresh_after: Duration::from_hours(1),
+        ..opts(Some(cache.clone()))
+    };
+    {
+        let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, drive_opts(), || {});
+        wait("first build", || ready(&svc));
+    }
+    fs.hang_watch(root);
+    let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, drive_opts(), || {});
+    wait("started without the watch", || ready(&svc));
+    assert_eq!(svc.rebuilds(), 0, "the saved index, not walked again");
+    svc.set_excluded(vec![PathBuf::from(r"X:\hot")]);
+    wait("brought in line", || found(&svc, "hot-report").is_empty());
+    assert_eq!(found(&svc, "keep-report"), [r"X:\keep\keep-report.txt"]);
+    fs.release(root);
+    wait("watched once it answers", || fs.watcher_count(root) == 1);
+    drop(svc);
+}
+
+/// A step that holds the index long is logged once, with the step: here the start waiting for a
+/// journal position from a service that doesn't answer.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_start_held_long_says_where_it_waits() {
+    let (_, cache, _tmp) = temp_cache("held-long");
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\a",
+        vec![Entry::new("a-report.txt", EntryKind::File, 1, None, 0)],
+    );
+    let journal = FakeJournal::new(8);
+    journal.hold_cursor();
+    let svc = IndexService::start(
+        Arc::clone(&fs) as Arc<dyn Fs>,
+        journal_opts(&cache, &journal),
+        || {},
+    );
+    wait("held long and said so", || {
+        let step = svc.shared.step.lock();
+        step.warned && step.what == "start: asking the index service for journal positions"
+    });
+    journal.release_cursor();
+    wait("built", || ready(&svc));
+    drop(svc);
+}
+
 /// Journal gaps that keep coming back wait longer each time, up to a limit.
 #[test]
 fn repeated_journal_gaps_wait_longer() {

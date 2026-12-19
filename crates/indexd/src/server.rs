@@ -921,6 +921,89 @@ mod tests {
         drop(guard);
     }
 
+    /// The whole index over a service of version 1, as on a PC that updated Arke but not the
+    /// service: built once, then started again from the saved index and its log with a journal
+    /// position. It follows the journal, an exclusion set then is brought in line, and it doesn't
+    /// stay updating.
+    #[test]
+    fn an_index_resumes_over_a_version_1_service() {
+        use arke_core::entry::{Entry, EntryKind};
+        use arke_core::fake::FakeFs;
+        use arke_core::index_query::Clock;
+        use arke_core::index_service::{IndexOptions, IndexService};
+
+        let pipe = test_pipe("v1-resume");
+        start_version_1(&pipe);
+        let fs = FakeFs::new();
+        fs.insert_dir(
+            r"C:\data\hot",
+            vec![Entry::new("hot-report.txt", EntryKind::File, 1, None, 0)],
+        );
+        fs.insert_dir(
+            r"C:\keep",
+            vec![Entry::new("keep-report.txt", EntryKind::File, 1, None, 0)],
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("index.bin");
+        let opts = || IndexOptions {
+            roots: vec![PathBuf::from(r"C:\")],
+            drives: Vec::new(),
+            cache: Some(cache.clone()),
+            threads: 2,
+            thread_init: Arc::new(|| {}),
+            refresh_after: Duration::ZERO,
+            journal: Some(Arc::new(ServiceJournal::at(&pipe)) as Arc<dyn Journal>),
+            can_build: Arc::new(|| true),
+            skip_build_dirs: false,
+            passive: false,
+            excluded: Vec::new(),
+            defaults: arke_core::index::DefaultExclusions::default(),
+            max_items: None,
+            incremental: false,
+            private_bytes: || None,
+        };
+        let start =
+            || IndexService::start(Arc::clone(&fs) as Arc<dyn arke_core::fs::Fs>, opts(), || {});
+        let wait = |what: &str, ok: &dyn Fn() -> bool| {
+            let started = Instant::now();
+            while !ok() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(30),
+                    "timeout: {what}"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let settled = |svc: &IndexService| {
+            let status = svc.status();
+            status.count.is_some() && status.scanning.is_none() && status.live
+        };
+        let found = |svc: &IndexService, query: &str| -> Vec<String> {
+            svc.search(query, Clock::default(), 10, false)
+                .into_iter()
+                .map(|hit| hit.path.display().to_string())
+                .collect()
+        };
+        {
+            let svc = start();
+            wait("built and following", &|| settled(&svc));
+            svc.save_changes();
+        }
+        assert!(
+            dir.path().join("index.delta").exists(),
+            "a log to resume with"
+        );
+        let svc = start();
+        wait("resumed and following", &|| settled(&svc));
+        assert_eq!(svc.rebuilds(), 0, "resumed, not rebuilt");
+        svc.set_excluded(vec![PathBuf::from(r"C:\data\hot")]);
+        wait("the exclusion brought in line", &|| {
+            found(&svc, "hot-report").is_empty()
+        });
+        assert_eq!(found(&svc, "keep-report"), [r"C:\keep\keep-report.txt"]);
+        assert!(svc.status().scanning.is_none());
+    }
+
     #[test]
     fn rejects_sids_that_would_rewrite_the_rules() {
         let server = Server::new(Config {
