@@ -10,7 +10,7 @@ use super::{
     Shared, Start,
 };
 use crate::index::RootFailure;
-use crate::journal::{Change, Cursor, Journal, JournalEvent};
+use crate::journal::{Cursor, Journal, JournalEvent};
 
 /// Wait before rebuilding after a journal gap that came back `repeats` times lately.
 pub(super) fn gap_wait(repeats: usize) -> Duration {
@@ -211,19 +211,7 @@ impl Shared {
         }
         match event {
             JournalEvent::Changed { changes, cursor } => {
-                self.enqueue(changes.into_iter().flat_map(
-                    |Change {
-                         path,
-                         moved_in,
-                         renamed_from,
-                     }| {
-                        // The old place goes, the new one is listed.
-                        renamed_from
-                            .map(|from| (from, false))
-                            .into_iter()
-                            .chain([(path, moved_in)])
-                    },
-                ));
+                self.enqueue_journal(changes);
                 // Queue first, then record the position, so a checkpoint sees pending work and
                 // the positions the drain counts as applied never cover a change not queued yet.
                 if let Some(slot) = self.latest.lock().get_mut(root) {

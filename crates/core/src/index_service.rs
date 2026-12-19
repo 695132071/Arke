@@ -448,8 +448,9 @@ struct Shared {
     /// Cache of which `target`, `bin` and `obj` folders are a project's build output (by their
     /// path), from what their folder holds.
     project_dirs: Mutex<std::collections::HashMap<PathBuf, bool>>,
-    /// Changed paths waiting for stat (`true`: moved-in folder, list its contents too).
-    pending: Mutex<Vec<(PathBuf, bool)>>,
+    /// Changes waiting for stat, in the order they came: paths (`true`: moved-in folder, list
+    /// its contents too) and folders renamed or moved.
+    pending: Mutex<Vec<changes::Queued>>,
     draining: AtomicBool,
     watchers: Mutex<Vec<Box<dyn Send>>>,
     /// Whether each root uses the journal (same order as `opts.roots`).
