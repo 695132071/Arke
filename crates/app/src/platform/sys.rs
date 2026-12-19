@@ -105,9 +105,11 @@ pub(crate) use super::windows::virtual_desktop::on_current_desktop;
 // What the UI thread is busy with, as the message loop marks it, for the stall log (`ui_stall.rs`;
 // `None` while the mark is being changed, or always where no mark is kept)
 #[cfg(not(windows))]
-pub(crate) use super::unported::sys::ui_activity;
+pub(crate) use super::unported::sys::{
+    note_ui_thread, ui_activity, wait_ui_busy, when_devices_ready,
+};
 #[cfg(windows)]
-pub(crate) use super::windows::ui_activity;
+pub(crate) use super::windows::{note_ui_thread, ui_activity, wait_ui_busy, when_devices_ready};
 // The progress bar on a window's taskbar button, for file operations under way (#895)
 #[cfg(not(windows))]
 pub(crate) use super::unported::sys::set_taskbar_progress;
@@ -362,14 +364,14 @@ pub(crate) const fn replaced_program() -> Option<std::path::PathBuf> {
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
     Crash, attach_parent_console, end_with_arke, memory_use, on_crash, process_running,
-    set_background_priority, set_thread_background_priority, wait_for_process, without_any_console,
-    without_console,
+    resource_counts, set_background_priority, set_thread_background_priority, wait_for_process,
+    without_any_console, without_console,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::process::{
     Crash, allow_foreground, as_background_helper, attach_parent_console, cap_working_set,
     end_with_arke, has_visible_window, keep_stdio_private, lift_working_set_cap, memory_use,
-    on_crash, process_running, set_background_priority, set_memory_priority_low,
+    on_crash, process_running, resource_counts, set_background_priority, set_memory_priority_low,
     set_thread_background_priority, trim_working_set, wait_for_process, without_any_console,
     without_console,
 };

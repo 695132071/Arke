@@ -943,8 +943,10 @@ impl Drop for CancelOnDrop {
     }
 }
 
-/// This process's private memory in bytes, for the index services' merge log lines.
+/// This process's private memory in bytes, for the index services' merge log lines. The merge
+/// looks at its memory here, so the resource counts are checked here too (`resource_growth.rs`).
 fn private_bytes() -> Option<u64> {
+    let _ = crate::resource_growth::check();
     crate::platform::sys::memory_use().map(|(_, _, _, private)| private)
 }
 

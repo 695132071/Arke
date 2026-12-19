@@ -142,6 +142,7 @@ mod redraw;
 mod remote_shell;
 mod resident;
 mod resident_service;
+mod resource_growth;
 mod saved_workspaces;
 mod search_history;
 mod session;
@@ -151,6 +152,7 @@ mod shell;
 #[cfg(windows)]
 mod shell_host;
 mod spring;
+mod startup_wait;
 mod texts;
 #[cfg(windows)]
 mod thumb_host;

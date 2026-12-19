@@ -38,10 +38,6 @@ use crate::settings::{FolderOrder, SortBy};
 pub(crate) const MAX_FOLDERS: usize = 1000;
 /// A burst of changes (clicking through sort columns) becomes one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
-/// How long startup waits for the file (read in the background, usually 1–2 ms), so the first
-/// window already opens its folder the remembered way. A slow `%APPDATA%` doesn't hold up the
-/// window: the views are applied once they arrive.
-const STARTUP_WAIT: Duration = Duration::from_millis(60);
 /// Written into the file so a later format can tell old files apart.
 const FILE_VERSION: u32 = 1;
 
@@ -623,8 +619,11 @@ impl FolderViewStore {
             });
             return store;
         }
-        // Only waiting on the background thread's answer here, never touching the file
-        if let Ok(views) = rx.recv_timeout(STARTUP_WAIT) {
+        // Only waiting on the background thread's answer here, never touching the file: until the
+        // first window's devices are ready (`startup_wait.rs`), so the window already opens its
+        // folder the remembered way. A slow `%APPDATA%` doesn't hold up the window past that: the
+        // views are applied once they arrive.
+        if let Some(views) = crate::startup_wait::for_read(&rx) {
             store.update(cx, |store, cx| store.finish_loading(views, cx));
             return store;
         }

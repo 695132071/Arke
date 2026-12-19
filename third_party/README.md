@@ -683,6 +683,37 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   field changes), whatever the state kept here says (D#2075). The caret's point math is one
   function for both places that set it. Test: `ime_positions_are_physical_pixels`. Worth
   offering upstream.
+- A reader that waits for the UI thread (`src/ui_activity.rs` `wait_for_busy`, `READER_PARKED`
+  and the wake in `begin`; `src/gpui_windows.rs` export; patch `0041-ui-activity-wait`). Arke's
+  stall log used to read the mark four times a second for as long as the process ran, window
+  or not. `wait_for_busy` blocks the reader (`WaitOnAddress` on the mark) until the UI thread is
+  busy or a timeout passes. The UI thread pays a load of one flag per piece of work, and a
+  `WakeByAddressSingle` only for the first piece of work after the reader began to wait. The
+  ordering is on the reader's side: it publishes the flag and calls `FlushProcessWriteBuffers`
+  before it compares the mark, so the mark's writes need no fence of their own. `WaitOnAddress`
+  takes `Option<u32>` here, where `None` is no wait at all: forever is `Some(INFINITE)`.
+- `when_devices_ready` (`src/directx_devices.rs` `AHEAD`, `when_devices_ready`,
+  `devices_ahead_started`, `devices_ahead_ready`, `ReadyOnDrop`, in `PendingDevices::start`;
+  `src/gpui_windows.rs` export; patch `0042-devices-ready`). Runs a closure once the devices made
+  ahead exist, or when they couldn't be made, or at once when none are being made ahead (the
+  headless start, a test platform); returns whether it waits. Arke's startup reads of its
+  settings and folder views wait for the devices and no longer (`crates/app/src/startup_wait.rs`),
+  where they waited a fixed 60 ms.
+- Rendering on WARP for measuring (`src/directx_devices.rs` `get_adapter`, `warp_adapter`; patch
+  `0043-render-on-warp`). **Development aid, not a setting**: with the environment variable
+  `ARKE_RENDER_WARP` set (to anything), the device is made on Windows' software renderer
+  (`IDXGIFactory4::EnumWarpAdapter`, then the same `get_device`) instead of the first adapter that
+  works; if WARP can't be used the normal adapter loop follows. Nothing else changes: shader
+  cache, DirectComposition and device loss run as before. Notes for a run:
+  - `adapter_luid` becomes WARP's, so the video host shares its textures on WARP too (expect it
+    slower; note it separately).
+  - If DirectComposition can't be made on the WARP device, set `GPUI_DISABLE_DIRECT_COMPOSITION`
+    as well.
+  - What to look at: private bytes and working set (idle, scrolling a large folder, a photo
+    wall), the driver DLLs and threads and handles loaded (the problem report's Resources line
+    and `listdlls`), the frame interval (`ARKE_FRAME_LOG`, `--bench scroll`, whose CI table now
+    has the 90th percentile interval) and the first frame (`--bench startup`).
+  - The log says `Using WARP (ARKE_RENDER_WARP is set)` when it applies.
 
 ## accesskit_windows 0.34.0
 
