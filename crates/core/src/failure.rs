@@ -260,8 +260,11 @@ mod tests {
         assert_eq!(hr(0x8027_0021), FailReason::AccessDenied);
         assert_eq!(hr(0x8027_0002), FailReason::AccessDenied);
         assert_eq!(hr(0x8027_003F), FailReason::ReadOnly);
-        assert_eq!(hr(0x8027_001D), FailReason::PathTooLong);
-        assert_eq!(hr(0x8027_0038), FailReason::PathTooLong);
+        // The path too deep on either side (#1905: a copy to exFAT failed on 0x8027001E), a name
+        // too long, and ERROR_FILENAME_EXCED_RANGE as an HRESULT.
+        for code in [0x8027_001D, 0x8027_001E, 0x8027_0038, 0x8007_00CE] {
+            assert_eq!(hr(code), FailReason::PathTooLong, "{code:#x}");
+        }
         assert_eq!(hr(0x8027_0036), FailReason::NoRecycleBin);
         assert_eq!(hr(0x8027_0037), FailReason::NoRecycleBin);
         assert_eq!(hr(0x8027_0023), FailReason::Gone);
