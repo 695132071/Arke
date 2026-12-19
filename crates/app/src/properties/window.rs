@@ -100,7 +100,8 @@ pub(crate) struct Source {
 pub(crate) fn start_bounds(source: Option<&Source>, cx: &mut App) -> Bounds<gpui::Pixels> {
     let saved = SettingsStore::global(cx)
         .read(cx)
-        .settings
+        .state
+        .get()
         .properties_window
         .clone();
     let height = saved
@@ -214,15 +215,11 @@ impl Properties {
             scale: Some(window.scale_factor()),
             other: serde_json::Map::new(),
         };
-        SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(
-                |s| {
-                    let mut place = place;
-                    place.keep_unknown_keys_of(s.properties_window.as_ref());
-                    s.properties_window = Some(place);
-                },
-                cx,
-            );
+        // In memory as it moves, written with the session (`session_state.rs`).
+        SettingsStore::global(cx).read(cx).state.change(|s| {
+            let mut place = place;
+            place.keep_unknown_keys_of(s.properties_window.as_ref());
+            s.properties_window = Some(place);
         });
     }
 

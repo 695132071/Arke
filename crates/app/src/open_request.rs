@@ -446,8 +446,9 @@ fn show_in_tab(
 pub(crate) fn open_fresh(cx: &mut App, services: &Services, received: Instant) -> bool {
     if let Some(host) = tab_host(cx) {
         let target = {
-            let s = &settings::SettingsStore::global(cx).read(cx).settings;
-            fresh_tab(s.start_location, s.recent.first().cloned(), home_folder())
+            let store = settings::SettingsStore::global(cx).read(cx);
+            let last = store.state.get().recent.first().cloned();
+            fresh_tab(store.settings.start_location, last, home_folder())
         };
         if show_in_tab(cx, host, target, Vec::new(), None) {
             return true;

@@ -195,10 +195,7 @@ impl Explorer {
             C::CopyRelativePath => self.copy_relative_paths(&targets),
             C::CopyAddress => self.copy_address(&targets),
             C::EditAddress => self.start_edit_path(window, cx),
-            C::ClearHistory => {
-                crate::settings::SettingsStore::global(cx)
-                    .update(cx, |s, cx| s.update(|st| st.recent.clear(), cx));
-            }
+            C::ClearHistory => crate::session_state::clear_recent_folders(cx),
             C::RevealInExplorer => self.reveal_in_explorer(&targets),
             C::KeepOnDevice | C::FreeUpSpace => {
                 let pin = match (command, self.cloud_state(&targets)) {

@@ -2312,6 +2312,9 @@ impl Shell for RemoteShell {
     fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
         self.inner.remove_recent_file(path)
     }
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        self.inner.recent_items_paths()
+    }
     fn is_ejectable(&self, root: &Path) -> bool {
         !off_disk(root) && self.inner.is_ejectable(root)
     }

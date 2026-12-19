@@ -1749,6 +1749,14 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "when Quick Access was last read; never drawn",
     ),
     (
+        "recent_watch.rs RecentWatch",
+        "whether the recent items changed since they were read; read on activation, never drawn",
+    ),
+    (
+        "follow_settings.rs JumpList",
+        "the jump list's thread and what it was last given; never drawn",
+    ),
+    (
         "saved_workspaces.rs GlobalWorkspaces",
         "holds the WorkspaceStore entity, which views follow",
     ),

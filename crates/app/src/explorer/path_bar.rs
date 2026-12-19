@@ -766,11 +766,8 @@ impl Explorer {
         match target {
             Some(Go::Folder(target)) => self.open_from_path_bar(target, cx),
             Some(Go::Home) => cx.emit(super::ExplorerEvent::OpenHome),
-            Some(Go::ClearHistory) => {
-                // The same history "Clear history" in the bar's right-click menu forgets.
-                crate::settings::SettingsStore::global(cx)
-                    .update(cx, |s, cx| s.update(|st| st.recent.clear(), cx));
-            }
+            // The same history "Clear history" in the bar's right-click menu forgets.
+            Some(Go::ClearHistory) => crate::session_state::clear_recent_folders(cx),
             None => {}
         }
     }
@@ -790,7 +787,8 @@ impl Explorer {
         self.clear_suggestions();
         let recent = crate::settings::SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .recent
             .clone();
         let mut items: Vec<PopupItem> = recent_locations(&recent)

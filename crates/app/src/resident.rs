@@ -9,6 +9,7 @@
 //!   hook) opt out.
 //! - Makes the clipboard formats it promised and no program asked for yet, so the clipboard no
 //!   longer depends on it (#1888).
+//! - Writes what changed of the last session (`session_state.rs`).
 //!
 //! It doesn't force the working set out (`EmptyWorkingSet`): that only pages it out, and the next
 //! window would page it back in. The GPU device stays too: making it again costs 0.2–0.6 s, and
@@ -41,6 +42,9 @@ pub(crate) fn enter(cx: &mut App) {
     if RESIDENT.swap(true, Ordering::AcqRel) {
         return;
     }
+    // What changed of the session goes into its file (`session_state.rs`): Arke may stay in the
+    // background for days.
+    crate::session_state::save_soon(cx);
     crate::media::MediaStore::release_all(cx);
     crate::platform::sys::set_background_priority(true);
     // What Arke put on the clipboard stops depending on it (#1888).
