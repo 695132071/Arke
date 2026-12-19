@@ -16,7 +16,7 @@
 //! A folder renamed or moved ([`Delta::rename`]) keeps its id, and so everything below it stays
 //! as it is: a main folder gets a copy under its new name in its new folder (one of the delta's
 //! moves in place). Such a main item is [`Delta::is_moved`]: its old folder's children leave it
-//! out, its new folder's take it in ([`Delta::members`]), and a path through it goes by its copy
+//! out, its new folder's take it in (`Delta::members`), and a path through it goes by its copy
 //! ([`Delta::path_of`]). What is below it is found by name under its id as before, so a search,
 //! the sizes and the items under a folder see the whole subtree in its new place at no cost.
 
@@ -224,7 +224,7 @@ impl Delta {
             .chain(
                 recorded.filter_map(move |&local| match self.copy_of.get(&local) {
                     None => Some(self.global(local)),
-                    Some(&main) => self.is_moved(main).then_some(main),
+                    Some(&item) => self.is_moved(item).then_some(item),
                 }),
             )
     }

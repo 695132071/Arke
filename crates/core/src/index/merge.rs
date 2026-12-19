@@ -319,8 +319,8 @@ impl Index {
             };
             let reached = placing.place_moved(
                 &|id| bit_set(&kept, id),
-                &|id| new_id(id),
-                &|id| flags_of(id),
+                &new_id,
+                &flags_of,
                 &was_gone,
                 cancel,
             )?;
