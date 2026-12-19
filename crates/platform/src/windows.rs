@@ -588,11 +588,15 @@ pub fn listed_drives() -> u32 {
     let drives = unsafe { GetLogicalDrives() };
     // SAFETY: plain query; the shell reads the policy, the machine's before the user's.
     let shown = drives & !unsafe { SHRestricted(REST_NODRIVES) };
-    with_a_root(shown, |letter| {
-        let w = wide(format!("{letter}:\\"));
-        // SAFETY: w is a NUL-terminated "X:\" wide string; reads the recorded drive type only.
-        unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) }
-    })
+    with_a_root(
+        shown,
+        |letter| {
+            let w = wide(format!("{letter}:\\"));
+            // SAFETY: w is a NUL-terminated "X:\" wide string; reads the recorded drive type only.
+            unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) }
+        },
+        net::remembered_unconnected,
+    )
 }
 
 /// `GetDriveTypeW`: the type can't be determined.
@@ -603,15 +607,19 @@ const DRIVE_NO_ROOT_DIR: u32 = 1;
 /// `mask` (a bit per letter) without the letters whose drive type says there is nothing behind
 /// them: a program that provides drives can leave a letter assigned when its drive goes, which
 /// File Explorer doesn't list and which can't be opened. `drive_type` gives a letter's
-/// `GetDriveTypeW` number.
-fn with_a_root(mask: u32, drive_type: impl Fn(char) -> u32) -> u32 {
+/// `GetDriveTypeW` number. A mapped drive Windows remembers but hasn't connected (`remembered`,
+/// whatever its network provider) has no root either, and stays: File Explorer lists it with a red
+/// cross, and opening it reconnects it.
+fn with_a_root(
+    mask: u32,
+    drive_type: impl Fn(char) -> u32,
+    remembered: impl Fn(char) -> bool,
+) -> u32 {
     (0..26u8)
         .filter(|i| mask & (1 << i) != 0)
         .filter(|i| {
-            !matches!(
-                drive_type(char::from(b'A' + i)),
-                DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR
-            )
+            let letter = char::from(b'A' + i);
+            !matches!(drive_type(letter), DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR) || remembered(letter)
         })
         .fold(0u32, |kept, i| kept | (1u32 << i))
 }
@@ -891,7 +899,28 @@ mod drive_letter_tests {
             _ => DRIVE_UNKNOWN,
         };
         let mask = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 7);
-        assert_eq!(with_a_root(mask, kinds), (1 << 2) | (1 << 3) | (1 << 4));
-        assert_eq!(with_a_root(0, kinds), 0);
+        let none_remembered = |_: char| false;
+        assert_eq!(
+            with_a_root(mask, kinds, none_remembered),
+            (1 << 2) | (1 << 3) | (1 << 4)
+        );
+        assert_eq!(with_a_root(0, kinds, none_remembered), 0);
+    }
+
+    #[test]
+    fn a_remembered_unconnected_mapped_drive_is_listed_whatever_its_provider() {
+        let kinds = |letter: char| match letter {
+            'C' => DRIVE_FIXED,
+            'G' => DRIVE_NO_ROOT_DIR,
+            _ => DRIVE_UNKNOWN,
+        };
+        // G: and H: are remembered mappings (one SMB, one from another provider); I: is a letter
+        // left behind with no mapping.
+        let remembered = |letter: char| matches!(letter, 'G' | 'H');
+        let mask = (1 << 2) | (1 << 6) | (1 << 7) | (1 << 8);
+        assert_eq!(
+            with_a_root(mask, kinds, remembered),
+            (1 << 2) | (1 << 6) | (1 << 7)
+        );
     }
 }

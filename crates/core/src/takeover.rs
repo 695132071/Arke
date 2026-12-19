@@ -72,6 +72,11 @@ pub fn classify(parsing_name: &str, attrs: ShellAttrs) -> Option<Target> {
     if !is_listable_path(name) {
         return None;
     }
+    // A saved search (Phone Link's `Saved Searches`, say) is a query the shell runs: it has no
+    // folder Arke could list, so its window stays in Explorer.
+    if crate::path::is_saved_search(Path::new(name)) {
+        return None;
+    }
     // An archive as a folder (a file), or a folder in one (nothing on the disk).
     if !attrs.filesystem || attrs.stream {
         return place_in_archive(name).map(Target::Folder);
@@ -1063,6 +1068,12 @@ mod tests {
                 VIRTUAL,
             ),
             ("ftp://example.com/pub", VIRTUAL),
+            // A saved search, which the shell runs (Phone Link's `Saved Searches`, #1674)
+            (
+                r"C:\Users\u\CrossDevice\S23\Saved Searches\Camera.search-ms",
+                FS,
+            ),
+            (r"C:\Users\u\Searches\Recent.SEARCH-MS", FS),
             // Inside files Arke doesn't read, and what may be a folder by an archive's name
             (
                 r"C:\Downloads\b.cab",

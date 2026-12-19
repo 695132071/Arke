@@ -66,6 +66,8 @@ use crate::shell::{
     RegionalPart, Shell, ShellError,
 };
 
+const DRIVE_UNKNOWN: u32 = 0;
+const DRIVE_NO_ROOT_DIR: u32 = 1;
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const DRIVE_REMOTE: u32 = 4;
@@ -1129,7 +1131,9 @@ impl Shell for WinShell {
                     volume_label(&root_w).unwrap_or_else(|| t!("drive.local").into_owned()),
                     false,
                 ),
-                DRIVE_REMOTE => (
+                // A remembered mapped drive that isn't connected has no root (listed by
+                // `listed_drives`, any provider); named from the stored mapping, like a connected one.
+                DRIVE_REMOTE | DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR => (
                     // Like File Explorer: custom label or "share (\\server)"; no network access
                     crate::platform::windows::net::mapped_drive_label(letter)
                         .unwrap_or_else(|| t!("drive.network").into_owned()),

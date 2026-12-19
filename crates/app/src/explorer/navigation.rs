@@ -117,6 +117,12 @@ impl Explorer {
         // Remote URLs and places in archives in one spelling (`Path::join` adds backslashes), so
         // history and the sidebar compare them right.
         let path = arke_core::site::canonical(path);
+        // A saved search (`*.search-ms`) has no folder to list: the shell runs it, whatever opened
+        // it (a row, the path bar, a favorite).
+        if kind != NavKind::Refresh && arke_core::path::is_saved_search(&path) {
+            self.open_file_elsewhere(path, cx);
+            return;
+        }
         // A pinned tab keeps its folder (QTTabBar's locked tabs): somewhere else opens beside it.
         if kind != NavKind::Refresh && self.locked_elsewhere(&path) {
             cx.emit(ExplorerEvent::LockedNav { path, select });

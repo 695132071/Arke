@@ -142,6 +142,14 @@ pub fn leaf_name(path: &Path) -> Option<String> {
     }
 }
 
+/// Whether `path` is a saved search (`*.search-ms`): a query the shell runs, which has no folder
+/// to list. Whatever opens one, a double click or a typed path or a window to take over, hands it to
+/// the shell instead of listing it.
+pub fn is_saved_search(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("search-ms"))
+}
+
 /// Whether `path` is written with a separator at its end: `C:\docs\pack.zip\` asks for the archive
 /// as a folder, where `C:\docs\pack.zip` is the file. Comparing paths doesn't tell the two apart.
 pub fn ends_with_separator(path: &Path) -> bool {
