@@ -513,18 +513,25 @@ fn levels(pid: u32) -> (Option<u32>, Option<u32>) {
 /// Explorer (`e_hook::refresh`): whether it runs above Arke's level, where Windows passes none of
 /// its keys to Arke's hook, and then its file name, so a report says which program it was
 /// (#1410). Only then: the programs in use at Arke's level are nobody else's business.
-fn describe_used_before(opened: HWND) -> String {
+fn describe_used_before(opened: HWND) -> super::e_hook::UsedBefore {
     let Some(window) = used_before(opened) else {
-        return used_before_text(None, None);
+        return super::e_hook::UsedBefore {
+            above: false,
+            text: used_before_text(None, None),
+        };
     };
     let pid = window_pid(window);
     let (theirs, ours) = levels(pid);
-    let exe = if leaves_to_explorer(theirs, ours) {
+    let above = leaves_to_explorer(theirs, ours);
+    let exe = if above {
         super::inuse::exe_name(pid)
     } else {
         None
     };
-    used_before_text(Some((theirs, ours)), exe.as_deref())
+    super::e_hook::UsedBefore {
+        above,
+        text: used_before_text(Some((theirs, ours)), exe.as_deref()),
+    }
 }
 
 /// The words of [`describe_used_before`]: `found` are the program's and Arke's integrity levels
