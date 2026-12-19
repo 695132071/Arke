@@ -920,9 +920,10 @@ pub(crate) struct ContextMenu {
     type_apps_asked: bool,
     /// Differs per menu open; used as the animation id so only a new menu replays the entrance.
     serial: u64,
-    /// When it was made, and whether its first level was drawn since: for the log (debug), which
-    /// says how long each part of a menu took to come.
-    made: std::time::Instant,
+    /// When it was made and what it got to since, for the log, which says how long each part of
+    /// a menu took to come ([`Timeline`]).
+    timeline: Timeline,
+    /// Whether its first level was drawn.
     drawn: std::cell::Cell<bool>,
     /// Last input was keyboard: when submenu items arrive late, keyboard users get the first item
     /// selected.
@@ -986,6 +987,41 @@ impl EarlyMenu {
     }
 }
 
+/// The step of a menu's [`Timeline`] when it shows: a menu that never got there (one made on a
+/// right press that became a drag) leaves nothing in the log.
+const SHOWN: &str = "shown";
+
+/// When a menu was asked for (for a right-click, the press) and what it got to since (ms after
+/// that), for the log. Once the menu is gone, one line says it all, so a report of a slow menu
+/// tells where the time went (#1945): from the right press to the menu on screen, and on to the
+/// other programs' items in it. What the menu host and the other programs took is in the lines
+/// before it ("more options", "menu host", "menu extension", "menu packaged command"). For a menu
+/// shown on release, "shown" includes how long the button was held.
+struct Timeline {
+    serial: u64,
+    made: std::time::Instant,
+    steps: RefCell<Vec<(&'static str, u128)>>,
+}
+
+impl Drop for Timeline {
+    fn drop(&mut self) {
+        let steps = self.steps.get_mut();
+        if !steps.iter().any(|(mark, _)| *mark == SHOWN) {
+            return;
+        }
+        let ms = self.made.elapsed().as_millis();
+        let said: Vec<String> = steps
+            .iter()
+            .map(|(mark, ms)| format!("{mark} {ms}"))
+            .collect();
+        log::info!(
+            "menu {}, ms after it was asked for: {}, gone {ms}",
+            self.serial,
+            said.join(", ")
+        );
+    }
+}
+
 impl ContextMenu {
     fn new(
         position: Point<Pixels>,
@@ -1001,6 +1037,7 @@ impl ContextMenu {
         if let Some(cx) = list_keys {
             show_keys(&mut entries, cx);
         }
+        let serial = NEXT_MENU.fetch_add(1, Ordering::Relaxed);
         Self {
             position,
             owner: None,
@@ -1049,8 +1086,12 @@ impl ContextMenu {
             moved: std::cell::Cell::new(None),
             type_apps: Vec::new(),
             type_apps_asked: false,
-            serial: NEXT_MENU.fetch_add(1, Ordering::Relaxed),
-            made: std::time::Instant::now(),
+            serial,
+            timeline: Timeline {
+                serial,
+                made: std::time::Instant::now(),
+                steps: RefCell::default(),
+            },
             drawn: std::cell::Cell::new(false),
             keyboard: false,
             cues: Cues::default(),
@@ -1065,14 +1106,20 @@ impl ContextMenu {
         }
     }
 
-    /// Notes in the log (debug) that the menu got to `mark`, and how long after it was made: what
-    /// to look for when a menu is slow, without naming the item it is for.
-    fn mark(&self, mark: &str) {
-        log::debug!(
-            "menu {}: {mark}, {} ms",
-            self.serial,
-            self.made.elapsed().as_millis()
-        );
+    /// Notes that the menu got to `mark`, and how long after it was made: what to look for when a
+    /// menu is slow, without naming the item it is for. In the log at once (debug), and with the
+    /// other steps in one line once the menu is gone ([`Timeline`]).
+    fn mark(&self, mark: &'static str) {
+        let ms = self.timeline.made.elapsed().as_millis();
+        log::debug!("menu {}: {mark}, {ms} ms", self.serial);
+        self.timeline.steps.borrow_mut().push((mark, ms));
+    }
+
+    /// [`Self::mark`], the first time only: for steps checked on every frame.
+    fn mark_once(&self, mark: &'static str) {
+        if !self.timeline.steps.borrow().iter().any(|(m, _)| *m == mark) {
+            self.mark(mark);
+        }
     }
 
     /// The scroll handle of `level`, made on first use.

@@ -295,6 +295,10 @@ impl Explorer {
         if menu.popups.len() != path.len() || !menu.open.starts_with(&path) {
             return false;
         }
+        if path.is_empty() {
+            // Its window made and drawn once (#1945): what is left is placing and showing it.
+            menu.mark("its window made");
+        }
         menu.popups.push(LevelPopup { path, state });
         true
     }
@@ -366,6 +370,14 @@ impl Explorer {
         let entries = menu.level(level);
         if level == 0 && !menu.drawn.replace(true) {
             menu.mark("drawn for the first time");
+        }
+        // The steps after it, for the log (#1945): its window placed and shown, which happens
+        // after the first frame, and the first frame with the other programs' items.
+        if level == 0 && menu.popups.first().is_some_and(|p| p.state.on_screen()) {
+            menu.mark_once("on screen");
+        }
+        if menu.whole_request.is_some() {
+            menu.mark_once("drawn with the other programs' items");
         }
         menu.moved_seen(|| cx.background_executor().now());
         // "More options" showing its one-time line: it doesn't come back.
