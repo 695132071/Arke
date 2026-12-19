@@ -586,6 +586,63 @@ mod tests {
         assert!(anew.len() <= full_size(&delta, 0, 2));
     }
 
+    /// A folder moved into one made since is one record, whatever it holds; the log reads back
+    /// with it there, as written as the changes went and as written anew.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_moved_folder_reads_back_as_one_record() {
+        let index = main();
+        let mut delta = Delta::new(Arc::clone(&index));
+        let mut unsaved = Unsaved::default();
+        let folder = Seen {
+            is_dir: true,
+            hidden: false,
+            cloud: false,
+            attrs: 0,
+            size: 0,
+            modified: 1_700_000_000,
+        };
+        let recorded = delta.record(Path::new(r"C:\b"), Some(&folder));
+        unsaved.note(&recorded, Some(&folder));
+        let recorded = delta.record_move(Path::new(r"C:\a"), Path::new(r"C:\b\c"), &folder);
+        assert!(matches!(recorded, Recorded::Moved { .. }), "{recorded:?}");
+        unsaved.note(&recorded, Some(&folder));
+        assert_eq!(unsaved.seq, 2, "one record for the move");
+        let one = delta.find(Path::new(r"C:\b\c\one.txt")).unwrap();
+        assert_eq!(delta.path_of(one), Path::new(r"C:\b\c\one.txt"));
+        assert_eq!(delta.find(Path::new(r"C:\a\one.txt")), None);
+
+        let built = 42;
+        let mut out = header(built, 1);
+        out.extend_from_slice(&unsaved.records);
+        let again = main();
+        let mut back = Delta::new(Arc::clone(&again));
+        let (saved, good) = read(&out, built, 1, Some(&mut back)).unwrap();
+        assert_eq!(good, out.len());
+        assert_eq!(saved.changes, 2);
+        assert!(!saved.older);
+        assert_eq!(back.find(Path::new(r"C:\b\c\one.txt")), Some(one));
+        assert_eq!(back.path_of(one), Path::new(r"C:\b\c\one.txt"));
+        assert_eq!(held(&back), held(&delta));
+
+        // Written anew: the same, the folder still moved.
+        let mut anew = header(built, 1);
+        dump(&mut anew, &delta);
+        let third = main();
+        let mut back = Delta::new(Arc::clone(&third));
+        read(&anew, built, 1, Some(&mut back)).unwrap();
+        assert_eq!(back.path_of(one), Path::new(r"C:\b\c\one.txt"));
+        let moved = back.find(Path::new(r"C:\b\c")).unwrap();
+        assert!(back.is_moved(moved));
+        assert_eq!(back.find(Path::new(r"C:\a")), None);
+
+        // A log of the format before moves is read, and marked to be written anew.
+        let mut older = header(built, 1);
+        older[..8].copy_from_slice(MAGIC_NO_MOVES);
+        let (saved, _) = read(&older, built, 1, None).unwrap();
+        assert!(saved.older);
+    }
+
     fn index_built(index: &Index) -> u64 {
         crate::index::unix_secs(index.built_at())
     }
