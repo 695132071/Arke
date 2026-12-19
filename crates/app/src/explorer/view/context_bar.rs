@@ -792,10 +792,15 @@ impl Explorer {
         } else {
             let (info_w, tools_w) = parts.widths(&layout);
             let now = info_w.ceil() + tools_w.ceil();
+            // What is left of the room the three shared last frame, as measured, once the info
+            // and the tools take what they take now. Not moved by an estimate of what they took
+            // before: that one's rounding and what the estimate leaves out moved the levels a
+            // step at some widths. Not predicted after a squeezed frame, whose slot wasn't the
+            // room's remainder.
             self.row_slots
                 .drawn
                 .replace(Some(now))
-                .map(|before| px((path + before - now).max(0.)))
+                .map(|_| px((room - now).max(0.)))
         };
         self.path_bar.set_ahead(ahead);
         // Once per change: the row draws on every hover.
