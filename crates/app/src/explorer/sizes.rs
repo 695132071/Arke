@@ -1279,7 +1279,7 @@ impl Explorer {
             // until one is.
             let followed = shared.follow(&*fs, path);
             // Its answers are the subfolders' sizes, one level down.
-            let asking = shared.begin(path, 1, followed);
+            let mut asking = shared.begin(path, 1, followed);
             // The index answers the whole folder in one pass (subfolders it lacks are walked).
             let indexed: HashMap<String, DirSize> = index
                 .and_then(|svc| svc.child_dir_sizes(path, cancel))
@@ -1309,6 +1309,9 @@ impl Explorer {
                 worker.current = Some(Arc::clone(&name));
                 let full = path.join(&*name);
                 if let Some(&size) = indexed.get(&name.to_lowercase()) {
+                    // No walk took any time for it: where changes aren't followed, the index is
+                    // asked again next time.
+                    asking.reading();
                     asking.put(&full, size, modified);
                     worker.current = None;
                     worker.send(name, Some(size.bytes));
