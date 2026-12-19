@@ -46,6 +46,8 @@ struct TrackedWindow {
     frame_signal: Arc<PlatformFrameSignal>,
     /// Arke: whether the window needs vsync ticks (see `frame_gate.rs`).
     frames: Arc<WindowFrames>,
+    /// Arke: whether its swap chain has room for a frame (see `SwapChainMode`).
+    frame_latency: Arc<FrameLatency>,
 }
 
 impl TrackedWindow {
@@ -585,6 +587,7 @@ impl WindowsPlatform {
                 loop {
                     // Arke: sleep while no visible window needs frames, instead of waking the UI
                     // thread on every vblank (see `frame_gate.rs`).
+                    let mut swap_chain_paced = false;
                     {
                         let Some(all_windows) = all_windows.upgrade() else {
                             break;
@@ -594,20 +597,42 @@ impl WindowsPlatform {
                         if stop.load(Ordering::Acquire) {
                             break;
                         }
-                        let ticking = all_windows
-                            .read()
-                            .iter()
-                            .any(|window| !window.frames.is_idle() && is_shown(window.as_raw()));
+                        // Arke: a busy window whose swap chain is full doesn't tick (see
+                        // `FrameLatency`); with nothing else ticking the thread sleeps on its
+                        // swap chain too, and draws it as soon as it has room.
+                        let mut ticking = false;
+                        let mut full: SmallVec<[FullSwapChain; 2]> = SmallVec::new();
+                        for window in all_windows.read().iter() {
+                            if window.frames.is_idle() || !is_shown(window.as_raw()) {
+                                continue;
+                            }
+                            match window.frame_latency.room() {
+                                Ok(()) => {
+                                    ticking = true;
+                                    break;
+                                }
+                                Err(object) => full
+                                    .push(FullSwapChain::new(window.frame_latency.clone(), object)),
+                            }
+                        }
                         drop(all_windows);
-                        if !ticking
-                            && !invalidate_devices.load(Ordering::Acquire)
-                            && vsync_wake.wait(device_removed.as_ref())
-                                == WakeReason::DeviceRemoved
-                        {
-                            log::info!("device removed while no window was drawing");
+                        if !ticking && !invalidate_devices.load(Ordering::Acquire) {
+                            match vsync_wake.wait(device_removed.as_ref(), &full) {
+                                WakeReason::DeviceRemoved => {
+                                    log::info!("device removed while no window was drawing")
+                                }
+                                WakeReason::SwapChainRoom => swap_chain_paced = true,
+                                WakeReason::Notified => {}
+                            }
                         }
                     }
-                    let signal_source = vsync_provider.wait_for_vsync();
+                    // Arke: a swap chain that just got room was paced by the compositor already;
+                    // waiting for the next vblank as well would show its frame one later.
+                    let signal_source = if swap_chain_paced {
+                        FrameRequestSource::NativeCallback
+                    } else {
+                        vsync_provider.wait_for_vsync()
+                    };
                     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
                     if stop.load(Ordering::Acquire) {
                         break;
@@ -637,6 +662,12 @@ impl WindowsPlatform {
                             continue;
                         }
                         if hwnd.frames.is_idle() {
+                            continue;
+                        }
+                        // Arke: a frame drawn now would wait behind the one its swap chain still
+                        // holds, and so would the input it shows: the window draws once there is
+                        // room, on a later tick or when the thread wakes for it (above).
+                        if hwnd.frame_latency.room().is_err() {
                             continue;
                         }
                         if let Some(signal_at) = signal_at {
@@ -949,6 +980,7 @@ impl Platform for WindowsPlatform {
             handle: handle.into(),
             frame_signal: window.state.frame_signal.clone(),
             frames: window.state.frames.clone(),
+            frame_latency: window.state.renderer.borrow().frame_latency(),
         });
 
         Ok(Box::new(window))

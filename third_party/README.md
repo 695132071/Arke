@@ -150,12 +150,35 @@ and `wayland` features, unchanged except for:
 - No X input method server is not an error (`src/linux/x11/client.rs` `take_xim`). Upstream logged
   "bug: XIM connection not set" on every focus change and click when none runs (a desktop without
   IBus or Fcitx, or one whose server went away); now the input method is just skipped.
+- Idle X11 windows don't wake on every vblank (`src/linux/x11/window.rs` `FrameDemand`,
+  `X11WindowStatePtr::frame_demand`, `schedule_frame`, `frame_waker`, `draw`;
+  `src/linux/x11/client.rs` `RefreshState::Parked`, `WindowRef::wake_token`, `open_window`,
+  `drop_window`, `update_refresh_loop`, `wake_refresh_loop`, `start_refresh_loop`, the
+  `X11Connection` drop; test `frame_demand_wakes_only_a_parked_refresh_loop`). After
+  zed-industries/zed#67766, still open upstream. A visible window's refresh timer fired at the
+  display's rate for as long as the window was visible, whether or not anything changed, so an
+  idle Arke kept the UI thread waking 60 to 144 times a second. Now a tick in which GPUI neither
+  asked for a frame nor drew one stops the timer (`Parked`); `schedule_frame`, the frame waker
+  (any `notify`, animation or resize) and a draw ring a calloop ping owned by the client, whose
+  handler starts it again. The upstream PR waits four idle ticks before it parks; Arke parks after
+  one, as the Windows frame gate does (a draw counts as demand, which gives anything deferred
+  meanwhile and a GPU recovery its next tick). Expose events still draw directly; hiding a parked
+  window makes it `Hidden` as before. Without a ping the loop never parks. Replace this with
+  upstream's once merged.
 
 ## gpui-pre-wgpu 0.3.14
 
 Zed's wgpu renderer crate (Apache-2.0), which draws GPUI's windows on Linux, unchanged except
 for:
 
+- Atlas pages for images apart from glyphs (`src/wgpu_atlas.rs` `is_dedicated_size`,
+  `WgpuAtlasTextures::allocate` and `push_texture`, `WgpuAtlasTexture::dedicated`, `is_image`,
+  `byte_size`, `remove_where`, `texture_bytes`; the test `remove_deallocates_tile_space_for_reuse`
+  now uses tiles under 512 px): the page layout of zed-industries/zed#67659, merged upstream, as
+  under gpui-pre-windows. Its background polling to reclaim freed textures (a thread that sleeps
+  16 to 250 ms) and per-tile upload cancellation are not taken. Drop this once upstream has it.
+- `src/wgpu_renderer.rs` `WgpuRendererCore::path_buffers`, `write_path_data`, `write_path_tiles`:
+  a frame's paths are uploaded from gpui-pre's `PathBuffers` (see there), kept between frames.
 - Pipelines shared between windows (`src/wgpu_renderer.rs` `SharedPipelines`,
   `WgpuRendererCore::new`, `rebuild_pipelines`; `src/wgpu_context.rs` `WgpuContext::pipelines`).
   Upstream builds the bind group layouts and every pipeline again for each window, compiling
@@ -765,6 +788,54 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
     and `listdlls`), the frame interval (`ARKE_FRAME_LOG`, `--bench scroll`, whose CI table now
     has the 90th percentile interval) and the first frame (`--bench startup`).
   - The log says `Using WARP (ARKE_RENDER_WARP is set)` when it applies.
+- Atlas pages for images apart from glyphs (`src/directx_atlas.rs` `is_dedicated_size`,
+  `DirectXAtlasTextures::allocate` and `push_texture`, `DirectXAtlasTexture::dedicated`,
+  `is_image`, `byte_size`, `remove_where`, `texture_bytes`; `src/directx_renderer.rs`
+  `DirectXGlobalElements::new` (sampler) and `draw_range_with_texture`): zed-industries/zed#67659,
+  merged upstream; drop this once upstream has it. Upstream packed every tile of a kind into the
+  same pages, at least 1024 px each: images shared theirs with color glyphs (emoji), so an emoji
+  kept a page of dropped thumbnails, and a big picture's page took small tiles after it that kept
+  the page when the picture was dropped. Now image tiles go on pages of their own (still shared
+  between images, file icons included), a tile over 512 px on a side gets a texture of exactly its
+  size that goes with it, a packed page takes at most 16,384 tiles (the
+  allocator's ids would repeat after that), and zero or oversized tiles are refused. The sampler
+  clamps instead of wrapping, and slot 0 is unbound after each sprite batch, since a view left
+  bound holds a texture the atlas let go. `texture_bytes` says what a texture takes. Tests:
+  `test_oversized_tiles_use_dedicated_exact_size_textures`,
+  `test_tiny_tile_churn_does_not_overlap_live_tile`, and Arke's
+  `dropping_every_image_frees_its_page_but_not_the_glyph_page`.
+- Waitable swap chains with two buffers (`src/directx_renderer.rs` `SwapChainMode`,
+  `DirectXRenderer::frame_latency`, `present`, `resize_buffers`, `drop`, `DirectXResources::new`,
+  `create_swap_chain_for_composition`, `create_swap_chain`, `TopBorderVisual::new`;
+  `src/frame_gate.rs` `LatencyObject`, `FrameLatency`, `FullSwapChain`, `VSyncWake::wait`,
+  `WakeReason::SwapChainRoom`; `src/platform.rs` `TrackedWindow::frame_latency`, `open_window`,
+  `begin_vsync_thread`). Upstream made every window's swap chain with three buffers and the
+  default maximum frame latency (three frames), and presented whenever the window drew: when the
+  GPU fell behind (software rendering, integrated graphics at 4K) frames queued up and what the
+  user did showed up to three frames late. Now a window's swap chain has a frame latency waitable
+  object (`DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT`) and a maximum latency of one
+  frame, and the vsync thread, which already decides which windows to tick, ticks a window only
+  when its swap chain has room for a frame; it never blocks the UI thread. A window whose swap
+  chain is full is left for a later tick, or, when no other window ticks, the thread sleeps on
+  that swap chain's object along with its wake and draws the window as soon as there is room,
+  without waiting for another vblank. Room taken is held until a frame is presented (a tick in
+  which GPUI draws nothing keeps it), since each wait takes room that only a shown frame gives
+  back. With at most one frame queued, the swap chain has two buffers instead of three: 4 bytes
+  less per window pixel (about 16 MB for a 2560x1600 window, 33 MB at 4K; the depth buffer entry
+  above counts three). `ResizeBuffers` takes the same count and flags from `SwapChainMode` (it
+  fails with other flags). The 1-pixel top border swap chain stays as upstream makes it.
+  **`ARKE_SWAP_CHAIN_LEGACY`** (set to anything) makes the swap chains as before, three buffers
+  and no waitable object, for measuring the two against each other; a development aid, not a
+  setting (the log says `Legacy swap chains (ARKE_SWAP_CHAIN_LEGACY is set)`). Measure both with
+  `--bench scroll` (`ARKE_FRAME_LOG`, the 90th percentile frame interval) and PresentMon
+  (`MsBetweenPresents`, `DisplayLatency`, `PresentMode`), on a GPU and on WARP
+  (`ARKE_RENDER_WARP`), 1080p and 4K. Tests: `swap_chain_mode_buffer_count_and_flags`,
+  `waitable_swap_chain_has_room_and_resizes`, and in `frame_gate.rs`
+  `room_is_held_until_a_frame_is_presented`, `a_new_swap_chain_starts_without_held_room`,
+  `without_a_latency_object_a_window_always_has_room`,
+  `a_full_swap_chain_wakes_the_vsync_thread_once_it_has_room`.
+- `src/directx_renderer.rs` `DirectXRenderer::path_buffers`, `upload_scene_buffers`: a frame's
+  paths are uploaded from gpui-pre's `PathBuffers` (see there), kept between frames.
 
 ## accesskit_windows 0.34.0
 
@@ -827,6 +898,29 @@ package by hand.
 
 Zed's GPUI (Apache-2.0), unchanged except for:
 
+- Atlas pages for images apart from glyphs (`src/platform.rs` `PlatformAtlas::remove_where` and
+  `texture_bytes`, `AtlasBackend::insert`'s `is_image` and `texture_bytes`, `AtlasState`
+  `remove_where` and `texture_bytes`, `HeadlessAtlasBackend`; test
+  `remove_where_evicts_matching_entries`): the trait half of zed-industries/zed#67659, merged
+  upstream; the atlases that use it are under gpui-pre-windows and gpui-pre-wgpu. The rest of
+  that PR (per-window image eviction with fixed byte budgets, `App::drop_image` queued for windows
+  being updated, the image viewer) is not taken. Drop this once upstream has it.
+- The accessibility tree's debug copy only when asked for (`src/window/a11y/debug.rs`
+  `A11yDebug::enabled`, `set_enabled`, `capture`, `capture_node_info`; `src/window/a11y.rs`
+  `A11y::set_debug_tree`; `src/window.rs` `Window::set_a11y_debug_tree`; test
+  `a11y_debug_tree_is_kept_only_when_asked`). Upstream cloned the whole `TreeUpdate` into
+  `A11yDebug` at the end of every frame an assistive technology was connected, in release builds
+  too, and formatted the time with chrono, only so `Window::debug_a11y_tree_json` could print
+  it. Any UI Automation client counts as connected, not only screen readers: some input
+  methods, clipboard tools and password managers are. The copy is now kept only while
+  `set_a11y_debug_tree(true)`; the test platform turns it on when a test connects a screen reader
+  (`TestAppContext::simulate_window_a11y_activation`, see the test platform below), so Arke's
+  tests read the tree as before.
+- `src/scene.rs` `PathBuffers` (test `path_buffers_refill_like_new_vectors` in
+  `src/path_winding.rs`): a frame's path paints, curves and tiles in vectors a renderer keeps
+  between frames, filled with `PaintedPath::append_to`. Both renderers made three new vectors
+  for every frame that had a path (gpui-pre-windows `upload_scene_buffers`, gpui-pre-wgpu
+  `write_path_tiles`, which now use it).
 - `src/platform.rs` `WindowParams::maximized`, set in `src/window.rs` `Window::new` when the options say
   `WindowBounds::Maximized`: tells the platform to show the window maximized from the start (see
   `WindowsWindow::new` under gpui-pre-windows). Other platforms ignore it. (#244)
@@ -984,7 +1078,8 @@ The test platform, which only builds with the `test-support` feature:
   `simulate_a11y_activation`, `simulate_a11y_deactivation` and `simulate_a11y_action`.
 - `src/app/test_context.rs`: `TestAppContext::simulate_window_a11y_activation` and
   `simulate_window_a11y_action`, and `VisualTestContext::simulate_a11y_activation` and
-  `simulate_a11y_action`, which run until parked.
+  `simulate_a11y_action`, which run until parked. `simulate_window_a11y_activation` also asks the
+  window to keep its tree for `debug_a11y_tree_json` (`Window::set_a11y_debug_tree`).
 
 - `src/platform/test/window.rs` and `src/app/test_context.rs`: `start_window_move` counts instead
   of panicking, and `TestWindow::window_moves`, `TestAppContext::window_moves` and
