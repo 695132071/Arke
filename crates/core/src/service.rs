@@ -183,7 +183,18 @@ struct Cached {
     hidden_count: usize,
 }
 
+/// Every service's network folder cache, dropped together when memory is wanted back
+/// ([`crate::droppable`]). A dropped listing is read from the server again on the next visit.
+static NET_CACHES: crate::droppable::Instances<Mutex<NetCache>> =
+    crate::droppable::Instances::new("network folder listings", |cache| cache.lock().forget());
+
 impl NetCache {
+    /// Forgets every remembered folder.
+    fn forget(&mut self) {
+        self.dirs = HashMap::new();
+        self.order = VecDeque::new();
+    }
+
     fn get(&self, path: &Path, show_hidden: bool) -> Option<(Arc<Vec<Entry>>, SortSpec, usize)> {
         let c = self.dirs.get(&crate::path::key(path))?;
         (c.show_hidden == show_hidden && c.rules == crate::entry::hidden_rules_version())
@@ -231,12 +242,14 @@ const WATCH_MAX_BATCH: usize = 512;
 impl DirService {
     /// Creates the service without network handling (see [`Self::with_probe`]); spawns nothing yet.
     pub fn new(fs: Arc<dyn Fs>, sink: Sink) -> Self {
+        let cache: Arc<Mutex<NetCache>> = Arc::default();
+        NET_CACHES.add(&cache);
         Self {
             fs,
             current: Arc::new(AtomicU64::new(0)),
             sink,
             probe: None,
-            cache: Arc::default(),
+            cache,
             recheck: Arc::default(),
             watch_stop: Arc::default(),
             ahead: Mutex::default(),
@@ -1034,6 +1047,29 @@ mod tests {
             } if p == path => Some(entries.len()),
             _ => None,
         })
+    }
+
+    /// Dropping every droppable cache (last window closed, memory low) forgets the network folders
+    /// a service remembers.
+    #[test]
+    fn dropping_all_caches_forgets_network_listings() {
+        let (svc, _events) = service(FakeFs::new());
+        let path = PathBuf::from(r"\\server\share");
+        svc.cache.lock().put(
+            &path,
+            Cached {
+                entries: Arc::new(Vec::new()),
+                sorted_by: SortSpec::default(),
+                show_hidden: false,
+                rules: crate::entry::hidden_rules_version(),
+                hidden_count: 0,
+            },
+        );
+        assert!(svc.cache.lock().get(&path, false).is_some());
+
+        crate::droppable::drop_all();
+
+        assert!(svc.cache.lock().get(&path, false).is_none());
     }
 
     /// Core guarantee: with the file system hung forever, navigate still returns immediately,

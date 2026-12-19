@@ -29,6 +29,7 @@ pub(crate) mod inuse;
 pub mod jumplist;
 pub mod long_path;
 pub mod media_info;
+pub(crate) mod memory;
 pub mod menu;
 pub mod menu_parts;
 pub mod net;

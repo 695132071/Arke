@@ -71,6 +71,24 @@ impl PdfKey {
 }
 
 impl PdfCache {
+    /// Makes the pages droppable with the app's other caches (`crate::droppable`): once, when the
+    /// first preview pane is made. A page shown again is rendered again.
+    pub(super) fn register_droppable(cx: &mut gpui::App) {
+        crate::droppable::register(cx, "rendered PDF pages", Self::drop_pages);
+    }
+
+    /// Lets go of every page. A page still on screen shares its image with the pane showing it:
+    /// that one is left in the windows' GPU memory for the pane to free (`drop_image_later`), and
+    /// only the cache's own copy goes.
+    fn drop_pages(cx: &mut gpui::App) {
+        let pages = PDF_PAGES.with_borrow_mut(std::mem::take);
+        for (_, page) in pages {
+            if Arc::strong_count(&page.image) == 1 {
+                crate::media::drop_image_later(page.image, cx);
+            }
+        }
+    }
+
     /// A page rendered for this file and a box close to `key`'s (see [`close_enough`]).
     #[expect(
         clippy::unused_self,

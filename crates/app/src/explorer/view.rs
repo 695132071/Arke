@@ -14,8 +14,8 @@ use std::rc::Rc;
 
 use arke_core::SortColumn;
 use gpui::{
-    AnyElement, Context, MouseButton, MouseDownEvent, MouseUpEvent, NavigationDirection, Pixels,
-    Window, div, prelude::*, px,
+    AnyElement, App, Context, Global, MouseButton, MouseDownEvent, MouseUpEvent,
+    NavigationDirection, Pixels, Window, div, prelude::*, px,
 };
 
 use super::drop_policy::Role;
@@ -336,7 +336,7 @@ impl Render for Explorer {
                     .rounded(theme::r_paper())
                     .bg(theme::paper())
                     .shadow(theme::elev_2())
-                    .children(backdrop_layer())
+                    .children(backdrop_layer(cx))
                     // Split view: the active side's paper is faintly tinted too, under its rows,
                     // beside its accent edge (D779).
                     .children((self.pane.split && self.pane.active).then(active_tint))
@@ -682,8 +682,14 @@ impl Explorer {
 
 /// Background image covering the list paper, drawn underneath (gpui reads and decodes it in the
 /// background). None if unset.
-fn backdrop_layer() -> Option<impl IntoElement> {
+fn backdrop_layer(cx: &mut App) -> Option<impl IntoElement> {
     let (path, opacity) = theme::backdrop()?;
+    // The first frame it is drawn in (again, after it was dropped): from now on it is held in
+    // memory and can be given back.
+    if !cx.has_global::<BackdropHeld>() {
+        cx.set_global(BackdropHeld);
+        crate::droppable::register(cx, "background image", drop_backdrop);
+    }
     Some(
         div()
             .absolute()
@@ -699,6 +705,32 @@ fn backdrop_layer() -> Option<impl IntoElement> {
                     .object_fit(gpui::ObjectFit::Cover),
             ),
     )
+}
+
+/// Present while the background image is held in memory: drawn since the app started or since it
+/// was last dropped. Tells [`drop_backdrop`] there is something to free, and that asking GPUI for
+/// the image now would not start a decode nobody wants.
+struct BackdropHeld;
+
+impl Global for BackdropHeld {}
+
+/// Gives back the background image's pixels and its copies in the windows' GPU memory, once no
+/// window is left to draw it (`crate::droppable`). Open windows keep it: dropping it under them
+/// would show an empty paper until it was decoded again. The next window decodes it again.
+fn drop_backdrop(cx: &mut App) {
+    if !cx.has_global::<BackdropHeld>() || !cx.windows().is_empty() {
+        return;
+    }
+    cx.remove_global::<BackdropHeld>();
+    let Some((path, _)) = theme::backdrop() else {
+        return;
+    };
+    let resource = gpui::Resource::from(path);
+    // Already loaded here (the flag above says it was drawn), so this starts nothing.
+    if let Some(Ok(image)) = cx.fetch_asset::<gpui::ImgResourceLoader>(&resource) {
+        crate::media::drop_image_later(image, cx);
+    }
+    cx.remove_asset::<gpui::ImgResourceLoader>(&resource);
 }
 
 impl Explorer {

@@ -171,6 +171,7 @@ impl PreviewPane {
         events_tx: flume::Sender<AppEvent>,
         cx: &mut Context<Self>,
     ) -> Self {
+        PdfCache::register_droppable(cx);
         Self {
             props: PreviewProps::default(),
             services,
