@@ -3542,21 +3542,21 @@ settings.folders:
   pl: Foldery
   uk: Папки
 settings.folders_first:
-  en: "Before files"
-  zh-TW: "排在檔案前面"
-  zh-CN: "排在文件前面"
-  de: Vor Dateien
-  es: Antes que los archivos
-  pt-BR: Antes dos arquivos
-  ja: ファイルより前
-  ru: "Перед файлами"
-  fr: "Avant les fichiers"
-  ko: "파일보다 앞"
-  th: "ก่อนไฟล์"
-  vi: Trước các tệp
-  it: Prima dei file
-  pl: Przed plikami
-  uk: Перед файлами
+  en: "Follow the sort direction"
+  zh-TW: "跟著排序方向"
+  zh-CN: "跟随排序方向"
+  de: Der Sortierrichtung folgen
+  es: Seguir el sentido del orden
+  pt-BR: Seguir a direção da ordem
+  ja: 並べ替えの向きに従う
+  ru: "По направлению сортировки"
+  fr: "Suivre le sens du tri"
+  ko: "정렬 방향을 따름"
+  th: "ตามทิศทางการเรียง"
+  vi: Theo chiều sắp xếp
+  it: Seguire il verso dell'ordinamento
+  pl: Zgodnie z kierunkiem sortowania
+  uk: За напрямком сортування
 settings.folders_always_first:
   en: "Always first"
   zh-TW: "永遠在最前面"
