@@ -1344,6 +1344,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = progress;
         self.undo(undo, owner)
     }
+    /// The folders to watch to hear of every change to the Recycle Bin (items put in or taken out
+    /// by any program), one per drive that has a bin, as of now: asked again each time the bin is
+    /// listed, so a drive that got its bin since is covered. Background thread.
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// Recycle Bin contents across all drives, handed to `found` a few items at a time as they are
     /// read (#660); `found` returns `false` to stop there. Read only. Background thread.
     fn recycle_bin(

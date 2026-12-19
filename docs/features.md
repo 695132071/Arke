@@ -44,7 +44,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   own or the default in Settings. Folders that are mostly pictures and videos open in Icons unless you
   picked another view there.
 - The Recycle Bin shows Details or icons at any size, with thumbnails of what was deleted, and
-  remembers which.
+  remembers which. An open Recycle Bin follows deletes and restores made anywhere (Arke, File
+  Explorer, other programs) on every drive, and Refresh lists it again.
 - Dates follow Windows' regional format, and the Size column can show every size in KB, like
   File Explorer.
 - Tabs you can pin, name or save as workspaces, in the sidebar, on top or in the title bar. A tab

@@ -116,6 +116,30 @@ pub fn list_each(
     Ok(())
 }
 
+/// The folders to watch to hear of every change to the Recycle Bin, one per drive whose bin
+/// Windows shows, asked again each time the bin is listed: the user's bin folder
+/// (`X:\$Recycle.Bin\<SID>`, or the bin itself on FAT) once it exists, else the bin folder, else the
+/// drive's root, where the bin folder shows up with the first delete on that drive. The folders
+/// are hidden system folders: the watch hears them all the same. Call from a background thread.
+pub fn watch_dirs() -> Vec<PathBuf> {
+    let sid = crate::windows::fast_recycle::user_sid();
+    bin_drives()
+        .into_iter()
+        .map(|root| {
+            let bin = root.join("$Recycle.Bin");
+            if let Some(mine) = sid.as_ref().map(|sid| bin.join(sid))
+                && mine.is_dir()
+            {
+                mine
+            } else if bin.is_dir() {
+                bin
+            } else {
+                root
+            }
+        })
+        .collect()
+}
+
 /// The roots of the drives whose bins Windows shows: local fixed drives, but not `subst` ones
 /// (one on a drive's root would show that drive's bin twice). Network, removable and optical
 /// drives keep no bin.

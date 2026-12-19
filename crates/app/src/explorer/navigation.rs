@@ -915,6 +915,11 @@ impl Explorer {
     }
 
     pub(crate) fn refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
+        // A page over the pane is what the user sees: it is refreshed too, not only the folder
+        // under it (#1881).
+        if let Some(page) = self.page {
+            cx.emit(ExplorerEvent::RefreshPage(page));
+        }
         self.folder_sizes.invalidate();
         self.refresh_asked_sizes(cx);
         self.revisit_cloud_folder();

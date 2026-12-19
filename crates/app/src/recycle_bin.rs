@@ -33,8 +33,10 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
 
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, DispatchPhase, Entity,
@@ -48,6 +50,7 @@ use rust_i18n::t;
 use arke_core::filetype::{FileKind, kind_for_extension};
 use arke_core::filter::FieldMatch;
 use arke_core::format::{format_count, format_size};
+use arke_core::fs::{Fs, WatchEvent};
 use arke_core::sort::{MAX_SORT_KEYS, SortColumn};
 use arke_core::{Entry, EntryKind};
 
@@ -429,6 +432,77 @@ pub(crate) struct RecycleBin {
     recenter: bool,
     /// Ctrl+wheel movement not yet worth a whole step (touchpads send small amounts).
     wheel: f32,
+    /// How the page hears of changes to the bins that others made; `None` for a page that only
+    /// asks.
+    outside: Option<Outside>,
+    /// What `outside` had heard when the latest listing began: a change heard since then may be
+    /// one that listing missed.
+    read_at: u64,
+}
+
+/// What follows the bins' folders for changes the page didn't make (File Explorer, another
+/// program, another Arke window): a watch on each drive's bin folder, a count of the changes the
+/// watches heard, and the way to wake the page.
+#[derive(Clone)]
+struct Outside {
+    fs: Arc<dyn Fs>,
+    /// The watches by the folder they are on. Armed by the listing thread (arming one is not for
+    /// the UI thread), each time the bin is listed, so a drive that got its bin since is followed
+    /// too.
+    watches: Arc<Mutex<Vec<(PathBuf, Box<dyn Send>)>>>,
+    /// Changes heard so far. A count rather than a flag: a listing is up to date when the count
+    /// is what it was when it began.
+    heard: Arc<AtomicU64>,
+    /// Wakes the page, which looks at `heard`.
+    wake: flume::Sender<()>,
+}
+
+/// Whether a change in a watched folder is the bin's: an item (`$I` record, `$R` item) or a user's
+/// folder (`S-1-5-...`) came, went or changed, or what was lost has to be listed again. What is
+/// else in the folders (desktop.ini) or in a drive's root, where the bin folder is waited for,
+/// doesn't count.
+fn names_a_bin_change(event: &WatchEvent) -> bool {
+    match event {
+        WatchEvent::Changed(paths) => paths.iter().any(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with('$') || name.starts_with("S-"))
+        }),
+        WatchEvent::Rescan | WatchEvent::Partial => true,
+    }
+}
+
+/// Puts a watch on each drive's bin folder that has none yet, and drops those no longer wanted
+/// (a drive's root once its bin folder is there). Runs on the listing thread before it lists, so a
+/// change during the listing is heard.
+fn follow_bins(shell: &dyn Shell, outside: &Outside, stop: &AtomicBool) {
+    let (fs, heard, wake) = (&outside.fs, &outside.heard, &outside.wake);
+    let watches = &outside.watches;
+    let dirs = shell.recycle_bin_watch_dirs();
+    let mut held = watches.lock();
+    held.retain(|(dir, _)| dirs.contains(dir));
+    for dir in dirs {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        if held.iter().any(|(at, _)| *at == dir) {
+            continue;
+        }
+        let (heard, wake) = (Arc::clone(heard), wake.clone());
+        let armed = fs.watch(
+            &dir,
+            Box::new(move |event| {
+                if names_a_bin_change(&event) {
+                    heard.fetch_add(1, Ordering::Relaxed);
+                    let _ = wake.send(());
+                }
+            }),
+        );
+        match armed {
+            Ok(watch) => held.push((dir, watch)),
+            Err(why) => log::info!("recycle bin {} not watched: {why}", dir.display()),
+        }
+    }
 }
 
 /// A selection rectangle dragged over the list, like the file list's (`explorer/marquee.rs`): Ctrl
@@ -586,8 +660,34 @@ impl Focusable for RecycleBin {
 }
 
 impl RecycleBin {
-    pub(crate) fn new(shell: Arc<dyn Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// The page, listing the bin now. With `fs`, it follows the bins' folders for what others
+    /// put in or take out ([`Outside`]).
+    pub(crate) fn new(
+        shell: Arc<dyn Shell>,
+        fs: Option<Arc<dyn Fs>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
+        let outside = fs.map(|fs| {
+            let (wake, woke) = flume::unbounded::<()>();
+            // Ends with the page: its `Outside` holds the only sender the page has, and the
+            // watches (which hold the others) go with it.
+            cx.spawn(async move |this, cx| {
+                while woke.recv_async().await.is_ok() {
+                    if this.update(cx, Self::outside_changed).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            Outside {
+                fs,
+                watches: Arc::default(),
+                heard: Arc::default(),
+                wake,
+            }
+        });
         window.focus(&focus, cx);
         let ops = cx.observe_global::<OpCenter>(|_: &mut Self, cx| {
             if Self::busy(cx).is_some() {
@@ -674,6 +774,8 @@ impl RecycleBin {
             grid: (1, px(0.), px(0.)),
             recenter: false,
             wheel: 0.,
+            outside,
+            read_at: 0,
         };
         this.reload(cx);
         this
@@ -763,6 +865,21 @@ impl RecycleBin {
         }
     }
 
+    /// The bins' folders changed without the page (File Explorer, another program, another Arke
+    /// window put items in or took them out): lists the bin again, unless a listing is running,
+    /// which looks again when it ends if it began before the change ([`Self::listed`]). A change
+    /// the last listing began after (Arke's own delete lists the bin itself, and the watch
+    /// hears it later) is not listed for again.
+    fn outside_changed(&mut self, cx: &mut Context<Self>) {
+        let heard = self
+            .outside
+            .as_ref()
+            .is_some_and(|o| o.heard.load(Ordering::Relaxed) != self.read_at);
+        if heard && self.listing.is_none() {
+            self.reload(cx);
+        }
+    }
+
     /// Lists the bin in the background, in place of a listing still running (F5, after a restore
     /// or permanent delete). The items come a batch at a time: into the list at once while it
     /// shows none, otherwise gathered and swapped in whole. Selection is kept by item.
@@ -783,8 +900,18 @@ impl RecycleBin {
             pending: (!into_view).then(Vec::new),
         });
         let shell = Arc::clone(&self.shell);
+        // What is heard from here on, the listing may have missed (it reads the bins after this).
+        self.read_at = self
+            .outside
+            .as_ref()
+            .map_or(0, |o| o.heard.load(Ordering::Relaxed));
+        let outside = self.outside.clone();
         let (tx, rx) = flume::unbounded();
         spawn_thread("recycle-list", move || {
+            // Watching first, so nothing that changes during the listing is missed.
+            if let Some(outside) = &outside {
+                follow_bins(&*shell, outside, &stop);
+            }
             let mut batcher = Batcher::default();
             let result = shell.recycle_bin(&mut |items| {
                 if stop.load(Ordering::Relaxed) {
@@ -846,6 +973,12 @@ impl RecycleBin {
             return true;
         };
         let pending = self.listing.take().and_then(|listing| listing.pending);
+        // A change heard since this listing began may be one it missed (an item put in as it read
+        // that bin): list again once more, not at every change meanwhile.
+        let missed = self
+            .outside
+            .as_ref()
+            .is_some_and(|o| o.heard.load(Ordering::Relaxed) != self.read_at);
         self.loaded = true;
         match result {
             Ok(()) => {
@@ -879,6 +1012,9 @@ impl RecycleBin {
             }
         }
         cx.notify();
+        if missed {
+            self.reload(cx);
+        }
         false
     }
 
@@ -1567,7 +1703,7 @@ impl RecycleBin {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut this = Self::new(shell, window, cx);
+        let mut this = Self::new(shell, None, window, cx);
         window.focus(&back, cx);
         this.focus = back;
         this.only_asks = true;

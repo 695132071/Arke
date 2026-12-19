@@ -1890,6 +1890,9 @@ impl Shell for RemoteShell {
         self.undo_in_archives(undo, owner, progress)
             .unwrap_or_else(|| self.inner.undo_tracked(undo, owner, progress))
     }
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        self.inner.recycle_bin_watch_dirs()
+    }
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<RecycledItem>) -> bool,
