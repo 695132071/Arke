@@ -318,7 +318,7 @@ impl SessionKeeper {
     /// Changes the state. It is written at the next moment that saves it ([`save_soon`]), never
     /// now.
     pub(crate) fn change<R>(&self, f: impl FnOnce(&mut SessionState) -> R) -> R {
-        let out = f(&mut *self.0.state.lock());
+        let out = f(&mut self.0.state.lock());
         self.0.changed.store(true, Ordering::Release);
         out
     }
@@ -398,6 +398,11 @@ impl SessionKeeper {
 impl Shared {
     /// Writes the state if it changed and differs from what the file holds. `wait`: wait for the
     /// state and for a write under way, else give up when either is in use.
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "`written` is held for the whole write so writes go one at a time; the state is \
+                  let go as soon as it is encoded"
+    )]
     fn write(&self, wait: bool) {
         let Some(path) = &self.path else {
             return;

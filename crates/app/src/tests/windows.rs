@@ -1140,7 +1140,7 @@ fn opening_folders_writes_nothing_until_arke_is_left(cx: &mut TestAppContext) {
     // One more folder, then the window closes: written again.
     vcx.update(|window, _| window.activate_window());
     view.update(vcx, |v, cx| {
-        v.navigate(p(r"C:\c"), arke_core::NavKind::New, cx)
+        v.navigate(p(r"C:\c"), arke_core::NavKind::New, cx);
     });
     wait_until(vcx, &view, "c", loaded(r"C:\c"));
     vcx.update(|window, _| window.remove_window());

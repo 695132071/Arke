@@ -3766,34 +3766,11 @@ mod tests {
         assert_eq!(load(&path).unwrap().material, Material::Solid);
     }
 
+    /// `--restore-explorer` flips only that switch in the file.
     #[test]
-    fn round_trips_and_tolerates_missing_fields() {
+    fn restoring_explorer_flips_only_its_switch() {
         let tmp_dir = tempfile::tempdir().unwrap();
-        let dir = tmp_dir.path().to_path_buf();
-        let path = dir.join("settings.json");
-        let mut s = Settings::default();
-        s.toggle_pin(Path::new(r"C:\a"), &[]);
-        s.density = Density::Compact;
-        save(&path, &s).unwrap();
-        assert_eq!(load(&path), Some(s.clone()));
-        // Old settings files with missing fields get defaults.
-        std::fs::write(&path, br#"{"pinned":["D:\\x"]}"#).unwrap();
-        let old = load(&path).unwrap();
-        assert_eq!(old.pinned, [PathBuf::from(r"D:\x")]);
-        assert_eq!(old.tab_layout, TabLayout::Vertical);
-        assert!(
-            old.show_extensions
-                && old.show_thumbnails
-                && old.keep_running
-                && old.fast_recycle
-                && old.fast_copy,
-            "new switches default to on"
-        );
-        assert!(
-            !old.open_folders_in_arke,
-            "taking over Explorer is opt-in, never on by default"
-        );
-        // `--restore-explorer` flips only that switch in the file.
+        let path = tmp_dir.path().join("settings.json");
         std::fs::write(
             &path,
             br#"{"pinned":["D:\\x"],"open_folders_in_arke":true}"#,
@@ -3823,6 +3800,35 @@ mod tests {
             "an unreadable file is left alone"
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"{ broken");
+    }
+
+    #[test]
+    fn round_trips_and_tolerates_missing_fields() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
+        let path = dir.join("settings.json");
+        let mut s = Settings::default();
+        s.toggle_pin(Path::new(r"C:\a"), &[]);
+        s.density = Density::Compact;
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), Some(s.clone()));
+        // Old settings files with missing fields get defaults.
+        std::fs::write(&path, br#"{"pinned":["D:\\x"]}"#).unwrap();
+        let old = load(&path).unwrap();
+        assert_eq!(old.pinned, [PathBuf::from(r"D:\x")]);
+        assert_eq!(old.tab_layout, TabLayout::Vertical);
+        assert!(
+            old.show_extensions
+                && old.show_thumbnails
+                && old.keep_running
+                && old.fast_recycle
+                && old.fast_copy,
+            "new switches default to on"
+        );
+        assert!(
+            !old.open_folders_in_arke,
+            "taking over Explorer is opt-in, never on by default"
+        );
         // Accent is a string; unknown values fall back to the default and other settings still load.
         std::fs::write(&path, br##"{"accent":"#0078D4","density":"compact"}"##).unwrap();
         let blue = load(&path).unwrap();
