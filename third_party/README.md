@@ -177,6 +177,8 @@ for:
   now uses tiles under 512 px): the page layout of zed-industries/zed#67659, merged upstream, as
   under gpui-pre-windows. Its background polling to reclaim freed textures (a thread that sleeps
   16 to 250 ms) and per-tile upload cancellation are not taken. Drop this once upstream has it.
+- `src/wgpu_renderer.rs` `WgpuRendererCore::path_buffers`, `write_path_data`, `write_path_tiles`:
+  a frame's paths are uploaded from gpui-pre's `PathBuffers` (see there), kept between frames.
 - Pipelines shared between windows (`src/wgpu_renderer.rs` `SharedPipelines`,
   `WgpuRendererCore::new`, `rebuild_pipelines`; `src/wgpu_context.rs` `WgpuContext::pipelines`).
   Upstream builds the bind group layouts and every pipeline again for each window, compiling
@@ -813,6 +815,8 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   `room_is_held_until_a_frame_is_presented`, `a_new_swap_chain_starts_without_held_room`,
   `without_a_latency_object_a_window_always_has_room`,
   `a_full_swap_chain_wakes_the_vsync_thread_once_it_has_room`.
+- `src/directx_renderer.rs` `DirectXRenderer::path_buffers`, `upload_scene_buffers`: a frame's
+  paths are uploaded from gpui-pre's `PathBuffers` (see there), kept between frames.
 
 ## accesskit_windows 0.34.0
 
@@ -893,6 +897,11 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   `set_a11y_debug_tree(true)`; the test platform turns it on when a test connects a screen reader
   (`TestAppContext::simulate_window_a11y_activation`, see the test platform below), so Arke's
   tests read the tree as before.
+- `src/scene.rs` `PathBuffers` (test `path_buffers_refill_like_new_vectors` in
+  `src/path_winding.rs`): a frame's path paints, curves and tiles in vectors a renderer keeps
+  between frames, filled with `PaintedPath::append_to`. Both renderers made three new vectors
+  for every frame that had a path (gpui-pre-windows `upload_scene_buffers`, gpui-pre-wgpu
+  `write_path_tiles`, which now use it).
 - `src/platform.rs` `WindowParams::maximized`, set in `src/window.rs` `Window::new` when the options say
   `WindowBounds::Maximized`: tells the platform to show the window maximized from the start (see
   `WindowsWindow::new` under gpui-pre-windows). Other platforms ignore it. (#244)

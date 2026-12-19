@@ -56,6 +56,8 @@ pub(crate) struct DirectXRenderer {
     /// Arke: whether the swap chain has room for the next frame, shared with the vsync thread
     /// (see `SwapChainMode`). The same for the renderer's life; its object follows the swap chain.
     frame_latency: Arc<FrameLatency>,
+    /// Arke: the frame's paths, uploaded from buffers reused between frames.
+    path_buffers: PathBuffers,
 
     width: u32,
     height: u32,
@@ -298,6 +300,7 @@ impl DirectXRenderer {
             font_info: Self::get_font_info(),
             shared_textures: SharedTextures::default(),
             frame_latency,
+            path_buffers: PathBuffers::default(),
             width: 1,
             height: 1,
             pending_size: None,
@@ -875,24 +878,25 @@ impl DirectXRenderer {
         }
 
         if !scene.paths.is_empty() {
-            let mut paints = Vec::with_capacity(scene.paths.len());
-            let mut curves = Vec::new();
-            let mut tiles = Vec::new();
-            for path in &scene.paths {
-                path.append_to(&mut paints, &mut curves, &mut tiles);
-            }
+            // Arke: into the buffers of the last frame with paths (see `PathBuffers`).
+            let paths = &mut self.path_buffers;
+            paths.fill(&scene.paths);
 
             self.pipelines.path_tile_pipeline.update_buffer(
                 &devices.device,
                 &devices.device_context,
-                &tiles,
+                &paths.tiles,
             )?;
-            self.pipelines
-                .path_curves
-                .write(&devices.device, &devices.device_context, &curves)?;
-            self.pipelines
-                .path_paints
-                .write(&devices.device, &devices.device_context, &paints)?;
+            self.pipelines.path_curves.write(
+                &devices.device,
+                &devices.device_context,
+                &paths.curves,
+            )?;
+            self.pipelines.path_paints.write(
+                &devices.device,
+                &devices.device_context,
+                &paths.paints,
+            )?;
             let buffers = [
                 self.pipelines.path_curves.view.clone(),
                 self.pipelines.path_paints.view.clone(),
@@ -1481,8 +1485,7 @@ const SHARED_TEXTURE_WAIT_MS: u32 = 8;
 #[derive(Default)]
 struct SharedTextures {
     rings: Vec<SharedRing>,
-    /// Clamps at the edges: the texture's border pixels must not blend in the opposite edge, as
-    /// the atlas's wrapping sampler would.
+    /// Clamps at the edges: the texture's border pixels must not blend in the opposite edge.
     sampler: Option<ID3D11SamplerState>,
 }
 
