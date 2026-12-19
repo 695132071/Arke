@@ -23,8 +23,8 @@ test('a duplicate of something that is not an issue is ignored', () => {
   assert.deepEqual(votes([open(1, 5), closed(2, 9, 999)]), { 1: 5 });
 });
 
-test('bugs, closed issues, the list itself and anything under five votes are left out', () => {
-  assert.deepEqual(votes([open(1, 9, 'bug'), closed(2, 9), open(1716, 9), open(4, 4), open(5, 5)]), { 5: 5 });
+test('bugs, closed issues, the list itself and anything under three votes are left out', () => {
+  assert.deepEqual(votes([open(1, 9, 'bug'), closed(2, 9), open(1716, 9), open(4, 2), open(5, 3)]), { 5: 3 });
 });
 
 test('most votes first, the older issue first on a tie', () => {
