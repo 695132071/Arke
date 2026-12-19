@@ -63,6 +63,8 @@ pub struct WindowsWindowState {
     pub(crate) frames: Arc<WindowFrames>,
     pub input_handler: Cell<Option<PlatformInputHandler>>,
     pub ime_enabled: Cell<bool>,
+    /// Arke: the text field whose input handler the window last had (see `update_ime_enabled`).
+    pub ime_field: Cell<Option<FocusId>>,
     pub pending_surrogate: Cell<Option<u16>>,
     pub last_reported_modifiers: Cell<Option<Modifiers>>,
     pub last_reported_capslock: Cell<Option<Capslock>>,
@@ -213,6 +215,7 @@ impl WindowsWindowState {
             frames: Arc::new(WindowFrames::new(vsync_wake)),
             input_handler: Cell::new(input_handler),
             ime_enabled: Cell::new(true),
+            ime_field: Cell::new(None),
             pending_surrogate: Cell::new(pending_surrogate),
             last_reported_modifiers: Cell::new(last_reported_modifiers),
             last_reported_capslock: Cell::new(last_reported_capslock),
@@ -1380,12 +1383,8 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn update_ime_position(&self, bounds: Bounds<Pixels>) {
-        let scale_factor = self.state.scale_factor.get();
-        let caret_position = POINT {
-            x: (bounds.origin.x.as_f32() * scale_factor) as i32,
-            y: (bounds.origin.y.as_f32() * scale_factor) as i32
-                + ((bounds.size.height.as_f32() * scale_factor) as i32 / 2),
-        };
+        // Arke: the same point as at the start of a composition (`events.rs`).
+        let caret_position = crate::events::ime_caret_point(bounds, self.state.scale_factor.get());
 
         self.0.update_ime_position(self.0.hwnd, caret_position);
     }
