@@ -12,6 +12,13 @@
 //! Readers hold an `Arc<Delta>`; the one thread that records changes takes it with
 //! [`Arc::make_mut`], which changes it in place unless a search holds it at that moment, and
 //! copies it then.
+//!
+//! A folder renamed or moved ([`Delta::rename`]) keeps its id, and so everything below it stays
+//! as it is: a main folder gets a copy under its new name in its new folder (one of the delta's
+//! moves in place). Such a main item is [`Delta::is_moved`]: its old folder's children leave it
+//! out, its new folder's take it in ([`Delta::members`]), and a path through it goes by its copy
+//! ([`Delta::path_of`]). What is below it is found by name under its id as before, so a search,
+//! the sizes and the items under a folder see the whole subtree in its new place at no cost.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -23,13 +30,17 @@ use super::merge::seen_flags;
 use super::search::{Search, SearchResult};
 use super::storage::name_entry;
 use super::{
-    FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, IndexHit, NO_PARENT, Seen, is_cloud_file,
-    is_indexable, name_hash, rel_components,
+    FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED, Index, IndexHit, NO_PARENT, Seen,
+    eq_ignore_case, is_cloud_file, is_indexable, name_hash, rel_components,
 };
 
 /// Each delta made anew (for an installed index, or compacted) gets the next one: its local ids
 /// mean something else than the last one's.
 static EPOCHS: AtomicU64 = AtomicU64::new(1);
+
+/// Folders a path goes up through at most. A folder is never moved into itself
+/// ([`Delta::rename`]), so a path always ends at its root; this only bounds a damaged log.
+const PATH_DEPTH_MAX: usize = 4096;
 
 /// What an item holds now, the main index's or the delta's ([`Delta::look`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +90,15 @@ pub enum Recorded {
     },
     /// [`Delta::remove`] of this id.
     Removed(u32),
+    /// [`Delta::rename`] with these (and the stat it was given).
+    Moved {
+        /// The item moved, as [`Delta::find`] gives it (a main id, or a global one of the delta).
+        id: u32,
+        /// Its folder now (a global id).
+        parent: u32,
+        /// Its name now.
+        name: String,
+    },
     /// Nothing changed: gone already, not under a root, inside a folder the index doesn't go
     /// into, or a name it can't keep.
     Nothing,
@@ -107,6 +127,12 @@ pub struct Delta {
     /// Main items taken out with what is below them since the build, in order: what a log
     /// written anew says was removed ([`Self::removed_main`]).
     removed_main: Vec<u32>,
+    /// Main items renamed or moved since the build ([`Self::is_moved`]): their copy is in
+    /// another folder, or under another name, than they were built with.
+    moved: HashSet<u32>,
+    /// An item is in a folder of the delta recorded after it (moved there in place): a pass in
+    /// id order no longer meets a folder before what it holds.
+    disordered: bool,
     /// Which delta this is ([`Self::version`]).
     epoch: u64,
     /// Items changed in place that a search narrowing within earlier matches may have left out
@@ -135,9 +161,72 @@ impl Delta {
             by_name: HashMap::new(),
             kids: HashMap::new(),
             removed_main: Vec::new(),
+            moved: HashSet::new(),
+            disordered: false,
             epoch: EPOCHS.fetch_add(1, Ordering::Relaxed),
             renewed: 0,
         }
+    }
+
+    /// Whether a folder was renamed or moved since the build: paths may then go through a copy
+    /// ([`Self::path_of`]), and the delta's items may come after what they hold. Asked before
+    /// the work that only moves need, so without them nothing costs more.
+    pub fn has_moves(&self) -> bool {
+        !self.moved.is_empty() || self.disordered
+    }
+
+    /// Whether main item `id` was renamed or moved since the build: its copy, in another folder
+    /// or under another name, is where it is now ([`Self::rename`]).
+    pub fn is_moved(&self, id: u32) -> bool {
+        !self.moved.is_empty() && id < self.len && self.moved.contains(&id)
+    }
+
+    /// The main items renamed or moved since the build, in id order.
+    pub fn moved_items(&self) -> Vec<u32> {
+        let mut out: Vec<u32> = self.moved.iter().copied().collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Where item `id` (a global id) is now: its folder and its name, a main item moved since
+    /// by its copy's.
+    fn place_of(&self, id: u32) -> Option<(u32, &str)> {
+        let local = match self.local(id) {
+            Some(local) => Some(local),
+            None if self.is_moved(id) => self.replaced.get(&id).copied(),
+            None => None,
+        };
+        match local {
+            Some(local) => {
+                let node = self.items.nodes.get(local as usize)?;
+                Some((node.parent(), self.items.name(node)))
+            }
+            None => {
+                let node = self.main.nodes.get(id as usize)?;
+                Some((node.parent(), self.main.name(node)))
+            }
+        }
+    }
+
+    /// What is in folder `folder` (a global id) now, taken out or not: the main index's
+    /// children but those moved elsewhere since, then the items recorded here. A copy of a main
+    /// item counts as that item when it was moved here (the main id stays the folder of what is
+    /// below it); one changed where it is already counts among the main children.
+    pub(super) fn members(&self, folder: u32) -> impl Iterator<Item = u32> + '_ {
+        let main: &[u32] = match &self.main.children {
+            Some(children) if folder < self.len => children.of_folder(folder),
+            _ => &[],
+        };
+        let recorded = self.kids.get(&folder).into_iter().flatten();
+        main.iter()
+            .copied()
+            .filter(move |&id| !self.is_moved(id))
+            .chain(
+                recorded.filter_map(move |&local| match self.copy_of.get(&local) {
+                    None => Some(self.global(local)),
+                    Some(&main) => self.is_moved(main).then_some(main),
+                }),
+            )
     }
 
     /// The main index it records the changes of.
@@ -247,13 +336,10 @@ impl Delta {
         }
     }
 
-    /// The folder item `id` (global) is in (a global id).
+    /// The folder item `id` (global) is in now (a global id): a main item moved since, its
+    /// copy's.
     pub fn parent_of(&self, id: u32) -> u32 {
-        let node = match self.local(id) {
-            Some(local) => self.items.nodes.get(local as usize),
-            None => self.main.nodes.get(id as usize),
-        };
-        node.map_or(NO_PARENT, |n| n.parent())
+        self.place_of(id).map_or(NO_PARENT, |(parent, _)| parent)
     }
 
     /// Whether the index goes into folder `id` (global) now.
@@ -600,30 +686,171 @@ impl Delta {
         taken
     }
 
-    /// Pushes what is directly in `at`: the main index's children and the delta's items.
+    /// Pushes what is directly in `at` now ([`Self::members`]).
     fn push_below(&self, at: u32, stack: &mut Vec<u32>) {
-        if at < self.len
-            && let Some(children) = &self.main.children
-        {
-            stack.extend_from_slice(children.of_folder(at));
+        stack.extend(self.members(at));
+    }
+
+    /// Full path of item `id` (a global id) now: up through its folders as they are now, a main
+    /// folder renamed or moved since by its copy. Builds nothing when nothing moved but what the
+    /// path is made of.
+    pub fn path_of(&self, id: u32) -> PathBuf {
+        let mut parts: Vec<&str> = Vec::new();
+        let mut cur = id;
+        while let Some((parent, name)) = self.place_of(cur) {
+            parts.push(name);
+            if parent == NO_PARENT || parts.len() > PATH_DEPTH_MAX {
+                break;
+            }
+            cur = parent;
         }
-        if let Some(kids) = self.kids.get(&at) {
-            stack.extend(kids.iter().map(|&local| self.len + local));
+        parts.iter().rev().collect()
+    }
+
+    /// Moves item `id` (as [`Self::find`] gives it) to `name` in folder `parent` (a global id),
+    /// as `seen`, with everything below it: nothing is listed and nothing below it changes. A
+    /// main item gets a copy there, or its copy moves, and stays the folder of what is below it
+    /// by its main id; one of the delta's moves in place. What else is there by that name goes.
+    /// Its id; `None` when `parent` is it or inside it, or the index is full or the name too
+    /// long.
+    pub fn rename(&mut self, id: u32, parent: u32, name: &str, seen: &Seen) -> Option<u32> {
+        // Never into itself: its path would go round.
+        let mut up = parent;
+        for _ in 0..=PATH_DEPTH_MAX {
+            if up == id {
+                return None;
+            }
+            if up == NO_PARENT {
+                break;
+            }
+            up = self.parent_of(up);
+        }
+        if up != NO_PARENT {
+            return None;
+        }
+        if let Some(other) = self.child(parent, name).filter(|&other| other != id) {
+            self.remove(other);
+        }
+        let mtime = u32::try_from(seen.modified).unwrap_or(u32::MAX);
+        let copy = match self.local(id) {
+            Some(local) => Some(local),
+            None => self.replaced.get(&id).copied(),
+        };
+        match copy {
+            Some(local) => {
+                let old = self.items.nodes.get(local as usize)?.flags();
+                if self.local(parent).is_some_and(|p| p > local) {
+                    self.disordered = true;
+                }
+                self.relocate(local, parent, name);
+                self.items.set_item(
+                    local,
+                    name,
+                    seen_flags(seen, old),
+                    seen.size,
+                    mtime,
+                    seen.attrs,
+                )?;
+            }
+            None => {
+                let old = self.main.nodes.get(id as usize)?.flags();
+                let local = self.items.push_item(
+                    parent,
+                    name,
+                    seen_flags(seen, old),
+                    seen.size,
+                    mtime,
+                    seen.attrs,
+                )?;
+                // Taken out after the copy is in: a search in between may miss it, never finds
+                // it twice.
+                self.main.forget_one(id);
+                self.items.since.grow(self.items.len());
+                self.by_name
+                    .insert((parent, name_hash(&name.to_lowercase())), local);
+                self.kids.entry(parent).or_default().push(local);
+                self.replaced.insert(id, local);
+                self.copy_of.insert(local, id);
+            }
+        }
+        if id < self.len {
+            self.note_moved(id, parent, name);
+        }
+        // Another name: a search narrowing within earlier matches may not have it.
+        self.renewed += 1;
+        Some(id)
+    }
+
+    /// Records that the folder at `from` is at `to` now, as `seen` ([`Self::rename`]): moved by
+    /// its id with everything below it. [`Recorded::Nothing`] when it can't be moved so: nothing
+    /// at `from`, not a folder there or here, `to`'s folder not there or not gone into, or `to`
+    /// inside it. The caller records both paths as plain changes then.
+    pub fn record_move(&mut self, from: &Path, to: &Path, seen: &Seen) -> Recorded {
+        let Some(id) = self.find(from) else {
+            return Recorded::Nothing;
+        };
+        if !seen.is_dir || !self.look_now(id).is_some_and(|l| l.flags & FLAG_DIR != 0) {
+            return Recorded::Nothing;
+        }
+        let (Some(dir), Some(name)) = (to.parent(), to.file_name()) else {
+            return Recorded::Nothing;
+        };
+        let name = name.to_string_lossy();
+        let Some(parent) = self.find(dir).filter(|&p| self.enters(p)) else {
+            return Recorded::Nothing;
+        };
+        match self.rename(id, parent, &name, seen) {
+            Some(_) => Recorded::Moved {
+                id,
+                parent,
+                name: name.into_owned(),
+            },
+            None => Recorded::Nothing,
         }
     }
 
-    /// Full path of item `id` (a global id).
-    pub fn path_of(&self, id: u32) -> PathBuf {
-        match self.local(id) {
-            Some(local) => self.items.path_of(local),
-            None => self.main.path_of(id),
+    /// Puts item `local` of the delta in folder `parent` (a global id) under `name`: its place
+    /// among its folder's items and by name (its values are the caller's).
+    fn relocate(&mut self, local: u32, parent: u32, name: &str) {
+        let Some(&node) = self.items.nodes.get(local as usize) else {
+            return;
+        };
+        let from = node.parent();
+        let old = (from, name_hash(&self.items.name(&node).to_lowercase()));
+        if self.by_name.get(&old) == Some(&local) {
+            self.by_name.remove(&old);
+        }
+        if from != parent {
+            if let Some(kids) = self.kids.get_mut(&from) {
+                kids.retain(|&k| k != local);
+            }
+            self.kids.entry(parent).or_default().push(local);
+            self.items.set_parent(local, parent);
+        }
+        self.by_name
+            .insert((parent, name_hash(&name.to_lowercase())), local);
+    }
+
+    /// Notes whether main item `main`, whose copy is `name` in folder `parent`, is where it was
+    /// built (any letter case) or moved ([`Self::is_moved`]).
+    fn note_moved(&mut self, main: u32, parent: u32, name: &str) {
+        let home = self
+            .main
+            .nodes
+            .get(main as usize)
+            .is_some_and(|n| n.parent() == parent && eq_ignore_case(self.main.name(n), name));
+        if home {
+            self.moved.remove(&main);
+        } else {
+            self.moved.insert(main);
         }
     }
 
     /// A query over the items recorded, by the same scan as the main index's (items taken out
-    /// skipped); ids in [`SearchResult::matched`] are local.
+    /// skipped); ids in [`SearchResult::matched`] are local. Paths as they are now
+    /// ([`Self::path_of`]).
     pub fn search(&self, s: &Search) -> SearchResult {
-        self.items.search(s)
+        self.items.search_with(s, Some(self))
     }
 
     /// The same changes without the items taken out again (a temporary file made and deleted
@@ -631,10 +858,54 @@ impl Delta {
     /// over the items; a parent always comes before what is in it.
     #[must_use]
     pub fn compacted(&self) -> Self {
+        const UNKNOWN: u8 = 0;
+        const STAYS: u8 = 1;
+        const GOES: u8 = 2;
+        let count = self.items.len();
+        // Which items stay: there, in a folder that stays. A folder moved since may come after
+        // what it holds now, so each one's folders are looked up, once each.
+        let mut verdict = vec![UNKNOWN; count];
+        let mut chain: Vec<usize> = Vec::new();
+        for local in 0..count {
+            chain.clear();
+            let mut at = local;
+            let stays = loop {
+                match verdict[at] {
+                    STAYS => break true,
+                    GOES => break false,
+                    _ => {}
+                }
+                if self.items.is_gone(u32::try_from(at).unwrap_or(u32::MAX)) || chain.len() > count
+                {
+                    break false;
+                }
+                chain.push(at);
+                let parent = self.items.nodes[at].parent();
+                match self.local(parent) {
+                    Some(p) if (p as usize) < count => at = p as usize,
+                    Some(_) => break false,
+                    None => break parent != NO_PARENT,
+                }
+            };
+            for &c in &chain {
+                verdict[c] = if stays { STAYS } else { GOES };
+            }
+            if verdict[local] == UNKNOWN {
+                verdict[local] = GOES;
+            }
+        }
+        // Their ids in the new delta, in the same order.
+        let mut new_local = vec![NO_PARENT; count];
+        let mut next = 0u32;
+        for (local, v) in verdict.iter().enumerate() {
+            if *v == STAYS {
+                new_local[local] = next;
+                next += 1;
+            }
+        }
         let mut out = Self::new(Arc::clone(&self.main));
-        let mut moved = vec![NO_PARENT; self.items.len()];
-        for local in 0..u32::try_from(self.items.len()).unwrap_or(u32::MAX) {
-            if self.items.is_gone(local) {
+        for local in 0..u32::try_from(count).unwrap_or(u32::MAX) {
+            if verdict[local as usize] != STAYS {
                 continue;
             }
             let Some(look) = self.items.look(local) else {
@@ -642,15 +913,10 @@ impl Delta {
             };
             let parent = self.items.nodes[local as usize].parent();
             let parent = match self.local(parent) {
-                Some(p) => moved.get(p as usize).copied().unwrap_or(NO_PARENT),
+                Some(p) => out.global(new_local[p as usize]),
                 None => parent,
             };
-            if parent == NO_PARENT {
-                continue;
-            }
-            if let Some(new) = out.push_raw(parent, &look, self.copy_of.get(&local).copied()) {
-                moved[local as usize] = new;
-            }
+            out.push_raw(parent, &look, self.copy_of.get(&local).copied());
         }
         out.removed_main.clone_from(&self.removed_main);
         out
@@ -663,6 +929,10 @@ impl Delta {
         let local = self.items.push_item(
             parent, look.name, look.flags, look.size, look.mtime, look.attrs,
         )?;
+        // In a folder recorded after it: one moved in place, as it was recorded.
+        if self.local(parent).is_some_and(|p| p > local) {
+            self.disordered = true;
+        }
         self.items.since.grow(self.items.len());
         self.by_name
             .insert((parent, name_hash(&look.name.to_lowercase())), local);
@@ -671,6 +941,8 @@ impl Delta {
             self.main.forget_one(main);
             self.replaced.insert(main, local);
             self.copy_of.insert(local, main);
+            // A copy elsewhere than its main item was built: a move, as it was recorded.
+            self.note_moved(main, parent, look.name);
         }
         Some(self.global(local))
     }
@@ -736,7 +1008,8 @@ impl Delta {
                 folders.insert(self.global(local));
             }
         }
-        for &id in &self.removed_main {
+        // Main items removed or moved since: the folder they were in.
+        for &id in self.removed_main.iter().chain(&self.moved) {
             if let Some(node) = self.main.nodes.get(id as usize) {
                 folders.insert(node.parent());
             }
@@ -760,11 +1033,44 @@ impl Delta {
                 out.push((path, None));
             }
         }
+        // A main folder moved since: gone from where it was built, and what it holds as built
+        // there where it is now (its copy and the delta's items inside come below).
+        let mut below: Vec<(PathBuf, Option<Seen>)> = Vec::new();
+        for id in self.moved_items() {
+            if !self.is_there(id) {
+                continue;
+            }
+            let old = self.main.path_of(id);
+            if within(&old) {
+                out.push((old, None));
+            }
+            let mut stack = vec![id];
+            while let Some(at) = stack.pop() {
+                for child in self.members(at) {
+                    // The delta's own items (moved ones included) come with the others.
+                    if child >= self.len || self.is_moved(child) {
+                        continue;
+                    }
+                    if !self.main.is_gone(child)
+                        && let Some(look) = self.main.look(child)
+                    {
+                        let path = self.path_of(child);
+                        if within(&path) {
+                            below.push((path, Some(look.seen())));
+                        }
+                    }
+                    if self.is_there(child) {
+                        stack.push(child);
+                    }
+                }
+            }
+        }
+        out.append(&mut below);
         for local in 0..u32::try_from(self.items.len()).unwrap_or(u32::MAX) {
             if self.items.is_gone(local) {
                 continue;
             }
-            let path = self.items.path_of(local);
+            let path = self.path_of(self.global(local));
             if within(&path)
                 && let Some(look) = self.items.look(local)
             {
@@ -786,6 +1092,7 @@ impl Delta {
             + self.by_name.len() * 24
             + self.kids.values().map(|k| 32 + k.len() * 4).sum::<usize>()
             + self.removed_main.len() * 4
+            + self.moved.len() * 8
     }
 
     /// Bytes of its name pool.
@@ -831,6 +1138,8 @@ impl Clone for Delta {
             by_name: self.by_name.clone(),
             kids: self.kids.clone(),
             removed_main: self.removed_main.clone(),
+            moved: self.moved.clone(),
+            disordered: self.disordered,
             epoch: self.epoch,
             renewed: self.renewed,
         }

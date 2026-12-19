@@ -176,15 +176,19 @@ impl IndexService {
         };
         let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
         let collect = can_store(input);
-        let result = index.search(&Search {
-            query: &query,
-            limit,
-            show_hidden,
-            threads,
-            within: within.as_deref().map(Vec::as_slice),
-            collect_matched: collect,
-            cancel: Some(cancel),
-        });
+        // Paths as the delta says (a folder moved since takes what is below it along).
+        let result = index.search_with(
+            &Search {
+                query: &query,
+                limit,
+                show_hidden,
+                threads,
+                within: within.as_deref().map(Vec::as_slice),
+                collect_matched: collect,
+                cancel: Some(cancel),
+            },
+            delta.as_deref(),
+        );
         if result.cancelled {
             return None;
         }

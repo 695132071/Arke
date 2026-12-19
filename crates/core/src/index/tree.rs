@@ -294,10 +294,13 @@ impl Index {
             let mut visited = 0usize;
             while let Some((folder, folder_rel)) = folders.pop() {
                 // The index's items there (changed since the build: as their copy is now), then
-                // the delta's new ones; a folder of the delta's has only those.
-                let fresh = delta.into_iter().flat_map(|d| d.fresh_in(folder));
-                let all = children.of_folder(folder).iter().copied().chain(fresh);
-                for child in all {
+                // the delta's new ones and the folders moved in since; a folder of the delta's
+                // has only those ([`Delta::members`]).
+                let now = delta.map(|d| d.members(folder));
+                let built = delta
+                    .is_none()
+                    .then(|| children.of_folder(folder).iter().copied());
+                for child in now.into_iter().flatten().chain(built.into_iter().flatten()) {
                     visited += 1;
                     if visited.is_multiple_of(64 * 1024) && cancel.load(Ordering::Relaxed) {
                         return None;
@@ -308,7 +311,10 @@ impl Index {
                         };
                         (look, self.goes_into_now(child, delta))
                     } else {
-                        let Some(look) = delta.and_then(|d| d.look(child)) else {
+                        let Some(look) = delta
+                            .filter(|d| d.is_there(child))
+                            .and_then(|d| d.look(child))
+                        else {
                             continue;
                         };
                         (look, look.is_plain_folder())
@@ -379,6 +385,20 @@ impl Index {
             .find_map(|r| rel_components(dir, r).map(|rel| (r, rel)))?;
         let root_name = root.to_string_lossy();
         let entered = |flags: u8| flags & (FLAG_PRUNED | FLAG_LINK) == 0;
+        // Folders renamed or moved since: found where they are now, by the delta's own way down
+        // (by name in each folder as it is now), which also finds a folder made since.
+        if self.children.is_some()
+            && let Some(delta) = delta.filter(|d| d.has_moves())
+        {
+            let cur = delta.find(dir)?;
+            let flags = delta.look_now(cur)?.flags;
+            let now = if flags & FLAG_DIR == 0 {
+                entered(flags)
+            } else {
+                delta.enters(cur)
+            };
+            return now.then_some(cur);
+        }
         if self.children.is_some() {
             let mut cur = self.root_id(root)?;
             for part in &rel {
@@ -493,7 +513,12 @@ impl Index {
             if is_skipped_dir(&self.name(node).to_lowercase()) {
                 continue;
             }
-            let key = crate::path::key(&self.path_of(id));
+            // Where it is now: a folder above it may have moved since.
+            let path = match delta {
+                Some(delta) if delta.has_moves() => delta.path_of(id),
+                _ => self.path_of(id),
+            };
+            let key = crate::path::key(&path);
             keys.insert(crate::hash::fnv1a(key.as_bytes()));
         }
         keys.shrink_to_fit();

@@ -1,5 +1,6 @@
 //! Folder sizes summed from the index instead of walking the disk, with the delta's changes.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -83,6 +84,11 @@ impl Index {
         // Per node after `target`: which child of `target` it is under (NONE: not under one).
         let mut slots = vec![NONE; self.nodes.len().saturating_sub(first)];
         let mut out: Vec<IndexedDirSize> = Vec::new();
+        // Folders renamed or moved since the build: counted where they are now, after the
+        // passes ([`Self::sum_moved`]), which leave them out where they were. The folders
+        // directly in `dir` by id, to find which one a moved folder is in now.
+        let moves = delta.filter(|d| d.has_moves());
+        let mut tops: HashMap<u32, u32> = HashMap::new();
         for (i, node) in self.nodes.iter().enumerate().skip(first) {
             if i % (64 * 1024) == 0 && cancel.load(Ordering::Relaxed) {
                 return None;
@@ -100,6 +106,12 @@ impl Index {
                 continue;
             };
             let id = u32::try_from(i).ok()?;
+            // Moved since: not here, nor what is below it.
+            if let Some(d) = moves
+                && d.is_moved(id)
+            {
+                continue;
+            }
             // Taken out since the build: nothing below counts either (all taken out with it).
             // Changed since: what its copy holds.
             let Some(look) = self.look_now(id, delta) else {
@@ -123,6 +135,9 @@ impl Index {
                     name: look.name.to_string(),
                     ..IndexedDirSize::default()
                 });
+                if moves.is_some() {
+                    tops.insert(id, slot);
+                }
             }
             let child = &mut out[slot as usize];
             if is_dir {
@@ -149,7 +164,17 @@ impl Index {
                 }
             }
         }
-        if let Some(delta) = delta {
+        if let Some(delta) = moves {
+            let mut tally = Tally {
+                index: self,
+                delta,
+                detail,
+                direct: &mut direct,
+                out: &mut out,
+                tops: &mut tops,
+            };
+            tally.moved_since(target, first, &slots, cancel)?;
+        } else if let Some(delta) = delta {
             // The delta's new items, a folder before what it holds: under `target` through a
             // folder of the index's (its slot) or one of the delta's.
             let base = delta.main_len();
@@ -241,6 +266,180 @@ impl Index {
         };
         usage.categories.copy_from_slice(&words[4..]);
         Some(usage)
+    }
+}
+
+/// No slot: directly in the folder summed.
+const NO_SLOT: u32 = u32::MAX;
+
+/// [`Index::sum_below`]'s count of the delta when folders were renamed or moved since the build
+/// ([`Delta::has_moves`]): the delta's items are then no longer a folder before what it holds,
+/// so each item hung under `target` (directly, through a folder the pass over the index counted,
+/// or a main folder moved there) is counted with everything it holds now, folder by folder
+/// ([`Delta::members`]). What the pass over the index left out where a folder was is counted
+/// here where it is.
+struct Tally<'a> {
+    index: &'a Index,
+    delta: &'a Delta,
+    detail: Option<u64>,
+    direct: &'a mut crate::dirsize::Usage,
+    out: &'a mut Vec<IndexedDirSize>,
+    /// The folders directly in `target` with their slot in `out`.
+    tops: &'a mut HashMap<u32, u32>,
+}
+
+impl Tally<'_> {
+    /// Counts the delta's items and the moved folders below `target`; `slots` are the pass
+    /// over the index's (for the items from `first` on). `None` when cancelled.
+    fn moved_since(
+        &mut self,
+        target: u32,
+        first: usize,
+        slots: &[u32],
+        cancel: &AtomicBool,
+    ) -> Option<()> {
+        let delta = self.delta;
+        let base = delta.main_len();
+        // The delta's items in a folder of the index the pass counted (not one moved, nor below
+        // one): what is below them comes with them.
+        for local in 0..u32::try_from(delta.len()).ok()? {
+            if local % 4096 == 0 && cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let id = delta.global(local);
+            if !delta.is_there(id) || delta.is_copy(id) {
+                continue;
+            }
+            let p = delta.parent_of(id);
+            let slot = if p == target {
+                NO_SLOT
+            } else if p < base && p > target {
+                match slots.get(p as usize - first) {
+                    Some(&slot) if slot != NO_SLOT => slot,
+                    _ => continue,
+                }
+            } else {
+                continue;
+            };
+            self.tree(id, slot);
+        }
+        // Main folders moved since, where they are now: under `target` through the folder
+        // directly in it on their way up, unless a folder moved too is on the way (they come
+        // with that one).
+        for id in delta.moved_items() {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            if !delta.is_there(id) {
+                continue;
+            }
+            let (mut top, mut up) = (id, delta.parent_of(id));
+            let mut steps = 0;
+            let under = loop {
+                if up == target {
+                    break true;
+                }
+                if up == NO_PARENT || delta.is_moved(up) || steps > 4096 {
+                    break false;
+                }
+                top = up;
+                up = delta.parent_of(up);
+                steps += 1;
+            };
+            if !under {
+                continue;
+            }
+            let slot = if top == id {
+                NO_SLOT
+            } else {
+                match self.tops.get(&top) {
+                    Some(&slot) => slot,
+                    None => continue,
+                }
+            };
+            self.tree(id, slot);
+        }
+        Some(())
+    }
+
+    /// Counts item `id` (a global id) and all it holds now into `slot` (a folder directly in
+    /// the one summed; [`NO_SLOT`]: `id` is directly in it).
+    fn tree(&mut self, id: u32, slot: u32) {
+        let Some(slot) = self.one(id, slot) else {
+            return;
+        };
+        let mut folders = vec![id];
+        while let Some(folder) = folders.pop() {
+            let delta = self.delta;
+            for child in delta.members(folder) {
+                if delta.is_there(child) && self.one(child, slot).is_some() {
+                    folders.push(child);
+                }
+            }
+        }
+    }
+
+    /// Counts item `id` alone into `slot` (as [`Self::tree`]); the slot what is below it goes
+    /// to when it is a folder the index goes into, else `None`.
+    fn one(&mut self, id: u32, slot: u32) -> Option<u32> {
+        let delta = self.delta;
+        let look = delta.look_now(id)?;
+        if look.flags & FLAG_LINK != 0 {
+            return None;
+        }
+        let is_dir = look.flags & FLAG_DIR != 0;
+        if slot == NO_SLOT {
+            if !is_dir {
+                if let Some(cluster) = self.detail {
+                    let cloud = is_cloud_file(look.flags);
+                    count_indexed(self.direct, look.name, look.size, cluster, cloud);
+                }
+                return None;
+            }
+            self.direct.folders += u64::from(self.detail.is_some());
+            let top = u32::try_from(self.out.len()).ok()?;
+            self.out.push(IndexedDirSize {
+                name: look.name.to_string(),
+                ..IndexedDirSize::default()
+            });
+            self.tops.insert(id, top);
+            return self.enters(id, top);
+        }
+        let child = self.out.get_mut(slot as usize)?;
+        if is_dir {
+            child.usage.folders += u64::from(self.detail.is_some());
+            return self.enters(id, slot);
+        }
+        child.size.bytes += look.size;
+        child.size.files += 1;
+        if let Some(cluster) = self.detail {
+            let cloud = is_cloud_file(look.flags);
+            count_indexed(&mut child.usage, look.name, look.size, cluster, cloud);
+        }
+        None
+    }
+
+    /// For folder `id` counted into `slot`: `slot` when the index goes into it, else it is
+    /// noted as counted when it was left out, or to walk, and `None`.
+    fn enters(&mut self, id: u32, slot: u32) -> Option<u32> {
+        let delta = self.delta;
+        if delta.enters(id) {
+            return Some(slot);
+        }
+        let path = delta.path_of(id);
+        let held = (id < delta.main_len())
+            .then(|| {
+                self.index
+                    .skipped_usage(id)
+                    .or_else(|| self.index.late_usage(id))
+            })
+            .flatten();
+        let child = self.out.get_mut(slot as usize)?;
+        match held {
+            Some(usage) => child.skipped.push((path, usage)),
+            None => child.unindexed.push(path),
+        }
+        None
     }
 }
 
