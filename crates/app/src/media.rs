@@ -977,12 +977,6 @@ pub(crate) fn mount_root(points: &[PathBuf], path: &Path) -> Option<PathBuf> {
         .cloned()
 }
 
-/// Whether the disk of the volume at `root` seeks, for [`DiskTurns`]. Tests read side by side:
-/// their files are in memory.
-fn drive_seeks(root: &Path) -> bool {
-    !cfg!(test) && crate::platform::sys::drive_seeks(root)
-}
-
 /// Whether `dir`, on the volume `volume` (its drive root or mount point), is on a network
 /// location: a UNC path, or a volume the probe found not to be a local disk (a mapped network
 /// drive: `GetDriveTypeW` says remote; a mounted share). A volume not probed yet is not known to be
@@ -1512,7 +1506,8 @@ impl MediaStore {
     #[expect(clippy::too_many_lines, reason = "one short loader per kind of media")]
     fn new(services: Services, cx: &mut Context<Self>) -> Self {
         let (tx, rx) = flume::unbounded::<MediaEvent>();
-        let turns = Arc::new(DiskTurns::new(drive_seeks));
+        // The app's: folder size walks take the same turns.
+        let turns = crate::disk_turns::global(cx);
         let thumbs = {
             let fs = Arc::clone(&services.fs);
             let turns = Arc::clone(&turns);
@@ -2085,6 +2080,8 @@ impl MediaStore {
             .filter(|root| !self.local_pending.contains(*root))
             .cloned()
             .collect();
+        // Every volume's disk is asked again at its next read, those not looked at here too.
+        self.turns.drives_changed();
         if roots.is_empty() {
             return;
         }

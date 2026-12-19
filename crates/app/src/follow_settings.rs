@@ -30,7 +30,10 @@ pub(crate) fn follow_drive_removals(cx: &mut App, services: &Services) {
         while let Ok(event) = events.recv_async().await {
             match event {
                 platform::DriveEvent::Leaving(drive) => {
-                    cx.update(|cx| workspace::leave_drive_everywhere(&drive, cx));
+                    cx.update(|cx| {
+                        explorer::sizes::drive_leaving(&drive, cx);
+                        workspace::leave_drive_everywhere(&drive, cx);
+                    });
                 }
                 platform::DriveEvent::Changed => cx.update(|cx| {
                     drives_changed(cx);
@@ -60,6 +63,8 @@ pub(crate) fn drives_changed(cx: &mut App) {
     media::MediaStore::mounts_changed(cx);
     #[cfg(windows)]
     media::MediaStore::drives_changed(cx);
+    // Volumes whose changes couldn't be followed are tried again (the drive may be another).
+    explorer::sizes::drives_changed(cx);
     workspace::reload_places_everywhere(cx);
     if let Some(global) = GlobalSearch::global(cx) {
         global.read(cx).drives_changed();
