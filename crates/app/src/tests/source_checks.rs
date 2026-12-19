@@ -1275,6 +1275,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "display preference: set only through its setter, which bumps prefs::Revision",
     ),
     (
+        "prefs.rs PREVIEW_ROOM",
+        "display preference: set only through its setter, which bumps prefs::Revision",
+    ),
+    (
         "prefs.rs PREVIEW_W",
         "display preference: set only through its setter, which bumps prefs::Revision",
     ),

@@ -993,6 +993,7 @@ impl Explorer {
                     this.fit_view_column(crate::prefs::ViewColumn::Current, window, cx);
                 } else {
                     crate::prefs::set_preview_width(None, cx);
+                    crate::prefs::set_preview_room(None, cx);
                     this.preview_edge.resized = true;
                     this.save_preview_width(cx);
                 }
@@ -1029,14 +1030,15 @@ impl Explorer {
         let Some((from, start)) = self.preview_edge.drag_start else {
             return;
         };
-        let room = match self.pane.preview_host {
-            Some(shared) if self.hosts_shared_preview() => shared.room,
-            _ => super::layout::preview_room(
-                &self.fit_input(self.measured.paper_width, self.measured.screen.0.width),
-            ),
+        let input = self.fit_input(self.measured.paper_width, self.measured.screen.0.width);
+        let (room, shared_room) = match self.pane.preview_host {
+            Some(shared) if self.hosts_shared_preview() => (shared.room, shared.content),
+            _ => (super::layout::preview_room(&input), input.bar),
         };
         let width = (start + from - x).clamp(super::layout::preview_min(), room);
         crate::prefs::set_preview_width(Some(width), cx);
+        // The width is kept as a share of the room it was dragged in (see `layout::user_width`).
+        crate::prefs::set_preview_room(Some(shared_room), cx);
         self.preview_edge.resized = true;
         cx.notify();
     }
@@ -1047,9 +1049,16 @@ impl Explorer {
             return;
         }
         let width = crate::prefs::stored_preview_width();
-        log::info!("preview pane width: {width:?}");
+        let room = crate::prefs::stored_preview_room();
+        log::info!("preview pane width: {width:?} of {room:?}");
         crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(|st| st.preview_width = width, cx);
+            store.update(
+                |st| {
+                    st.preview_width = width;
+                    st.preview_room = room;
+                },
+                cx,
+            );
         });
         cx.notify();
     }

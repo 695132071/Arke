@@ -32,6 +32,8 @@ static POINT_TO_SELECT: AtomicBool = AtomicBool::new(true);
 static WIDTHS: [AtomicU32; Col::ALL.len()] = [const { AtomicU32::new(0) }; Col::ALL.len()];
 /// Dragged preview pane width (px, 0 = automatic).
 static PREVIEW_W: AtomicU32 = AtomicU32::new(0);
+/// The room the preview pane had when it was dragged to [`PREVIEW_W`] (0: not known).
+static PREVIEW_ROOM: AtomicU32 = AtomicU32::new(0);
 /// Dragged share of the preview pane's height for its content (thousandths, 0 = automatic).
 static PREVIEW_SPLIT: AtomicU32 = AtomicU32::new(0);
 /// The preview pane's details are folded away, so the preview takes their room (#180).
@@ -455,6 +457,30 @@ pub(crate) fn set_preview_width(width: Option<Pixels>, cx: &mut App) {
     }
 }
 
+/// The room (the pane's width) the preview was dragged in, with its width kept as a share of it
+/// (`None`: automatic, or saved without it).
+pub(crate) fn preview_room() -> Option<Pixels> {
+    match PREVIEW_ROOM.load(Ordering::Relaxed) {
+        0 => None,
+        w => Some(px(w as f32)),
+    }
+}
+
+/// Sets the room the preview width was dragged in, together with [`set_preview_width`].
+pub(crate) fn set_preview_room(room: Option<Pixels>, cx: &mut App) {
+    let value = room.map_or(0, |w| f32::from(w).round().max(1.) as u32);
+    if PREVIEW_ROOM.swap(value, Ordering::Relaxed) != value {
+        note_change(cx);
+    }
+}
+
+/// Current room of the dragged preview width for saving (`None` if not known).
+pub(crate) fn stored_preview_room() -> Option<u16> {
+    u16::try_from(PREVIEW_ROOM.load(Ordering::Relaxed))
+        .ok()
+        .filter(|&w| w != 0)
+}
+
 /// Smallest and largest share (thousandths) of the preview pane's height the content may take
 /// when dragged: the name and details below keep room, and the content stays big enough to drag
 /// back.
@@ -663,6 +689,8 @@ pub(crate) fn apply(settings: &Settings, cx: &mut App) {
     }
     let preview = settings.preview_width.map_or(0, u32::from);
     changed |= PREVIEW_W.swap(preview, Ordering::Relaxed) != preview;
+    let room = settings.preview_room.map_or(0, u32::from);
+    changed |= PREVIEW_ROOM.swap(room, Ordering::Relaxed) != room;
     // Clamped like a drag: a hand-edited value can't hide the name and details or the content.
     let split = settings.preview_split.map_or(0, |v| {
         u32::from(v).clamp(PREVIEW_SPLIT_RANGE.0, PREVIEW_SPLIT_RANGE.1)

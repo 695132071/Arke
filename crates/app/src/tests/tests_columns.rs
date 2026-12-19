@@ -594,17 +594,33 @@ fn columns_fit_beside_the_preview_pane(cx: &mut TestAppContext) {
         scroll_max(cx) > px(0.5),
         "the columns scroll beside the wider preview"
     );
-    // A narrower window: the width dragged to is kept as long as the list keeps its bare minimum
-    // (#1684), narrower than it was but wider than the automatic one.
+    // A narrower window: the width dragged to is kept as a share of the room it was dragged in,
+    // so the preview shrinks with the window, the list never below its bare minimum (#1684).
     cx.simulate_resize(gpui::size(px(1200.), px(900.)));
     cx.run_until_parked();
     let (shown, fit) = view.update(cx, |v, _| v.fit_for_test());
     assert!(shown);
+    assert!(fit > 0. && fit < 586., "shrunk with the window: {fit}");
+    let (list, bare) = view.update(cx, |v, _| {
+        (v.list_bounds_for_test().size.width, v.bare_list_width())
+    });
+    assert!(list >= bare - px(1.), "{list:?} keeps {bare:?}");
+    // A window too narrow for the preview and the bare list: the preview is not drawn, and still
+    // switched on.
+    cx.simulate_resize(gpui::size(px(500.), px(900.)));
+    cx.run_until_parked();
+    assert!(!view.update(cx, |v, _| v.fit_for_test()).0, "hidden");
     assert!(
-        fit > f32::from(crate::theme::scaled_px(220.)) && fit < 586.,
-        "kept within the window: {fit}"
+        cx.update(|_, cx| crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .preview_pane),
+        "still on"
     );
-    assert!(scroll_max(cx) > px(0.), "too wide for the list: it scrolls");
+    // Back in the window it was dragged in: exactly the width dragged.
+    cx.simulate_resize(gpui::size(px(1600.), px(900.)));
+    cx.run_until_parked();
+    assert_eq!(view.update(cx, |v, _| v.fit_for_test()), (true, 586.));
     let list = view.update(cx, |v, _| v.list_bounds_for_test());
     cx.simulate_event(gpui::ScrollEvent {
         position: list.origin + point(px(80.), px(40.)),
