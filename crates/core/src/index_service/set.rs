@@ -387,7 +387,7 @@ impl SetInner {
             if split_since {
                 log::info!("global search: each drive has its own index file now");
                 remove_saved(&cache);
-            } else if header.roots.iter().all(|r| ours(r)) {
+            } else if header.roots.iter().all(ours) {
                 parts.push((header.roots.clone(), Some(cache.clone())));
             } else if self.split_saved(&file, &cache) {
                 remove_saved(&cache);
