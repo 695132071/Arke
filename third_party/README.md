@@ -156,6 +156,12 @@ and `wayland` features, unchanged except for:
 Zed's wgpu renderer crate (Apache-2.0), which draws GPUI's windows on Linux, unchanged except
 for:
 
+- Atlas pages for images apart from glyphs (`src/wgpu_atlas.rs` `is_dedicated_size`,
+  `WgpuAtlasTextures::allocate` and `push_texture`, `WgpuAtlasTexture::dedicated`, `is_image`,
+  `byte_size`, `remove_where`, `texture_bytes`; the test `remove_deallocates_tile_space_for_reuse`
+  now uses tiles under 512 px): the page layout of zed-industries/zed#67659, merged upstream, as
+  under gpui-pre-windows. Its background polling to reclaim freed textures (a thread that sleeps
+  16 to 250 ms) and per-tile upload cancellation are not taken. Drop this once upstream has it.
 - Pipelines shared between windows (`src/wgpu_renderer.rs` `SharedPipelines`,
   `WgpuRendererCore::new`, `rebuild_pipelines`; `src/wgpu_context.rs` `WgpuContext::pipelines`).
   Upstream builds the bind group layouts and every pipeline again for each window, compiling
@@ -746,6 +752,22 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
     and `listdlls`), the frame interval (`ARKE_FRAME_LOG`, `--bench scroll`, whose CI table now
     has the 90th percentile interval) and the first frame (`--bench startup`).
   - The log says `Using WARP (ARKE_RENDER_WARP is set)` when it applies.
+- Atlas pages for images apart from glyphs (`src/directx_atlas.rs` `is_dedicated_size`,
+  `DirectXAtlasTextures::allocate` and `push_texture`, `DirectXAtlasTexture::dedicated`,
+  `is_image`, `byte_size`, `remove_where`, `texture_bytes`; `src/directx_renderer.rs`
+  `DirectXGlobalElements::new` (sampler) and `draw_range_with_texture`): zed-industries/zed#67659,
+  merged upstream; drop this once upstream has it. Upstream packed every tile of a kind into the
+  same pages, at least 1024 px each: images shared theirs with color glyphs (emoji), so an emoji
+  kept a page of dropped thumbnails, and a big picture's page took small tiles after it that kept
+  the page when the picture was dropped. Now image tiles go on pages of their own (still shared
+  between images, file icons included), a tile over 512 px on a side gets a texture of exactly its
+  size that goes with it, a packed page takes at most 16,384 tiles (the
+  allocator's ids would repeat after that), and zero or oversized tiles are refused. The sampler
+  clamps instead of wrapping, and slot 0 is unbound after each sprite batch, since a view left
+  bound holds a texture the atlas let go. `texture_bytes` says what a texture takes. Tests:
+  `test_oversized_tiles_use_dedicated_exact_size_textures`,
+  `test_tiny_tile_churn_does_not_overlap_live_tile`, and Arke's
+  `dropping_every_image_frees_its_page_but_not_the_glyph_page`.
 
 ## accesskit_windows 0.34.0
 
@@ -808,6 +830,13 @@ package by hand.
 
 Zed's GPUI (Apache-2.0), unchanged except for:
 
+- Atlas pages for images apart from glyphs (`src/platform.rs` `PlatformAtlas::remove_where` and
+  `texture_bytes`, `AtlasBackend::insert`'s `is_image` and `texture_bytes`, `AtlasState`
+  `remove_where` and `texture_bytes`, `HeadlessAtlasBackend`; test
+  `remove_where_evicts_matching_entries`): the trait half of zed-industries/zed#67659, merged
+  upstream; the atlases that use it are under gpui-pre-windows and gpui-pre-wgpu. The rest of
+  that PR (per-window image eviction with fixed byte budgets, `App::drop_image` queued for windows
+  being updated, the image viewer) is not taken. Drop this once upstream has it.
 - `src/platform.rs` `WindowParams::maximized`, set in `src/window.rs` `Window::new` when the options say
   `WindowBounds::Maximized`: tells the platform to show the window maximized from the start (see
   `WindowsWindow::new` under gpui-pre-windows). Other platforms ignore it. (#244)
