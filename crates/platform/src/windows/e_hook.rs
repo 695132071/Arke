@@ -105,7 +105,10 @@ const LATE_MAX_MS: u32 = 60_000;
 /// Installs at most this often for a late key or a request, so a PC so busy that every key is late
 /// doesn't reinstall (and log) on every key.
 const MIN_GAP_MS: u64 = 10_000;
-/// The backstop: installs again this long after the last install, whatever happened.
+/// The backstop: installs again this long after the last install, whatever happened. A time,
+/// not an event, because Windows says nothing when it removes a hook that answered too slowly,
+/// nor when another program puts its own hook ahead of Arke's (#1143, #1384); the events there
+/// are (a late key, File Explorer opening at Home) already reinstall at once.
 const PERIOD_MS: u64 = 5 * 60 * 1000;
 
 /// Where Windows notes the direct launch handlers of each session, under `HKEY_CURRENT_USER`.

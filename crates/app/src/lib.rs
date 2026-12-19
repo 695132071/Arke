@@ -689,6 +689,8 @@ fn app_main(mut args: Args) {
                 if let Ok(Some(file)) = pending_rx.recv_async().await {
                     cx.update(|cx| update_quiet::restore(file, cx));
                 }
+                // Hourly (`update::CHECK_EVERY_SECS` says why): nothing tells this PC that a
+                // release came out, so there is no event to wait for instead.
                 loop {
                     cx.update(update::auto_check);
                     cx.background_executor()
