@@ -267,12 +267,16 @@ impl Sidebar {
         // The section drawn last: the Recycle Bin and the Shelf right under the favorites read as
         // theirs, without a rule between, as before they were sections of their own (#1026).
         let mut last: Option<Item> = None;
+        // Whether the rows drawn last belong to the favorites' block: the favorites themselves, or
+        // the Recycle Bin and the Shelf in a run that starts right under them. A run that starts
+        // elsewhere (the Shelf moved to the top) stays top-level rows (#2040).
+        let mut in_favorites_block = false;
         for section in sections {
             starts.push((*section, items.len()));
             let drawn_before = items.len();
             let rule = !items.is_empty() || below_tabs;
-            let under_favorites =
-                matches!(last, Some(Item::Favorites | Item::RecycleBin | Item::Shelf));
+            let under_favorites = in_favorites_block
+                && matches!(last, Some(Item::Favorites | Item::RecycleBin | Item::Shelf));
             // Their icon lines up with the favorites' rows (after a tree chevron's room) only
             // under a list of them; as a section of their own, with Home's and the headings'
             // (#1028).
@@ -369,6 +373,11 @@ impl Sidebar {
                 _ => {}
             }
             if items.len() > drawn_before {
+                in_favorites_block = match section {
+                    Item::Favorites => true,
+                    Item::RecycleBin | Item::Shelf => under_favorites,
+                    _ => false,
+                };
                 last = Some(*section);
             }
         }
