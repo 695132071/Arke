@@ -1203,6 +1203,20 @@ pub struct LoadedModule {
     pub publisher: Option<String>,
 }
 
+/// What this process holds of the system's limited resources at one moment. A count the system
+/// doesn't give (GDI and USER objects exist on Windows only) is `None`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResourceCounts {
+    /// Open handles (file descriptors on Linux).
+    pub handles: Option<u32>,
+    /// GDI objects.
+    pub gdi: Option<u32>,
+    /// USER objects (windows, menus, cursors, hooks).
+    pub user: Option<u32>,
+    /// Threads.
+    pub threads: Option<u32>,
+}
+
 /// One monitor as a problem report describes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorReport {

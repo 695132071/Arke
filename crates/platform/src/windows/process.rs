@@ -19,6 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, Owned};
 
+use crate::types::ResourceCounts;
+
 /// No console window for a console process.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
@@ -600,6 +602,57 @@ pub fn memory_use() -> Option<(u64, u64, u64, u64)> {
         counters.PeakPagefileUsage as u64,
         counters.PagefileUsage as u64,
     ))
+}
+
+/// How many handles, GDI objects, USER objects and threads this process holds. The first three
+/// are one call each; the thread count lists the system's threads (a snapshot), so read it where
+/// a few milliseconds don't matter (a report, the log, a background thread), never per frame.
+pub fn resource_counts() -> ResourceCounts {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows::Win32::System::Threading::{
+        GR_GDIOBJECTS, GR_USEROBJECTS, GetGuiResources, GetProcessHandleCount,
+    };
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    let mut handles = 0u32;
+    // SAFETY: `process` is this process's pseudo handle; `handles` is valid for the call.
+    let handles = unsafe { GetProcessHandleCount(process, &raw mut handles) }
+        .ok()
+        .map(|()| handles);
+    // SAFETY: `process` is this process's pseudo handle; no pointers.
+    let gdi = unsafe { GetGuiResources(process, GR_GDIOBJECTS) };
+    // SAFETY: as above.
+    let user = unsafe { GetGuiResources(process, GR_USEROBJECTS) };
+    let threads = (|| {
+        let me = std::process::id();
+        // SAFETY: a snapshot of every thread in the system; no pointers.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }.ok()?;
+        // SAFETY: CreateToolhelp32Snapshot returned a new handle that only this closure holds.
+        let snapshot = unsafe { Owned::new(snapshot) };
+        let mut entry = THREADENTRY32 {
+            dwSize: size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        let mut count = 0u32;
+        // SAFETY: `entry.dwSize` is set; `entry` is valid for the call.
+        let mut more = unsafe { Thread32First(*snapshot, &raw mut entry) }.is_ok();
+        while more {
+            if entry.th32OwnerProcessID == me {
+                count += 1;
+            }
+            // SAFETY: as above.
+            more = unsafe { Thread32Next(*snapshot, &raw mut entry) }.is_ok();
+        }
+        Some(count)
+    })();
+    ResourceCounts {
+        handles,
+        gdi: Some(gdi),
+        user: Some(user),
+        threads,
+    }
 }
 
 /// Makes stdout/stderr reach the terminal that started this process (a GUI program has no console

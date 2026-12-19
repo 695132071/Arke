@@ -277,6 +277,19 @@ pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
     None
 }
 
+/// Runs `f` once the graphics devices made ahead exist: none are made ahead here, so at once.
+/// Returns whether `f` is still to run (never here).
+pub(crate) fn when_devices_ready(f: impl FnOnce() + Send + 'static) -> bool {
+    f();
+    false
+}
+
+/// Remembers the UI thread for the stall log: there is none here.
+pub(crate) fn note_ui_thread() {}
+
+/// Waits for the UI thread to become busy: never called here, as the stall log doesn't start.
+pub(crate) fn wait_ui_busy(_timeout: Option<std::time::Duration>) {}
+
 // ─── Process and system
 
 /// Whether background work may run now: nothing here says otherwise.
@@ -629,6 +642,12 @@ pub(crate) fn end_with_arke(_child: &Child) {}
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
     None
+}
+
+/// The handles, GDI and USER objects and threads this process holds: not read here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) fn resource_counts() -> crate::platform::types::ResourceCounts {
+    crate::platform::types::ResourceCounts::default()
 }
 
 /// A crash about to end the process, as the Windows layer reports it (Linux's makes one from what

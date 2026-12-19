@@ -1215,6 +1215,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "whether Arke runs elevated, read once",
     ),
     (
+        "platform/windows.rs UI_THREAD",
+        "the UI thread's handle for the stall log's CPU reading; set once, never drawn",
+    ),
+    (
         "platform/windows/folder_com.rs LAST_CALL_MS",
         "COM server idle timer; never drawn",
     ),
@@ -1329,6 +1333,14 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "prefs.rs WIDTHS",
         "display preference: set only through its setter, which bumps prefs::Revision",
+    ),
+    (
+        "resource_growth.rs LOGGED_GROWTH",
+        "the resource counts a log line was last written at; never drawn",
+    ),
+    (
+        "startup_wait.rs READY",
+        "closes when the first window's devices are there; read at startup, never drawn",
     ),
     (
         "remote_shell.rs CHANGED",

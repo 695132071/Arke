@@ -1,5 +1,6 @@
 //! The parts of a problem report that describe the PC, so a reporter isn't asked again: how Arke
-//! is installed and where (the path masked), its memory, the Windows version in full, the
+//! is installed and where (the path masked), its memory and how many handles, GDI and USER
+//! objects and threads it holds, the Windows version in full, the
 //! libraries in Arke's process that other companies made, the latest crash's module, the context
 //! menu extensions that held a menu up, how the monitors and the window are scaled, the security
 //! software, and the drives.
@@ -23,8 +24,8 @@ use arke_core::format::format_size_base;
 use arke_core::scrub;
 
 use crate::platform::types::{
-    DisplayReport, DriveKind, DriveReport, LoadedModule, ProductState, SecurityReport,
-    WindowsEdition,
+    DisplayReport, DriveKind, DriveReport, LoadedModule, ProductState, ResourceCounts,
+    SecurityReport, WindowsEdition,
 };
 use crate::update::PackageManager;
 
@@ -201,6 +202,17 @@ pub(super) fn memory_line(memory: Option<(u64, u64, u64, u64)>) -> String {
             )
         },
     )
+}
+
+/// The resources line of the Environment section: how many handles, GDI objects, USER objects and
+/// threads Arke holds (a leak shows here); nothing when the system tells none of them.
+pub(super) fn resources_line(counts: &ResourceCounts) -> String {
+    let text = crate::resource_growth::describe(counts);
+    if text.is_empty() {
+        String::new()
+    } else {
+        format!("- Resources: {text}\n")
+    }
 }
 
 /// A window as GPUI draws it, read on the UI thread when the report is prepared (the report's own
@@ -421,10 +433,11 @@ pub(super) fn environment_lines(
         String::new()
     };
     format!(
-        "{}{}{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}{}",
         install_line(),
         listing_line(arke_core::fs::old_listing()),
         memory_line(crate::platform::sys::memory_use()),
+        resources_line(&crate::resource_growth::check()),
         edition_line(edition.as_ref()),
         modules,
         log.map_or_else(String::new, crash_line),
@@ -667,6 +680,30 @@ mod tests {
             "- Memory: working set 182 MB (peak 240 MB), commit 150 MB (peak 200 MB)\n"
         );
         assert_eq!(memory_line(None), "- Memory: unknown\n");
+    }
+
+    #[test]
+    fn resources_are_counted_and_unknown_ones_left_out() {
+        let counts = ResourceCounts {
+            handles: Some(412),
+            gdi: Some(95),
+            user: Some(40),
+            threads: Some(55),
+        };
+        assert_eq!(
+            resources_line(&counts),
+            "- Resources: 412 handles, 95 GDI objects, 40 USER objects, 55 threads\n"
+        );
+        let linux = ResourceCounts {
+            handles: Some(20),
+            threads: Some(5),
+            ..Default::default()
+        };
+        assert_eq!(
+            resources_line(&linux),
+            "- Resources: 20 handles, 5 threads\n"
+        );
+        assert_eq!(resources_line(&ResourceCounts::default()), "");
     }
 
     #[test]

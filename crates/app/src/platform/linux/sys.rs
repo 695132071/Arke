@@ -242,6 +242,11 @@ pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
     arke_platform::linux::system::memory_use()
 }
 
+/// The descriptors and threads this process holds, from `/proc/self`.
+pub(crate) fn resource_counts() -> crate::platform::types::ResourceCounts {
+    arke_platform::linux::system::resource_counts()
+}
+
 /// Whether NetworkManager says the connection is metered.
 pub(crate) fn connection_metered() -> bool {
     arke_platform::linux::system::connection_metered()

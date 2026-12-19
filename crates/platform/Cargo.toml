@@ -109,6 +109,8 @@ features = [
     "Win32_System_Ioctl",
     # Crash log: which module faulted
     "Win32_System_Diagnostics_Debug",
+    # Problem reports and the log: how many threads Arke has (a snapshot of the system's threads)
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Kernel",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",

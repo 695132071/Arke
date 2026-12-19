@@ -21,10 +21,6 @@ mod read;
 
 /// Debounce for coalescing consecutive changes into one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
-/// How long startup waits for the settings file (read in the background, usually 1-2 ms). If it arrives
-/// in time the first window opens with the saved size, tabs and language; otherwise defaults are used
-/// and the file is applied when it arrives (e.g. %APPDATA% on a slow network).
-const STARTUP_WAIT: Duration = Duration::from_millis(60);
 /// Most windows a restored session opens: each takes a moment to open, and many at once would
 /// keep a second `arke.exe` waiting.
 pub(crate) const RESTORED_WINDOWS_MAX: usize = 20;
@@ -2074,8 +2070,11 @@ impl SettingsStore {
                     let _ = tx.send(read_at_start(&path));
                 });
             if spawned.is_ok() {
-                // Wait briefly. The UI thread does not touch the file, it only waits for the background result.
-                if let Ok((loaded, first_run)) = rx.recv_timeout(STARTUP_WAIT) {
+                // Wait for the first window's devices (`startup_wait.rs`), no longer: if the file arrives
+                // in time the first window opens with the saved size, tabs and language; otherwise
+                // defaults are used and the file is applied when it arrives (e.g. %APPDATA% on a slow
+                // network). The UI thread does not touch the file, it only waits for the background result.
+                if let Some((loaded, first_run)) = crate::startup_wait::for_read(&rx) {
                     store.update(cx, |store, cx| {
                         store.first_run = first_run;
                         store.merge_loaded(loaded, cx);

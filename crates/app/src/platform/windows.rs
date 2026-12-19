@@ -309,6 +309,7 @@ pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
     Some(crate::ui_stall::UiSample {
         now_ms: read.now_ms,
         since_ms: read.since_ms,
+        cpu_ms: ui_thread_cpu_ms(),
         busy: read.work.map(|work| match work {
             gpui_windows::UiWork::Message(message) => gpui_windows::message_name(message)
                 .map_or(UiWork::EventNumber(message), UiWork::Event),
@@ -316,6 +317,76 @@ pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
             gpui_windows::UiWork::Event(name) => UiWork::Event(name),
         }),
     })
+}
+
+/// The UI thread's handle, opened with query access by [`note_ui_thread`] (the raw value: a
+/// `HANDLE` isn't `Sync`). Kept open for the whole run, since the stall log reads it from then on.
+static UI_THREAD: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Remembers the calling thread as the UI thread, for [`ui_thread_cpu_ms`]. Call on the UI thread
+/// before the stall log's thread starts.
+pub(crate) fn note_ui_thread() {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::System::Threading::{
+        GetCurrentThreadId, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: plain calls taking this thread's id; the handle is only stored.
+    if let Ok(handle) = unsafe {
+        OpenThread(
+            THREAD_QUERY_LIMITED_INFORMATION,
+            false,
+            GetCurrentThreadId(),
+        )
+    } {
+        UI_THREAD.store(handle.0 as isize, Ordering::Release);
+    }
+}
+
+/// The CPU time the UI thread has used so far (kernel plus user, ms), from any thread; `None`
+/// before [`note_ui_thread`] or when the system doesn't say. One system call.
+fn ui_thread_cpu_ms() -> Option<u64> {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::GetThreadTimes;
+    let raw = UI_THREAD.load(Ordering::Acquire);
+    if raw == 0 {
+        return None;
+    }
+    let (mut created, mut exited, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    // SAFETY: the handle was opened with query access and is never closed; the four FILETIMEs are
+    // valid for the call.
+    unsafe {
+        GetThreadTimes(
+            HANDLE(raw as *mut std::ffi::c_void),
+            &raw mut created,
+            &raw mut exited,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    }
+    .ok()?;
+    let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    // FILETIME ticks are 100 ns.
+    Some((ticks(kernel) + ticks(user)) / 10_000)
+}
+
+/// Runs `f` once the DirectX devices the platform makes ahead exist, or at once when none are
+/// being made (see `third_party/gpui-pre-windows/src/directx_devices.rs`). Returns whether `f` is
+/// still to run. `f` runs on the thread making the devices: keep it short.
+pub(crate) fn when_devices_ready(f: impl FnOnce() + Send + 'static) -> bool {
+    gpui_windows::when_devices_ready(f)
+}
+
+/// Blocks until the UI thread is busy or `timeout` has passed (see
+/// `third_party/gpui-pre-windows/src/ui_activity.rs`); the stall log's thread waits here while
+/// the UI thread idles.
+pub(crate) fn wait_ui_busy(timeout: Option<std::time::Duration>) {
+    gpui_windows::wait_for_busy(timeout);
 }
 
 /// Marks `window` as Arke's on the taskbar, so that pinned it starts a plain `arke.exe` (#589),
