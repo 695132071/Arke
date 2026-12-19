@@ -766,6 +766,8 @@ impl Explorer {
         };
         let path = self.path_bar.slot.get();
         if path <= px(0.) {
+            self.path_bar.set_ahead(None);
+            self.row_slots.drawn.set(None);
             let needs = if self.pane.split { 600. } else { 720. };
             let room = if selecting && self.measured.paper_width < theme::scaled_px(needs) {
                 0.
@@ -779,6 +781,23 @@ impl Explorer {
         let room = path + info + tools;
         let share = self.path_bar_share();
         let layout = fold::row_layout(room, share, &parts);
+        // What the path bar gets in this frame: the measured slot moved by what the info and the
+        // tools take now against what they took when it was measured. The measured width alone
+        // is a frame late whenever the info changes (going up selects the folder left), and
+        // the levels of a long path folded for the old width in that frame (#2129). A squeezed
+        // row isn't predicted: its slot is the pane's own minimum.
+        let ahead = if layout.squeezed {
+            self.row_slots.drawn.set(None);
+            None
+        } else {
+            let (info_w, tools_w) = parts.widths(&layout);
+            let now = info_w.ceil() + tools_w.ceil();
+            self.row_slots
+                .drawn
+                .replace(Some(now))
+                .map(|before| px((path + before - now).max(0.)))
+        };
+        self.path_bar.set_ahead(ahead);
         // Once per change: the row draws on every hover.
         let seen = (path, info, tools, share, layout);
         if log::log_enabled!(target: "arke::fold", log::Level::Debug)

@@ -165,6 +165,9 @@ pub(super) struct RowSlots {
     rest: super::path_bar::SlotWidth,
     /// What the row's layout was last logged with (`arke::fold` at debug level, #528).
     logged: Cell<Option<FoldLogged>>,
+    /// What the info and the tools were worked out to take in the frame the slots were last
+    /// measured in (none when the row was squeezed): what the path bar's room is moved by.
+    drawn: Cell<Option<f32>>,
 }
 
 impl RowSlots {
@@ -174,6 +177,7 @@ impl RowSlots {
             tools: super::path_bar::SlotWidth::default(),
             rest: super::path_bar::SlotWidth::default(),
             logged: Cell::new(None),
+            drawn: Cell::new(None),
         }
     }
 }

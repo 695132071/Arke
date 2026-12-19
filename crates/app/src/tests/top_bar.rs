@@ -1218,6 +1218,56 @@ fn the_pane_row_keeps_up_with_a_resize(cx: &mut TestAppContext) {
     }
 }
 
+/// #2129: going up selects the folder left, which swaps the row's info for the selection's
+/// buttons and takes room from the path bar. The levels of a long path fold for the room of that
+/// very frame, not the frame before, so the first frame draws what the settled row does.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn the_path_settles_in_the_frame_the_row_changes(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open_deep(cx, 1600.);
+    for width in (700..=1600_u16).rev().step_by(30) {
+        cx.simulate_resize(size(px(f32::from(width)), px(650.)));
+        settle(cx);
+        view.update(cx, |v, cx| {
+            v.selection.clear();
+            cx.notify();
+        });
+        settle(cx);
+        // The selection appears: one frame, as the platform draws it.
+        view.update(cx, |v, cx| {
+            if let Some(entry) = v.view().and_then(|entries| entries.first().cloned()) {
+                v.selection.select_name(entry.name);
+            }
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let first = crumbs_drawn(cx);
+        settle(cx);
+        assert_eq!(
+            crumbs_drawn(cx),
+            first,
+            "{width} px: the path drew what it settles on in the first frame"
+        );
+    }
+}
+
+/// The breadcrumbs as drawn now: where each level and the "…" are.
+fn crumbs_drawn(cx: &mut VisualTestContext) -> Vec<(&'static str, Option<Bounds<Pixels>>)> {
+    const PIECES: [&str; 7] = [
+        "crumb-0",
+        "crumb-1",
+        "crumb-2",
+        "crumb-3",
+        "crumb-4",
+        "crumb-5",
+        "crumb-more",
+    ];
+    PIECES
+        .into_iter()
+        .map(|id| (id, cx.debug_bounds(id)))
+        .collect()
+}
+
 /// #388, #528: the selection's buttons moved into "⋯" are still in reach from the keyboard: F6 to
 /// the pane row, the arrows to "⋯", Enter opens the menu with Cut, Copy, Rename and Delete.
 #[gpui::test]

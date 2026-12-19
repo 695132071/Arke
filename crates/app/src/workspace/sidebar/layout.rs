@@ -577,6 +577,8 @@ impl Sidebar {
         // The line between the places and the tabs dragged (now, or before): the places take
         // at most that height, as far as the tabs' three rows leave room.
         let split = (!horizontal).then(|| self.places_split(cx)).flatten();
+        // The tabs come first: the line is under them and sets their height, not the places'.
+        let lead = Self::tabs_lead(cx);
         let places_area = scrolling_over(
             Some(self.places_glide.layer(self.places_scroll.clone())),
             places_list,
@@ -696,11 +698,26 @@ impl Sidebar {
                     rows,
                     &self.tabs_scroll,
                     // Keeps a tab in view however short the window gets.
-                    div()
-                        .debug_selector(|| "sidebar-tabs-frame".to_owned())
-                        .flex_initial()
-                        .flex_shrink(TABS_GIVE_WAY)
-                        .min_h(Workspace::tab_list_min_height(tab_count)),
+                    {
+                        let frame = div()
+                            .debug_selector(|| "sidebar-tabs-frame".to_owned())
+                            .flex_initial();
+                        let min = Workspace::tab_list_min_height(tab_count);
+                        match (lead, split) {
+                            // The line under the tabs dragged: the tabs take up to that height
+                            // and the sections below give way first, as the places above the
+                            // tabs do (#1866).
+                            (true, Some(height)) => {
+                                frame.flex_shrink(1.).max_h(height).min_h(min)
+                            }
+                            // Not dragged: the tabs keep room for a few before the sections below
+                            // take theirs.
+                            (true, None) => frame
+                                .flex_shrink(TABS_GIVE_WAY)
+                                .min_h(Workspace::tab_lead_min_height(tab_count)),
+                            _ => frame.flex_shrink(TABS_GIVE_WAY).min_h(min),
+                        }
+                    },
                 )
                 .relative()
                 // A drag resting near the top or bottom scrolls the tabs.
@@ -751,6 +768,8 @@ impl Sidebar {
         if !runs.below_drawn {
             return sidebar;
         }
+        // With the tabs first, the line that sets their height is under them (#1866).
+        let sidebar = sidebar.when(lead, |d| d.child(self.render_places_split(cx)));
         // The sections moved below the tabs, right under them, scrolling on their own as the
         // places above do.
         let sidebar = sidebar.child(
@@ -765,6 +784,8 @@ impl Sidebar {
                 div()
                     .debug_selector(|| "sidebar-places-below".to_owned())
                     .flex_initial()
+                    // Under tabs whose height was dragged, these give way first.
+                    .when(lead && split.is_some(), |d| d.flex_shrink(TABS_GIVE_WAY))
                     .min_h(theme::h_row_side() * 2.),
             )
             .relative()
@@ -784,8 +805,26 @@ impl Sidebar {
         sidebar.child(div().debug_selector(|| "sidebar-space".to_owned()).flex_1())
     }
 
-    /// The places' height set by dragging the line above the tabs: while dragged, else as saved.
-    /// `None`: the room is shared by itself.
+    /// The tabs are the first thing in the sidebar (vertical tabs with nothing drawn above them):
+    /// the line that was above them is under them then, and sets their height (#1866).
+    pub(in crate::workspace) fn tabs_lead(cx: &App) -> bool {
+        let horizontal = Workspace::horizontal_tabs(cx);
+        let runs = SectionRuns::of(horizontal, cx);
+        !horizontal && !runs.above_drawn && runs.below_drawn
+    }
+
+    /// How tall the part the dividing line sets is drawn: the places above the tabs, or with the
+    /// tabs first the tabs.
+    pub(in crate::workspace) fn split_area_height(&self, cx: &App) -> Pixels {
+        if Self::tabs_lead(cx) {
+            self.tabs_scroll.bounds().size.height
+        } else {
+            self.places_scroll.bounds().size.height
+        }
+    }
+
+    /// The height of the part above the line (the places, or with the tabs first the tabs) set by
+    /// dragging it: while dragged, else as saved. `None`: the room is shared by itself.
     fn places_split(&self, cx: &mut App) -> Option<Pixels> {
         if let Some((_, _, height)) = self.places_divider {
             return Some(height);
@@ -810,7 +849,7 @@ impl Sidebar {
             .round(true)
             .dragging(self.places_divider.is_some())
             .on_start(cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                let height = this.places_scroll.bounds().size.height;
+                let height = this.split_area_height(cx);
                 this.places_divider = Some((e.position.y, height, height));
                 cx.notify();
             }))

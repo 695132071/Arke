@@ -180,9 +180,11 @@ pub(super) fn preview_width(window: Pixels, user: Option<Pixels>) -> Pixels {
 
 /// Widest the preview pane can be dragged in this pane: whatever the list leaves at its minimum
 /// ([`bare_list`]), up to [`preview_drag_max()`]. Never below [`preview_min()`], so a drag in a
-/// cramped pane still has a valid range.
+/// cramped pane still has a valid range. Not what the list's columns want: a folder with wide
+/// columns (a wide Name, extra columns) left no room at all, and its pane couldn't be widened
+/// (#1684); the columns scroll instead.
 pub(super) fn preview_room(input: &FitInput) -> Pixels {
-    (input.bar - list_want(input)).clamp(preview_min(), preview_drag_max())
+    (input.bar - list_min(input)).clamp(preview_min(), preview_drag_max())
 }
 
 /// The list width that shows every column in full (#1006): row chrome, the Name column (the
@@ -261,8 +263,15 @@ pub(super) fn fit(input: &FitInput) -> Fit {
         }
         _ => preview_width(input.window, input.preview_user),
     };
+    // The automatic width gives way to the list's columns; a width the user dragged to is kept
+    // (the columns scroll), as far as the list's minimum allows (#1684).
+    let want = if input.preview_user.is_some() {
+        list
+    } else {
+        list_want(input)
+    };
     if input.wants_preview
-        && let Some(shown) = preview_shown(input.bar, preview_w, list_want(input), list)
+        && let Some(shown) = preview_shown(input.bar, preview_w, want, list)
     {
         // Narrower pane: the preview gives up width first, then the list (#1006).
         return Fit {
@@ -320,9 +329,13 @@ pub(crate) fn shared_preview(
     let room = (content - shared_gap() - left(wants))
         .max(preview_min())
         .min(hard);
+    // A width the user dragged to is kept while the panes' bare lists fit, their columns
+    // scrolling; the automatic one gives way to the columns. The drag range is the former
+    // either way (#1684).
+    let kept = if user.is_some() { hard } else { room };
     Some(SharedPreview {
-        width: preview_width(window, user).min(room),
-        room: room.min(preview_drag_max()),
+        width: preview_width(window, user).min(kept),
+        room: hard.min(preview_drag_max()),
     })
 }
 
@@ -607,11 +620,11 @@ mod tests {
         );
     }
 
-    /// A wide dragged pane keeps its width while every column fits beside it, then is squeezed
-    /// to what the columns leave (down to its minimum); only after that does the list shrink,
-    /// and the pane hides when not even the bare list fits beside the minimum.
+    /// A dragged pane keeps its width as far as the bare list allows, the columns scrolling
+    /// (#1684); it is squeezed only beyond that, down to its minimum, and hides when not even the
+    /// bare list fits beside the minimum.
     #[test]
-    fn dragged_preview_squeezes_like_the_automatic_one() {
+    fn dragged_preview_keeps_its_width_down_to_the_bare_list() {
         let mut i = input(1200.);
         i.wants_preview = true;
         i.preview_user = Some(crate::theme::scaled_px(700.));
@@ -621,18 +634,23 @@ mod tests {
             f.preview && f.preview_w == crate::theme::scaled_px(700.),
             "{f:?}"
         );
-        i.bar = comfy() + crate::theme::scaled_px(500.);
+        // Not every column fits beside it any more: it stays as dragged.
+        i.bar = bare() + crate::theme::scaled_px(700.) + px(10.);
+        let f = fit(&i);
+        assert!(
+            f.preview && f.preview_w == crate::theme::scaled_px(700.),
+            "{f:?}"
+        );
+        // Only the bare list is left: the pane gives up the rest.
+        i.bar = bare() + crate::theme::scaled_px(500.);
         let f = fit(&i);
         assert!(
             f.preview && f.preview_w == crate::theme::scaled_px(500.),
             "{f:?}"
         );
-        // The list shrinks only once the preview is at its minimum.
-        i.bar = comfy() + preview_min() - px(1.);
+        i.bar = bare() + preview_min();
         let f = fit(&i);
         assert!(f.preview && f.preview_w == preview_min(), "{f:?}");
-        i.bar = bare() + preview_min();
-        assert!(fit(&i).preview);
         i.bar = bare() + preview_min() - px(1.);
         assert!(!fit(&i).preview);
         // The stored width stays: widening the pane brings it back.
@@ -640,29 +658,47 @@ mod tests {
         assert_eq!(fit(&i).preview_w, crate::theme::scaled_px(700.));
     }
 
-    /// A Name column the user made wider, or an extra column, is part of what the list keeps.
+    /// A Name column the user made wider, or an extra column, is part of what the list keeps
+    /// before the automatic preview width.
     #[test]
     fn the_list_keeps_a_wide_name_before_the_preview() {
         let mut i = input(0.);
         i.wants_preview = true;
-        i.preview_user = Some(crate::theme::scaled_px(300.));
+        i.window = crate::theme::scaled_px(1500.);
         i.name_w = Some(theme::col_name() + crate::theme::scaled_px(200.));
-        i.bar = comfy() + crate::theme::scaled_px(200.) + crate::theme::scaled_px(300.);
-        assert_eq!(fit(&i).preview_w, crate::theme::scaled_px(300.));
+        i.bar = comfy() + crate::theme::scaled_px(200.) + crate::theme::scaled_px(330.);
+        assert_eq!(fit(&i).preview_w, crate::theme::scaled_px(330.));
         i.bar = comfy() + crate::theme::scaled_px(200.) + crate::theme::scaled_px(250.);
         assert_eq!(fit(&i).preview_w, crate::theme::scaled_px(250.));
         // Search results and the grid have their own wants; the grid wants only its minimum.
         i.details = false;
-        i.bar = bare() + crate::theme::scaled_px(300.);
-        assert_eq!(fit(&i).preview_w, crate::theme::scaled_px(300.));
+        i.bar = bare() + crate::theme::scaled_px(330.);
+        assert_eq!(fit(&i).preview_w, crate::theme::scaled_px(330.));
     }
 
-    /// The drag range leaves the list its full columns while the preview stays above its
+    /// #1684: a folder whose columns are wide (a wide Name, extra columns) leaves the pane room to
+    /// be dragged wider all the same, and keeps the width: the columns scroll.
+    #[test]
+    fn wide_columns_do_not_stop_the_preview_being_dragged() {
+        let mut i = input(0.);
+        i.wants_preview = true;
+        i.name_w = Some(theme::col_name() + crate::theme::scaled_px(900.));
+        i.bar = bare() + crate::theme::scaled_px(600.);
+        assert_eq!(preview_room(&i), crate::theme::scaled_px(600.));
+        i.preview_user = Some(crate::theme::scaled_px(600.));
+        let f = fit(&i);
+        assert!(
+            f.preview && f.preview_w == crate::theme::scaled_px(600.),
+            "{f:?}"
+        );
+    }
+
+    /// The drag range leaves the list its bare minimum while the preview stays above its
     /// minimum, and stays valid in a cramped pane.
     #[test]
-    fn preview_room_leaves_the_list_its_columns() {
+    fn preview_room_leaves_the_list_its_minimum() {
         let mut i = input(0.);
-        i.bar = comfy() + crate::theme::scaled_px(600.);
+        i.bar = bare() + crate::theme::scaled_px(600.);
         assert_eq!(preview_room(&i), crate::theme::scaled_px(600.));
         i.bar = crate::theme::scaled_px(300.);
         assert_eq!(preview_room(&i), preview_min());
@@ -695,9 +731,12 @@ mod tests {
         // An uneven divider: the narrower side decides.
         let uneven = comfy() * 3. + shared_gap();
         let left = shared_preview(window, uneven, 0.4, mins, wants, None).expect("fits");
-        assert_eq!(left.room, uneven - shared_gap() - comfy() / 0.4);
-        // A dragged width is kept within what the panes leave.
-        let content = comfy() * 2. + shared_gap() + crate::theme::scaled_px(700.);
+        assert_eq!(
+            left.room,
+            (uneven - shared_gap() - bare() / 0.4).min(preview_drag_max())
+        );
+        // A dragged width is kept within what the bare lists leave, the columns scrolling.
+        let content = bare() * 2. + shared_gap() + crate::theme::scaled_px(700.);
         let dragged = shared_preview(
             window,
             content,
@@ -707,7 +746,7 @@ mod tests {
             Some(crate::theme::scaled_px(900.)),
         )
         .expect("fits");
-        assert_eq!(dragged.width, content - shared_gap() - comfy() * 2.);
+        assert_eq!(dragged.width, content - shared_gap() - bare() * 2.);
         assert_eq!(dragged.width, dragged.room);
     }
 
