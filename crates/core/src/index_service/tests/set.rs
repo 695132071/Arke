@@ -158,7 +158,8 @@ fn a_merge_rewrites_only_its_drive() {
     wait("C: written", || built_at(&c) > c_built);
     assert_eq!(built_at(&d), d_built, "D: not written");
     assert_eq!(set.rebuilds(), 2, "the first builds only");
-    assert_eq!(found_in(&set, "note-3.txt"), [r"C:\Users\me\note-3.txt"]);
+    // A fuzzy query: `note-13.txt` has the letters of `note-3.txt` in order too.
+    assert!(found_in(&set, "note-3.txt").contains(&r"C:\Users\me\note-3.txt".to_owned()));
     assert_eq!(found_in(&set, "sheet.xlsx"), [r"D:\data\sheet.xlsx"]);
 }
 
@@ -215,8 +216,9 @@ fn an_index_saved_together_is_used_then_split_at_a_merge() {
     assert_eq!(d_index.len(), 3, r"D:\, data, sheet.xlsx");
     drop((c_index, d_index));
     wait_both(&set);
+    // A fuzzy query: `note-13.txt` has the letters of `note-3.txt` in order too.
     wait("notes", || {
-        found_in(&set, "note-3.txt") == [r"C:\Users\me\note-3.txt"]
+        found_in(&set, "note-3.txt").contains(&r"C:\Users\me\note-3.txt".to_owned())
     });
     assert_eq!(set.rebuilds(), 0, "split, not walked");
     drop(set);
