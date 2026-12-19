@@ -137,6 +137,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   under AppData and ProgramData and Windows' own stores (each can be added back in Settings);
   excluding a folder or adding one back changes the index without rebuilding it. Renaming or
   moving a folder, however large, shows in its results at once, without reading the folder again.
+  Network drives are added automatically, except WebDAV ones (a SharePoint library), which only
+  join when you add them by hand.
 - Search inside files, including PDF and Office documents, in a folder and its subfolders.
 - Files and folders you open often come first in whole-computer results. What Arke remembers (what
   you open, the folders you visit, the commands you run) has a switch each in Settings, and Home's

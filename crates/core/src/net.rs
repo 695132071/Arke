@@ -124,6 +124,31 @@ pub fn share_server(path: &Path) -> Option<&str> {
     (!listed_as_folder).then_some(server)
 }
 
+/// Whether the UNC path `\\server\share\...` (or `\\?\UNC\...`) is served by the WebDAV
+/// redirector: a server written `server@SSL` or `server@8080`, or a share or folder named
+/// `DavWWWRoot`. String handling only.
+pub fn is_webdav_unc(path: &Path) -> bool {
+    let Some(text) = path.to_str() else {
+        return false;
+    };
+    let Some(rest) = text
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| text.strip_prefix(r"\\"))
+    else {
+        return false;
+    };
+    let mut parts = rest.split(['\\', '/']);
+    let server = parts.next().unwrap_or_default();
+    server.contains('@') || parts.any(|p| p.eq_ignore_ascii_case("DavWWWRoot"))
+}
+
+/// Whether `path` is on a WebDAV server reached through Windows' WebDAV redirector: a UNC path of
+/// that kind, or a mapped drive `unc` says points to one. Such locations throttle and drop the
+/// connection when walked whole, so they are never added to the index automatically.
+pub fn is_webdav_location(path: &Path, unc: impl Fn(&Path) -> Option<PathBuf>) -> bool {
+    is_webdav_unc(path) || unc(path).is_some_and(|target| is_webdav_unc(&target))
+}
+
 /// Whether `path` is inside a WSL distro (`\\wsl$\<distro>\...` or `\\wsl.localhost\<distro>\...`).
 /// The 9P share behind it sends no change notifications, so a view of it learns about changes
 /// only by listing again. String handling only.
@@ -462,6 +487,38 @@ mod tests {
             Some(PathBuf::from(r"\\nas\share"))
         );
         assert_eq!(share_root(Path::new(r"C:\a")), None);
+    }
+
+    #[test]
+    fn webdav_locations_are_recognized() {
+        for dav in [
+            r"\\contoso.sharepoint.com@SSL\DavWWWRoot\sites\team",
+            r"\\server@8080\share",
+            r"\\server@SSL",
+            r"\\server\DavWWWRoot\docs",
+            r"\\server\davwwwroot",
+            r"\\?\UNC\server@SSL\DavWWWRoot\x",
+        ] {
+            assert!(is_webdav_unc(Path::new(dav)), "{dav}");
+        }
+        for plain in [
+            r"\\nas\docs",
+            r"\\nas\docs\DavWWWRootNot",
+            r"\\wsl$\Ubuntu",
+            r"C:\Users",
+            r"X:\",
+            "sftp://host/dav",
+        ] {
+            assert!(!is_webdav_unc(Path::new(plain)), "{plain}");
+        }
+        let mapped = |p: &Path| {
+            (p == Path::new(r"X:\")).then(|| PathBuf::from(r"\\host@SSL\DavWWWRoot\lib"))
+        };
+        assert!(is_webdav_location(Path::new(r"X:\"), mapped));
+        assert!(!is_webdav_location(Path::new(r"Y:\"), mapped));
+        assert!(is_webdav_location(Path::new(r"\\h@SSL\DavWWWRoot"), |_| {
+            None
+        }));
     }
 
     #[test]

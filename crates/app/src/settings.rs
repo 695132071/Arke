@@ -2735,15 +2735,32 @@ impl Settings {
         }
     }
 
+    /// Whether auto mode adds `path` to global search: it is a network drive in `drives` or a recent
+    /// share, and not on a WebDAV server (`unc` says where a mapped drive points). Walking one of
+    /// those whole gets the connection throttled and dropped (#1592); the user can still add it by
+    /// hand. The one place that decides what auto mode covers.
+    pub(crate) fn auto_covers(
+        &self,
+        path: &Path,
+        drives: &[PathBuf],
+        unc: impl Fn(&Path) -> Option<PathBuf>,
+    ) -> bool {
+        self.search_network_auto
+            && (drives.iter().chain(&self.net_places).any(|p| p == path))
+            && !arke_core::net::is_webdav_location(path, unc)
+    }
+
     /// Network locations global search actually indexes: user-added ones plus, when auto is on, network
-    /// drives `drives` and recent shares, minus exclusions.
-    pub(crate) fn searched_network(&self, drives: &[PathBuf]) -> Vec<PathBuf> {
+    /// drives `drives` and recent shares (see [`Self::auto_covers`]), minus exclusions.
+    pub(crate) fn searched_network(
+        &self,
+        drives: &[PathBuf],
+        unc: impl Fn(&Path) -> Option<PathBuf>,
+    ) -> Vec<PathBuf> {
         let mut out = self.search_network.clone();
-        if self.search_network_auto {
-            for p in drives.iter().chain(&self.net_places) {
-                if !out.contains(p) {
-                    out.push(p.clone());
-                }
+        for p in drives.iter().chain(&self.net_places) {
+            if !out.contains(p) && self.auto_covers(p, drives, &unc) {
+                out.push(p.clone());
             }
         }
         out.retain(|p| !self.search_network_excluded.contains(p));
@@ -2918,11 +2935,38 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(
-            s.searched_network(&[p(r"X:\"), p(r"Y:\")]),
+            s.searched_network(&[p(r"X:\"), p(r"Y:\")], |_| None),
             [p(r"\\nas\manual"), p(r"X:\"), p(r"Y:\")]
         );
         s.search_network_auto = false;
-        assert_eq!(s.searched_network(&[p(r"X:\")]), [p(r"\\nas\manual")]);
+        assert_eq!(
+            s.searched_network(&[p(r"X:\")], |_| None),
+            [p(r"\\nas\manual")]
+        );
+    }
+
+    /// Auto mode leaves WebDAV locations out (mapped drives and recent shares alike), while one the
+    /// user added by hand is indexed as before (#1592).
+    #[test]
+    fn auto_mode_skips_webdav_locations() {
+        let p = PathBuf::from;
+        let dav_drive = p(r"W:\");
+        let unc = |path: &Path| {
+            (path == Path::new(r"W:\")).then(|| p(r"\\corp.sharepoint.com@SSL\DavWWWRoot\docs"))
+        };
+        let s = Settings {
+            search_network: vec![p(r"\\h@SSL\DavWWWRoot\mine")],
+            net_places: vec![p(r"\\nas\recent"), p(r"\\h@SSL\DavWWWRoot\recent")],
+            ..Settings::default()
+        };
+        let drives = [p(r"X:\"), dav_drive.clone()];
+        assert_eq!(
+            s.searched_network(&drives, unc),
+            [p(r"\\h@SSL\DavWWWRoot\mine"), p(r"X:\"), p(r"\\nas\recent")]
+        );
+        assert!(!s.auto_covers(&dav_drive, &drives, unc));
+        assert!(s.auto_covers(Path::new(r"X:\"), &drives, unc));
+        assert!(!s.auto_covers(Path::new(r"\\h@SSL\DavWWWRoot\recent"), &drives, unc));
     }
 
     /// A UTF-8 BOM from Notepad or PowerShell still loads instead of falling back to defaults,
