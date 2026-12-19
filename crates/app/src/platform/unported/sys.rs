@@ -464,6 +464,14 @@ pub(crate) fn clipboard_thread() -> ThreadSetup {
     ThreadSetup
 }
 
+/// Lets Cancel interrupt the calls into the program that copied the clipboard's files: none are
+/// made here.
+pub(crate) fn cancel_source_calls(
+    _progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> ThreadSetup {
+    ThreadSetup
+}
+
 /// Asks the program that put files on the clipboard for them: not asked here.
 pub(crate) fn ask_for_clipboard_files() -> Option<ThreadSetup> {
     None
