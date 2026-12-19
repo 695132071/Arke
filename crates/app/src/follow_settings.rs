@@ -4,7 +4,7 @@
 //! Arke, and file type names.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::App;
 
@@ -250,8 +250,9 @@ pub(crate) fn follow_takeover_setting(
 /// "Win+E opens Arke too" on PCs where Windows sends Win+E straight to File Explorer instead of
 /// asking the registration (`platform/src/windows/e_hook.rs`, #34): while the setting is on and Arke stays in the
 /// background, a keyboard hook takes Win+E there. Everywhere else the registration does the job and
-/// no hook runs. Windows can switch that path on or off when Explorer restarts, so it is looked at
-/// again every half minute (one registry read, off the UI thread).
+/// no hook runs. Windows can switch that path on or off when Explorer restarts, so it is read again
+/// when the registry says it changed or Explorer restarted (`DirectLaunchWatch`), not on a timer, and
+/// only while the setting is on (one registry read, off the UI thread).
 pub(crate) fn follow_win_e_hook(
     store: &gpui::Entity<settings::SettingsStore>,
     services: &Services,
@@ -282,6 +283,10 @@ pub(crate) fn follow_win_e_hook(
     // `None` until first read, so the first answer is logged as well as each change: a report
     // then says which way Win+E was meant to go even where the hook never ran (#1384).
     let direct_launch = Rc::new(Cell::new(None::<bool>));
+    // A request to read the state again, from the watch below.
+    let (recheck_tx, recheck_rx) = flume::bounded::<()>(1);
+    // Only while the setting is on: with it off nobody needs the state.
+    let watch: Rc<RefCell<Option<platform::takeover::DirectLaunchWatch>>> = Rc::default();
     let apply = {
         let direct_launch = Rc::clone(&direct_launch);
         move |store: &settings::SettingsStore| {
@@ -294,6 +299,17 @@ pub(crate) fn follow_win_e_hook(
             // The platform logs a File Explorer at Home or This PC with no hook running only
             // while Win+E is to open Arke.
             platform::takeover::set_key_wanted(on);
+            let mut watch = watch.borrow_mut();
+            if on && watch.is_none() {
+                *watch = platform::takeover::DirectLaunchWatch::start(recheck_tx.clone());
+                if watch.is_some() {
+                    // The state may have changed while nothing watched it.
+                    let _ = recheck_tx.try_send(());
+                }
+            } else if !on {
+                *watch = None;
+            }
+            drop(watch);
             let wanted = on && direct_launch.get() == Some(true);
             let mut hook = hook.borrow_mut();
             if wanted && hook.is_none() {
@@ -311,6 +327,7 @@ pub(crate) fn follow_win_e_hook(
     }
     let store = store.downgrade();
     cx.spawn(async move |cx| {
+        // Read once at the start, then whenever the watch says Windows changed the state.
         loop {
             let before = direct_launch.get();
             let (active, details) = cx
@@ -334,9 +351,9 @@ pub(crate) fn follow_win_e_hook(
                 return;
             };
             cx.update(|cx| apply(store.read(cx)));
-            cx.background_executor()
-                .timer(Duration::from_secs(30))
-                .await;
+            if recheck_rx.recv_async().await.is_err() {
+                return;
+            }
         }
     })
     .detach();

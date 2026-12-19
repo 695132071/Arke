@@ -139,6 +139,17 @@ pub(crate) mod takeover {
         }
     }
 
+    /// What follows whether the "open the file manager" key skips the registration: nothing to
+    /// follow here.
+    pub(crate) enum DirectLaunchWatch {}
+
+    impl DirectLaunchWatch {
+        /// Never starts: no key skips a registration here.
+        pub(crate) fn start(_tx: flume::Sender<()>) -> Option<Self> {
+            None
+        }
+    }
+
     /// Whether the "open the file manager" key skips the registration: no such key here.
     pub(crate) fn key_skips_handler() -> bool {
         false
