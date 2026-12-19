@@ -1243,13 +1243,16 @@ fn here_look() -> crate::motion::Look {
 
 /// Windows is removing or dismounting `drive` (from the taskbar or another app): every window moves
 /// its tabs off it.
-/// A drive came or went: every window's sidebar reads its drives again (#330).
+/// A drive came or went: every window's sidebar reads its drives again (#330), the drives read
+/// once and the list shared by all panes of all windows.
 pub(crate) fn reload_places_everywhere(cx: &mut App) {
+    let mut targets = Vec::new();
     for window in cx.windows() {
         if let Some(workspace) = window.downcast::<Workspace>() {
-            let _ = workspace.update(cx, |ws, _, cx| ws.reload_all_places(cx));
+            let _ = workspace.update(cx, |ws, _, cx| targets.extend(ws.places_targets(cx)));
         }
     }
+    crate::explorer::reload_places_of(targets);
 }
 
 /// A remote folder changed outside Arke's own operations (a program moved cut items out of it,
