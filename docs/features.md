@@ -264,8 +264,10 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   sidebar's) as a right click shows it: drag its rows into one order shared by all of them, Cut,
   Copy, Rename and Delete out of the icon row or back, pinned commands of other programs among
   Arke's own, add or remove separators, and drag what you don't use into Hidden items. From the
-  keyboard the menu and Hidden items are one Tab stop each: the arrows go from row to row, Alt (or
-  Shift+Alt) with Up or Down moves the row, and Space hides it or shows it again. The menus of
+  keyboard the menu (its icon-row buttons first) and Hidden items are one Tab stop each, with Add
+  separator between them, which adds the line below the row you were on: the arrows go from row to
+  row, Alt (or Shift+Alt) with Up or Down moves the row, and Space hides it or shows it again; a
+  screen reader reads each row's key as in the menus themselves. The menus of
   tabs, the title bar, the sidebar's headings, the Recycle Bin page and the path bar keep their own
   order.
 - Optionally (experimental) open folders in Arke instead of File Explorer (folders opened from other
@@ -317,6 +319,7 @@ who use a screen reader every day is very welcome, other screen readers included
 
 What works, from the keyboard and with a screen reader: the file list, the sidebar, tabs, the path
 bar, the toolbar, search, Settings, menus and the Properties window. F6 and Shift+F6 move between the
-areas. Some dialogs haven't been checked yet. If something can't be reached or isn't announced, please
+areas. Text on the Welcome page and the lines under Settings' row titles are read as text too.
+Some dialogs haven't been checked yet. If something can't be reached or isn't announced, please
 [open an issue](https://github.com/Koimsurai/Arke/issues) and mention your screen reader and its
 version.
