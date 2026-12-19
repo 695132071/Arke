@@ -1767,6 +1767,11 @@ impl Shell for WinShell {
         fileops::undo_tracked(undo, owner, progress).map_err(ShellError::from)
     }
 
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::recycle::watch_dirs()
+    }
+
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<crate::shell::RecycledItem>) -> bool,

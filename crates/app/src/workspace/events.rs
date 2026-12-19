@@ -247,6 +247,12 @@ impl Workspace {
                     self.show_history_page(source, *page, window, cx);
                 }
             }
+            // The bin is the page with a listing of its own to read again.
+            ExplorerEvent::RefreshPage(page) => {
+                if *page == arke_core::NavPage::RecycleBin {
+                    self.recycle_reload(source, cx);
+                }
+            }
             ExplorerEvent::OpenHome => self.open_home(false, window, cx),
             ExplorerEvent::UpToHome(drive) => self.open_home_from_drive(drive, window, cx),
             ExplorerEvent::PathFromHome(path) => self.path_from_home(source, path, window, cx),

@@ -785,6 +785,9 @@ pub(crate) enum ExplorerEvent {
     /// A folder opened from this page couldn't be listed: the workspace shows the page again, as
     /// nothing was opened.
     PageBack(NavPage),
+    /// Refresh was asked (the button, F5, the menu) while the pane is on `page`: the workspace
+    /// refreshes what the tab shows, the page, as well as the folder under it.
+    RefreshPage(NavPage),
     /// Home picked from the path bar's drive menu: the workspace shows the Home page.
     OpenHome,
     /// Up from a drive's root (#878): the workspace shows Home in this tab with the keyboard on

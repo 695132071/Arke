@@ -438,6 +438,9 @@ struct FakeShell {
     recycle_error: Mutex<Option<String>>,
     /// Bin listings started.
     recycle_listings: std::sync::atomic::AtomicUsize,
+    /// The folders the page watches for the bin ([`Shell::recycle_bin_watch_dirs`]); asked at each
+    /// listing, so a test can add a drive's after the page opened.
+    recycle_watch: Mutex<Vec<PathBuf>>,
     purged: Mutex<Vec<String>>,
     /// While set, permanently deleting each Recycle Bin item waits for a message on it.
     purge_gate: Mutex<Option<flume::Receiver<()>>>,
@@ -1161,6 +1164,14 @@ impl Shell for FakeShell {
         );
         self.undone.lock().push(undo.clone());
         Ok(OpOutcome::Done)
+    }
+
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "bin folders asked on the UI thread"
+        );
+        self.recycle_watch.lock().clone()
     }
 
     fn recycle_bin(
