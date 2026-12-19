@@ -61,6 +61,7 @@ pub mod to_explorer;
 pub mod tray;
 pub mod video;
 pub mod viewsite;
+pub mod virtual_desktop;
 pub mod virtual_drop;
 
 use std::os::windows::ffi::OsStrExt;
@@ -90,11 +91,7 @@ const DRIVE_FIXED: u32 = 3;
 
 /// Lowers this thread's I/O, CPU and memory priority so index builds don't compete for the disk.
 pub fn lower_io_priority() {
-    use windows::Win32::System::Threading::{
-        SetThreadInformation, THREAD_POWER_THROTTLING_CURRENT_VERSION,
-        THREAD_POWER_THROTTLING_EXECUTION_SPEED, THREAD_POWER_THROTTLING_STATE,
-        THREAD_PRIORITY_LOWEST, ThreadPowerThrottling,
-    };
+    use windows::Win32::System::Threading::THREAD_PRIORITY_LOWEST;
     // Background mode lowers I/O and memory priority only, so CPU is lowered separately; EcoQoS
     // keeps the thread on efficiency cores. Each is a hint: the index builds either way.
     // SAFETY: GetCurrentThread returns a pseudo handle that needs no closing.
@@ -107,22 +104,49 @@ pub fn lower_io_priority() {
     if let Err(err) = unsafe { SetThreadPriority(thread, THREAD_PRIORITY_LOWEST) } {
         log::debug!("could not lower CPU priority: {err}");
     }
+    if let Err(err) = set_thread_ecoqos(true) {
+        log::debug!("could not turn on EcoQoS: {err}");
+    }
+}
+
+/// Takes this thread out of EcoQoS, which the whole process is in while Arke waits in the
+/// background (`process::set_background_priority`): for a thread that other programs wait on, which
+/// sleeps until they ask and must answer at once then. A hint; `who` names the thread in the log
+/// line when Windows turns it down.
+pub(crate) fn opt_out_of_ecoqos(who: &str) {
+    if let Err(err) = set_thread_ecoqos(false) {
+        log::debug!("{who}: could not opt out of EcoQoS: {err}");
+    }
+}
+
+/// This thread in EcoQoS (`on`), or explicitly not, whatever the process asks for: the control bit
+/// set, with the state bit set or clear.
+fn set_thread_ecoqos(on: bool) -> windows::core::Result<()> {
+    use windows::Win32::System::Threading::{
+        SetThreadInformation, THREAD_POWER_THROTTLING_CURRENT_VERSION,
+        THREAD_POWER_THROTTLING_EXECUTION_SPEED, THREAD_POWER_THROTTLING_STATE,
+        ThreadPowerThrottling,
+    };
     let state = THREAD_POWER_THROTTLING_STATE {
         Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-        StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: if on {
+            THREAD_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
     };
-    // SAFETY: as above; state is a valid THREAD_POWER_THROTTLING_STATE of the size passed.
-    let throttled = unsafe {
+    // SAFETY: a pseudo handle for this thread, which needs no closing.
+    let me = unsafe { GetCurrentThread() };
+    // SAFETY: only this thread changes; state is a valid THREAD_POWER_THROTTLING_STATE of the
+    // size passed.
+    unsafe {
         SetThreadInformation(
-            thread,
+            me,
             ThreadPowerThrottling,
             (&raw const state).cast(),
             u32::try_from(size_of::<THREAD_POWER_THROTTLING_STATE>()).unwrap_or(12),
         )
-    };
-    if let Err(err) = throttled {
-        log::debug!("could not turn on EcoQoS: {err}");
     }
 }
 

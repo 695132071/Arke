@@ -428,6 +428,21 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   not dispatched to GPUI, as in zed-industries/zed#67410. Upstream dispatched it first: a
   listener that stopped it kept the window from resizing, and since the system's resize loop
   takes the release, the others were left with a press that never ended. (#658)
+- `src/events.rs` `handle_hit_test_msg`, `resize_border_at`, `resize_band_width`, `resize_band`
+  (replacing upstream's inline top-band test and `get_frame_thicknessy`): all eight resize
+  borders of a window without the system title bar are worked out in one place from the window
+  rectangle, the frame the system keeps on each side and a band of the sizing frame plus padded
+  border, never thinner than 8 px at 96 DPI. A side whose frame is at least half the band is
+  resized by that frame and keeps the system's answer there; a thinner one (the top, or any side
+  where the client area reaches the window's edge) gets the band inside the client area, as the
+  top had; where the frame gets no resize border from the system, the window's own answer is
+  used. Each corner takes up to twice the band of its two edges. On Windows 10 1809 (LTSC 2019)
+  only the top resized, and the top corners only by their outermost pixels. The first time
+  either fallback is used, the log says so with the frame's widths. Tests:
+  `the_resize_band_has_a_sane_width`, `the_resize_borders_follow_the_systems_frame`,
+  `a_window_without_a_frame_is_resized_from_inside_its_edges`,
+  `the_corners_take_the_ends_of_their_edges`. Worth offering upstream once confirmed on 1809.
+  (#1868)
 - `src/events.rs` `WM_PASTE`, `handle_paste_msg`, `paste_keystroke`: the message is delivered
   to the app as a Ctrl+V key press (carrying its own Ctrl, not the thread's key state), so the
   focused element pastes through its Ctrl+V binding: text in a text box, files in the file list.
@@ -651,6 +666,23 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   whether it repeats a held key (bit 30 of `lparam`; never `VK_PACKET`) before any key is dropped.
   A key an input method takes (`VK_PROCESSKEY`) gives no key event, only text after it, so
   nothing told that text a held Space from a press (#1801).
+- Input method placement (`src/events.rs` `handle_ime_request`, `ime_caret_bounds`,
+  `ime_caret_point`, `ime_physical_rect`, `client_rect_to_screen`, `ime_composition_form`,
+  `ime_candidate_form`, `update_ime_position`, `update_ime_enabled`; `src/window.rs`
+  `update_ime_position`, `WindowsWindowState::ime_field`). Upstream tells an input method where
+  the text is only when a composition starts (`WM_IME_STARTCOMPOSITION`), and tells it nothing
+  when the field can't answer then. The bridge Windows runs between IMM32 windows and the
+  input methods built on Text Services (Microsoft Pinyin, WeChat's) asks first with
+  `WM_IME_REQUEST`, which upstream left to `DefWindowProc`: `IMR_QUERYCHARPOSITION` is now
+  answered with the character's place on the screen, its line height and the field's rectangle
+  (screen coordinates), and `IMR_COMPOSITIONWINDOW` and `IMR_CANDIDATEWINDOW` with the forms set
+  at the start of a composition. A field that can't place its caret gives its own bounds instead
+  of nothing. Without an answer the candidate window went to a corner of the screen, or with
+  WeChat's input method didn't show (#2140). A text field taking the keyboard also gets the
+  window's input context back when the window has none (`ImmGetContext`, asked only when the
+  field changes), whatever the state kept here says (D#2075). The caret's point math is one
+  function for both places that set it. Test: `ime_positions_are_physical_pixels`. Worth
+  offering upstream.
 
 ## accesskit_windows 0.34.0
 
@@ -909,6 +941,12 @@ With them, tests read what a screen reader is given through `Window::debug_a11y_
   same for the text an input method hands over in place of a key event. The test window answers
   what `TestWindow::set_key_down_repeated` set, and `VisualTestContext::simulate_input_method_text`
   hands text to the input handler.
+- `src/window.rs` `Window::draw` and `take_unpainted_focused_input_handler`: a text field that
+  still has the focus but registered no input handler on a frame (it wasn't painted on it)
+  keeps the handler it had. Upstream left the platform with none for that frame, and Windows
+  turned the input method off, committing what it was composing as plain letters, then on again
+  with the next frame (D#2075). Focus anywhere else drops the handler as before. Test:
+  `src/input.rs` `a_focused_field_not_painted_keeps_its_input_handler`. Worth offering upstream.
 
 The `examples`, `tests` and `benches` folders and their
 `Cargo.toml` entries are left out. Offered upstream; drop this copy once a gpui-pre has it.

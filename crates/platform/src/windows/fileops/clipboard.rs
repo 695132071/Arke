@@ -329,6 +329,14 @@ pub fn render_clipboard_on_quit() {
     lazy_clipboard::render_all_now();
 }
 
+/// Once Arke's last window closed and it waits in the background: makes the clipboard formats no
+/// program has asked for yet and puts them there, on the clipboard's own thread, without waiting.
+/// Programs reading the clipboard meanwhile (a paste, a Remote Desktop connection passing a copy
+/// on) then never wait for Arke (#1888). Does nothing if Arke put no files on the clipboard.
+pub fn render_clipboard_in_background() {
+    lazy_clipboard::render_all_soon();
+}
+
 /// Puts `text` on the clipboard.
 pub fn set_clipboard_text(text: &str) -> Result<(), PlatformError> {
     let units = wide(text);

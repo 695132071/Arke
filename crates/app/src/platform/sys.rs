@@ -96,6 +96,12 @@ pub(crate) use super::windows::windows_front_to_back;
 pub(crate) use super::windows::{bring_to_front, move_window, restore_window, stack_windows};
 #[cfg(windows)]
 pub(crate) use gpui_windows::set_copydata_handler as serve_window_requests;
+// Whether each of Arke's windows is on the virtual desktop in use, so a request from outside reuses
+// only a window there (#664; where there are no virtual desktops, every window is)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::on_current_desktop;
+#[cfg(windows)]
+pub(crate) use super::windows::virtual_desktop::on_current_desktop;
 // What the UI thread is busy with, as the message loop marks it, for the stall log (`ui_stall.rs`;
 // `None` while the mark is being changed, or always where no mark is kept)
 #[cfg(not(windows))]
@@ -301,11 +307,12 @@ pub(crate) use arke_platform::windows::diagnostics::drive_type_of as drive_type;
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::{long_tempdir, profile_label};
 
-// Arke's process: what the system needs as it starts and before it ends
+// Arke's process: what the system needs as it starts, once it waits in the background with no
+// window, and before it ends
 #[cfg(not(windows))]
-pub(crate) use super::port::sys::before_quit;
+pub(crate) use super::port::sys::{before_background, before_quit};
 #[cfg(windows)]
-pub(crate) use super::windows::before_quit;
+pub(crate) use super::windows::{before_background, before_quit};
 // The platform's one-shot helper commands of arke.exe (`None`: not one of them)
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::run_helper;

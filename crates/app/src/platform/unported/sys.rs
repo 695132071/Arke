@@ -224,6 +224,12 @@ pub(crate) fn windows_front_to_back() -> Vec<isize> {
 /// Brings `window` to the foreground: left to the system here.
 pub(crate) fn bring_to_front(_window: WindowRef, _also: Option<u32>) {}
 
+/// Whether each of `windows` is on the virtual desktop in use: none are told apart here, so all
+/// are.
+pub(crate) fn on_current_desktop(windows: &[WindowRef]) -> Vec<bool> {
+    vec![true; windows.len()]
+}
+
 /// Whether the window in front is one of Arke's: GPUI's active window says it here.
 pub(crate) const fn owns_foreground() -> bool {
     true
@@ -548,6 +554,10 @@ pub(crate) fn cloud_files_available() -> bool {
 
 /// What the system needs before Arke's process ends: nothing here.
 pub(crate) fn before_quit() {}
+
+/// What the system needs once Arke's last window closes and it waits in the background: nothing
+/// here.
+pub(crate) fn before_background() {}
 
 /// Sums the Recycle Bin ahead of the first delete: no fast Recycle Bin here.
 pub(crate) fn warm_up_recycle_bin() {}

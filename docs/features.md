@@ -76,7 +76,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   it, and what would (a new window or tab, Win+E) opens the user folder.
 - Spring-loaded folders, and a shelf for collecting files from different folders.
 - One window by default: folders from other apps, Win+E and starting Arke again add a tab to the
-  window you used last. Turn off "Single window" in Settings for a window each.
+  window you used last. Turn off "Single window" in Settings for a window each. Only a window on the
+  virtual desktop you are on is used: with none there, a new window opens on it.
 - With "New windows open to: Last tabs", the windows open when you quit Arke (or Windows shuts
   down) come back with their tabs, in their order on the taskbar and stacked as they were. A window
   you close while others stay open isn't kept.

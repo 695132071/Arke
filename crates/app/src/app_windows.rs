@@ -136,17 +136,58 @@ pub(crate) fn last_window(cx: &App) -> Option<gpui::WindowHandle<Workspace>> {
         .into_iter()
         .filter_map(|w| w.downcast::<Workspace>())
         .collect();
-    let last = cx
-        .try_global::<workspace::LastActiveWindow>()
-        .and_then(|l| l.0)
-        .and_then(|w| w.downcast::<Workspace>());
-    pick_tab_host(&windows, last)
+    pick_tab_host(&windows, last_active(cx), |_| true)
 }
 
-/// `last` if it is still open, otherwise the newest window.
-fn pick_tab_host<H: Copy + PartialEq>(windows: &[H], last: Option<H>) -> Option<H> {
-    last.filter(|l| windows.contains(l))
-        .or_else(|| windows.last().copied())
+/// The Arke window a request from outside reuses (a folder from another program, Win+E, Arke
+/// started again, the "Search this PC" key): the one used last, else the newest, of those on the
+/// virtual desktop in use. `None` when none is there: the request opens a window on this desktop,
+/// as File Explorer does, instead of switching to another desktop (#664).
+pub(crate) fn last_window_here(cx: &mut App) -> Option<gpui::WindowHandle<Workspace>> {
+    let windows: Vec<_> = cx
+        .windows()
+        .into_iter()
+        .filter_map(|w| w.downcast::<Workspace>())
+        .collect();
+    let last = last_active(cx);
+    let refs: Vec<Option<crate::shell::WindowRef>> = windows
+        .iter()
+        .map(|w| {
+            w.update(cx, |_, window, _| crate::shell::window_ref(window))
+                .ok()
+                .flatten()
+        })
+        .collect();
+    // One question for all the windows that have a handle; one without counts as here.
+    let known: Vec<_> = refs.iter().flatten().copied().collect();
+    let mut answers = platform::sys::on_current_desktop(&known).into_iter();
+    let here: Vec<bool> = refs
+        .iter()
+        .map(|r| r.is_none() || answers.next().unwrap_or(true))
+        .collect();
+    pick_tab_host(&windows, last, |w| {
+        windows
+            .iter()
+            .position(|&open| open == w)
+            .is_none_or(|ix| here[ix])
+    })
+}
+
+/// The window used last, as far as Arke knows (it may be closed since).
+fn last_active(cx: &App) -> Option<gpui::WindowHandle<Workspace>> {
+    cx.try_global::<workspace::LastActiveWindow>()
+        .and_then(|l| l.0)
+        .and_then(|w| w.downcast::<Workspace>())
+}
+
+/// `last` if it is still open and `here`, otherwise the newest window that is.
+fn pick_tab_host<H: Copy + PartialEq>(
+    windows: &[H],
+    last: Option<H>,
+    here: impl Fn(H) -> bool,
+) -> Option<H> {
+    last.filter(|&l| windows.contains(&l) && here(l))
+        .or_else(|| windows.iter().rev().copied().find(|&w| here(w)))
 }
 
 /// Brings Arke's window to the front, even when another program owns the foreground (a window
@@ -534,11 +575,30 @@ mod tests {
 
     #[test]
     fn folders_from_other_apps_go_to_the_window_used_last() {
-        assert_eq!(pick_tab_host(&[1, 2, 3], Some(1)), Some(1));
+        fn all<H>(_: H) -> bool {
+            true
+        }
+        assert_eq!(pick_tab_host(&[1, 2, 3], Some(1), all), Some(1));
         // The window used last was closed, or none was active yet: the newest.
-        assert_eq!(pick_tab_host(&[1, 2, 3], Some(9)), Some(3));
-        assert_eq!(pick_tab_host(&[1, 2], None), Some(2));
+        assert_eq!(pick_tab_host(&[1, 2, 3], Some(9), all), Some(3));
+        assert_eq!(pick_tab_host(&[1, 2], None, all), Some(2));
         // No window (only the notification area icon): open one.
-        assert_eq!(pick_tab_host::<u8>(&[], Some(1)), None);
+        assert_eq!(pick_tab_host::<u8>(&[], Some(1), all), None);
+    }
+
+    /// #664: Win+E on another virtual desktop reuses a window there, never one on another desktop
+    /// (which would switch desktops); with none there, a new window opens.
+    #[test]
+    fn requests_reuse_only_a_window_on_the_desktop_in_use() {
+        // Windows 1 and 3 on the desktop in use, 2 on another.
+        let here = |w: u8| w != 2;
+        assert_eq!(pick_tab_host(&[1, 2, 3], Some(1), here), Some(1));
+        // Used last on the other desktop: the newest one here instead.
+        assert_eq!(pick_tab_host(&[1, 2, 3], Some(2), here), Some(3));
+        assert_eq!(pick_tab_host(&[1, 3, 2], Some(2), here), Some(3));
+        assert_eq!(pick_tab_host(&[1, 3, 2], None, here), Some(3));
+        // Every window on another desktop: none, so the request opens one on this desktop.
+        assert_eq!(pick_tab_host(&[2], Some(2), here), None);
+        assert_eq!(pick_tab_host(&[2], None, here), None);
     }
 }
