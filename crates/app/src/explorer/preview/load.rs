@@ -80,7 +80,7 @@ impl PdfCache {
     /// Lets go of every page. A page still on screen shares its image with the pane showing it:
     /// that one is left in the windows' GPU memory for the pane to free (`drop_image_later`), and
     /// only the cache's own copy goes.
-    fn drop_pages(cx: &mut gpui::App) {
+    fn drop_pages(cx: &mut gpui::App, _reason: crate::droppable::Reason) {
         let pages = PDF_PAGES.with_borrow_mut(std::mem::take);
         for (_, page) in pages {
             if Arc::strong_count(&page.image) == 1 {

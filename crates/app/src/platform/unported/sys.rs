@@ -591,6 +591,11 @@ pub(crate) fn release_gpu() {}
 /// Making the GPU devices again ahead of a window: nothing was let go here.
 pub(crate) fn prepare_gpu() {}
 
+/// Whether a window is minimized: not told apart here, so none is taken for one.
+pub(crate) const fn is_minimized(_window: WindowRef) -> bool {
+    false
+}
+
 /// A minimized window giving back its swap chain when memory is short: the renderer here keeps
 /// it.
 pub(crate) const fn release_minimized_surface(_window: WindowRef) -> bool {

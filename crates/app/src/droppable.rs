@@ -13,12 +13,32 @@
 //! What is dropped: decoded thumbnails and previews, the compressed thumbnails in memory (the
 //! disk cache stays), rendered PDF pages, the background image, and the network folder listings.
 //! The disk cache, settings and what a window shows from its own state are not caches and stay.
+//!
+//! With no window open everything goes ([`Reason::NoWindow`]). When the system is short of memory
+//! with windows open ([`Reason::MemoryShort`]) what a visible window shows stays, and a minimized
+//! window's counts as off screen:
+//! - decoded thumbnails and previews: those no visible window pins go;
+//! - compressed thumbnails in memory and network folder listings: not on screen themselves (the
+//!   decoded copies are), so they go;
+//! - PDF pages: the cache's copies go, the page a pane shows keeps its image;
+//! - the background image: stays while any window exists, minimized or not.
 
 use std::rc::Rc;
 
 use gpui::{App, Global};
 
-type Dropper = Rc<dyn Fn(&mut App)>;
+/// Why caches are being dropped, which decides how much of what a window shows may go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reason {
+    /// No window is open: nothing is on screen, so everything goes.
+    NoWindow,
+    /// The system is short of memory with windows open. What a visible window shows right now
+    /// stays: dropping it saves nothing, since the next frame decodes it again, and it would blink
+    /// while the machine is struggling already. Minimized windows show nothing, so theirs goes.
+    MemoryShort,
+}
+
+type Dropper = Rc<dyn Fn(&mut App, Reason)>;
 
 /// The caches registered with the app, by name.
 #[derive(Default)]
@@ -26,15 +46,34 @@ struct Registered(Vec<(&'static str, Dropper)>);
 
 impl Global for Registered {}
 
-/// Makes the cache `name` droppable: [`drop_all`] calls `drop` on the UI thread. Registering a
-/// name again replaces its function, so a cache made more than once registers every time.
-pub(crate) fn register(cx: &mut App, name: &'static str, drop: impl Fn(&mut App) + 'static) {
+/// Makes the cache `name` droppable: [`drop_all`] calls `drop` on the UI thread, with the reason
+/// (what is on screen stays unless it is [`Reason::NoWindow`]). Registering a name again replaces
+/// its function, so a cache made more than once registers every time.
+pub(crate) fn register(
+    cx: &mut App,
+    name: &'static str,
+    drop: impl Fn(&mut App, Reason) + 'static,
+) {
     let list = &mut cx.default_global::<Registered>().0;
     let drop: Dropper = Rc::new(drop);
     match list.iter_mut().find(|(known, _)| *known == name) {
         Some(slot) => slot.1 = drop,
         None => list.push((name, drop)),
     }
+}
+
+/// The open windows that are minimized, which show nothing: their pictures count as off screen.
+pub(crate) fn minimized_windows(cx: &mut App) -> Vec<gpui::WindowId> {
+    let mut minimized = Vec::new();
+    for window in cx.windows() {
+        let handle = window.update(cx, |_, window, _| crate::shell::window_ref(window));
+        if let Ok(Some(handle)) = handle
+            && crate::platform::sys::is_minimized(handle)
+        {
+            minimized.push(window.window_id());
+        }
+    }
+    minimized
 }
 
 /// Names of the caches registered here (tests).
@@ -51,7 +90,7 @@ pub(crate) fn names(cx: &App) -> Vec<&'static str> {
 /// is trimmed on a thread of its own after the images are gone from the windows' GPU memory (their
 /// release is deferred to the end of the update, and this waits behind it). The log line says what
 /// the process held before and after, for working out whether the trim is worth its time.
-pub(crate) fn drop_all(cx: &mut App) {
+pub(crate) fn drop_all(cx: &mut App, reason: Reason) {
     let before = crate::platform::sys::memory_use();
     let mut dropped = arke_core::droppable::drop_all();
     let ours: Vec<(&'static str, Dropper)> = cx
@@ -61,7 +100,7 @@ pub(crate) fn drop_all(cx: &mut App) {
         .map(|(name, drop)| (*name, Rc::clone(drop)))
         .collect();
     for (name, drop) in ours {
-        drop(cx);
+        drop(cx, reason);
         dropped.push(name);
     }
     cx.defer(move |_| {

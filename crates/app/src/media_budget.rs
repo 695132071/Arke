@@ -133,7 +133,13 @@ impl<K: Clone + Eq + Hash, V> Decoded<K, V> {
     /// Frees the least recently used entries that aren't `pinned` until the cache is within its
     /// budget (or only pinned ones are left). Returns the freed images.
     pub(crate) fn evict(&mut self, pinned: impl Fn(&K) -> bool) -> Vec<V> {
-        let mut over = self.bytes.saturating_sub(self.budget);
+        self.evict_to(self.budget, pinned)
+    }
+
+    /// [`Self::evict`] down to `target` bytes instead of the budget: 0 frees everything that
+    /// isn't `pinned`.
+    pub(crate) fn evict_to(&mut self, target: usize, pinned: impl Fn(&K) -> bool) -> Vec<V> {
+        let mut over = self.bytes.saturating_sub(target);
         if over == 0 {
             return Vec::new();
         }

@@ -730,6 +730,17 @@ pub(crate) fn prepare_gpu() {
     gpui_windows::prepare_gpu();
 }
 
+/// Whether `window` is minimized: nothing of it is on screen.
+pub(crate) fn is_minimized(window: WindowRef) -> bool {
+    // SAFETY: a plain query of a window handle; a handle that no longer exists answers false.
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::IsIconic(windows::Win32::Foundation::HWND(
+            window.raw() as *mut _,
+        ))
+    }
+    .as_bool()
+}
+
 /// Memory is short: `window`, if minimized, gives back what its swap chain holds, and makes it
 /// again when restored. Whether it gave it back now. UI thread.
 pub(crate) fn release_minimized_surface(window: WindowRef) -> bool {

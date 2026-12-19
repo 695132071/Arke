@@ -51,7 +51,7 @@ pub(crate) fn enter(cx: &mut App) {
     // What changed of the session goes into its file (`session_state.rs`): Arke may stay in the
     // background for days.
     crate::session_state::save_soon(cx);
-    crate::droppable::drop_all(cx);
+    crate::droppable::drop_all(cx, crate::droppable::Reason::NoWindow);
     crate::platform::sys::set_background_priority(true);
     // What Arke put on the clipboard stops depending on it (#1888).
     crate::platform::sys::before_background();

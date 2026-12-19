@@ -51,7 +51,7 @@ pub(crate) fn run(cx: &mut App) {
             let _ = workspace.update(cx, |workspace, _, cx| workspace.forget_drawn(cx));
         }
     }
-    crate::droppable::drop_all(cx);
+    crate::droppable::drop_all(cx, crate::droppable::Reason::NoWindow);
     if let Err(error) = cx.text_system().add_fonts(Vec::new()) {
         log::warn!("fresh_redraw: the shaped lines were not forgotten: {error:#}");
     }

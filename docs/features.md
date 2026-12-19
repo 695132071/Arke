@@ -281,8 +281,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Quiet when idle: nothing on screen changing means nothing redrawn, minimized included. Folder sizes,
   indexing and the search service run at low priority in Windows' efficiency mode, and with only the
   tray icon left Arke frees its caches and, once no copy runs, lets go of the graphics card. When
-  Windows runs short of memory, Arke drops its caches and minimized windows give back their
-  graphics memory until you restore them. A folder's size is worked out again only after something
+  Windows runs short of memory, Arke drops the caches of what is not on screen (what a visible
+  window shows stays) and minimized windows give back their graphics memory until you restore them. A folder's size is worked out again only after something
   inside it changed, and on a hard disk folder sizes and thumbnails read one at a time.
 - File operations show their progress on Arke's taskbar button, yellow while one waits for your
   answer. One that took more than 10 seconds ends with a Windows notification while you are in

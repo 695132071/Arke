@@ -1505,9 +1505,18 @@ impl MediaStore {
         let services = services.clone();
         let store = cx.new(|cx| Self::new(services, cx));
         cx.set_global(GlobalMedia(store.clone()));
-        crate::droppable::register(cx, "decoded thumbnails and previews", |cx| {
-            if let Some(store) = Self::existing(cx) {
-                store.update(cx, |store, cx| store.drop_decoded(cx));
+        crate::droppable::register(cx, "decoded thumbnails and previews", |cx, reason| {
+            let Some(store) = Self::existing(cx) else {
+                return;
+            };
+            match reason {
+                crate::droppable::Reason::NoWindow => {
+                    store.update(cx, |store, cx| store.drop_decoded(cx));
+                }
+                crate::droppable::Reason::MemoryShort => {
+                    let minimized = crate::droppable::minimized_windows(cx);
+                    store.update(cx, |store, cx| store.drop_off_screen(&minimized, cx));
+                }
             }
         });
         store
@@ -1897,6 +1906,12 @@ impl MediaStore {
         if !self.decoded.over_budget() {
             return;
         }
+        self.evict_unpinned_to(None, cx);
+    }
+
+    /// Frees decoded images down to `target` bytes (`None`: the budget), except the ones a view
+    /// wants and the other-size pictures standing in for those still loading.
+    fn evict_unpinned_to(&mut self, target: Option<usize>, cx: &mut App) {
         let stand_ins: HashSet<MediaKey> = self
             .pins
             .pinned()
@@ -1904,12 +1919,29 @@ impl MediaStore {
             .filter_map(|key| self.stand_in(key))
             .collect();
         let pins = &self.pins;
-        for image in self
-            .decoded
-            .evict(|key| pins.is_pinned(key) || stand_ins.contains(key))
-        {
+        let keep = |key: &MediaKey| pins.is_pinned(key) || stand_ins.contains(key);
+        let freed = match target {
+            Some(target) => self.decoded.evict_to(target, keep),
+            None => self.decoded.evict(keep),
+        };
+        for image in freed {
             free_image(image, cx);
         }
+    }
+
+    /// Memory is short: frees every decoded image that no window on screen shows. What the views
+    /// of `minimized` windows pinned is let go first (a minimized window draws no frame, and pins
+    /// again when it is restored and draws); what the other windows pinned stays, since it would
+    /// only be decoded again on their next frame and blink meanwhile.
+    pub(crate) fn drop_off_screen(&mut self, minimized: &[WindowId], cx: &mut App) {
+        let mut unpinned = false;
+        for window in minimized {
+            unpinned |= self.pins.forget_window(*window);
+        }
+        if unpinned {
+            self.apply_wanted();
+        }
+        self.evict_unpinned_to(Some(0), cx);
     }
 
     /// Loaded thumbnails and icons (for the benchmark report).
