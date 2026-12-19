@@ -669,8 +669,9 @@ fn a_previewed_folder_lists_its_total_size(cx: &mut TestAppContext) {
         Some(arke_core::format::format_size(7).as_str()),
         "the folder's late result doesn't land on the file"
     );
-    // Back on the folder: worked out meanwhile (the list's walk, started before its sizes were
-    // turned off, went on once released), so it shows without asking.
+    // Back on the folder: worked out meanwhile (the walks under way, the list's started before
+    // its sizes were turned off and the pane's, went on once released and kept the total they
+    // finished), so it shows without asking.
     cx.simulate_keystrokes("up");
     wait_info(cx, &size, &arke_core::format::format_size(1005));
 }

@@ -475,6 +475,10 @@ fn a_click_on_the_count_shows_the_folders_size(cx: &mut TestAppContext) {
     let sub = Path::new(DIR).join("sub");
     fs.insert_dir(&sub, vec![file("deep.bin", 1000)]);
     fs.insert_many(OTHER, 2);
+    // The walk waits inside the subfolder. Hung before the window opens: the list's own walk
+    // (folder sizes are on) would otherwise have measured "sub" at once, and the row's walk adds
+    // a subfolder's size that is known and unchanged instead of reading it again.
+    fs.hang(&sub);
     let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::new(FakeShell::default()), DIR);
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(DIR));
@@ -483,8 +487,6 @@ fn a_click_on_the_count_shows_the_folders_size(cx: &mut TestAppContext) {
     let reads = fs.read_dir_calls();
     assert_eq!(row_text(cx).as_deref(), Some("3 items"));
 
-    // The walk waits inside the subfolder.
-    fs.hang(&sub);
     let count = bounds(cx, "status-row-info").center();
     cx.simulate_click(count, Modifiers::none());
     let files = t!("info.size_files", size = format_size(42));

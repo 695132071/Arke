@@ -460,8 +460,9 @@ impl SharedSizes {
 
     /// Walks the folder `path` (whose modified time, as its folder lists it, is `modified`) in its
     /// disk's turn, keeping the totals found on the way. With `reuse`, subfolders whose sizes are
-    /// still known are added without walking them. `None` if cancelled or the folder can't be
-    /// read. Background thread.
+    /// still known are added without walking them. `None` if cancelled before the walk was done,
+    /// or the folder can't be read; the callers tell a late result from a wanted one. Background
+    /// thread.
     fn walk(
         self: &Arc<Self>,
         fs: &dyn Fs,
@@ -496,9 +497,8 @@ impl SharedSizes {
                 under_way.put(&sub.path, sub.size, sub.modified);
             });
         drop(turn);
-        if cancel.load(Ordering::Relaxed) {
-            return None;
-        }
+        // A walk stopped only after it was done counted everything: kept like the subfolders'
+        // totals, so going back to the folder finds it instead of walking it again.
         let size = size?;
         under_way.put(path, size, modified);
         Some(size)
