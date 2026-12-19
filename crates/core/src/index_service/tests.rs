@@ -10,6 +10,7 @@ mod build;
 mod cache;
 mod changes;
 mod checkpoint;
+mod compare;
 mod folders;
 mod hot;
 mod journal;
