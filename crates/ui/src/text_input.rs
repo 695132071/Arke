@@ -1974,7 +1974,7 @@ fn same_prefix_len(laid_out: &str, now: &str) -> usize {
         .char_indices()
         .zip(now.chars())
         .find(|((_, was), is)| was != is)
-        .map_or(laid_out.len().min(now.len()), |((at, _), _)| at)
+        .map_or_else(|| laid_out.len().min(now.len()), |((at, _), _)| at)
 }
 
 /// The text runs of a line drawn with `run`: an IME composition in `marked` is underlined.

@@ -136,11 +136,13 @@ fn set_thread_ecoqos(on: bool) -> windows::core::Result<()> {
             0
         },
     };
-    // SAFETY: GetCurrentThread returns a pseudo handle that needs no closing; only this thread
-    // changes; state is a valid THREAD_POWER_THROTTLING_STATE of the size passed.
+    // SAFETY: a pseudo handle for this thread, which needs no closing.
+    let me = unsafe { GetCurrentThread() };
+    // SAFETY: only this thread changes; state is a valid THREAD_POWER_THROTTLING_STATE of the
+    // size passed.
     unsafe {
         SetThreadInformation(
-            GetCurrentThread(),
+            me,
             ThreadPowerThrottling,
             (&raw const state).cast(),
             u32::try_from(size_of::<THREAD_POWER_THROTTLING_STATE>()).unwrap_or(12),
