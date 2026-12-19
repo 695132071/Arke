@@ -11,16 +11,16 @@ use crate::index::IndexHit;
 const NOW: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
 
-fn when(days_ago: i64) -> Option<SystemTime> {
-    Some(UNIX_EPOCH + Duration::from_secs((NOW - days_ago * DAY) as u64))
+fn when(days_ago: i64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs((NOW - days_ago * DAY) as u64)
 }
 
 fn f(name: &str, size: u64, days_ago: i64) -> Entry {
-    Entry::new(name, EntryKind::File, size, when(days_ago), 0)
+    Entry::new(name, EntryKind::File, size, Some(when(days_ago)), 0)
 }
 
 fn d(name: &str) -> Entry {
-    Entry::new(name, EntryKind::Dir, 0, when(30), 0)
+    Entry::new(name, EntryKind::Dir, 0, Some(when(30)), 0)
 }
 
 const KB: u64 = 1024;
