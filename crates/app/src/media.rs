@@ -1964,6 +1964,12 @@ impl MediaStore {
         self.handle(MediaEvent::Loaded(key, thumb), cx);
     }
 
+    /// The decoded images held now: their bytes (counted as they are stored) and how many, for
+    /// the problem report.
+    pub(crate) fn decoded_memory(&self) -> (usize, usize) {
+        (self.decoded.bytes(), self.decoded.image_count())
+    }
+
     /// Which of Windows' own folders the folder at `path` is, as its `desktop.ini` says (#915),
     /// once its custom icon was looked for ([`MediaKind::FolderIcon`]).
     pub(crate) fn known_folder(&self, path: &Path) -> Option<KnownFolder> {

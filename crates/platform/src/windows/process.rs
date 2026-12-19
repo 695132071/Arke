@@ -655,6 +655,75 @@ pub fn resource_counts() -> ResourceCounts {
     }
 }
 
+/// This process's private working set in bytes: the "Memory" Task Manager shows for it (shared
+/// libraries and mapped files left out). `None` on a Windows too old to count it.
+pub fn private_working_set() -> Option<u64> {
+    use windows::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
+    };
+    let cb = u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS_EX2>()).ok()?;
+    let mut counters = PROCESS_MEMORY_COUNTERS_EX2 {
+        cb,
+        ..Default::default()
+    };
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    let at: *mut PROCESS_MEMORY_COUNTERS = (&raw mut counters).cast();
+    // SAFETY: `at` is a PROCESS_MEMORY_COUNTERS_EX2 of size `cb`, which begins with the fields of
+    // PROCESS_MEMORY_COUNTERS; `cb` tells the call how much it may fill. Valid for the call.
+    unsafe { GetProcessMemoryInfo(process, at, cb) }.ok()?;
+    let private = counters.PrivateWorkingSetSize as u64;
+    // An older Windows fills only the fields it knows.
+    (private != 0).then_some(private)
+}
+
+/// The video memory this process uses, summed over the graphics adapters (software ones left
+/// out): what the adapters' own memory holds (dedicated) and what is in the system's memory
+/// (shared), in bytes, as DXGI counts each process's use. `None` when DXGI can't say.
+pub fn gpu_memory() -> Option<(u64, u64)> {
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_MEMORY_SEGMENT_GROUP,
+        DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
+        DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIFactory1,
+    };
+    use windows::core::Interface as _;
+    // SAFETY: no pointers; the factory is released when dropped.
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    let (mut dedicated, mut shared, mut any) = (0u64, 0u64, false);
+    for at in 0.. {
+        // SAFETY: an index past the last adapter fails (DXGI_ERROR_NOT_FOUND), which ends this.
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(at) }) else {
+            break;
+        };
+        // SAFETY: `adapter` is a live adapter of the factory.
+        let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {
+            continue;
+        };
+        if desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+            continue;
+        }
+        let Ok(adapter) = adapter.cast::<IDXGIAdapter3>() else {
+            continue;
+        };
+        let used = |group: DXGI_MEMORY_SEGMENT_GROUP| {
+            let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+            // SAFETY: `info` is valid for the call; node 0 is every adapter's first.
+            unsafe { adapter.QueryVideoMemoryInfo(0, group, &raw mut info) }
+                .ok()
+                .map(|()| info.CurrentUsage)
+        };
+        if let (Some(local), Some(non_local)) = (
+            used(DXGI_MEMORY_SEGMENT_GROUP_LOCAL),
+            used(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL),
+        ) {
+            dedicated += local;
+            shared += non_local;
+            any = true;
+        }
+    }
+    any.then_some((dedicated, shared))
+}
+
 /// Makes stdout/stderr reach the terminal that started this process (a GUI program has no console
 /// of its own). Returns whether it attached to the parent's console (false when the handles
 /// already work: debug build, redirected output).

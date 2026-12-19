@@ -8,9 +8,10 @@
 //! - Read only while the report is prepared (the card opened, an option changed, Refresh), on the
 //!   report's background thread; never in the background or on a timer. The platform layer reads
 //!   (`platform::sys::report_security`, `report_drives`, `report_edition`, `report_modules`,
-//!   `report_display`); this module only words it. What GPUI says of the window is read on the UI
-//!   thread first ([`ShownWindow`]). The crash and the menu trouble come from the log's lines, so
-//!   they are left out with the log.
+//!   `report_display`, and the memory counters: `memory_use`, `private_working_set`, `gpu_memory`);
+//!   this module only words it. What GPUI says of the window, and what Arke holds ([`Held`]: panes,
+//!   listed items, searches, thumbnails), are read on the UI thread first. The crash and the menu
+//!   trouble come from the log's lines, so they are left out with the log.
 //! - Masking follows the report's: the exe's folder names are always `***` but for well-known
 //!   ones (`arke_core::scrub::mask_name`), with its root as a variable (`%ProgramFiles%`,
 //!   `%LOCALAPPDATA%`) or only its drive; volume labels are `***` while "Hide file and folder
@@ -186,22 +187,87 @@ pub(super) const fn listing_line(old: bool) -> &'static str {
     }
 }
 
-/// The memory line of the Environment section, from (peak working set, working set, peak
-/// commit, commit) in bytes.
-pub(super) fn memory_line(memory: Option<(u64, u64, u64, u64)>) -> String {
-    let size = |bytes| format_size_base(bytes, false);
-    memory.map_or_else(
-        || "- Memory: unknown\n".to_owned(),
+/// What Arke holds that its memory goes to, read on the UI thread when the report is prepared:
+/// counts kept as things are made and let go, so reading them walks no folder or list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Held {
+    /// Panes open in all windows (a split tab has two).
+    pub(super) panes: usize,
+    /// Items their folders list.
+    pub(super) listed: usize,
+    /// Items their subfolder searches keep, and about how many bytes those take with the
+    /// matcher's copy of their text.
+    pub(super) search_items: u64,
+    pub(super) search_bytes: u64,
+    /// Decoded thumbnails and pictures: their bytes and how many.
+    pub(super) decoded_bytes: usize,
+    pub(super) decoded: usize,
+    /// Compressed thumbnails kept in memory, in bytes.
+    pub(super) compressed_bytes: usize,
+}
+
+/// Where Arke's memory goes, as the report tells it: what the system counts for the process
+/// (read on the report's thread) and what Arke holds ([`Held`], read on the UI thread).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct MemoryReport {
+    /// (peak working set, working set, peak commit, commit) in bytes.
+    pub(super) process: Option<(u64, u64, u64, u64)>,
+    /// The private working set: the "Memory" Task Manager shows.
+    pub(super) private_working_set: Option<u64>,
+    /// Video memory used: (dedicated, shared).
+    pub(super) gpu: Option<(u64, u64)>,
+    pub(super) held: Held,
+}
+
+impl MemoryReport {
+    /// The system's counts now, with `held`. A few calls that read counters; background thread.
+    pub(super) fn read(held: Held) -> Self {
+        Self {
+            process: crate::platform::sys::memory_use(),
+            private_working_set: crate::platform::sys::private_working_set(),
+            gpu: crate::platform::sys::gpu_memory(),
+            held,
+        }
+    }
+}
+
+/// The memory lines of the Environment section: what the system counts, then where it goes.
+pub(super) fn memory_lines(report: &MemoryReport) -> String {
+    let size = |bytes: u64| format_size_base(bytes, false);
+    let mut out = report.process.map_or_else(
+        || "- Memory: unknown".to_owned(),
         |(peak_working_set, working_set, peak_commit, commit)| {
             format!(
-                "- Memory: working set {} (peak {}), commit {} (peak {})\n",
+                "- Memory: working set {} (peak {}), commit {} (peak {})",
                 size(working_set),
                 size(peak_working_set),
                 size(commit),
                 size(peak_commit)
             )
         },
-    )
+    );
+    if let Some(private) = report.private_working_set {
+        let _ = write!(out, ", private working set {}", size(private));
+    }
+    out.push('\n');
+    let held = &report.held;
+    let gpu = report.gpu.map_or_else(
+        || "GPU unknown".to_owned(),
+        |(dedicated, shared)| format!("GPU {} dedicated, {} shared", size(dedicated), size(shared)),
+    );
+    let _ = writeln!(
+        out,
+        "- Memory held: {gpu}; {} listing {} items; subfolder searches keeping {} items in {}; \
+         thumbnails {} decoded ({} images), {} compressed",
+        counted(held.panes, "pane"),
+        arke_core::format::format_count(held.listed),
+        arke_core::format::format_count(usize::try_from(held.search_items).unwrap_or(usize::MAX)),
+        size(held.search_bytes),
+        size(held.decoded_bytes as u64),
+        held.decoded,
+        size(held.compressed_bytes as u64),
+    );
+    out
 }
 
 /// The resources line of the Environment section: how many handles, GDI objects, USER objects and
@@ -418,11 +484,13 @@ pub(super) fn display_lines(display: &DisplayReport, shown: Option<ShownWindow>)
 /// The Environment section's lines about the PC and Arke's run: install, whether folders are
 /// listed the old way, memory, the Windows version, libraries from other companies, the latest
 /// crash, context menu trouble, and the display. `shown` and `native` are the window as GPUI draws it and as the system knows it, read
-/// on the UI thread; `log` is the log (the previous file's lines, then the current file's), left
-/// out with the log itself, and so the lines taken from it. Background thread.
+/// on the UI thread, as is `held` (what Arke holds); `log` is the log (the previous file's lines,
+/// then the current file's), left out with the log itself, and so the lines taken from it.
+/// Background thread.
 pub(super) fn environment_lines(
     shown: Option<ShownWindow>,
     native: Option<crate::platform::types::WindowRef>,
+    held: Held,
     log: Option<&str>,
 ) -> String {
     let edition = crate::platform::sys::report_edition();
@@ -436,7 +504,7 @@ pub(super) fn environment_lines(
         "{}{}{}{}{}{}{}{}{}",
         install_line(),
         listing_line(arke_core::fs::old_listing()),
-        memory_line(crate::platform::sys::memory_use()),
+        memory_lines(&MemoryReport::read(held)),
         resources_line(&crate::resource_growth::check()),
         edition_line(edition.as_ref()),
         modules,
@@ -672,14 +740,35 @@ mod tests {
         assert_eq!(listing_line(false), "");
     }
 
+    /// The memory the system counts, in binary units, then where it goes: the video memory, the
+    /// panes and what they list, the subfolder searches, the thumbnails.
     #[test]
-    fn memory_is_in_binary_units() {
+    fn memory_is_told_with_where_it_goes() {
         let mb = 1024 * 1024;
+        let report = MemoryReport {
+            process: Some((240 * mb, 182 * mb, 200 * mb, 150 * mb)),
+            private_working_set: Some(90 * mb),
+            gpu: Some((64 * mb, 8 * mb)),
+            held: Held {
+                panes: 3,
+                listed: 12_345,
+                search_items: 1_500_000,
+                search_bytes: 200 * mb,
+                decoded_bytes: 40 * 1024 * 1024,
+                decoded: 120,
+                compressed_bytes: 12 * 1024 * 1024,
+            },
+        };
         assert_eq!(
-            memory_line(Some((240 * mb, 182 * mb, 200 * mb, 150 * mb))),
-            "- Memory: working set 182 MB (peak 240 MB), commit 150 MB (peak 200 MB)\n"
+            memory_lines(&report),
+            "- Memory: working set 182 MB (peak 240 MB), commit 150 MB (peak 200 MB), private \
+             working set 90 MB\n\
+             - Memory held: GPU 64 MB dedicated, 8.0 MB shared; 3 panes listing 12,345 items; \
+             subfolder searches keeping 1,500,000 items in 200 MB; thumbnails 40 MB decoded (120 \
+             images), 12 MB compressed\n"
         );
-        assert_eq!(memory_line(None), "- Memory: unknown\n");
+        let unknown = memory_lines(&MemoryReport::default());
+        assert!(unknown.starts_with("- Memory: unknown\n- Memory held: GPU unknown; 0 panes"));
     }
 
     #[test]

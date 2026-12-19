@@ -9,7 +9,7 @@ fn items(svc: &IndexService) -> Option<usize> {
         Path::new(r"\\nas\s"),
         false,
         &AtomicBool::new(false),
-        &mut |_, _| {
+        &mut |_| {
             count += 1;
             std::ops::ControlFlow::Continue(())
         },

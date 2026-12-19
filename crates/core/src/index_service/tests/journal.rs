@@ -141,8 +141,8 @@ fn the_service_going_away_is_followed_again_not_rebuilt() {
 /// have the folder).
 fn under(svc: &IndexService, dir: &Path) -> Vec<String> {
     let mut rels = Vec::new();
-    svc.items_under(dir, true, &AtomicBool::new(false), &mut |rel, _| {
-        rels.push(rel.to_owned());
+    svc.items_under(dir, true, &AtomicBool::new(false), &mut |item| {
+        rels.push(item.rel.to_owned());
         std::ops::ControlFlow::Continue(())
     });
     rels.sort();

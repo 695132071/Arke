@@ -142,6 +142,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Network drives are added automatically, except WebDAV ones (a SharePoint library), which only
   join when you add them by hand.
 - Search inside files, including PDF and Office documents, in a folder and its subfolders.
+- A search of a folder's subfolders goes through every item below it however many there are, and
+  lets go of the memory it used as soon as you leave the search.
 - Files and folders you open often come first in whole-computer results. What Arke remembers (what
   you open, the folders you visit, the commands you run) has a switch each in Settings, and Home's
   recent files can be hidden.
