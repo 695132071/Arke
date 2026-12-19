@@ -813,8 +813,7 @@ fn program_lost(exe: &Path) {
     if std::env::current_exe().ok().as_deref() != Some(exe) {
         return;
     }
-    #[cfg(windows)]
-    crate::platform::windows::folder_handler::give_back_for_missing(exe);
+    crate::platform::takeover::give_back_for_missing(exe);
 }
 
 /// Puts the tarball's video host beside the program `exe` just put in place, so the two speak
@@ -2696,7 +2695,7 @@ mod tests {
             if named
                 && self
                     .times
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
                     .is_ok()
             {
                 return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
