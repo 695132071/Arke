@@ -138,6 +138,8 @@ impl DiskTurns {
 
     /// Drives came or went: each volume's disk is asked again at its next read, since the letter
     /// may be another disk's now. A turn held meanwhile stays the one its volume's readers take.
+    /// Elsewhere a mount table change does this ([`Self::set_mount_points`]).
+    #[cfg(any(windows, test))]
     pub(crate) fn drives_changed(&self) {
         for volume in self.state.lock().volumes.values_mut() {
             volume.current = false;

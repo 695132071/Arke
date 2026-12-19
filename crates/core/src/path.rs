@@ -1159,7 +1159,7 @@ mod tests {
     /// A child's key is the key of the joined path, below a drive root too.
     #[test]
     #[cfg(windows)]
-    fn a_childs_key_is_the_joined_paths() {
+    fn a_child_key_is_the_joined_paths() {
         for (folder, name) in [
             (r"C:\Users", "Me"),
             (r"C:\", "Users"),
