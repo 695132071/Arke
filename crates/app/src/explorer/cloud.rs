@@ -584,7 +584,7 @@ impl Explorer {
             self.display.show_hidden,
             self.events_tx.clone(),
         );
-        spawn_thread("cloud-restat", move || {
+        spawn_thread("cloud-stat-again", move || {
             let known: HashMap<&str, &Entry> = entries.iter().map(|e| (&*e.name, e)).collect();
             let upserts: Vec<Entry> = names
                 .iter()

@@ -2314,7 +2314,7 @@ fn every_menu_stays_open_when_a_modifier_is_tapped(cx: &mut TestAppContext) {
 /// focused on its first usable row, as the keyboard's is, so the arrows and Enter work from there.
 /// Esc closes it and the box has the keys again.
 #[gpui::test]
-fn a_text_boxs_edit_menu_opened_with_the_mouse_is_read_as_focused(cx: &mut TestAppContext) {
+fn a_text_box_edit_menu_opened_with_the_mouse_is_read_as_focused(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     cx.simulate_keystrokes("ctrl-l");
     tree(cx);
