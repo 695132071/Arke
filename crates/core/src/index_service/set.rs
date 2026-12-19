@@ -257,7 +257,10 @@ impl IndexSet {
                         .name("index-search-drive".into())
                         .spawn_scoped(scope, || search(part));
                     // A thread that can't start: that drive is searched here instead.
-                    started.map_err(|_| part)
+                    started.map_err(|err| {
+                        log::warn!("index: searching a drive on this thread, no thread: {err}");
+                        part
+                    })
                 })
                 .collect();
             let mut found = vec![search(first)];
