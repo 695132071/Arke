@@ -13,7 +13,7 @@ use rust_i18n::t;
 
 use super::exclude_box::exclude;
 use super::rows::{
-    card, card_min_h, choice, needs, row, row_control, row_desc, row_icon, row_text, set,
+    card, card_min_h, choice, needs, row, row_control, row_desc, row_icon, row_path_text, set,
     sub_row_with, switch, text_button, two_controls,
 };
 use super::{Page, SettingsPanel};
@@ -922,7 +922,7 @@ fn network_row(
             },
         ))
         .child(
-            super::rows::row_path_text(
+            row_path_text(
                 gpui::ElementId::NamedInteger(format!("{}-path", id.0).into(), id.1 as u64),
                 title,
                 state.map(|text| row_desc(Cow::Owned(text))),

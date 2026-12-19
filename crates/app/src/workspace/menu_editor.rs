@@ -2355,11 +2355,10 @@ mod tests {
             .enumerate()
             .filter_map(|(ix, o)| Some((ix, o.clone()?)))
             .filter(|(_, o)| matches!(o, MenuOwner::Entry(_)))
-            .filter(|(ix, o)| {
+            .rfind(|(ix, o)| {
                 let next = owners_now.get(*ix + 1).cloned().flatten();
                 next.is_some_and(|next| next != *o && !matches!(next, MenuOwner::Line(_)))
             })
-            .last()
             .expect("a row with another right under it");
         let mut s = Settings::default();
         add_line(&mut s, kind, Some(&target.1));
