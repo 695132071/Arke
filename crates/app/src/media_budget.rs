@@ -63,7 +63,6 @@ impl<K: Clone + Eq + Hash, V> Decoded<K, V> {
     }
 
     /// Bytes counted: pixels plus [`ENTRY_BYTES`] per entry.
-    #[cfg(test)]
     pub(crate) const fn bytes(&self) -> usize {
         self.bytes
     }

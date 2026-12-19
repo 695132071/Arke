@@ -82,6 +82,13 @@ impl Search {
 }
 
 impl Explorer {
+    /// What this pane holds, for the problem report's memory line: the items its folder lists,
+    /// and what its subfolder search keeps. Counts kept as they change, so this walks nothing.
+    pub(crate) fn memory_held(&self) -> (usize, &arke_core::search::Footprint) {
+        let listed = self.model.as_ref().map_or(0, |m| m.entries.len());
+        (listed, self.search.service.footprint())
+    }
+
     pub(super) fn set_search_mode(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.search.mode == on {
             return;

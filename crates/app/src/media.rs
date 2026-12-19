@@ -1959,6 +1959,12 @@ impl MediaStore {
         self.handle(MediaEvent::Loaded(key, thumb), cx);
     }
 
+    /// The decoded images held now: their bytes (counted as they are stored) and how many, for
+    /// the problem report.
+    pub(crate) fn decoded_memory(&self) -> (usize, usize) {
+        (self.decoded.bytes(), self.decoded.image_count())
+    }
+
     /// With no window open: frees decoded images and the in-memory compressed thumbnails. The
     /// disk cache stays, so the next window gets its thumbnails back without decoding again.
     pub(crate) fn release_all(cx: &mut App) {

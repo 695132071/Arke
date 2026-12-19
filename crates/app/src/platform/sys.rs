@@ -368,11 +368,22 @@ pub(crate) use super::port::sys::{
 #[cfg(windows)]
 pub(crate) use super::windows::process::{
     Crash, allow_foreground, as_background_helper, attach_parent_console, cap_working_set,
-    end_with_arke, has_visible_window, keep_stdio_private, lift_working_set_cap, memory_use,
-    on_crash, process_running, set_background_priority, set_memory_priority_low,
-    set_thread_background_priority, trim_working_set, wait_for_process, without_any_console,
-    without_console,
+    end_with_arke, gpu_memory, has_visible_window, keep_stdio_private, lift_working_set_cap,
+    memory_use, on_crash, private_working_set, process_running, set_background_priority,
+    set_memory_priority_low, set_thread_background_priority, trim_working_set, wait_for_process,
+    without_any_console, without_console,
 };
+/// The private working set and the video memory this process uses, for the problem report's
+/// memory line: not read where the system has no such counters.
+#[cfg(not(windows))]
+pub(crate) const fn private_working_set() -> Option<u64> {
+    None
+}
+/// See [`private_working_set`].
+#[cfg(not(windows))]
+pub(crate) const fn gpu_memory() -> Option<(u64, u64)> {
+    None
+}
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::process::{in_helper_job, process_alive};
 
