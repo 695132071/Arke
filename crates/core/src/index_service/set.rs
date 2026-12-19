@@ -378,7 +378,8 @@ impl SetInner {
             return roots.iter().map(|r| (vec![r.clone()], None)).collect();
         };
         let ours = |r: &PathBuf| roots.iter().any(|root| crate::path::same(root, r));
-        let mut parts: Vec<(Vec<PathBuf>, Option<PathBuf>)> = Vec::new();
+        // The roots of an index of several drives saved before, used as it is.
+        let mut together: Option<Vec<PathBuf>> = None;
         if let Some((file, header)) = newest_header(&cache) {
             let split_since = header.roots.iter().all(|r| {
                 newest_header(&drive_file(&cache, r))
@@ -388,19 +389,24 @@ impl SetInner {
                 log::info!("global search: each drive has its own index file now");
                 remove_saved(&cache);
             } else if header.roots.iter().all(ours) {
-                parts.push((header.roots.clone(), Some(cache.clone())));
+                together = Some(header.roots);
             } else if self.split_saved(&file, &cache) {
                 remove_saved(&cache);
             }
         }
-        for root in roots {
-            if !parts
-                .iter()
-                .flat_map(|(r, _)| r)
-                .any(|r| crate::path::same(r, root))
-            {
-                parts.push((vec![root.clone()], Some(drive_file(&cache, root))));
-            }
+        let mut parts: Vec<(Vec<PathBuf>, Option<PathBuf>)> = roots
+            .iter()
+            .filter(|root| {
+                together
+                    .iter()
+                    .flatten()
+                    .all(|r| !crate::path::same(r, root))
+            })
+            .map(|root| (vec![root.clone()], Some(drive_file(&cache, root))))
+            .collect();
+        self.forget_away(&cache);
+        if let Some(together) = together {
+            parts.push((together, Some(cache)));
         }
         let place = |part: &(Vec<PathBuf>, Option<PathBuf>)| {
             roots
@@ -409,7 +415,6 @@ impl SetInner {
                 .unwrap_or(usize::MAX)
         };
         parts.sort_by_key(place);
-        self.forget_away(&cache);
         parts
     }
 
@@ -500,7 +505,7 @@ impl SetInner {
             && let Some(cache) = self.opts.cache.clone()
         {
             let weak = Arc::downgrade(self);
-            let split = roots.clone();
+            let split = roots;
             service.split_at_next_merge(
                 move |root| drive_file(&cache, root),
                 move || {
@@ -524,11 +529,10 @@ impl SetInner {
     /// The service of several drives `roots` wrote a file per drive at its merge: it goes, and
     /// each of its drives still among the roots starts from its own file.
     fn replace_split(self: &Arc<Self>, roots: &[PathBuf]) {
-        let old = {
-            let mut parts = self.parts.write();
-            let at = parts.iter().position(|part| part.roots() == roots);
-            at.map(|at| parts.remove(at))
-        };
+        let mut parts = self.parts.write();
+        let at = parts.iter().position(|part| part.roots() == roots);
+        let old = at.map(|at| parts.remove(at));
+        drop(parts);
         // Its journal followers and watchers stop before the drives' own start.
         drop(old);
         let Some(cache) = self.opts.cache.clone() else {

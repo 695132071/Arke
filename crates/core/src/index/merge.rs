@@ -193,8 +193,7 @@ impl Index {
             None => self.is_gone(id),
         };
         let mut copies: Vec<(u32, u32, u32)> = delta
-            .map(Delta::copies)
-            .unwrap_or_default()
+            .map_or_else(Vec::new, Delta::copies)
             .into_iter()
             .map(|(main, copy)| (main, copy, NO_NAME))
             .collect();
@@ -240,13 +239,12 @@ impl Index {
                 return None;
             }
             kept[i / 64] |= 1 << (i % 64);
-            match renamed {
-                Some(look) => copies[c].2 = names.add(look.name),
-                None => {
-                    let slot = node.name as usize / 4;
-                    if let Some(word) = used.get_mut(slot / 64) {
-                        *word |= 1 << (slot % 64);
-                    }
+            if let Some(look) = renamed {
+                copies[c].2 = names.add(look.name);
+            } else {
+                let slot = node.name as usize / 4;
+                if let Some(word) = used.get_mut(slot / 64) {
+                    *word |= 1 << (slot % 64);
                 }
             }
             if is_big(copy.map_or_else(|| self.size(i), |look| look.size)) {
