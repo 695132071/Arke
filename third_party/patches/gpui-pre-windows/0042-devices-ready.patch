@@ -1,13 +1,13 @@
 Arke: `when_devices_ready` runs a closure once the DirectX devices made ahead (`PendingDevices`) exist, or at once when none are being made ahead, so startup work that overlaps them (reading settings) waits for them and no longer than the first window does.
 
 diff --git a/src/directx_devices.rs b/src/directx_devices.rs
-index a18a05e9..a59a58d0 100644
+index a18a05e9a390161ca31df2b539e559fb06f5b515..94e7a8919c7b2690c454d126af6a53a1f0b53ed9 100644
 --- a/src/directx_devices.rs
 +++ b/src/directx_devices.rs
 @@ -125,6 +125,63 @@ impl DirectXDevices {
      }
  }
-
+ 
 +/// Arke: whether the devices are being made ahead ([`PendingDevices`]), and whether they are there.
 +struct Ahead {
 +    started: bool,
@@ -99,12 +99,12 @@ index a18a05e9..a59a58d0 100644
          Self { receiver, started }
      }
 diff --git a/src/gpui_windows.rs b/src/gpui_windows.rs
-index 1aff1e2b..b0ae72eb 100644
+index 09d9d0a4fe25bf6ff366562247d7cadb2ccbc3e8..b0ae72eb0390f4ff0c2359d76a77107ebe0d0973 100644
 --- a/src/gpui_windows.rs
 +++ b/src/gpui_windows.rs
-@@ -47,7 +47,8 @@ pub(crate) use window::*;
+@@ -47,8 +47,9 @@ pub(crate) use window::*;
  pub(crate) use wrapper::*;
-
+ 
  pub use platform::WindowsPlatform;
 -// Arke: the adapter windows render with, for textures other processes share (`gpui::SharedTexture`).
 -pub use directx_devices::adapter_luid;

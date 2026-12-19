@@ -811,6 +811,11 @@ Zed's GPUI (Apache-2.0), unchanged except for:
 - `src/platform.rs` `WindowParams::maximized`, set in `src/window.rs` `Window::new` when the options say
   `WindowBounds::Maximized`: tells the platform to show the window maximized from the start (see
   `WindowsWindow::new` under gpui-pre-windows). Other platforms ignore it. (#244)
+- `src/svg_renderer.rs` `FontDatabase`, `face_in_database`: the system fonts SVG text is laid
+  out with stay references to their files, which fontdb maps only while a face is read. Upstream
+  read each one used whole into the heap (up to 64 MB, never given back) so a font replaced on
+  disk could not change under a document; a map is file-backed memory Windows takes back without
+  writing it out. Test: `system_font_files_are_not_read_into_the_heap`.
 - `src/text_system/line_layout.rs` `LineLayout::split_at` (and a test in `line.rs`): from
   zed-industries/zed#67281, with the right-to-left glyph runs in gpui-pre-windows. It assumed
   glyph byte indices ascend, but a right-to-left run is in visual order, so splitting such a
