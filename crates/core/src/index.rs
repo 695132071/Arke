@@ -48,7 +48,7 @@ use tree::Children;
 pub use defaults::{DefaultExclusions, DefaultRule, KnownFolders};
 pub use delta::{Delta, Look, Recorded, merge_hits};
 pub use gone::{Aligned, LateRules};
-pub use merge::Merged;
+pub use merge::{MergePlan, Merged};
 pub use persist::{IndexHeader, Readahead, tags as extension_tags};
 pub(crate) use search::{PathMatcher, split_query};
 pub use search::{Search, SearchResult};

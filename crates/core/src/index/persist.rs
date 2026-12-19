@@ -55,118 +55,43 @@ impl Index {
         reason = "the file's fields, one after another"
     )]
     pub fn write_to(&self, w: &mut impl Write) -> io::Result<()> {
-        let mut w = Counting { w, pos: 0 };
-        w.put(MAGIC)?;
-        w.put(&self.built_at.to_le_bytes())?;
-        // Options: lowest bit is skip-build-folders, the rest is the exclusion fingerprint.
-        w.put(&(u32::from(self.skipped_build_dirs) | (self.excluded_hash << 1)).to_le_bytes())?;
-        w.put(
-            &u32::try_from(self.roots.len())
-                .map_err(io::Error::other)?
-                .to_le_bytes(),
-        )?;
-        for root in &self.roots {
-            let s = root.to_string_lossy();
-            w.put(
-                &u32::try_from(s.len())
-                    .map_err(io::Error::other)?
-                    .to_le_bytes(),
-            )?;
-            w.put(s.as_bytes())?;
-        }
-        for i in 0..self.roots.len() {
-            match self.cursor(i) {
-                Some(c) => {
-                    w.put(&[1])?;
-                    w.put(&c.journal.to_le_bytes())?;
-                    w.put(&c.usn.to_le_bytes())?;
-                }
-                None => w.put(&[0; 17])?,
-            }
-        }
-        w.put(&(self.names.len() as u64).to_le_bytes())?;
-        w.put(&(self.nodes.len() as u64).to_le_bytes())?;
-        w.put(&(self.big_ids.len() as u64).to_le_bytes())?;
-        w.put(&(self.name_count as u64).to_le_bytes())?;
-        w.put(&(self.name_marks.len() as u64).to_le_bytes())?;
-        w.put(&(self.skipped_ids.len() as u64).to_le_bytes())?;
-        w.align()?;
+        let mut w = Counting::new(w);
+        self.head().put(&mut w)?;
         w.put(self.names.as_bytes())?;
         w.align()?;
-        // Write in pieces instead of allocating hundreds of MB at once.
-        let mut buf = Vec::with_capacity(64 * 1024 * 8);
-        let flush = |buf: &mut Vec<u8>, w: &mut Counting<_>, force: bool| -> io::Result<()> {
-            if force || buf.len() >= 64 * 1024 * 8 {
-                w.put(buf)?;
-                buf.clear();
-            }
-            Ok(())
-        };
-        for n in self.nodes.iter() {
-            buf.extend_from_slice(&n.up.to_le_bytes());
-            buf.extend_from_slice(&n.name.to_le_bytes());
-            flush(&mut buf, &mut w, false)?;
+        let mut buf = Vec::with_capacity(PIECE);
+        w.column(&mut buf, self.nodes.iter().copied())?;
+        w.column(&mut buf, self.sizes.iter().copied())?;
+        w.column(&mut buf, self.mtimes.iter().copied())?;
+        w.column(&mut buf, self.big_ids.iter().copied())?;
+        w.column(&mut buf, self.big_sizes.iter().copied())?;
+        w.column(&mut buf, self.name_marks.iter().copied())?;
+        w.column(&mut buf, self.attrs.iter().copied())?;
+        w.column(&mut buf, self.skipped_ids.iter().copied())?;
+        w.column(&mut buf, self.skipped.iter().copied())?;
+        put_extensions(&mut w, &self.extensions)
+    }
+
+    /// The header [`Self::write_to`] writes for this index.
+    fn head(&self) -> Head<'_> {
+        Head {
+            built_at: self.built_at,
+            skipped_build_dirs: self.skipped_build_dirs,
+            excluded_hash: self.excluded_hash,
+            roots: &self.roots,
+            cursors: &self.cursors,
+            names_len: self.names.len(),
+            count: self.nodes.len(),
+            big_count: self.big_ids.len(),
+            name_count: self.name_count,
+            mark_count: self.name_marks.len(),
+            skipped_count: self.skipped_ids.len(),
         }
-        flush(&mut buf, &mut w, true)?;
-        w.align()?;
-        for v in self.sizes.iter() {
-            buf.extend_from_slice(&v.to_le_bytes());
-            flush(&mut buf, &mut w, false)?;
-        }
-        flush(&mut buf, &mut w, true)?;
-        w.align()?;
-        for v in self.mtimes.iter() {
-            buf.extend_from_slice(&v.to_le_bytes());
-            flush(&mut buf, &mut w, false)?;
-        }
-        flush(&mut buf, &mut w, true)?;
-        w.align()?;
-        for v in self.big_ids.iter() {
-            buf.extend_from_slice(&v.to_le_bytes());
-            flush(&mut buf, &mut w, false)?;
-        }
-        flush(&mut buf, &mut w, true)?;
-        w.align()?;
-        for v in self.big_sizes.iter() {
-            buf.extend_from_slice(&v.to_le_bytes());
-            flush(&mut buf, &mut w, false)?;
-        }
-        flush(&mut buf, &mut w, true)?;
-        w.align()?;
-        for v in self.name_marks.iter() {
-            buf.extend_from_slice(&v.to_le_bytes());
-            flush(&mut buf, &mut w, false)?;
-        }
-        flush(&mut buf, &mut w, true)?;
-        w.align()?;
-        w.put(&self.attrs)?;
-        w.align()?;
-        for v in self.skipped_ids.iter() {
-            buf.extend_from_slice(&v.to_le_bytes());
-            flush(&mut buf, &mut w, false)?;
-        }
-        flush(&mut buf, &mut w, true)?;
-        w.align()?;
-        for v in self.skipped.iter() {
-            buf.extend_from_slice(&v.to_le_bytes());
-            flush(&mut buf, &mut w, false)?;
-        }
-        flush(&mut buf, &mut w, true)?;
-        w.align()?;
-        w.put(
-            &u32::try_from(self.extensions.len())
-                .map_err(io::Error::other)?
-                .to_le_bytes(),
-        )?;
-        w.put(&[0; 4])?;
-        for (tag, bytes) in &self.extensions {
-            w.put(&tag.to_le_bytes())?;
-            w.put(&[0; 4])?;
-            w.put(&(bytes.len() as u64).to_le_bytes())?;
-            w.put(bytes)?;
-            w.align()?;
-        }
-        Ok(())
+    }
+
+    /// Bytes [`Self::write_to`] writes.
+    pub fn file_len(&self) -> usize {
+        self.head().file_len(&self.extensions)
     }
 
     /// The bytes of extension `tag` of the saved file it was read from (or set since).
@@ -274,6 +199,15 @@ impl Index {
         // SAFETY: Read-only mapping. Only Arke writes this file, and a new index is always written
         // to the other file (see index_service), so the mapped one never changes underneath us.
         let map = Arc::new(unsafe { memmap2::Mmap::map(&file)? });
+        Self::from_map(map, ahead)
+    }
+
+    /// An index over `map`, the bytes of a saved file (mapped from one, or written into memory by
+    /// a merge, [`Self::merged`]), validated as [`Self::open_with`] says.
+    pub(super) fn from_map(
+        map: Arc<memmap2::Mmap>,
+        ahead: impl FnOnce(Readahead),
+    ) -> io::Result<Self> {
         let layout = Layout::parse(&map)?;
         ahead(Readahead(Arc::clone(&map)));
         // The mapping starts on a page boundary and columns are 8-aligned, so typed slices are
@@ -635,24 +569,203 @@ pub(super) fn validate_big(ids: &[u32], count: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// Bytes a column is written in at a time ([`Counting::column`]): writes in pieces instead of
+/// allocating hundreds of MB at once.
+pub(super) const PIECE: usize = 512 * 1024;
+
 /// Counts bytes written (for alignment).
-struct Counting<'a, W: Write> {
+pub(super) struct Counting<'a, W: Write> {
     w: &'a mut W,
     pos: usize,
 }
 
-impl<W: Write> Counting<'_, W> {
-    fn put(&mut self, bytes: &[u8]) -> io::Result<()> {
+impl<'a, W: Write> Counting<'a, W> {
+    pub(super) const fn new(w: &'a mut W) -> Self {
+        Self { w, pos: 0 }
+    }
+
+    /// Bytes written so far.
+    pub(super) const fn written(&self) -> usize {
+        self.pos
+    }
+
+    pub(super) fn put(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.w.write_all(bytes)?;
         self.pos += bytes.len();
         Ok(())
     }
 
     /// Pads with zeros to a multiple of 8.
-    fn align(&mut self) -> io::Result<()> {
+    pub(super) fn align(&mut self) -> io::Result<()> {
         let pad = (8 - self.pos % 8) % 8;
         self.put(&[0; 8][..pad])
     }
+
+    /// Writes a column's values, [`PIECE`] bytes at a time through `buf` (empty, kept between
+    /// columns), then pads to 8.
+    pub(super) fn column<T: Le>(
+        &mut self,
+        buf: &mut Vec<u8>,
+        values: impl IntoIterator<Item = T>,
+    ) -> io::Result<()> {
+        for value in values {
+            value.put(buf);
+            if buf.len() >= PIECE {
+                self.put(buf)?;
+                buf.clear();
+            }
+        }
+        self.put(buf)?;
+        buf.clear();
+        self.align()
+    }
+}
+
+/// A column value as the saved file has it (little-endian).
+pub(super) trait Le: Copy {
+    fn put(self, out: &mut Vec<u8>);
+}
+
+impl Le for u8 {
+    fn put(self, out: &mut Vec<u8>) {
+        out.push(self);
+    }
+}
+
+impl Le for u32 {
+    fn put(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+}
+
+impl Le for u64 {
+    fn put(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+}
+
+impl Le for Node {
+    fn put(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.up.to_le_bytes());
+        out.extend_from_slice(&self.name.to_le_bytes());
+    }
+}
+
+/// The header of a saved file: what comes before the name pool. Everything a writer needs to
+/// know before the first column, so a merge that writes as it goes ([`super::MergePlan`]) works
+/// it out first.
+pub(super) struct Head<'a> {
+    pub(super) built_at: u64,
+    pub(super) skipped_build_dirs: bool,
+    pub(super) excluded_hash: u32,
+    pub(super) roots: &'a [PathBuf],
+    /// Same order as `roots`; shorter: the rest have none.
+    pub(super) cursors: &'a [Option<Cursor>],
+    pub(super) names_len: usize,
+    pub(super) count: usize,
+    pub(super) big_count: usize,
+    pub(super) name_count: usize,
+    pub(super) mark_count: usize,
+    pub(super) skipped_count: usize,
+}
+
+impl Head<'_> {
+    /// Writes the header (version, build time, options, roots, journal positions, then the
+    /// columns' lengths), padded to 8.
+    pub(super) fn put<W: Write>(&self, w: &mut Counting<'_, W>) -> io::Result<()> {
+        w.put(MAGIC)?;
+        w.put(&self.built_at.to_le_bytes())?;
+        // Options: lowest bit is skip-build-folders, the rest is the exclusion fingerprint.
+        w.put(&(u32::from(self.skipped_build_dirs) | (self.excluded_hash << 1)).to_le_bytes())?;
+        w.put(
+            &u32::try_from(self.roots.len())
+                .map_err(io::Error::other)?
+                .to_le_bytes(),
+        )?;
+        for root in self.roots {
+            let s = root.to_string_lossy();
+            w.put(
+                &u32::try_from(s.len())
+                    .map_err(io::Error::other)?
+                    .to_le_bytes(),
+            )?;
+            w.put(s.as_bytes())?;
+        }
+        for i in 0..self.roots.len() {
+            match self.cursors.get(i).copied().flatten() {
+                Some(c) => {
+                    w.put(&[1])?;
+                    w.put(&c.journal.to_le_bytes())?;
+                    w.put(&c.usn.to_le_bytes())?;
+                }
+                None => w.put(&[0; 17])?,
+            }
+        }
+        for len in [
+            self.names_len,
+            self.count,
+            self.big_count,
+            self.name_count,
+            self.mark_count,
+            self.skipped_count,
+        ] {
+            w.put(&(len as u64).to_le_bytes())?;
+        }
+        w.align()
+    }
+
+    /// Bytes of the whole file with this header and `extensions` after the columns: what
+    /// [`Layout::parse`] reads, worked out without writing it.
+    pub(super) fn file_len(&self, extensions: &[(u32, Vec<u8>)]) -> usize {
+        let up = |n: usize| n.div_ceil(8) * 8;
+        let roots: usize = self
+            .roots
+            .iter()
+            .map(|r| 4 + r.to_string_lossy().len() + 17)
+            .sum();
+        let mut len = up(8 + 8 + 4 + 4 + roots + 6 * 8);
+        for section in [
+            self.names_len,
+            self.count * 8,
+            self.count * 4,
+            self.count * 4,
+            self.big_count * 4,
+            self.big_count * 8,
+            self.mark_count * 4,
+            self.count,
+            self.skipped_count * 4,
+            self.skipped_count * SKIPPED_WORDS * 8,
+        ] {
+            len = up(len + section);
+        }
+        len += 8;
+        for (_, bytes) in extensions {
+            len = up(len + 16 + bytes.len());
+        }
+        len
+    }
+}
+
+/// Writes the extension area (format 9): a count (`u32`, then 4 bytes of padding), and per
+/// extension its tag (`u32`, padding), length (`u64`) and bytes, each 8-aligned.
+pub(super) fn put_extensions<W: Write>(
+    w: &mut Counting<'_, W>,
+    extensions: &[(u32, Vec<u8>)],
+) -> io::Result<()> {
+    w.put(
+        &u32::try_from(extensions.len())
+            .map_err(io::Error::other)?
+            .to_le_bytes(),
+    )?;
+    w.put(&[0; 4])?;
+    for (tag, bytes) in extensions {
+        w.put(&tag.to_le_bytes())?;
+        w.put(&[0; 4])?;
+        w.put(&(bytes.len() as u64).to_le_bytes())?;
+        w.put(bytes)?;
+        w.align()?;
+    }
+    Ok(())
 }
 
 /// Header and column offsets of a saved file (all checked to be within the file).

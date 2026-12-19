@@ -474,34 +474,41 @@ impl Shared {
             .lock()
             .as_ref()
             .map_or_else(|| (*now).clone(), |followed| followed.rules(&now));
-        let merged = index.merged(Some(&*delta), Some(gone.as_slice()), &rules, &self.stopped);
+        // Worked out, then written to the file as it goes: the new index is never put together
+        // in memory ([`crate::index::MergePlan`]).
+        let plan = index.merge_plan(Some(&*delta), Some(gone.as_slice()), &rules, &self.stopped);
         let recorded = delta.live_len() + index.gone_count();
         let delta_bytes = delta.heap_bytes();
-        drop(delta);
         drop(gone);
-        let Some(crate::index::Merged {
-            index: mut merged,
-            unplaced,
-        }) = merged
-        else {
+        let Some(mut plan) = plan else {
             *self.replay.lock() = None;
             self.merging.store(false, Ordering::Release);
             return false;
         };
-        if quiet && unplaced.is_empty() && cursors.iter().any(Option::is_some) {
-            merged = merged.with_cursors(cursors);
+        let unplaced = plan.unplaced().len();
+        if quiet && unplaced == 0 && cursors.iter().any(Option::is_some) {
+            plan.set_cursors(cursors);
         }
-        let items = merged.len();
-        // The process's private memory at the merge's height: the new index in memory before it
-        // is written and mapped, beside its copy of the changes. Where the system doesn't tell,
-        // what those two hold.
+        if let Some(bytes) = self.rules_extension() {
+            plan.set_extension(crate::index::extension_tags::RULES, bytes);
+        }
+        let items = plan.len();
+        let held = plan.heap_bytes();
+        let written_before = self.index_bytes_written.load(Ordering::Relaxed);
+        let saved = self
+            .write_and_map(|w| plan.write_to(w, &self.stopped), items)
+            .or_else(|| {
+                // No file to save to, or it couldn't be written: in memory then, as the whole
+                // index (what a merge held before it wrote as it went).
+                plan.in_memory(&self.stopped)
+                    .ok()
+                    .map(|index| (index, None))
+            });
+        // The process's private memory at the merge's height: what it holds while it writes
+        // (bits per item and what is proportional to the changes), beside the changes. Where
+        // the system doesn't tell, what those two hold.
         let peak = (self.opts.private_bytes)().map_or_else(
-            || {
-                format!(
-                    "about {} MB more",
-                    (merged.heap_bytes() + delta_bytes) >> 20
-                )
-            },
+            || format!("about {} MB more", (held + delta_bytes) >> 20),
             |height| {
                 format!(
                     "private memory {} MB before, {} MB at its height",
@@ -510,8 +517,13 @@ impl Shared {
                 )
             },
         );
-        let written_before = self.index_bytes_written.load(Ordering::Relaxed);
-        let (merged, replaced) = self.save_and_map(merged);
+        drop(plan);
+        drop(delta);
+        let Some((merged, replaced)) = saved else {
+            *self.replay.lock() = None;
+            self.merging.store(false, Ordering::Release);
+            return false;
+        };
         let written = self.index_bytes_written.load(Ordering::Relaxed);
         // The checkpoint on disk belongs to the old index: write one for this one soon.
         *self.last_checkpoint.lock() = None;
@@ -538,10 +550,10 @@ impl Shared {
             "global search: merged {} changes into the index of {}, no rewalk ({} items, {} \
              left out, {} since the last merge, took {:.1} s, {}, wrote {} MB, {} MB of index \
              files this run)",
-            recorded.saturating_sub(unplaced.len()),
+            recorded.saturating_sub(unplaced),
             crate::index::roots_label(&self.opts.roots),
             items,
-            unplaced.len(),
+            unplaced,
             since.map_or_else(|| "first".to_owned(), |s| format!("{} s", s.as_secs())),
             took.as_secs_f32(),
             peak,

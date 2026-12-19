@@ -9,8 +9,9 @@
 //!   beside it), whose log (`index.delta`) checkpoints append to (also when quitting), so a
 //!   restart that loads the saved index as is still has what was seen while Arke ran.
 //! - **Merge**: once the changes come to 1/16 of the saved index, they are folded into a new
-//!   saved index ([`Index::merged`]) without walking again, at a quiet moment and at most 1% of
-//!   the time ([`merge_policy`]). Changes inside folders the index doesn't go into are dropped
+//!   saved index without walking again, written to its file as it is worked out
+//!   ([`crate::index::MergePlan`]), at a quiet moment and at most 1% of the time
+//!   ([`merge_policy`]). Changes inside folders the index doesn't go into are dropped
 //!   before they are stat'ed, by the same rules the build goes by (#2009).
 //! - **Rebuild**: when too many changes arrive at once or watch events are lost (buffer overflow);
 //!   each one logs its [`Rebuild`] reason. Records already reflected in the new index are dropped

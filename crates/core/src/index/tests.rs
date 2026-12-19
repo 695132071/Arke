@@ -12,6 +12,7 @@ use crate::journal::Listed;
 mod build;
 mod delta;
 mod gone;
+mod merge;
 mod persist;
 mod search;
 mod sizes;

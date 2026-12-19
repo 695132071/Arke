@@ -95,15 +95,14 @@ impl Shared {
         self.install(index, Vec::new());
     }
 
-    /// Stamps the rules the index follows into `index` (format 9's extension area), so its file
-    /// says which rules it follows whatever becomes of its log.
-    fn stamp_rules(&self, index: &mut Index) {
-        let followed = self.followed.lock().clone();
-        if let Some(followed) = followed {
-            let mut bytes = Vec::new();
-            put_rules(&mut bytes, &followed, &crate::index::LateRules::default());
-            index.set_extension(crate::index::extension_tags::RULES, bytes);
-        }
+    /// The rules the index follows as its file's extension keeps them (format 9's extension area,
+    /// [`crate::index::extension_tags::RULES`]), so its file says which rules it follows
+    /// whatever becomes of its log. `None` before they are known.
+    pub(super) fn rules_extension(&self) -> Option<Vec<u8>> {
+        let followed = self.followed.lock().clone()?;
+        let mut bytes = Vec::new();
+        put_rules(&mut bytes, &followed, &crate::index::LateRules::default());
+        Some(bytes)
     }
 
     /// Installs a loaded, built, refreshed or merged index, with the table of each folder's
@@ -140,37 +139,58 @@ impl Shared {
     /// copy can then go). Returns the index to use and the file it replaces.
     pub(super) fn save_and_map(&self, index: Index) -> (Index, Option<PathBuf>) {
         let mut index = index;
-        self.stamp_rules(&mut index);
-        let mut replaced = None;
-        if let Some(path) = &self.opts.cache {
-            // The currently mapped file can't be overwritten: write the other one and map that
-            // instead (the in-memory copy can then be released).
-            let current = self.cache_file.lock().clone();
-            let target = if current.as_deref() == Some(path.as_path()) {
-                alt_path(path)
-            } else {
-                path.clone()
-            };
-            match save(&target, &index) {
-                Ok(()) => match Index::open(&target) {
-                    Ok(mapped) if mapped.len() == index.len() => {
-                        let bytes = std::fs::metadata(&target).map_or(0, |m| m.len());
-                        self.index_bytes_written
-                            .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
-                        index = mapped;
-                        replaced = self.cache_file.lock().replace(target);
-                    }
-                    Ok(_) => log::warn!("index file read back differently: {}", target.display()),
-                    Err(err) => log::warn!("cannot reread index file {}: {err}", target.display()),
-                },
-                Err(err) => log::warn!("failed to save index file {}: {err}", target.display()),
-            }
+        if let Some(bytes) = self.rules_extension() {
+            index.set_extension(crate::index::extension_tags::RULES, bytes);
+        }
+        if let Some(saved) = self.write_and_map(|w| index.write_to(w), index.len()) {
+            return saved;
         }
         if index.heap_bytes() > 0 {
             // Not saved (or not read back): it stays in memory, so give back the room set aside.
             index.shrink_to_fit();
         }
-        (index, replaced)
+        (index, None)
+    }
+
+    /// Writes a saved index with `write` (of `items` items) to the cache file not currently
+    /// mapped, and maps it: the index to use and the file it replaces. `None` when there is no
+    /// cache file, or it couldn't be written or read back. What every new saved index goes
+    /// through: a build's ([`Self::save_and_map`]) and a merge's, written as it is worked out.
+    pub(super) fn write_and_map(
+        &self,
+        write: impl FnOnce(&mut io::BufWriter<std::fs::File>) -> io::Result<()>,
+        items: usize,
+    ) -> Option<(Index, Option<PathBuf>)> {
+        let path = self.opts.cache.as_ref()?;
+        // The currently mapped file can't be overwritten: write the other one and map that
+        // instead (the in-memory copy can then be released).
+        let current = self.cache_file.lock().clone();
+        let target = if current.as_deref() == Some(path.as_path()) {
+            alt_path(path)
+        } else {
+            path.clone()
+        };
+        if let Err(err) = save_with(&target, write) {
+            log::warn!("failed to save index file {}: {err}", target.display());
+            return None;
+        }
+        match Index::open(&target) {
+            Ok(mapped) if mapped.len() == items => {
+                let bytes = std::fs::metadata(&target).map_or(0, |m| m.len());
+                self.index_bytes_written
+                    .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+                let replaced = self.cache_file.lock().replace(target);
+                Some((mapped, replaced))
+            }
+            Ok(_) => {
+                log::warn!("index file read back differently: {}", target.display());
+                None
+            }
+            Err(err) => {
+                log::warn!("cannot reread index file {}: {err}", target.display());
+                None
+            }
+        }
     }
 }
 
@@ -224,15 +244,34 @@ pub(super) fn usable_caches(
 
 /// Not flushed to disk like settings (`fs::replace_file`): the index is large and rebuilt when a
 /// power loss leaves it unreadable (its magic check fails on load).
+#[cfg(test)]
 pub(super) fn save(path: &Path, index: &Index) -> io::Result<()> {
+    save_with(path, |w| index.write_to(w))
+}
+
+/// Writes a saved index with `write` to a temporary file beside `path`, then puts it in its
+/// place; the temporary file goes when `write` fails (a merge stopped halfway).
+pub(super) fn save_with(
+    path: &Path,
+    write: impl FnOnce(&mut io::BufWriter<std::fs::File>) -> io::Result<()>,
+) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("tmp");
-    {
-        let mut w = io::BufWriter::new(std::fs::File::create(&tmp)?);
-        index.write_to(&mut w)?;
-        io::Write::flush(&mut w)?;
+    if let Err(err) = write_file(&tmp, write) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
     }
     std::fs::rename(&tmp, path)
+}
+
+/// Creates `path` and writes it with `write`, through a buffer.
+fn write_file(
+    path: &Path,
+    write: impl FnOnce(&mut io::BufWriter<std::fs::File>) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut w = io::BufWriter::new(std::fs::File::create(path)?);
+    write(&mut w)?;
+    io::Write::flush(&mut w)
 }
