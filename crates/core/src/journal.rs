@@ -209,11 +209,19 @@ mod fake {
 
         /// Records `change` (current followers get it immediately).
         pub fn push_change(&self, change: Change) {
+            self.push_batch(vec![change]);
+        }
+
+        /// Records `changes` in order, which current followers get at once as one batch, as the
+        /// service sends what one read of the journal gave.
+        pub fn push_batch(&self, changes: Vec<Change>) {
             let (followers, cursor) = {
                 let mut s = self.state.lock();
-                let usn = s.next;
-                s.next += 1;
-                s.log.push((usn, change.clone()));
+                for change in &changes {
+                    let usn = s.next;
+                    s.next += 1;
+                    s.log.push((usn, change.clone()));
+                }
                 let cursor = Cursor {
                     journal: s.journal,
                     usn: s.next,
@@ -221,9 +229,14 @@ mod fake {
                 (s.followers.clone(), cursor)
             };
             for (root, cb) in followers {
-                if change.path.starts_with(&root) {
+                let mine: Vec<Change> = changes
+                    .iter()
+                    .filter(|change| change.path.starts_with(&root))
+                    .cloned()
+                    .collect();
+                if !mine.is_empty() {
                     cb(JournalEvent::Changed {
-                        changes: vec![change.clone()],
+                        changes: mine,
                         cursor,
                     });
                 }

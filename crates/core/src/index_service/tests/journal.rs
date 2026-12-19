@@ -179,12 +179,15 @@ fn a_renamed_folder_moves_without_listing_it() {
     let listed = fs.read_dir_calls();
     let rebuilds = svc.rebuilds();
 
-    // Changed inside it, then moved: the change is reported at the old place.
+    // Changed inside it, then moved, in one read of the journal: the change is reported at the
+    // old place.
     fs.add_file(&big.join("sub"), "late-report.txt", 3);
-    journal.push(big.join(r"sub\late-report.txt"), false);
     let moved = Path::new(r"C:\other\moved");
     fs.rename_dir(big, moved);
-    journal.push_rename(big, moved);
+    journal.push_batch(vec![
+        crate::journal::Change::at(big.join(r"sub\late-report.txt"), false),
+        crate::journal::Change::renamed(big, moved),
+    ]);
     wait("found where it is now", || {
         found(&svc, "deep-report") == [r"C:\other\moved\sub\deep-report.txt"]
     });
