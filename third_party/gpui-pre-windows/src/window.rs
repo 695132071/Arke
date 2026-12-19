@@ -2592,6 +2592,23 @@ mod tests {
         );
     }
 
+    // Arke (#1754): a double click a program sends (`SendInput`, as AutoHotkey's `Click 2`) has
+    // both presses at the same point with no time between them, and no move. That is a double
+    // click, then a triple one, as for presses made by hand.
+    #[test]
+    fn a_sent_double_click_with_no_time_between_counts() {
+        let state = ClickState::new();
+        let at = point(DevicePixels(40), DevicePixels(12));
+        // Longer after any earlier press than a double click takes.
+        let interval = state.double_click_interval.get();
+        state.last_click.update(|it| it - interval);
+        assert_eq!(state.update(MouseButton::Left, at), 1);
+        assert_eq!(state.update(MouseButton::Left, at), 2);
+        assert_eq!(state.update(MouseButton::Left, at), 3);
+        // Another button starts again.
+        assert_eq!(state.update(MouseButton::Middle, at), 1);
+    }
+
     #[test]
     fn test_double_click_spatial_tolerance() {
         let state = ClickState::new();
