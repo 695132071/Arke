@@ -11,15 +11,19 @@
 //!   hook) opt out.
 //! - Makes the clipboard formats it promised and no program asked for yet, so the clipboard no
 //!   longer depends on it (#1888).
+//! - Lets the GPU go once the background work that could need a window is done (no file operation
+//!   runs): the renderer drops its Direct3D device, and with it the graphics driver's threads,
+//!   timers and memory pools (#966). A window asked for starts the device again at once, on
+//!   another thread, while the request is handled ([`leave`]).
 //!
 //! It doesn't force the working set out (`EmptyWorkingSet`): that only pages it out, and the next
-//! window would page it back in. The GPU device stays too: making it again costs 0.2–0.6 s, and
-//! with no window the vsync thread already sleeps (third_party/README.md).
+//! window would page it back in.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui::App;
+use gpui::{App, Global, Subscription};
 
+use crate::op_center::OpCenter;
 use crate::workspace::Workspace;
 
 static RESIDENT: AtomicBool = AtomicBool::new(false);
@@ -48,6 +52,7 @@ pub(crate) fn enter(cx: &mut App) {
     // What Arke put on the clipboard stops depending on it (#1888).
     crate::platform::sys::before_background();
     log::info!("no window open: freed caches, lowered memory priority, EcoQoS on");
+    release_gpu_when_idle(cx);
 }
 
 /// [`enter`], if no window is open: a request that left background mode opened none.
@@ -57,10 +62,12 @@ pub(crate) fn enter_without_window(cx: &mut App) {
     }
 }
 
-/// A window is asked for or opens: back to normal priority. Caches refill as the window asks for
-/// them. Any thread.
+/// A window is asked for or opens: back to normal priority, and the GPU device starts again if it
+/// was let go, so it is ready or nearly so by the time the window is made. Caches refill as the
+/// window asks for them. Any thread, as early as the request is known.
 pub(crate) fn leave() {
     crate::update_quiet::window_wanted();
+    crate::platform::sys::prepare_gpu();
     if RESIDENT.swap(false, Ordering::AcqRel) {
         crate::platform::sys::set_background_priority(false);
         log::info!("window wanted: normal priority");
@@ -71,4 +78,64 @@ pub(crate) fn leave() {
 #[cfg(test)]
 pub(crate) fn is_resident() -> bool {
     RESIDENT.load(Ordering::Acquire)
+}
+
+/// Letting the GPU go while no window is open ([`release_gpu_when_idle`]).
+#[derive(Default)]
+struct GpuRelease {
+    /// Follows the file operations that still run with no window, to let the GPU go once they
+    /// are done.
+    waiting: Option<Subscription>,
+    /// Tests: how many times the GPU was let go.
+    #[cfg(test)]
+    released: usize,
+}
+
+impl Global for GpuRelease {}
+
+/// No window is open: the GPU goes once no file operation runs either. One that needs the user
+/// (a conflict, a failure) opens a window, which finds the device as before while they run.
+/// Waits on the operations' own changes (each one ending updates the operation center), not on a
+/// clock. The platform lets the device go once the last window is torn down, and makes it again
+/// for the next one.
+fn release_gpu_when_idle(cx: &mut App) {
+    if !RESIDENT.load(Ordering::Acquire) || !cx.windows().is_empty() {
+        // A window was asked for or opened meanwhile.
+        stop_waiting(cx);
+        return;
+    }
+    if crate::update_quiet::ops_running(cx) {
+        let waiting = cx
+            .try_global::<GpuRelease>()
+            .is_some_and(|state| state.waiting.is_some());
+        if !waiting {
+            log::info!("no window open: the GPU goes once the file operations are done");
+            let watch = cx.observe_global::<OpCenter>(release_gpu_when_idle);
+            cx.default_global::<GpuRelease>().waiting = Some(watch);
+        }
+        return;
+    }
+    stop_waiting(cx);
+    #[cfg(test)]
+    {
+        cx.default_global::<GpuRelease>().released += 1;
+    }
+    crate::platform::sys::release_gpu();
+}
+
+fn stop_waiting(cx: &mut App) {
+    let waiting = cx
+        .try_global::<GpuRelease>()
+        .is_some_and(|state| state.waiting.is_some());
+    if waiting {
+        cx.default_global::<GpuRelease>().waiting = None;
+    }
+}
+
+/// Tests: how many times the GPU was let go, and whether it waits for file operations to end.
+#[cfg(test)]
+pub(crate) fn gpu_release_for_test(cx: &App) -> (usize, bool) {
+    cx.try_global::<GpuRelease>().map_or((0, false), |state| {
+        (state.released, state.waiting.is_some())
+    })
 }

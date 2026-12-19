@@ -34,7 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::{
     WM_GPUI_CLOSE_ONE_WINDOW, WM_GPUI_CURSOR_STYLE_CHANGED, WM_GPUI_DISPLAYS_CHANGED,
     WM_GPUI_DOCK_MENU_ACTION, WM_GPUI_FORCE_UPDATE_WINDOW, WM_GPUI_GPU_DEVICE_LOST,
-    WM_GPUI_KEYBOARD_LAYOUT_CHANGED, WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD,
+    WM_GPUI_KEYBOARD_LAYOUT_CHANGED, WM_GPUI_RELEASE_GPU, WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD,
 };
 
 /// `STATE` while the UI thread is changing the mark; never a real state.
@@ -236,6 +236,7 @@ pub fn message_name(message: u32) -> Option<&'static str> {
         WM_GPUI_KEYBOARD_LAYOUT_CHANGED => "GPUI keyboard layout change",
         WM_GPUI_GPU_DEVICE_LOST => "GPUI GPU device lost",
         WM_GPUI_DISPLAYS_CHANGED => "GPUI displays change",
+        WM_GPUI_RELEASE_GPU => "GPUI GPU release check",
         _ => return None,
     })
 }

@@ -275,7 +275,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   version you have in place.
 - Quiet when idle: nothing on screen changing means nothing redrawn, minimized included. Folder sizes,
   indexing and the search service run at low priority in Windows' efficiency mode, and with only the
-  tray icon left Arke frees its caches.
+  tray icon left Arke frees its caches and, once no copy runs, lets go of the graphics card.
 - File operations show their progress on Arke's taskbar button, yellow while one waits for your
   answer. One that took more than 10 seconds ends with a Windows notification while you are in
   another program.
