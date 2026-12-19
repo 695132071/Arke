@@ -155,10 +155,10 @@ fn holding_then_dragging_moves_files(cx: &mut TestAppContext) {
     });
 }
 
-/// A finger's drag isn't handed to Windows drag and drop when it leaves the window: Windows' loop
-/// reads the mouse button, which a finger doesn't hold.
+/// A finger's drag is handed to Windows drag and drop when it leaves the window, as the mouse's is
+/// (#1621): the platform tells Windows' drag loop where the finger is.
 #[gpui::test]
-fn a_held_drag_stays_in_the_window(cx: &mut TestAppContext) {
+fn a_held_drag_is_handed_to_windows_when_it_leaves_the_window(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);
     let shell = Arc::new(FakeShell::default());
@@ -171,12 +171,22 @@ fn a_held_drag_stays_in_the_window(cx: &mut TestAppContext) {
     touch(cx, 1, TouchPhase::Started, on_a);
     hold(cx);
     touch(cx, 1, TouchPhase::Moved, on_a + point(px(30.), px(4.)));
+    // The drag image is built in the background.
+    wait_for_drag_image(cx);
     touch(cx, 1, TouchPhase::Moved, point(px(-20.), on_a.y));
     cx.run_until_parked();
-    assert!(shell.dragged_out.lock().is_empty());
-    touch(cx, 1, TouchPhase::Ended, point(px(-20.), on_a.y));
-    cx.update(|_, cx| assert!(!cx.has_active_drag()));
-    assert!(shell.ops().is_empty(), "dropped nowhere");
+    assert_eq!(
+        *shell.dragged_out.lock(),
+        [vec![PathBuf::from(r"C:\t\a.txt")]]
+    );
+    cx.update(|_, cx| {
+        assert!(!cx.has_active_drag(), "Arke's own drag ended");
+        assert!(
+            !cx.has_global::<crate::touch_hold::TouchPress>(),
+            "and the next drag is not a finger's"
+        );
+    });
+    assert!(shell.ops().is_empty(), "nothing moved inside Arke");
 }
 
 #[gpui::test]

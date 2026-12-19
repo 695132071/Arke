@@ -1088,7 +1088,7 @@ pub(crate) fn drag_out(
     }
     let fits = items.fit_a_drop();
     let copies = Rc::new(Copies::new(Arc::clone(items), told.clone()));
-    let _modal = gpui_windows::begin_modal_drag();
+    let _modal = super::modal_drag();
     let mut offer = Offer::Contents;
     let mut goes_on = false;
     loop {

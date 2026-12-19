@@ -780,6 +780,15 @@ impl WindowsWindowInner {
             return None;
         }
         let touches = &self.state.touches;
+        crate::follow(pointer, info.pointerFlags);
+        // Arke: Windows' drag loop of a drag out to other programs is running (#1621). It follows
+        // the finger by the mouse pointer, which is set here to where the finger is, and has
+        // nothing to do with GPUI's touch: the contact is kept apart from the next ones, and
+        // reported as cancelled with them, as one that ends while GPUI can't take input.
+        if in_modal_drag_loop() {
+            crate::nudge_cursor_to((info.ptPixelLocation.x, info.ptPixelLocation.y));
+            return touches.missed(pointer, info.pointerFlags).then_some(0);
+        }
         let Some(mut func) = self.state.callbacks.input.take() else {
             return touches.missed(pointer, info.pointerFlags).then_some(0);
         };

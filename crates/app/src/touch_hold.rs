@@ -14,8 +14,9 @@
 //! drag works unchanged. Lifting the finger without having moved is a right click instead, the
 //! context menu, as Windows' own press and hold.
 //!
-//! While a hold drives the press, a drag isn't handed to Windows drag and drop when it leaves the
-//! window ([`TouchPress`]): Windows' drag loop reads the mouse button, which a finger doesn't hold.
+//! While a hold drives the press ([`TouchPress`]), a drag leaving the window is handed to Windows
+//! drag and drop as with the mouse. Its drag loop reads the mouse button, which a finger doesn't
+//! hold, so the platform tells it where the finger is instead (#1621).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -172,7 +173,7 @@ fn release(button: MouseButton, at: Point<Pixels>, window: &mut Window, cx: &mut
     );
 }
 
-fn end_touch_press(cx: &mut App) {
+pub(crate) fn end_touch_press(cx: &mut App) {
     if cx.has_global::<TouchPress>() {
         cx.remove_global::<TouchPress>();
     }

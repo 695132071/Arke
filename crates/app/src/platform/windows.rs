@@ -604,6 +604,14 @@ pub(crate) fn cancel_source_calls(
     virtual_drop::CancelsCalls::on(progress)
 }
 
+/// Marks the start of Windows' drag loop for a drag out, which every drag out goes through. A
+/// finger holds the drag as the mouse button does: the window system says where it is
+/// (`gpui_windows::touch_contact`), and the drag loop asks that too (#1621).
+pub(crate) fn modal_drag() -> gpui_windows::ModalDragGuard {
+    fileops::follow_finger_with(gpui_windows::touch_contact);
+    gpui_windows::begin_modal_drag()
+}
+
 /// Asks the program that put files on the clipboard for them, until the result drops
 /// ([`virtual_drop::ask_for_files`]). On a [`clipboard_thread`].
 pub(crate) fn ask_for_clipboard_files() -> Option<virtual_drop::AskedFiles> {
@@ -1742,7 +1750,7 @@ impl Shell for WinShell {
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
-        let _modal = gpui_windows::begin_modal_drag();
+        let _modal = modal_drag();
         fileops::drag_out(paths, offers, image, after_lost_press)
             .map(|outcome| match outcome {
                 Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
@@ -1765,7 +1773,7 @@ impl Shell for WinShell {
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
-        let _modal = gpui_windows::begin_modal_drag();
+        let _modal = modal_drag();
         fileops::drag_out_recycled(ids, image, after_lost_press)
             .map(|outcome| match outcome {
                 Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,

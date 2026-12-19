@@ -648,6 +648,11 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   one already reported that ends meanwhile is reported as cancelled before the next touch event,
   since the recognizer follows one touch at a time and would ignore the others while it waits.
   Touching an anchored popup doesn't activate it (`WM_POINTERACTIVATE`, as `WM_MOUSEACTIVATE`).
+  Drag out to other programs (#1621): `touch_contact` says where the followed finger is
+  (`GetPointerInfo`, so an end never heard of isn't believed), for the app's drop source, since
+  Windows' drag loop reads the mouse buttons. While `begin_modal_drag`'s loop runs, touch messages
+  are kept from GPUI (as `missed`) and set the mouse pointer to the finger, which is what makes the
+  loop look again; `begin_modal_drag` puts it there first.
 - Shared textures (`src/directx_renderer.rs` `draw_surfaces`, `SharedTextures`, `SharedRing`,
   `SharedFrame`, `open_shared_ring`, `SHARED_TEXTURE_WAIT_MS`, the `surface_sprites` pipeline and
   `render`'s `begin_frame`/`end_frame`; `src/directx_devices.rs` `ADAPTER_LUID`, `adapter_luid`;

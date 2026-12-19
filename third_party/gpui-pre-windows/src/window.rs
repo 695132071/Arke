@@ -2364,6 +2364,11 @@ thread_local! {
 /// test answers without asking; nothing during a drag is a title bar or a caption button.
 pub fn begin_modal_drag() -> ModalDragGuard {
     IN_MODAL_DRAG.with(|d| d.set(true));
+    // A finger drags with the mouse pointer under it: Windows' loop follows that and reads no
+    // finger (#1621).
+    if let Some(at) = crate::touch_contact() {
+        crate::nudge_cursor_to(at);
+    }
     // The loop waits for the mouse, which may be over another program the whole time: the UI
     // thread is answering, not stuck in the message that started the drag (see `ui_activity.rs`).
     crate::ui_activity::idle();
@@ -2404,10 +2409,15 @@ impl Drop for DispatchingInput {
     }
 }
 
+/// Whether Windows' modal drag loop of a drag out runs on this thread.
+pub(crate) fn in_modal_drag_loop() -> bool {
+    IN_MODAL_DRAG.with(Cell::get)
+}
+
 /// Whether asking the app for a hit test now could only fail: in Windows' modal drag loop, or
 /// inside an input callback.
 pub(crate) fn in_modal_drag() -> bool {
-    IN_MODAL_DRAG.with(Cell::get) || DISPATCHING_INPUT.with(Cell::get) > 0
+    in_modal_drag_loop() ||DISPATCHING_INPUT.with(Cell::get) > 0
 }
 
 pub(crate) fn window_from_hwnd(hwnd: HWND) -> Option<Rc<WindowsWindowInner>> {
