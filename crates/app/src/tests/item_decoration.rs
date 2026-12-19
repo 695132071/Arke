@@ -47,9 +47,10 @@ fn table() -> Vec<(Entry, String, &'static [&'static str])> {
             "covers zq",
             &["icon: own", "cloud: Local"],
         ),
+        // Downloads, moved here: shown by its own name wherever it is (#1820).
         row(
             folder("downloads zq", REPARSE),
-            "downloads zq",
+            "Downloads",
             &["icon: Downloads", "cloud: Local"],
         ),
         row(

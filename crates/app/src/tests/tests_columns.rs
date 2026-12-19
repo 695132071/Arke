@@ -585,18 +585,24 @@ fn columns_fit_beside_the_preview_pane(cx: &mut TestAppContext) {
     assert_eq!(saved_width(cx, Col::Size), Some(115));
     assert_eq!(columns(&view, cx)[0].2, crate::theme::col_name());
 
-    // Wider still: the preview pane stops where the columns would no longer fit (#1006), so
-    // Name stays at its minimum and the list doesn't scroll.
+    // Wider still: a width dragged to is kept and the columns scroll under it (#1684), Name at
+    // its minimum and the others as sized.
     drag_preview_edge(cx, px(-150.));
     assert_eq!(columns(&view, cx)[0].2, crate::theme::col_name());
     assert_eq!(hand_sized(cx), widths);
-    assert!(scroll_max(cx) < px(0.5), "the preview gave way: no scroll");
-    // A narrower window: the preview narrows to its minimum before the list shrinks.
+    assert!(
+        scroll_max(cx) > px(0.5),
+        "the columns scroll beside the wider preview"
+    );
+    // A narrower window: the width dragged to is kept as long as the list keeps its bare minimum
+    // (#1684), narrower than it was but wider than the automatic one.
     cx.simulate_resize(gpui::size(px(1200.), px(900.)));
     cx.run_until_parked();
-    assert_eq!(
-        view.update(cx, |v, _| v.fit_for_test()),
-        (true, f32::from(crate::theme::scaled_px(220.)))
+    let (shown, fit) = view.update(cx, |v, _| v.fit_for_test());
+    assert!(shown);
+    assert!(
+        fit > f32::from(crate::theme::scaled_px(220.)) && fit < 586.,
+        "kept within the window: {fit}"
     );
     assert!(scroll_max(cx) > px(0.), "too wide for the list: it scrolls");
     let list = view.update(cx, |v, _| v.list_bounds_for_test());

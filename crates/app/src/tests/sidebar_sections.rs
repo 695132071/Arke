@@ -447,12 +447,13 @@ fn the_line_under_the_first_tabs_sets_their_height(cx: &mut TestAppContext) {
     let line = bounds(cx, "sidebar-split");
     assert!(line.top() >= before.bottom() - px(1.), "under the tabs");
     cx.simulate_mouse_down(line.center(), MouseButton::Left, Modifiers::none());
-    let moved = line.center() + point(px(0.), px(80.));
+    // Up: twelve tabs already fill what they are given, so the line takes room from them.
+    let moved = line.center() - point(px(0.), px(80.));
     cx.simulate_mouse_move(moved, Some(MouseButton::Left), Modifiers::none());
     refresh(cx);
     let during = bounds(cx, "sidebar-tabs-frame");
     assert!(
-        (during.size.height - (before.size.height + px(80.))).abs() <= px(1.),
+        (during.size.height - (before.size.height - px(80.))).abs() <= px(1.),
         "{before:?} -> {during:?}"
     );
     cx.simulate_mouse_up(moved, MouseButton::Left, Modifiers::none());
