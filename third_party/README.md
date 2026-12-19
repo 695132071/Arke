@@ -768,6 +768,36 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   `test_oversized_tiles_use_dedicated_exact_size_textures`,
   `test_tiny_tile_churn_does_not_overlap_live_tile`, and Arke's
   `dropping_every_image_frees_its_page_but_not_the_glyph_page`.
+- Waitable swap chains with two buffers (`src/directx_renderer.rs` `SwapChainMode`,
+  `DirectXRenderer::frame_latency`, `present`, `resize_buffers`, `drop`, `DirectXResources::new`,
+  `create_swap_chain_for_composition`, `create_swap_chain`, `TopBorderVisual::new`;
+  `src/frame_gate.rs` `LatencyObject`, `FrameLatency`, `FullSwapChain`, `VSyncWake::wait`,
+  `WakeReason::SwapChainRoom`; `src/platform.rs` `TrackedWindow::frame_latency`, `open_window`,
+  `begin_vsync_thread`). Upstream made every window's swap chain with three buffers and the
+  default maximum frame latency (three frames), and presented whenever the window drew: when the
+  GPU fell behind (software rendering, integrated graphics at 4K) frames queued up and what the
+  user did showed up to three frames late. Now a window's swap chain has a frame latency waitable
+  object (`DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT`) and a maximum latency of one
+  frame, and the vsync thread, which already decides which windows to tick, ticks a window only
+  when its swap chain has room for a frame; it never blocks the UI thread. A window whose swap
+  chain is full is left for a later tick, or, when no other window ticks, the thread sleeps on
+  that swap chain's object along with its wake and draws the window as soon as there is room,
+  without waiting for another vblank. Room taken is held until a frame is presented (a tick in
+  which GPUI draws nothing keeps it), since each wait takes room that only a shown frame gives
+  back. With at most one frame queued, the swap chain has two buffers instead of three: 4 bytes
+  less per window pixel (about 16 MB for a 2560x1600 window, 33 MB at 4K; the depth buffer entry
+  above counts three). `ResizeBuffers` takes the same count and flags from `SwapChainMode` (it
+  fails with other flags). The 1-pixel top border swap chain stays as upstream makes it.
+  **`ARKE_SWAP_CHAIN_LEGACY`** (set to anything) makes the swap chains as before, three buffers
+  and no waitable object, for measuring the two against each other; a development aid, not a
+  setting (the log says `Legacy swap chains (ARKE_SWAP_CHAIN_LEGACY is set)`). Measure both with
+  `--bench scroll` (`ARKE_FRAME_LOG`, the 90th percentile frame interval) and PresentMon
+  (`MsBetweenPresents`, `DisplayLatency`, `PresentMode`), on a GPU and on WARP
+  (`ARKE_RENDER_WARP`), 1080p and 4K. Tests: `swap_chain_mode_buffer_count_and_flags`,
+  `waitable_swap_chain_has_room_and_resizes`, and in `frame_gate.rs`
+  `room_is_held_until_a_frame_is_presented`, `a_new_swap_chain_starts_without_held_room`,
+  `without_a_latency_object_a_window_always_has_room`,
+  `a_full_swap_chain_wakes_the_vsync_thread_once_it_has_room`.
 
 ## accesskit_windows 0.34.0
 
