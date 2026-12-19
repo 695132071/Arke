@@ -30,13 +30,20 @@ pub struct KnownFolders {
     pub program_data: Option<PathBuf>,
     /// `%SystemRoot%` (`C:\Windows`).
     pub windows: Option<PathBuf>,
+    /// Arke's own folders (settings, the log, caches, this index itself), as the app's paths name
+    /// them: what Arke writes all the time while it runs is not a change to index.
+    pub arke: Vec<PathBuf>,
 }
 
 impl KnownFolders {
-    /// This user's, from the environment (Windows); none elsewhere.
-    pub fn of_this_user() -> Self {
+    /// This user's system folders, from the environment (Windows; none elsewhere), with Arke's
+    /// own folders `arke` (on every system).
+    pub fn of_this_user(arke: Vec<PathBuf>) -> Self {
         if !cfg!(windows) {
-            return Self::default();
+            return Self {
+                arke,
+                ..Self::default()
+            };
         }
         let var = |name: &str| {
             std::env::var_os(name)
@@ -48,6 +55,7 @@ impl KnownFolders {
             app_data: var("APPDATA"),
             program_data: var("ProgramData"),
             windows: var("SystemRoot").or_else(|| var("windir")),
+            arke,
         }
     }
 }
@@ -175,6 +183,7 @@ impl DefaultExclusions {
                     r"Microsoft\Windows\Containers",
                 )]),
             ),
+            DefaultRule::new("arke", Finds::Itself, known.arke.clone()),
         ];
         rules.into_iter().filter(|r| !r.places.is_empty()).collect()
     }
@@ -271,6 +280,10 @@ mod tests {
             app_data: Some(PathBuf::from(r"C:\Users\me\AppData\Roaming")),
             program_data: Some(PathBuf::from(r"C:\ProgramData")),
             windows: Some(PathBuf::from(r"C:\Windows")),
+            arke: vec![
+                PathBuf::from(r"C:\Users\me\AppData\Roaming\Arke"),
+                PathBuf::from(r"C:\Users\me\AppData\Local\Arke"),
+            ],
         }
     }
 
@@ -294,7 +307,34 @@ mod tests {
         assert!(!out(r"C:\Users\me\AppData\Local\Temp\inner"));
         // The place of a rule by name isn't left out itself.
         assert!(!out(r"C:\Users\me\AppData\Local"));
-        assert_eq!(DefaultExclusions::all(&known()).len(), 8);
+        assert_eq!(DefaultExclusions::all(&known()).len(), 9);
+    }
+
+    /// Arke's own folders (its settings, log, caches and this index) are left out: what it writes
+    /// there while it runs is no change to index. A folder of the user's named Arke isn't.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn arkes_own_folders_are_left_out() {
+        let rules = DefaultExclusions::new(&known(), &[]);
+        let out = |p: &str| rules.excludes(Path::new(p));
+        assert!(out(r"C:\Users\me\AppData\Roaming\Arke"));
+        assert!(out(r"c:\users\me\appdata\local\arke"));
+        assert!(!out(r"D:\Projects\Arke"));
+        assert_eq!(
+            rules
+                .rule_of(Path::new(r"C:\Users\me\AppData\Local\Arke"))
+                .map(|r| r.id),
+            Some("arke")
+        );
+        // Added back like any other.
+        let back = DefaultExclusions::new(&known(), &["arke".to_owned()]);
+        assert!(!back.excludes(Path::new(r"C:\Users\me\AppData\Roaming\Arke")));
+        // Known on every system, from the app's own paths.
+        let only = KnownFolders {
+            arke: vec![PathBuf::from(r"C:\data")],
+            ..KnownFolders::default()
+        };
+        assert_eq!(DefaultExclusions::all(&only).len(), 1);
     }
 
     #[test]
@@ -304,7 +344,7 @@ mod tests {
         assert!(!rules.excludes(Path::new(r"C:\Windows\WinSxS")));
         assert!(!rules.excludes(Path::new(r"C:\Users\me\AppData\Local\x\Cache")));
         assert!(rules.excludes(Path::new(r"C:\Windows\Temp")));
-        assert_eq!(rules.rules().len(), 6);
+        assert_eq!(rules.rules().len(), 7);
     }
 
     /// The one rule build, merge and recorded changes go by: build folders beside their project

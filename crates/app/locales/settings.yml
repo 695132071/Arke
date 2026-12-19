@@ -7358,3 +7358,19 @@ settings.index_hot_exclude_checked:
   it: "Escludi selezionate (%{count})"
   pl: "Wyklucz zaznaczone (%{count})"
   uk: "Виключити вибрані (%{count})"
+settings.search_default_arke:
+  en: Arke's own files
+  zh-TW: Arke 自己的檔案
+  zh-CN: Arke 自己的文件
+  de: Arkes eigene Dateien
+  es: Archivos propios de Arke
+  pt-BR: Arquivos do próprio Arke
+  ja: Arke 自身のファイル
+  ru: Собственные файлы Arke
+  fr: Fichiers d'Arke
+  ko: Arke 자체 파일
+  th: ไฟล์ของ Arke เอง
+  vi: Tệp riêng của Arke
+  it: File di Arke
+  pl: Pliki samego Arke
+  uk: Власні файли Arke

@@ -426,8 +426,7 @@ pub(super) fn drives(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElemen
 /// leaves out and a way to add it back (or exclude it again). Only where there are any (Windows,
 /// with its system folders known).
 fn default_rows(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Vec<AnyElement> {
-    let rules =
-        arke_core::index::DefaultExclusions::all(&arke_core::index::KnownFolders::of_this_user());
+    let rules = arke_core::index::DefaultExclusions::all(&crate::global_search::known_folders());
     if rules.is_empty() {
         return Vec::new();
     }
@@ -517,6 +516,7 @@ fn default_rule_name(id: &str) -> Cow<'static, str> {
         "appcompat" => t!("settings.search_default_appcompat"),
         "winsxs" => t!("settings.search_default_winsxs"),
         "containers" => t!("settings.search_default_containers"),
+        "arke" => t!("settings.search_default_arke"),
         other => Cow::Owned(other.to_owned()),
     }
 }

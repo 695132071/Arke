@@ -957,10 +957,14 @@ pub(crate) fn default_exclusions(
     if !real {
         return arke_core::index::DefaultExclusions::default();
     }
-    arke_core::index::DefaultExclusions::new(
-        &arke_core::index::KnownFolders::of_this_user(),
-        added_back,
-    )
+    arke_core::index::DefaultExclusions::new(&known_folders(), added_back)
+}
+
+/// The folders the default exclusions are bound to: this user's system folders, and Arke's own
+/// (settings, the log, caches, the index itself), which it writes to all the time while it runs.
+/// The one place both the index and Settings › Search take them from.
+pub(crate) fn known_folders() -> arke_core::index::KnownFolders {
+    arke_core::index::KnownFolders::of_this_user(arke_platform::paths::own_dirs())
 }
 
 /// Options for the local drives index. Shared with `--bench index` (see `bench_index.rs`) so the
