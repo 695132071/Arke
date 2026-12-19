@@ -11,10 +11,13 @@
 //!   hook) opt out.
 //! - Makes the clipboard formats it promised and no program asked for yet, so the clipboard no
 //!   longer depends on it (#1888).
-//! - Lets the GPU go once the background work that could need a window is done (no file operation
-//!   runs): the renderer drops its Direct3D device, and with it the graphics driver's threads,
-//!   timers and memory pools (#966). A window asked for starts the device again at once, on
-//!   another thread, while the request is handled ([`leave`]).
+//! - Tells the renderer it needs no GPU once the background work that could need a window is done
+//!   (no file operation runs). While the user is away (the session locked, the display off, the
+//!   computer asleep), the renderer then drops its Direct3D device, and with it the graphics
+//!   driver's threads, timers and memory pools (#966); while they are present it keeps the device,
+//!   so a window opened from the background is as quick as before. When the user comes back the
+//!   device is made again at once, ahead of the next window; a window asked for while they are
+//!   still away starts it then ([`leave`]).
 //! - Writes what changed of the last session (`session_state.rs`).
 //!
 //! It doesn't force the working set out (`EmptyWorkingSet`): that only pages it out, and the next
@@ -84,24 +87,24 @@ pub(crate) fn is_resident() -> bool {
     RESIDENT.load(Ordering::Acquire)
 }
 
-/// Letting the GPU go while no window is open ([`release_gpu_when_idle`]).
+/// Telling the renderer the GPU isn't needed while no window is open ([`release_gpu_when_idle`]).
 #[derive(Default)]
 struct GpuRelease {
-    /// Follows the file operations that still run with no window, to let the GPU go once they
-    /// are done.
+    /// Follows the file operations that still run with no window, to tell it once they are done.
     waiting: Option<Subscription>,
-    /// Tests: how many times the GPU was let go.
+    /// Tests: how many times the renderer was told.
     #[cfg(test)]
     released: usize,
 }
 
 impl Global for GpuRelease {}
 
-/// No window is open: the GPU goes once no file operation runs either. One that needs the user
-/// (a conflict, a failure) opens a window, which finds the device as before while they run.
-/// Waits on the operations' own changes (each one ending updates the operation center), not on a
-/// clock. The platform lets the device go once the last window is torn down, and makes it again
-/// for the next one.
+/// No window is open: once no file operation runs either, the renderer is told the GPU isn't
+/// needed. One that needs the user (a conflict, a failure) opens a window, which finds the device
+/// as before while they run. Waits on the operations' own changes (each one ending updates the
+/// operation center), not on a clock. The renderer lets the device go once the last window is torn
+/// down and the user is away (`gpui_windows::release_gpu_when_idle`), and makes it again when the
+/// user comes back or a window is asked for.
 fn release_gpu_when_idle(cx: &mut App) {
     if !RESIDENT.load(Ordering::Acquire) || !cx.windows().is_empty() {
         // A window was asked for or opened meanwhile.
@@ -136,7 +139,8 @@ fn stop_waiting(cx: &mut App) {
     }
 }
 
-/// Tests: how many times the GPU was let go, and whether it waits for file operations to end.
+/// Tests: how many times the renderer was told the GPU isn't needed, and whether that waits for
+/// file operations to end.
 #[cfg(test)]
 pub(crate) fn gpu_release_for_test(cx: &App) -> (usize, bool) {
     cx.try_global::<GpuRelease>().map_or((0, false), |state| {

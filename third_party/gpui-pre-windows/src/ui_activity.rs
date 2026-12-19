@@ -226,6 +226,7 @@ pub fn message_name(message: u32) -> Option<&'static str> {
         WM_GETOBJECT => "WM_GETOBJECT",
         WM_COPYDATA => "WM_COPYDATA",
         WM_POWERBROADCAST => "WM_POWERBROADCAST",
+        WM_WTSSESSION_CHANGE => "WM_WTSSESSION_CHANGE",
         WM_QUERYENDSESSION => "WM_QUERYENDSESSION",
         WM_ENDSESSION => "WM_ENDSESSION",
         WM_GPUI_CURSOR_STYLE_CHANGED => "GPUI cursor change",

@@ -718,8 +718,9 @@ pub(crate) fn before_background() {
 }
 
 /// No window is open and the background work that could need one is done: the renderer lets go
-/// of the GPU devices once the last window is torn down, and with them the graphics driver's
-/// threads and memory (#966). The next window makes them again.
+/// of the GPU devices once the last window is torn down and while the user is away (the session
+/// locked, the display off, the computer asleep), and with them the graphics driver's threads and
+/// memory (#966). They are made again as the user comes back, or for the next window.
 pub(crate) fn release_gpu() {
     gpui_windows::release_gpu_when_idle();
 }

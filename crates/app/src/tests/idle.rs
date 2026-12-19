@@ -342,14 +342,18 @@ fn low_memory_frees_a_minimized_windows_thumbnails(cx: &mut TestAppContext) {
     assert!(media.read_with(cx, |m, _| m.wanted_count()) > 0);
 }
 
-/// How many times the GPU was let go with no window open, and whether it waits for file
-/// operations to end first (`resident.rs`).
+/// How many times the renderer was told the GPU isn't needed with no window open, and whether
+/// that waits for file operations to end first (`resident.rs`). Whether it then lets the device go
+/// depends on the user being away, which the renderer follows itself (the session, the display,
+/// sleep): `letting_the_gpu_go_follows_the_app` in `third_party/gpui-pre-windows/src/platform.rs`
+/// covers resident while present (kept), going away while resident (let go), coming back (made
+/// ahead) and the last window closing while away (let go).
 fn gpu_release(cx: &mut VisualTestContext) -> (usize, bool) {
     cx.cx.update(|cx| crate::resident::gpu_release_for_test(cx))
 }
 
-/// With nothing running, the GPU goes as the last window closes (#966), and again when a request
-/// that woke Arke opened no window.
+/// With nothing running, the renderer is told the GPU isn't needed as the last window closes
+/// (#966), and again when a request that woke Arke opened no window.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_gpu_goes_with_the_last_window(cx: &mut TestAppContext) {
@@ -373,9 +377,9 @@ fn the_gpu_goes_with_the_last_window(cx: &mut TestAppContext) {
     crate::resident::leave();
 }
 
-/// The last window closes while a copy runs: the GPU stays, since the copy may need a window (a
-/// conflict, a failure), and goes as the copy ends, on the operation's own update rather than
-/// after a wait.
+/// The last window closes while a copy runs: the GPU stays needed, since the copy may need a
+/// window (a conflict, a failure), until the copy ends, told on the operation's own update rather
+/// than after a wait.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_gpu_goes_once_file_operations_without_a_window_are_done(cx: &mut TestAppContext) {
