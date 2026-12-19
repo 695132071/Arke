@@ -29,6 +29,31 @@ pub struct Change {
     pub path: PathBuf,
     /// A folder moved in (or renamed): its contents need relisting too.
     pub moved_in: bool,
+    /// The folder at `path` was renamed or moved there from this path on the same volume: what
+    /// the index has there moves along, without listing it again. Only from a service that pairs
+    /// a rename's two records, for a client that said it takes them; `moved_in` is set too, for
+    /// when the old place isn't known.
+    pub renamed_from: Option<PathBuf>,
+}
+
+impl Change {
+    /// A change of `path` (`moved_in`: a folder moved in, list it too).
+    pub fn at(path: impl Into<PathBuf>, moved_in: bool) -> Self {
+        Self {
+            path: path.into(),
+            moved_in,
+            renamed_from: None,
+        }
+    }
+
+    /// The folder at `from` renamed or moved to `to`.
+    pub fn renamed(from: impl Into<PathBuf>, to: impl Into<PathBuf>) -> Self {
+        Self {
+            path: to.into(),
+            moved_in: true,
+            renamed_from: Some(from.into()),
+        }
+    }
 }
 
 /// Event delivered to a [`Journal::follow`] callback.
@@ -173,15 +198,30 @@ mod fake {
 
         /// Records a change (current followers get it immediately).
         pub fn push(&self, path: impl Into<PathBuf>, moved_in: bool) {
-            let change = Change {
-                path: path.into(),
-                moved_in,
-            };
+            self.push_change(Change::at(path, moved_in));
+        }
+
+        /// Records a folder renamed or moved from `from` to `to`, as a service that pairs a
+        /// rename's records sends it.
+        pub fn push_rename(&self, from: impl Into<PathBuf>, to: impl Into<PathBuf>) {
+            self.push_change(Change::renamed(from, to));
+        }
+
+        /// Records `change` (current followers get it immediately).
+        pub fn push_change(&self, change: Change) {
+            self.push_batch(vec![change]);
+        }
+
+        /// Records `changes` in order, which current followers get at once as one batch, as the
+        /// service sends what one read of the journal gave.
+        pub fn push_batch(&self, changes: Vec<Change>) {
             let (followers, cursor) = {
                 let mut s = self.state.lock();
-                let usn = s.next;
-                s.next += 1;
-                s.log.push((usn, change.clone()));
+                for change in &changes {
+                    let usn = s.next;
+                    s.next += 1;
+                    s.log.push((usn, change.clone()));
+                }
                 let cursor = Cursor {
                     journal: s.journal,
                     usn: s.next,
@@ -189,9 +229,14 @@ mod fake {
                 (s.followers.clone(), cursor)
             };
             for (root, cb) in followers {
-                if change.path.starts_with(&root) {
+                let mine: Vec<Change> = changes
+                    .iter()
+                    .filter(|change| change.path.starts_with(&root))
+                    .cloned()
+                    .collect();
+                if !mine.is_empty() {
                     cb(JournalEvent::Changed {
-                        changes: vec![change.clone()],
+                        changes: mine,
                         cursor,
                     });
                 }

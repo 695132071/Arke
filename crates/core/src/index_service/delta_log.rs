@@ -20,8 +20,11 @@ use crate::index::{Delta, LateRules, Look, Recorded, Seen};
 use crate::journal::Cursor;
 
 /// File magic; a format change gets a new one (a log that can't be read only costs a replay of
-/// the journal from the saved index's position).
-pub(super) const MAGIC: &[u8; 8] = b"ARKEDLT2";
+/// the journal from the saved index's position). 3: folders moved by id ([`MOVE`]), which a
+/// build that reads only 2 would pass over.
+pub(super) const MAGIC: &[u8; 8] = b"ARKEDLT3";
+/// The format before moves: read as it is, then written anew in this one.
+const MAGIC_NO_MOVES: &[u8; 8] = b"ARKEDLT2";
 /// The first format's magic: changes by path. Read once, then written anew.
 const MAGIC_PATHS: &[u8; 8] = b"ARKEDLT1";
 
@@ -40,6 +43,9 @@ const TAKEN: u8 = 7;
 const PUT: u8 = 8;
 /// An item taken out with what is below it ([`Delta::remove`]).
 const REMOVE: u8 = 9;
+/// A folder renamed or moved with what is below it ([`Delta::rename`]): one record, whatever
+/// it holds.
+const MOVE: u8 = 10;
 
 /// No id (no main item replaced, not a copy).
 const NONE: u32 = u32::MAX;
@@ -91,6 +97,10 @@ impl Unsaved {
                 self.seq += 1;
             }
             (Recorded::Removed(id), _) => self.removed(*id),
+            (Recorded::Moved { id, parent, name }, Some(seen)) => {
+                moved(&mut self.records, *id, *parent, name, seen);
+                self.seq += 1;
+            }
             _ => {}
         }
     }
@@ -129,6 +139,9 @@ pub(super) struct Saved {
     /// A log of the first format: its changes by path, in order (`None`: gone), to record by
     /// path; it is written anew in this one.
     pub paths: Option<Vec<(PathBuf, Option<Seen>)>>,
+    /// Written in an earlier format: it is written anew in this one before anything is
+    /// appended, so a build that reads only that format never meets a record it passes over.
+    pub older: bool,
     /// Changes read.
     pub changes: usize,
 }
@@ -221,6 +234,17 @@ pub(super) fn remove(out: &mut Vec<u8>, id: u32) {
     frame(out, REMOVE, &id.to_le_bytes());
 }
 
+/// Folder `id` (as [`Delta::find`] gives it) renamed or moved to `name` in folder `parent` (a
+/// global id), as `seen`.
+pub(super) fn moved(out: &mut Vec<u8>, id: u32, parent: u32, name: &str, seen: &Seen) {
+    let mut payload = Vec::with_capacity(8 + 18 + 4 + name.len());
+    payload.extend_from_slice(&id.to_le_bytes());
+    payload.extend_from_slice(&parent.to_le_bytes());
+    put_seen(&mut payload, seen);
+    put_str(&mut payload, name);
+    frame(out, MOVE, &payload);
+}
+
 /// The whole delta as it is, for a log written anew: each item (taken out again ones too, so
 /// the ids stay as they are), then the main items removed since the build.
 pub(super) fn dump(out: &mut Vec<u8>, delta: &Delta) {
@@ -260,9 +284,10 @@ pub(super) fn read(
     let mut r = bytes;
     let (magic, rest) = r.split_at_checked(8)?;
     r = rest;
-    let by_path = match magic {
-        m if m == MAGIC => false,
-        m if m == MAGIC_PATHS => true,
+    let (by_path, older) = match magic {
+        m if m == MAGIC => (false, false),
+        m if m == MAGIC_NO_MOVES => (false, true),
+        m if m == MAGIC_PATHS => (true, true),
         _ => return None,
     };
     if take_u64(&mut r)? != built_at || take_u32(&mut r)? != roots {
@@ -270,6 +295,7 @@ pub(super) fn read(
     }
     let mut saved = Saved {
         paths: by_path.then(Vec::new),
+        older,
         ..Saved::default()
     };
     let mut good = bytes.len() - r.len();
@@ -343,7 +369,7 @@ fn apply(
             paths.push((path, seen));
             saved.changes += 1;
         }
-        ITEM | TAKEN | PUT | REMOVE => {
+        ITEM | TAKEN | PUT | REMOVE | MOVE => {
             // Without a delta they are passed over: only what else the log says is wanted.
             if let Some(delta) = delta {
                 apply_change(delta, kind, r)?;
@@ -391,6 +417,13 @@ fn apply_change(delta: &mut Delta, kind: u8, payload: &[u8]) -> Option<()> {
         }
         REMOVE => {
             delta.remove(take_id(&mut r)?);
+        }
+        MOVE => {
+            let id = take_id(&mut r)?;
+            let parent = take_id(&mut r)?;
+            let seen = take_seen(&mut r)?;
+            let name = take_str(&mut r)?;
+            delta.rename(id, parent, &name, &seen)?;
         }
         _ => {}
     }
@@ -551,6 +584,63 @@ mod tests {
             "its copy stands for it"
         );
         assert!(anew.len() <= full_size(&delta, 0, 2));
+    }
+
+    /// A folder moved into one made since is one record, whatever it holds; the log reads back
+    /// with it there, as written as the changes went and as written anew.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_moved_folder_reads_back_as_one_record() {
+        let index = main();
+        let mut delta = Delta::new(Arc::clone(&index));
+        let mut unsaved = Unsaved::default();
+        let folder = Seen {
+            is_dir: true,
+            hidden: false,
+            cloud: false,
+            attrs: 0,
+            size: 0,
+            modified: 1_700_000_000,
+        };
+        let recorded = delta.record(Path::new(r"C:\b"), Some(&folder));
+        unsaved.note(&recorded, Some(&folder));
+        let recorded = delta.record_move(Path::new(r"C:\a"), Path::new(r"C:\b\c"), &folder);
+        assert!(matches!(recorded, Recorded::Moved { .. }), "{recorded:?}");
+        unsaved.note(&recorded, Some(&folder));
+        assert_eq!(unsaved.seq, 2, "one record for the move");
+        let one = delta.find(Path::new(r"C:\b\c\one.txt")).unwrap();
+        assert_eq!(delta.path_of(one), Path::new(r"C:\b\c\one.txt"));
+        assert_eq!(delta.find(Path::new(r"C:\a\one.txt")), None);
+
+        let built = 42;
+        let mut out = header(built, 1);
+        out.extend_from_slice(&unsaved.records);
+        let again = main();
+        let mut back = Delta::new(Arc::clone(&again));
+        let (saved, good) = read(&out, built, 1, Some(&mut back)).unwrap();
+        assert_eq!(good, out.len());
+        assert_eq!(saved.changes, 2);
+        assert!(!saved.older);
+        assert_eq!(back.find(Path::new(r"C:\b\c\one.txt")), Some(one));
+        assert_eq!(back.path_of(one), Path::new(r"C:\b\c\one.txt"));
+        assert_eq!(held(&back), held(&delta));
+
+        // Written anew: the same, the folder still moved.
+        let mut anew = header(built, 1);
+        dump(&mut anew, &delta);
+        let third = main();
+        let mut back = Delta::new(Arc::clone(&third));
+        read(&anew, built, 1, Some(&mut back)).unwrap();
+        assert_eq!(back.path_of(one), Path::new(r"C:\b\c\one.txt"));
+        let moved = back.find(Path::new(r"C:\b\c")).unwrap();
+        assert!(back.is_moved(moved));
+        assert_eq!(back.find(Path::new(r"C:\a")), None);
+
+        // A log of the format before moves is read, and marked to be written anew.
+        let mut older = header(built, 1);
+        older[..8].copy_from_slice(MAGIC_NO_MOVES);
+        let (saved, _) = read(&older, built, 1, None).unwrap();
+        assert!(saved.older);
     }
 
     fn index_built(index: &Index) -> u64 {

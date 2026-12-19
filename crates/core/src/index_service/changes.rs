@@ -20,6 +20,69 @@ use crate::journal::Cursor;
 /// What a stat saw at a path, `None` for nothing there: a change to record.
 type Change = (PathBuf, Option<Seen>);
 
+/// A change waiting to be stat'ed ([`Shared::enqueue`]).
+#[derive(Debug)]
+pub(super) enum Queued {
+    /// A path that may have changed (`true`: a folder moved in, list what it holds too).
+    Path(PathBuf, bool),
+    /// A folder renamed or moved from the first path to the second, as the journal paired them.
+    Renamed(PathBuf, PathBuf),
+}
+
+/// A rename to record: from, to (both as they were then), and where the folder is now (`to`
+/// after the renames that came after it), where it is stat'ed.
+type Rename = (PathBuf, PathBuf, PathBuf);
+
+/// Splits a queue taken whole into the paths to stat and the renames, in the order they came.
+/// The stat comes after every rename is recorded, so a path changed before a folder above it
+/// was moved, and a folder's place after a rename, are made where they are now.
+fn split_renames(queued: Vec<Queued>) -> (Vec<(PathBuf, bool)>, Vec<Rename>) {
+    let mut paths = Vec::with_capacity(queued.len());
+    if !queued.iter().any(|q| matches!(q, Queued::Renamed(..))) {
+        paths.extend(queued.into_iter().filter_map(|q| match q {
+            Queued::Path(path, moved_in) => Some((path, moved_in)),
+            Queued::Renamed(..) => None,
+        }));
+        return (paths, Vec::new());
+    }
+    // From the last back: the renames after each change are known when it comes.
+    let mut renames: Vec<Rename> = Vec::new();
+    let now = |path: PathBuf, later: &[Rename]| {
+        // Those after it in the order they came (`later` is newest first).
+        later
+            .iter()
+            .rev()
+            .fold(path, |path, (from, to, _)| match below(&path, from) {
+                Some(rest) if rest.as_os_str().is_empty() => to.clone(),
+                Some(rest) => to.join(rest),
+                None => path,
+            })
+    };
+    for change in queued.into_iter().rev() {
+        match change {
+            Queued::Path(path, moved_in) => paths.push((now(path, &renames), moved_in)),
+            Queued::Renamed(from, to) => {
+                let at = now(to.clone(), &renames);
+                renames.push((from, to, at));
+            }
+        }
+    }
+    renames.reverse();
+    (paths, renames)
+}
+
+/// What is left of `path` below `base` (any ASCII letter case), if it is at or below it.
+fn below(path: &Path, base: &Path) -> Option<PathBuf> {
+    let mut parts = path.components();
+    for part in base.components() {
+        let other = parts.next()?;
+        if !part.as_os_str().eq_ignore_ascii_case(other.as_os_str()) {
+            return None;
+        }
+    }
+    Some(parts.collect())
+}
+
 impl Shared {
     /// Watches the roots that don't use the journal.
     pub(super) fn watch_roots(&self, weak: &Weak<Self>) {
@@ -196,25 +259,57 @@ impl Shared {
     ///
     /// [`SkippedChanges`]: super::SkippedChanges
     pub(super) fn enqueue(self: &Arc<Self>, paths: impl Iterator<Item = (PathBuf, bool)>) {
+        self.enqueue_all(paths.map(|(path, moved_in)| Queued::Path(path, moved_in)));
+    }
+
+    /// [`Self::enqueue`] for a batch from the journal: a folder renamed or moved with its old
+    /// path ([`Change::renamed_from`]) waits as one, to be moved by its id instead of listed.
+    ///
+    /// [`Change::renamed_from`]: crate::journal::Change::renamed_from
+    pub(super) fn enqueue_journal(self: &Arc<Self>, changes: Vec<crate::journal::Change>) {
+        self.enqueue_all(changes.into_iter().map(|change| match change.renamed_from {
+            Some(from) => Queued::Renamed(from, change.path),
+            None => Queued::Path(change.path, change.moved_in),
+        }));
+    }
+
+    /// Queues `changes` (see [`Self::enqueue`]). A rename into a folder the rules leave out is
+    /// only its old place going; one out of such a folder is the folder moved in, to list.
+    fn enqueue_all(self: &Arc<Self>, changes: impl Iterator<Item = Queued>) {
         let roots = &self.opts.roots;
         let mut skipped: Vec<PathBuf> = Vec::new();
         let limit = self.burst_limit();
+        // Whether a path is recorded; the folder left out it is in noted otherwise.
+        let mut kept = |p: &Path| {
+            if !is_indexable(roots, p) {
+                return false;
+            }
+            let Some(folder) = self.skipped_folder_of(p) else {
+                return true;
+            };
+            // A build marks the same folder thousands of times in a row.
+            if skipped.last() != Some(&folder) {
+                skipped.push(folder);
+            }
+            false
+        };
         let (too_many, queued) = {
             let mut pending = self.pending.lock();
             let before = pending.len();
-            pending.extend(paths.filter(|(p, _)| {
-                if !is_indexable(roots, p) {
-                    return false;
-                }
-                let Some(folder) = self.skipped_folder_of(p) else {
-                    return true;
+            for change in changes {
+                let change = match change {
+                    Queued::Path(path, moved_in) => {
+                        kept(&path).then_some(Queued::Path(path, moved_in))
+                    }
+                    Queued::Renamed(from, to) => match (kept(&from), kept(&to)) {
+                        (true, true) => Some(Queued::Renamed(from, to)),
+                        (false, true) => Some(Queued::Path(to, true)),
+                        (true, false) => Some(Queued::Path(from, false)),
+                        (false, false) => None,
+                    },
                 };
-                // A build marks the same folder thousands of times in a row.
-                if skipped.last() != Some(&folder) {
-                    skipped.push(folder);
-                }
-                false
-            }));
+                pending.extend(change);
+            }
             // Too many at once (e.g. replaying a long absence): a rebuild is faster. As many as
             // would make a merge due twice over, so a larger index takes more.
             let too_many = (pending.len() > limit).then_some(pending.len());
@@ -249,8 +344,8 @@ impl Shared {
         loop {
             std::thread::sleep(SETTLE);
             let positions = self.positions_before_taking();
-            let mut paths = std::mem::take(&mut *self.pending.lock());
-            if paths.is_empty() {
+            let queued = std::mem::take(&mut *self.pending.lock());
+            if queued.is_empty() {
                 self.applied_up_to(positions);
                 self.draining.store(false, Ordering::Release);
                 // New paths arrived just before letting go: run another round.
@@ -259,6 +354,12 @@ impl Shared {
                 }
                 continue;
             }
+            // Folders renamed or moved: moved by their id before anything else is recorded (what
+            // changed inside them is stat'ed where they are now); those that can't be go on as
+            // their two paths.
+            let (mut paths, renames) = split_renames(queued);
+            let renames = self.renames_left_out(renames, &mut paths);
+            paths.extend(self.record_renames(renames));
             paths.sort_unstable();
             // One record per path; if any was a move-in it counts as one (after sorting, true comes
             // last).
@@ -351,6 +452,96 @@ impl Shared {
                 changes.mark(folder);
             }
         }
+    }
+
+    /// [`Self::drop_left_out`] for renames: one into a folder the current index doesn't go into
+    /// is only its old place going, one out of such a folder the folder moved in (to list); both
+    /// go into `paths` then.
+    fn renames_left_out(
+        &self,
+        renames: Vec<Rename>,
+        paths: &mut Vec<(PathBuf, bool)>,
+    ) -> Vec<Rename> {
+        if renames.is_empty() {
+            return renames;
+        }
+        let Some(pruned) = self.pruned_folders().filter(|p| !p.is_empty()) else {
+            return renames;
+        };
+        let mut kept = Vec::with_capacity(renames.len());
+        for (from, to, now) in renames {
+            match (
+                pruned.folder_of(&from).is_none(),
+                pruned.folder_of(&now).is_none(),
+            ) {
+                (true, true) => kept.push((from, to, now)),
+                (false, true) => paths.push((now, true)),
+                (true, false) => paths.push((from, false)),
+                (false, false) => {}
+            }
+        }
+        kept
+    }
+
+    /// Records the folders renamed or moved ([`Delta::record_move`]), in the order they came,
+    /// under one hold of the delta's lock, each stat'ed where it is now beforehand: by its id,
+    /// with everything below it, nothing listed. The ones that can't be (not in the index where
+    /// they were, gone since, a folder the rules leave out by its own name, while a merge or a
+    /// rebuild makes the next index) come back as their two paths: the old one to take out, the
+    /// new one to list.
+    ///
+    /// [`Delta::record_move`]: crate::index::Delta::record_move
+    fn record_renames(&self, renames: Vec<Rename>) -> Vec<(PathBuf, bool)> {
+        let mut by_path = Vec::new();
+        if renames.is_empty() {
+            return by_path;
+        }
+        let rules = self.rules();
+        // A folder the rules leave out by its own name keeps nothing of what it holds: recorded
+        // by path, as one made there.
+        let left_out = |path: &Path| {
+            let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+                return false;
+            };
+            let name = name.to_string_lossy().to_lowercase();
+            rules.skips_folder(
+                &name,
+                || path.to_path_buf(),
+                |marks| self.has_project_file(dir, &name, marks),
+            )
+        };
+        let seen: Vec<Option<Seen>> = renames
+            .iter()
+            .map(|(_, _, now)| {
+                let entry = self.fs.stat(now).ok()?;
+                (descends_into(&entry) && !left_out(now)).then(|| Seen::of(&entry))
+            })
+            .collect();
+        // In this order everywhere: the delta's lock, the changes kept by path, the log's.
+        let mut current = self.delta.write();
+        let replay = self.replay.lock();
+        // Kept by path while the next index is made (its ids are others), and before any.
+        let mut delta = current
+            .as_mut()
+            .filter(|_| replay.is_none())
+            .map(Arc::make_mut);
+        let mut unsaved = self.unsaved.lock();
+        for ((from, to, now), seen) in renames.into_iter().zip(seen) {
+            let recorded = match (delta.as_deref_mut(), seen.as_ref()) {
+                (Some(delta), Some(seen)) => delta.record_move(&from, &to, seen),
+                _ => Recorded::Nothing,
+            };
+            if matches!(recorded, Recorded::Moved { .. }) {
+                unsaved.note(&recorded, seen.as_ref());
+                continue;
+            }
+            by_path.push((from, false));
+            by_path.push((now, seen.is_some()));
+        }
+        drop(unsaved);
+        drop(replay);
+        drop(current);
+        by_path
     }
 
     /// The journal positions just before the drain takes the queue, with the

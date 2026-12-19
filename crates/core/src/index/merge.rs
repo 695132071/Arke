@@ -36,9 +36,10 @@ fn is_big(size: u64) -> bool {
     !matches!(u32::try_from(size), Ok(small) if small != SIZE_BIG)
 }
 
-/// A delta item a merge places after the main index's items.
+/// A delta item a merge places after the main index's items (or a main item moved since, or
+/// below one: [`Placing`]).
 struct Placed {
-    /// Its global id in the delta.
+    /// Its global id in the delta (a main id for a main item).
     id: u32,
     /// Its folder's id in the new index.
     parent: u32,
@@ -204,6 +205,9 @@ impl Index {
         let mut kept = vec![0u64; self.nodes.len().div_ceil(64)];
         let mut big_count = 0;
         let mut c = 0;
+        // Folders renamed or moved since: placed where they are now with all they hold, after
+        // the main items ([`Self::place_moved`]); left out where they were.
+        let moves = delta.filter(|d| d.has_moves());
         for (i, node) in self.nodes.iter().enumerate() {
             if i % (64 * 1024) == 0 && cancel.load(Ordering::Relaxed) {
                 return None;
@@ -211,6 +215,11 @@ impl Index {
             let id = u32::try_from(i).ok()?;
             while copies.get(c).is_some_and(|&(main, _, _)| main < id) {
                 c += 1;
+            }
+            if let Some(d) = moves
+                && d.is_moved(id)
+            {
+                continue;
             }
             // Changed since the build: its copy in the delta takes its place.
             let copy = copies
@@ -297,7 +306,36 @@ impl Index {
         // The delta's new items, in id order (a folder before what it holds).
         let mut placed: Vec<Placed> = Vec::new();
         let mut unplaced = Vec::new();
-        if let Some(delta) = delta {
+        if let Some(delta) = moves {
+            let mut placing = Placing {
+                index: self,
+                delta,
+                rules,
+                kept_count,
+                placed: &mut placed,
+                names: &mut names,
+                skipped: &mut skipped,
+                big_count: &mut big_count,
+            };
+            let reached = placing.place_moved(
+                &|id| bit_set(&kept, id),
+                &new_id,
+                &flags_of,
+                &was_gone,
+                cancel,
+            )?;
+            // What hangs under nothing kept: below a folder the index doesn't go into.
+            for local in 0..u32::try_from(delta.len()).ok()? {
+                let id = delta.global(local);
+                if reached[local as usize] || !delta.is_there(id) || delta.is_copy(id) {
+                    continue;
+                }
+                let path = delta.path_of(id);
+                if only.is_none_or(|only| rel_components(&path, only).is_some()) {
+                    unplaced.push(path);
+                }
+            }
+        } else if let Some(delta) = delta {
             let base = delta.main_len();
             // Local id -> new id and flags.
             let mut moved = vec![(NO_PARENT, 0u8); delta.len()];
@@ -365,6 +403,11 @@ impl Index {
                 });
                 moved[local as usize] = (new, flags);
             }
+        }
+        if moves.is_some() {
+            // Skipped folders moved since are placed after the others.
+            skipped.sort_unstable_by_key(|(id, _)| *id);
+            skipped.dedup_by_key(|(id, _)| *id);
         }
         // Names no item uses any more pile up in the pool with each merge (removed items,
         // temporary files): past 1/16 of it the pool is made anew without them. Otherwise it is
@@ -512,6 +555,168 @@ impl Index {
     }
 }
 
+/// A merge placing what is below the main items kept when folders were renamed or moved since
+/// the build ([`Delta::has_moves`]): the delta's items are then no longer a folder before what it
+/// holds, and a main folder moved goes where it is now with all it holds. Each item hung under a
+/// main item kept is placed with what it holds now, folder by folder ([`Delta::members`]), so a
+/// folder always comes before what it holds in the new index. Costs a pass over the delta and
+/// one over what the moved folders hold, as many items as are placed.
+struct Placing<'a, 'p> {
+    index: &'a Index,
+    delta: &'a Delta,
+    rules: &'p BuildRules,
+    kept_count: u32,
+    placed: &'p mut Vec<Placed>,
+    names: &'p mut NewNames<'a>,
+    skipped: &'p mut Vec<(u32, [u64; SKIPPED_WORDS])>,
+    big_count: &'p mut usize,
+}
+
+impl<'a> Placing<'a, '_> {
+    /// Places what hangs under the main items kept (`kept`; their new ids `new_id`, and what
+    /// they are in the new index `flags_of`): the delta's new items, and the main folders moved
+    /// since with what they hold (taken out as `was_gone` says). Which of the delta's items
+    /// were placed, by local id; `None` if cancelled.
+    fn place_moved(
+        &mut self,
+        kept: &dyn Fn(u32) -> bool,
+        new_id: &dyn Fn(u32) -> u32,
+        flags_of: &dyn Fn(u32) -> u8,
+        was_gone: &dyn Fn(u32) -> bool,
+        cancel: &AtomicBool,
+    ) -> Option<Vec<bool>> {
+        let delta = self.delta;
+        let base = delta.main_len();
+        let there = |id: u32| {
+            if id < base {
+                delta.replacement(id).is_some() || !was_gone(id)
+            } else {
+                delta.is_there(id)
+            }
+        };
+        let entered =
+            |p: u32| kept(p) && flags_of(p) & (FLAG_DIR | FLAG_PRUNED | FLAG_LINK) == FLAG_DIR;
+        // What hangs under a main item kept: the delta's new items there, the folders moved
+        // there; with the folder's new id.
+        let mut starts: Vec<(u32, u32)> = Vec::new();
+        for local in 0..u32::try_from(delta.len()).ok()? {
+            let id = delta.global(local);
+            if !delta.is_there(id) || delta.is_copy(id) {
+                continue;
+            }
+            let p = delta.parent_of(id);
+            if p < base && entered(p) {
+                starts.push((id, new_id(p)));
+            }
+        }
+        for id in delta.moved_items() {
+            let p = delta.parent_of(id);
+            if there(id) && p < base && entered(p) {
+                starts.push((id, new_id(p)));
+            }
+        }
+        let mut reached = vec![false; delta.len()];
+        let mut stack: Vec<(u32, u32)> = Vec::new();
+        for start in starts {
+            stack.push(start);
+            while let Some((id, parent)) = stack.pop() {
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let Some((new, flags)) = self.place(id, parent, base) else {
+                    continue;
+                };
+                if let Some(local) = id.checked_sub(base) {
+                    reached[local as usize] = true;
+                }
+                if flags & (FLAG_DIR | FLAG_PRUNED | FLAG_LINK) == FLAG_DIR {
+                    // In the order they are in, the first on top.
+                    let at = stack.len();
+                    stack.extend(
+                        delta
+                            .members(id)
+                            .filter(|&child| there(child))
+                            .map(|child| (child, new)),
+                    );
+                    stack[at..].reverse();
+                }
+            }
+        }
+        Some(reached)
+    }
+
+    /// Places item `id` (a global id) in the folder of new id `parent`: its new id and flags;
+    /// `None` when the index is full or it has nothing to place.
+    fn place(&mut self, id: u32, parent: u32, base: u32) -> Option<(u32, u8)> {
+        let (delta, rules) = (self.delta, self.rules);
+        let look = delta.look_now(id)?;
+        let new = self.kept_count as usize + self.placed.len();
+        if new >= MAX_ITEMS {
+            return None;
+        }
+        let new = u32::try_from(new).ok()?;
+        let flags = if id < base {
+            let copy = delta.replacement(id).and_then(|c| delta.look(c));
+            self.index.merged_flags(id, copy.as_ref())
+        } else {
+            // Gone into by the same rules as a build's, as the delta's items are below.
+            let p = delta.parent_of(id);
+            let entered = || {
+                let entry = crate::entry::Entry::new(
+                    look.name,
+                    crate::entry::EntryKind::Dir,
+                    0,
+                    None,
+                    attrs_of(look.attrs),
+                );
+                lists_into(&entry)
+                    && !rules.skips_folder(
+                        &entry.sort_key,
+                        || delta.path_of(id),
+                        |marks| delta.any_file_in(p, marks),
+                    )
+            };
+            let mut flags = look.flags;
+            if flags & FLAG_DIR != 0 && flags & FLAG_LINK == 0 && !entered() {
+                flags |= FLAG_PRUNED;
+            }
+            flags
+        };
+        if is_big(look.size) {
+            *self.big_count += 1;
+        }
+        // A skipped folder keeps its totals where it is now.
+        if id < base
+            && flags & (FLAG_DIR | FLAG_PRUNED | FLAG_LINK) == FLAG_DIR | FLAG_PRUNED
+            && let Some(words) = self.index.skipped_words_of(id)
+        {
+            self.skipped.push((new, words));
+        }
+        let name = self.names.add(look.name);
+        self.placed.push(Placed {
+            id,
+            parent,
+            flags,
+            name,
+        });
+        Some((new, flags))
+    }
+}
+
+impl Index {
+    /// The totals skipped folder `id` keeps in a merged index: counted by the build, or when it
+    /// was left out since.
+    fn skipped_words_of(&self, id: u32) -> Option<[u64; SKIPPED_WORDS]> {
+        if let Ok(k) = self.skipped_ids.binary_search(&id) {
+            return self
+                .skipped
+                .get(k * SKIPPED_WORDS..(k + 1) * SKIPPED_WORDS)
+                .and_then(|words| <[u64; SKIPPED_WORDS]>::try_from(words).ok());
+        }
+        self.late_usage(id).map(|usage| skipped_words(&usage))
+    }
+}
+
 impl MergePlan<'_> {
     /// Items of the delta it leaves out: their folder is one the index doesn't go into (or the
     /// index is full), so what is in it isn't kept.
@@ -652,9 +857,10 @@ impl MergePlan<'_> {
                     });
                 Item::Main { id, copy }
             });
+        // A main item placed (moved since) holds what its copy holds now.
         let placed = self.placed.iter().filter_map(move |p| {
             self.delta
-                .and_then(|d| d.look(p.id))
+                .and_then(|d| d.look_now(p.id))
                 .map(|look| Item::Placed(p, look))
         });
         main.chain(placed)

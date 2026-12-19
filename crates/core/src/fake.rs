@@ -163,6 +163,49 @@ impl FakeFs {
         state.dirs.retain(|dir, _| !dir.starts_with(path));
     }
 
+    /// Moves folder `from` with everything in it to `to` (a rename, or a move on the same drive);
+    /// no watch event.
+    pub fn rename_dir(&self, from: &Path, to: &Path) {
+        let mut state = self.state.lock();
+        let mut entry = None;
+        if let (Some(parent), Some(name)) = (from.parent(), from.file_name())
+            && let Some(list) = state.dirs.get_mut(parent)
+            && let Some(at) = list.iter().position(|e| *e.name == *name.to_string_lossy())
+        {
+            entry = Some(list.remove(at));
+        }
+        let inside: Vec<PathBuf> = state
+            .dirs
+            .keys()
+            .filter(|dir| dir.starts_with(from))
+            .cloned()
+            .collect();
+        for dir in inside {
+            let Some(list) = state.dirs.remove(&dir) else {
+                continue;
+            };
+            let rest = dir.strip_prefix(from).unwrap_or(Path::new(""));
+            let moved = if rest.as_os_str().is_empty() {
+                to.to_path_buf()
+            } else {
+                to.join(rest)
+            };
+            state.dirs.insert(moved, list);
+        }
+        if let (Some(parent), Some(name), Some(entry)) = (to.parent(), to.file_name(), entry) {
+            let name = name.to_string_lossy().into_owned();
+            let list = state.dirs.entry(parent.to_path_buf()).or_default();
+            list.retain(|e| *e.name != *name);
+            list.push(Entry::new(
+                name,
+                entry.kind,
+                entry.size,
+                entry.modified,
+                entry.attributes,
+            ));
+        }
+    }
+
     /// Sets file content for `read`. `hang` works on file paths too.
     pub fn set_content(&self, path: impl Into<PathBuf>, bytes: Vec<u8>) {
         self.state.lock().contents.insert(path.into(), bytes);

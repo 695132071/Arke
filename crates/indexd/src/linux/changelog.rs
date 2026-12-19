@@ -147,10 +147,10 @@ impl Changelog {
             let (len, after) = after.split_first_chunk::<4>()?;
             let len = u32::from_le_bytes(*len) as usize;
             let path = after.get(..len)?;
-            changes.push_back(Change {
-                path: PathBuf::from(OsString::from_vec(path.to_vec())),
-                moved_in: moved_in != 0,
-            });
+            changes.push_back(Change::at(
+                PathBuf::from(OsString::from_vec(path.to_vec())),
+                moved_in != 0,
+            ));
             rest = &after[len..];
         }
         rest.is_empty().then(|| Self {
@@ -187,10 +187,7 @@ mod tests {
     use super::*;
 
     fn change(path: &str) -> Change {
-        Change {
-            path: PathBuf::from(path),
-            moved_in: path.ends_with('/'),
-        }
+        Change::at(path, path.ends_with('/'))
     }
 
     #[test]
@@ -249,10 +246,10 @@ mod tests {
         let file = dir.path().join("j");
         let mut log = Changelog::with_id(42);
         log.push([change("/home/me/報告.txt"), change("/srv/new/")]);
-        log.push([Change {
-            path: PathBuf::from(OsString::from_vec(b"/x/\xFF".to_vec())),
-            moved_in: false,
-        }]);
+        log.push([Change::at(
+            PathBuf::from(OsString::from_vec(b"/x/\xFF".to_vec())),
+            false,
+        )]);
         log.save(&file).unwrap();
         let back = Changelog::take(&file).unwrap();
         assert_eq!(back.cursor(), log.cursor());

@@ -135,7 +135,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   date ([search syntax](search.md)).
 - Whole-computer search leaves out by default the temporary files, caches and browser profiles
   under AppData and ProgramData and Windows' own stores (each can be added back in Settings);
-  excluding a folder or adding one back changes the index without rebuilding it.
+  excluding a folder or adding one back changes the index without rebuilding it. Renaming or
+  moving a folder, however large, shows in its results at once, without reading the folder again.
 - Search inside files, including PDF and Office documents, in a folder and its subfolders.
 - Files and folders you open often come first in whole-computer results. What Arke remembers (what
   you open, the folders you visit, the commands you run) has a switch each in Settings, and Home's

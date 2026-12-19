@@ -438,8 +438,9 @@ impl Shared {
                     cursors.iter().flatten().count(),
                     cursors.len()
                 );
-                // Written by an earlier 0.14.1 build, by path: written anew in this format.
-                let by_path = saved.paths.is_some();
+                // Written by an earlier 0.14.1 build (by path, or before moves): written anew in
+                // this format.
+                let older = saved.paths.is_some() || saved.older;
                 self.resume_with(
                     &index,
                     delta,
@@ -454,7 +455,7 @@ impl Shared {
                 file.seq = self.unsaved.lock().seq;
                 file.skipped_seq = self.skipped.lock().seq;
                 // A damaged end: appending after it would be lost too.
-                file.stale = good < bytes.len() || by_path;
+                file.stale = good < bytes.len() || older;
                 if !file.stale {
                     // The delta is as the log says: appending goes on (installing the index
                     // asked for it to be written anew).

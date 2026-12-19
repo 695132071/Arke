@@ -430,20 +430,23 @@ impl Index {
                 continue;
             }
             let name = look.name.to_lowercase();
-            let parent = node.parent();
+            // Where it is now: it, or a folder above it, may have moved since.
+            let moves = delta.filter(|d| d.has_moves());
+            let parent = moves.map_or(node.parent(), |d| d.parent_of(id));
             // The other names in its folder, for a build folder known by its project file.
-            let beside = |marks: fn(&str) -> bool| {
-                children.of_folder(parent).iter().any(|&s| {
+            let beside = |marks: fn(&str) -> bool| match moves {
+                Some(d) => d.any_file_in(parent, marks),
+                None => children.of_folder(parent).iter().any(|&s| {
                     let sibling = self.nodes[s as usize];
                     sibling.flags() & FLAG_DIR == 0 && marks(&self.name(&sibling).to_lowercase())
-                })
+                }),
             };
-            let path = || self.path_of(id);
+            let path = || moves.map_or_else(|| self.path_of(id), |d| d.path_of(id));
             let skip = rules.skips_folder(&name, path, beside);
             if self.goes_into_now(id, delta) {
                 if skip {
                     out.left_out += self.leave_out_now(id, delta);
-                    out.folders_left_out.push(self.path_of(id));
+                    out.folders_left_out.push(path());
                 }
             } else if !skip
                 // What it is still keeps it out (a hidden system folder).
@@ -457,7 +460,7 @@ impl Index {
                         (Some(sum), Some(usage)) => Some(sum + usage.files + usage.folders),
                         _ => None,
                     };
-                    out.taken_back.push(self.path_of(id));
+                    out.taken_back.push(path());
                 }
             }
         }

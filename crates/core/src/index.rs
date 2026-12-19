@@ -1046,6 +1046,14 @@ impl Index {
         Some(())
     }
 
+    /// Puts item `id` (a delta's) in folder `parent`, a global id (a folder moved).
+    fn set_parent(&mut self, id: u32, parent: u32) {
+        let i = id as usize;
+        if let Some(&node) = self.nodes.get(i) {
+            self.nodes.owned()[i] = Node::new(parent, node.name, node.flags());
+        }
+    }
+
     /// Sets item `id`'s size in place, moving it in or out of the big sizes as it needs.
     fn set_size(&mut self, id: u32, size: u64) {
         let i = id as usize;

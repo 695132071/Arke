@@ -137,6 +137,151 @@ fn the_service_going_away_is_followed_again_not_rebuilt() {
     drop(svc);
 }
 
+/// What the index has under folder `dir`, as paths relative to it, sorted (none when it doesn't
+/// have the folder).
+fn under(svc: &IndexService, dir: &Path) -> Vec<String> {
+    let mut rels = Vec::new();
+    svc.items_under(dir, true, &AtomicBool::new(false), &mut |rel, _| {
+        rels.push(rel.to_owned());
+        std::ops::ControlFlow::Continue(())
+    });
+    rels.sort();
+    rels
+}
+
+/// A folder far larger than a rebuild's limit renamed and moved elsewhere, as the index service
+/// pairs it: what it holds is found at its new place and not the old, folder sizes follow, and
+/// nothing is listed again or rebuilt. Then changes inside it land where it is now, also one made
+/// just before it moved.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_renamed_folder_moves_without_listing_it() {
+    let (_, cache, _tmp) = temp_cache("rename");
+    let fs = FakeFs::new();
+    let big = Path::new(r"C:\data\big");
+    let count = 10 * BURST_MAX;
+    fs.insert_many(big, count);
+    fs.insert_dir(
+        big.join("sub"),
+        vec![Entry::new("deep-report.txt", EntryKind::File, 7, None, 0)],
+    );
+    fs.insert_dir(
+        r"C:\other",
+        vec![Entry::new("keep.txt", EntryKind::File, 1, None, 0)],
+    );
+    let journal = FakeJournal::new(3);
+    let svc = IndexService::start(
+        Arc::clone(&fs) as Arc<dyn Fs>,
+        journal_opts(&cache, &journal),
+        || {},
+    );
+    wait("first build", || ready(&svc) && svc.status().live);
+    let listed = fs.read_dir_calls();
+    let rebuilds = svc.rebuilds();
+
+    // Changed inside it, then moved, in one read of the journal: the change is reported at the
+    // old place.
+    fs.add_file(&big.join("sub"), "late-report.txt", 3);
+    let moved = Path::new(r"C:\other\moved");
+    fs.rename_dir(big, moved);
+    journal.push_batch(vec![
+        crate::journal::Change::at(big.join(r"sub\late-report.txt"), false),
+        crate::journal::Change::renamed(big, moved),
+    ]);
+    wait("found where it is now", || {
+        found(&svc, "deep-report") == [r"C:\other\moved\sub\deep-report.txt"]
+    });
+    wait("the change before the move, where it is now", || {
+        found(&svc, "late-report") == [r"C:\other\moved\sub\late-report.txt"]
+    });
+    assert_eq!(fs.read_dir_calls(), listed, "nothing listed again");
+    assert_eq!(svc.rebuilds(), rebuilds, "no rebuild");
+    assert_eq!(
+        found(&svc, "file_000123"),
+        [r"C:\other\moved\file_000123.txt"]
+    );
+    assert_eq!(
+        found(&svc, r"moved\file_000123"),
+        [r"C:\other\moved\file_000123.txt"],
+        "by the folder it is in now"
+    );
+    assert!(
+        found(&svc, r"big\file_000123").is_empty(),
+        "not the old one"
+    );
+
+    // Sizes and the items under a folder go by where it is now.
+    let cancel = AtomicBool::new(false);
+    let sizes = svc
+        .child_dir_sizes(Path::new(r"C:\other"), &cancel)
+        .unwrap();
+    let files = u64::try_from(count).unwrap();
+    assert_eq!(
+        sizes
+            .iter()
+            .map(|(name, size)| (name.as_str(), size.files, size.bytes))
+            .collect::<Vec<_>>(),
+        [("moved", files + 2, files * (files - 1) / 2 + 7 + 3)]
+    );
+    let data = svc.child_dir_sizes(Path::new(r"C:\data"), &cancel).unwrap();
+    assert!(data.is_empty(), "nothing left where it was: {data:?}");
+    assert_eq!(
+        under(&svc, &moved.join("sub")),
+        ["deep-report.txt", "late-report.txt"]
+    );
+    assert_eq!(under(&svc, big), Vec::<String>::new());
+
+    // Changed again where it is now.
+    fs.add_file(moved, "new-report.txt", 1);
+    journal.push(moved.join("new-report.txt"), false);
+    wait("a change inside it", || {
+        found(&svc, "new-report") == [r"C:\other\moved\new-report.txt"]
+    });
+    assert_eq!(fs.read_dir_calls(), listed);
+    drop(svc);
+}
+
+/// Moved into a folder the rules leave out, a folder is taken out with what it holds, without
+/// listing it; moved out of one again, it is listed, it alone.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_folder_moved_into_an_excluded_one_is_taken_out() {
+    let (_, cache, _tmp) = temp_cache("rename-excluded");
+    let fs = FakeFs::new();
+    let big = Path::new(r"C:\data\big");
+    fs.insert_many(big, 10);
+    let vault = Path::new(r"C:\vault");
+    fs.insert_dir(
+        vault,
+        vec![Entry::new("secret.txt", EntryKind::File, 1, None, 0)],
+    );
+    let journal = FakeJournal::new(4);
+    let opts = IndexOptions {
+        excluded: vec![vault.to_path_buf()],
+        ..journal_opts(&cache, &journal)
+    };
+    let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, opts, || {});
+    wait("first build", || ready(&svc) && svc.status().live);
+    assert_eq!(found(&svc, "file_000003").len(), 1);
+    let listed = fs.read_dir_calls();
+
+    let hidden = vault.join("big");
+    fs.rename_dir(big, &hidden);
+    journal.push_rename(big, &hidden);
+    wait("taken out", || found(&svc, "file_000003").is_empty());
+    assert_eq!(fs.read_dir_calls(), listed, "nothing listed");
+
+    let back = Path::new(r"C:\data\back");
+    fs.rename_dir(&hidden, back);
+    journal.push_rename(&hidden, back);
+    wait("listed where it is now", || {
+        found(&svc, "file_000003") == [r"C:\data\back\file_000003.txt"]
+    });
+    assert_eq!(fs.listings_of(back), 1, "the folder moved out, listed once");
+    assert_eq!(fs.read_dir_calls(), listed + 1, "it alone");
+    drop(svc);
+}
+
 /// Journal gaps that keep coming back wait longer each time, up to a limit.
 #[test]
 fn repeated_journal_gaps_wait_longer() {
