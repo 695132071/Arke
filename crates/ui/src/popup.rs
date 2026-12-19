@@ -430,6 +430,12 @@ impl PopupState {
         self.moves.get()
     }
 
+    /// Whether its window was placed on the screen and shown (asked to, after its first frame),
+    /// for the log. Not under Wayland, where the compositor places it.
+    pub const fn on_screen(&self) -> bool {
+        self.frame.get().is_some()
+    }
+
     /// The panel's place on the screen (physical pixels), once placed.
     #[cfg(any(test, feature = "test-support"))]
     pub const fn placed(&self) -> Option<ScreenRect> {

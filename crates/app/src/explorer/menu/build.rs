@@ -263,6 +263,8 @@ impl Explorer {
         extended: bool,
         cx: &mut Context<Self>,
     ) -> ContextMenu {
+        // The menu's timeline starts here: what it takes to make it counts too (#1945).
+        let asked = std::time::Instant::now();
         let targets = self.menu_targets();
         let pinned = {
             let store = SettingsStore::global(cx);
@@ -341,12 +343,15 @@ impl Explorer {
             add_rows(&mut entries, self.dual_toggle_items());
         }
         let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets, Some(&**cx));
+        menu.timeline.made = asked;
+        menu.mark("Arke's rows built");
         // Shift held, as File Explorer: the Windows menu includes commands registered to show
         // only then (#272).
         menu.extended = extended;
         // A server's "New" and a zip's have Arke's own rows only, and keep them.
         menu.new_list = new_list.filter(|_| !off_disk);
         self.add_windows_menu(&mut menu, cx);
+        menu.mark("made");
         menu
     }
 
@@ -439,7 +444,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         menu.owner = Some(window.window_handle());
-        menu.mark("shown");
+        menu.mark(super::SHOWN);
         // Asked once, as the menu opens.
         if crate::platform::sys::keyboard_cues_always() {
             menu.cues.pressed();
