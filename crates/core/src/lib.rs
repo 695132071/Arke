@@ -105,6 +105,7 @@ pub mod collate;
 pub mod compare;
 pub mod content;
 pub mod dirsize;
+pub mod droppable;
 pub mod entry;
 pub mod failure;
 #[cfg(any(test, feature = "test-support"))]

@@ -186,3 +186,62 @@ fn closing_the_last_window_frees_thumbnails(cx: &mut TestAppContext) {
     assert!(crate::resident::is_resident());
     crate::resident::leave();
 }
+
+/// Registers a cache that counts the times it is dropped, and returns the count.
+fn counting_cache(cx: &mut gpui::App) -> Rc<Cell<usize>> {
+    let dropped = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&dropped);
+    crate::droppable::register(cx, "test cache", move |_| seen.set(seen.get() + 1));
+    dropped
+}
+
+/// The last window closing drops every registered cache, once, and a registered name is kept once
+/// however often it registers.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn closing_the_last_window_drops_every_registered_cache(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\pics", vec![file("a.png", 100)]);
+    let shell = Arc::new(FakeShell::default());
+    let (_view, cx) = setup(cx, Arc::clone(&fs), shell, r"C:\pics");
+    let dropped = cx.update(|_, cx| {
+        crate::resident::watch(cx);
+        let _ = counting_cache(cx);
+        counting_cache(cx)
+    });
+    cx.update(|_, cx| {
+        let tests = crate::droppable::names(cx)
+            .into_iter()
+            .filter(|name| *name == "test cache")
+            .count();
+        assert_eq!(tests, 1);
+    });
+    assert_eq!(dropped.get(), 0);
+
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+
+    assert!(crate::resident::is_resident());
+    assert_eq!(dropped.get(), 1);
+    crate::resident::leave();
+}
+
+/// The system running short of memory drops every registered cache, and tells the others who
+/// subscribed to it.
+#[gpui::test]
+fn low_memory_drops_every_registered_cache(cx: &mut TestAppContext) {
+    let told = Rc::new(Cell::new(0));
+    let dropped = cx.update(|cx| {
+        crate::low_memory::watch(cx);
+        let seen = Rc::clone(&told);
+        crate::low_memory::subscribe(cx, move |_| seen.set(seen.get() + 1));
+        counting_cache(cx)
+    });
+
+    arke_platform::memory::signal_low_memory();
+    cx.run_until_parked();
+
+    // At least once: the system itself may have signalled in the meantime.
+    assert!(dropped.get() >= 1);
+    assert!(told.get() >= 1);
+}

@@ -106,6 +106,11 @@ pub(crate) static FOLDER_PICTURE_READS: parking_lot::Mutex<Vec<PathBuf>> =
 pub(crate) fn thumb_cache() -> &'static ThumbCache {
     static CACHE: OnceLock<ThumbCache> = OnceLock::new();
     CACHE.get_or_init(|| {
+        // The compressed thumbnails in memory are given back with the rest when memory is wanted;
+        // the disk cache stays, so they come back from it.
+        arke_core::droppable::register("compressed thumbnails", || {
+            thumb_cache().release_memory();
+        });
         let dir = crate::paths::thumbs_dir().filter(|_| !cfg!(test));
         ThumbCache::new(COMPRESSED_BUDGET, dir.map(|d| (d, DISK_CAP)))
     })
@@ -1506,6 +1511,11 @@ impl MediaStore {
         let services = services.clone();
         let store = cx.new(|cx| Self::new(services, cx));
         cx.set_global(GlobalMedia(store.clone()));
+        crate::droppable::register(cx, "decoded thumbnails and previews", |cx| {
+            if let Some(store) = Self::existing(cx) {
+                store.update(cx, |store, cx| store.drop_decoded(cx));
+            }
+        });
         store
     }
 
@@ -1957,15 +1967,6 @@ impl MediaStore {
         cx: &mut Context<Self>,
     ) {
         self.handle(MediaEvent::Loaded(key, thumb), cx);
-    }
-
-    /// With no window open: frees decoded images and the in-memory compressed thumbnails. The
-    /// disk cache stays, so the next window gets its thumbnails back without decoding again.
-    pub(crate) fn release_all(cx: &mut App) {
-        if let Some(store) = cx.try_global::<GlobalMedia>().map(|g| g.0.clone()) {
-            store.update(cx, |store, cx| store.drop_decoded(cx));
-        }
-        thumb_cache().release_memory();
     }
 
     /// Which of Windows' own folders the folder at `path` is, as its `desktop.ini` says (#915),
