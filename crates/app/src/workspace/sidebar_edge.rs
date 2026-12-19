@@ -33,7 +33,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let drawn = f32::from(self.sidebar.read(cx).places_scroll.bounds().size.height);
+        let drawn = f32::from(self.sidebar.read(cx).split_area_height(cx));
         let base = drawn * 100. / theme::scale_pct() as f32;
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.sidebar_split = base, cx));
         cx.notify();

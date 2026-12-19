@@ -423,6 +423,76 @@ fn the_tab_list_has_a_scrollbar_once_full(cx: &mut TestAppContext) {
     assert!(!tab_shown(cx, 0), "stays where it was paged to");
 }
 
+/// #1866: with the tabs first in the sidebar, the line under them sets how tall their list is, as
+/// the line above them does for the places when they are last: it starts with room for several
+/// tabs, dragged it sets the height (saved), and a double click shares the room by itself again.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_line_under_the_first_tabs_sets_their_height(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    change(cx, |st| {
+        st.sidebar_order = ["tabs", "home", "favorites", "this_pc", "network"]
+            .map(String::from)
+            .to_vec();
+    });
+    open_tabs(&ws, cx, 12);
+    assert!(!drawn(cx, "sidebar-places-frame"), "nothing above the tabs");
+    let pitch = crate::theme::h_row_side() + crate::theme::s_2();
+    let before = bounds(cx, "sidebar-tabs-frame");
+    assert!(
+        before.size.height >= pitch * 5. - px(1.),
+        "room for several tabs: {before:?}"
+    );
+
+    let line = bounds(cx, "sidebar-split");
+    assert!(line.top() >= before.bottom() - px(1.), "under the tabs");
+    cx.simulate_mouse_down(line.center(), MouseButton::Left, Modifiers::none());
+    let moved = line.center() + point(px(0.), px(80.));
+    cx.simulate_mouse_move(moved, Some(MouseButton::Left), Modifiers::none());
+    refresh(cx);
+    let during = bounds(cx, "sidebar-tabs-frame");
+    assert!(
+        (during.size.height - (before.size.height + px(80.))).abs() <= px(1.),
+        "{before:?} -> {during:?}"
+    );
+    cx.simulate_mouse_up(moved, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    refresh(cx);
+    let saved = current(cx).sidebar_split;
+    assert!(
+        (saved - f32::from(during.size.height)).abs() <= 1.,
+        "saved {saved}"
+    );
+    assert!(
+        (bounds(cx, "sidebar-tabs-frame").size.height - during.size.height).abs() <= px(1.),
+        "stays"
+    );
+
+    // Double-click: shared by itself again.
+    let line = bounds(cx, "sidebar-split").center();
+    click(cx, line);
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: line,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: line,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+    });
+    cx.run_until_parked();
+    refresh(cx);
+    assert_eq!(current(cx).sidebar_split, 0.);
+    assert!(
+        (bounds(cx, "sidebar-tabs-frame").size.height - before.size.height).abs() <= px(1.),
+        "back to the start"
+    );
+}
+
 /// The wheel turned `notches` over the tab stack (up is positive: earlier tabs).
 fn wheel_on_stack(cx: &mut VisualTestContext, notches: f32) {
     let at = bounds(cx, "tab-stack").center();
