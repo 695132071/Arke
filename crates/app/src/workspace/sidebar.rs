@@ -495,9 +495,6 @@ pub(crate) struct Sidebar {
     pub(super) favorite_rename: Option<FavoriteRename>,
     /// The pinned tab being renamed in place.
     pub(super) tab_rename: Option<super::tab_rename::TabRename>,
-    /// Folders the tree expanded by itself to show the current folder (#241). They collapse again
-    /// once the current folder moves elsewhere; folders the user expands are never in here.
-    pub(super) tree_auto: std::collections::HashSet<PathBuf>,
     /// The folder the tree last followed, and how many places This PC had then.
     pub(super) followed: Option<(PathBuf, usize)>,
     /// A follow is already scheduled for after this frame (the sidebar draws from `&self`).
@@ -586,7 +583,6 @@ impl Sidebar {
             place_rename: None,
             favorite_rename: None,
             tab_rename: None,
-            tree_auto: HashSet::new(),
             followed: None,
             follow_pending: std::cell::Cell::new(false),
             follow_cancel: None,
