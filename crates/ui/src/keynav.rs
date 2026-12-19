@@ -17,8 +17,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, FocusHandle, Pixels, ScrollHandle, StatefulInteractiveElement, Styled as _,
-    Window, point, px,
+    App, Bounds, FocusHandle, Pixels, ScrollHandle, StatefulInteractiveElement, Styled, Window,
+    point, px,
 };
 
 thread_local! {
@@ -135,29 +135,48 @@ pub fn list_step(key: &gpui::Keystroke, at: usize, count: usize) -> Option<usize
     })
 }
 
+/// How a row of a [`list_row`] list shows that it has the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowFocus {
+    /// The focus ring every other control of the page has: a list in Settings.
+    Ring,
+    /// A strong wash and no ring, as the row the arrows are on in a menu: a list drawn as a menu.
+    Menu,
+}
+
 /// Row `at` of a list of [`list_stop`], whose rows' focus are `stops` (as `list_stop` left them):
 /// it takes its focus, is the list's Tab stop when the list says so, and Up, Down, Page Up, Page
 /// Down, Home and End take the keyboard along the list ([`list_step`]), bringing the row into
-/// view. The row shows that it has the keyboard itself (a wash, as a menu's row does): no ring.
-pub fn list_row<E: KeyStop>(el: E, stops: Rc<[FocusHandle]>, at: usize) -> E {
+/// view. `look`: how it shows that it has the keyboard, decided here for every list.
+pub fn list_row<E: KeyStop + Styled>(
+    el: E,
+    stops: Rc<[FocusHandle]>,
+    at: usize,
+    look: RowFocus,
+) -> E {
     let Some(this) = stops.get(at).cloned() else {
         return el;
     };
-    el.track_focus(&this).key_stop_plain().on_key_down(
-        move |event: &gpui::KeyDownEvent, window, cx| {
-            // Only the row's own keys: a control in it has its own.
-            if !this.is_focused(window) {
-                return;
-            }
-            let Some(to) = list_step(&event.keystroke, at, stops.len()) else {
-                return;
-            };
-            if let Some(to) = stops.get(to) {
-                focus(to, window, cx);
-            }
-            cx.stop_propagation();
-        },
-    )
+    let el = match look {
+        RowFocus::Ring => el.track_focus(&this).key_stop(),
+        RowFocus::Menu => el
+            .track_focus(&this)
+            .key_stop_plain()
+            .focus_visible(|s| s.bg(crate::theme::wash_strong())),
+    };
+    el.on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
+        // Only the row's own keys: a control in it has its own.
+        if !this.is_focused(window) {
+            return;
+        }
+        let Some(to) = list_step(&event.keystroke, at, stops.len()) else {
+            return;
+        };
+        if let Some(to) = stops.get(to) {
+            focus(to, window, cx);
+        }
+        cx.stop_propagation();
+    })
 }
 
 /// [`next`] kept inside `scope` (a dialog over the page): the controls outside it are passed over.

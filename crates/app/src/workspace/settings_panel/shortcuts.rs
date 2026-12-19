@@ -538,8 +538,7 @@ fn command_row(
         .id(("shortcut-row", ix))
         // One item of the list, named by the command and its keys.
         .a11y_lazy(Role::ListItem, name);
-    crate::keynav::list_row(el, stops, here)
-        .focus_visible(|s| s.bg(theme::wash()))
+    crate::keynav::list_row(el, stops, here, crate::keynav::RowFocus::Ring)
         .on_key_down(on_keys)
         .relative()
         .group(group)

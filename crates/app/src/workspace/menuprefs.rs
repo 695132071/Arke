@@ -109,8 +109,7 @@ fn keyed_row(
         }
     };
     let row = row.a11y(gpui::Role::ListItem, name);
-    crate::keynav::list_row(row, Rc::clone(stops), at)
-        .focus_visible(|s| s.bg(theme::wash()))
+    crate::keynav::list_row(row, Rc::clone(stops), at, crate::keynav::RowFocus::Ring)
         .key_context(ROW_CONTEXT)
         .on_action(remove)
 }

@@ -1184,8 +1184,8 @@ fn keyed(
         }
     };
     let (at, count) = (keys.at, keys.stops.len());
-    crate::keynav::list_row(el, keys.stops, at)
-        .focus_visible(|s| s.bg(theme::wash_strong()))
+    // Drawn as the menu it arranges: the row the keyboard is on is lit as in a menu.
+    crate::keynav::list_row(el, keys.stops, at, crate::keynav::RowFocus::Menu)
         .aria_position_in_set(at + 1)
         .aria_size_of_set(count)
         .key_context(ROW_CONTEXT)
