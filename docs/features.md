@@ -258,6 +258,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   commands included, as in File Explorer. Other programs' items are in the menu from the start, as they
   were the last time for that kind of item; one picked before Windows has answered runs as soon as it
   has.
+  A picture opened in Photos, with a double-click or from "Open with", steps through its folder in
+  Arke's sort order, as from File Explorer.
   "Copy path" writes paths in quotes, as they are, or with forward slashes, as you choose.
   Settings › Context menu › Customize menu order shows each kind of menu (a file's, a folder's, the
   empty space's, several items', in an archive, on a server or phone, a search result's, the

@@ -295,13 +295,15 @@ impl Explorer {
         cx.notify();
     }
 
-    /// Opens `path` with the app Windows names `id` (its "Open with" submenu's row). Should
-    /// Windows no longer offer it for the type, its "Choose another app" dialog opens instead.
+    /// Opens `path` with the app Windows names `id` (its "Open with" submenu's row), from this
+    /// view in its order, as a double-click opens it (#2172). Should Windows no longer offer it
+    /// for the type, its "Choose another app" dialog opens instead.
     pub(super) fn open_with_type_app(&self, path: PathBuf, id: String, owner: Option<WindowRef>) {
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
+        let sort = Some(self.sort);
         spawn_thread("open-with", move || {
-            let result = match shell.open_with_type_app(&path, &id) {
+            let result = match shell.open_with_type_app(&path, &id, sort) {
                 Ok(true) => Ok(()),
                 Ok(false) => {
                     log::info!(

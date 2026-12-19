@@ -1340,7 +1340,7 @@ impl Shell for WinShell {
                 handler = Some((progid, wanted));
                 wanted
             })
-            .and_then(|sort| crate::platform::windows::viewsite::site(path, &sort));
+            .and_then(|sort| crate::platform::windows::viewsite::site(path, sort.keys()));
         let prepared = started.elapsed();
         let class = item
             .is_none()
@@ -2402,13 +2402,18 @@ impl Shell for WinShell {
             .collect()
     }
 
-    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
+    fn open_with_type_app(
+        &self,
+        path: &Path,
+        id: &str,
+        sort: Option<arke_core::SortSpec>,
+    ) -> Result<bool, ShellError> {
         debug_assert!(
             !arke_core::fs::is_ui_thread(),
             "open_with_type_app must not run on the UI thread"
         );
         note_archive_opened(path);
-        crate::shell_host::open_with_invoke(path, id)
+        crate::shell_host::open_with_invoke(path, id, sort)
     }
 
     fn set_default_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {

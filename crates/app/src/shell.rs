@@ -1931,10 +1931,16 @@ pub(crate) trait Shell: Send + Sync + 'static {
         Vec::new()
     }
     /// Opens `path` with the app Windows names `id` (a [`TypeApp::id`] from [`Self::type_apps`]),
-    /// as File Explorer's "Open with" submenu does. `Ok(false)` when Windows no longer offers
-    /// that app for the type. Background thread.
-    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
-        let _ = (path, id);
+    /// as File Explorer's "Open with" submenu does. `sort` is the order of the folder view it is
+    /// opened from, as for [`Self::open`] (#2172). `Ok(false)` when Windows no longer offers that
+    /// app for the type. Background thread.
+    fn open_with_type_app(
+        &self,
+        path: &Path,
+        id: &str,
+        sort: Option<arke_core::SortSpec>,
+    ) -> Result<bool, ShellError> {
+        let _ = (path, id, sort);
         Err(ShellError::Unsupported)
     }
     /// Windows' "How do you want to open .xxx files from now on?" chooser, as File Explorer's

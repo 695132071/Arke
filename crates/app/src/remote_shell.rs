@@ -2377,9 +2377,14 @@ impl Shell for RemoteShell {
         }
         self.inner.type_apps(path, icon_px)
     }
-    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
+    fn open_with_type_app(
+        &self,
+        path: &Path,
+        id: &str,
+        sort: Option<arke_core::SortSpec>,
+    ) -> Result<bool, ShellError> {
         on_disk(path)?;
-        self.inner.open_with_type_app(path, id)
+        self.inner.open_with_type_app(path, id, sort)
     }
     fn set_default_app(&self, path: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
         on_disk(path)?;

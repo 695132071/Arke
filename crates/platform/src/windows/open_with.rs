@@ -9,8 +9,9 @@
 
 use std::path::Path;
 
-use arke_core::wide;
+use arke_core::{SortKey, wide};
 use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
+use windows::Win32::System::Registry::HKEY_CLASSES_ROOT;
 use windows::Win32::UI::Shell::{
     ASSOC_FILTER_RECOMMENDED, BHID_DataObject, IAssocHandler, IShellItem, SHAssocEnumHandlers,
     SHCreateItemFromParsingName,
@@ -20,7 +21,7 @@ use windows::core::{PCWSTR, PWSTR};
 use crate::error::PlatformError;
 use crate::types::AssocApp;
 use crate::windows::fileops::Com;
-use crate::windows::long_path;
+use crate::windows::{long_path, viewsite};
 
 /// At most this many apps are listed: File Explorer's submenu has a handful.
 const MOST: usize = 16;
@@ -36,9 +37,16 @@ pub fn recommended_apps(path: &Path) -> Result<Vec<AssocApp>, PlatformError> {
 }
 
 /// Opens `path` with the app Windows names `id` (an [`AssocApp::id`] from
-/// [`recommended_apps`]), as File Explorer's "Open with" submenu does. `Ok(false)` when Windows
-/// no longer offers that app for the file's type. Menu host only, on a background thread.
-pub fn open_with_app(path: &Path, id: &str) -> Result<bool, PlatformError> {
+/// [`recommended_apps`]), as File Explorer's "Open with" submenu does. `view` is the sort of the
+/// folder view it is opened from (`SortSpec::keys`), `None` outside one: a packaged app gets
+/// that view, as from File Explorer, so Photos steps through the folder in its order (#2172).
+/// `Ok(false)` when Windows no longer offers that app for the file's type. Menu host only, on a
+/// background thread.
+pub fn open_with_app(
+    path: &Path,
+    id: &str,
+    view: Option<&[SortKey]>,
+) -> Result<bool, PlatformError> {
     let _com = Com::init()?;
     let Some(ext) = dotted_extension(path) else {
         return Ok(false);
@@ -52,6 +60,25 @@ pub fn open_with_app(path: &Path, id: &str) -> Result<bool, PlatformError> {
     }) else {
         return Ok(false);
     };
+    // `IAssocHandler::Invoke` takes no site, so a packaged app is started through its class the
+    // way a double-click starts it, with the view (`viewsite.rs`). Classic programs never get
+    // one: handed a view, Windows Photo Viewer stays on "Loading..." (#412).
+    if let Some(keys) = view
+        && names_packaged_app(id)
+    {
+        match packaged_class(&ext, id) {
+            Some(class) => match viewsite::open_from_view(path, &class, keys.iter().copied()) {
+                Ok(true) => return Ok(true),
+                Ok(false) => log::info!("no view for {}: opened without", path.display()),
+                // Not started: the shell failed before handing the app anything.
+                Err(err) => log::info!(
+                    "could not open {} with {id} from its view: {err}",
+                    path.display()
+                ),
+            },
+            None => log::info!("no {ext} class names {id}: opened without the view"),
+        }
+    }
     // Past `MAX_PATH`, by a form short enough (#645).
     let file = wide(long_path::shell_form(path).as_os_str());
     // SAFETY: COM is initialized on this thread; `file` is NUL-terminated and outlives the call.
@@ -61,6 +88,29 @@ pub fn open_with_app(path: &Path, id: &str) -> Result<bool, PlatformError> {
     // SAFETY: plain COM call; the handler starts its app with the file.
     unsafe { handler.Invoke(&data) }?;
     Ok(true)
+}
+
+/// Whether the handler name `id` ([`AssocApp::id`]) is a packaged app's: its app user model id
+/// (`family!app`). Any other handler is named by its program's path.
+fn names_packaged_app(id: &str) -> bool {
+    id.contains('!') && !Path::new(id).is_absolute()
+}
+
+/// The class (ProgID) through which the packaged app `app` (its app user model id) opens files of
+/// type `ext` (`.jpg`): of the classes the type lists for "Open with", the packaged one whose
+/// application is `app`. `None` when there is none. Reads the registry.
+fn packaged_class(ext: &str, app: &str) -> Option<String> {
+    crate::windows::reg_value_names(HKEY_CLASSES_ROOT, &format!(r"{ext}\OpenWithProgids"))
+        .into_iter()
+        .filter(|class| viewsite::handler_wants_site(Some(class.as_str())))
+        .find(|class| {
+            crate::windows::read_reg_string(
+                HKEY_CLASSES_ROOT,
+                &format!(r"{class}\Application"),
+                "AppUserModelID",
+            )
+            .is_some_and(|id| id.eq_ignore_ascii_case(app))
+        })
 }
 
 /// `path`'s extension with its dot (`.txt`), as Windows' associations are keyed. A name that
@@ -147,7 +197,28 @@ fn take(text: PWSTR) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::{dotted_extension, exe_icon};
+    use super::{dotted_extension, exe_icon, names_packaged_app};
+
+    /// Only a packaged app is opened with the folder view (#2172); a program named by its path
+    /// never is, whatever is in its name (#412).
+    #[test]
+    fn only_a_packaged_apps_name_gets_the_view() {
+        assert!(names_packaged_app(
+            "Microsoft.Windows.Photos_8wekyb3d8bbwe!App"
+        ));
+        assert!(names_packaged_app(
+            "Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo"
+        ));
+        for program in [
+            r"C:\Program Files\Windows Photo Viewer\PhotoViewer.dll",
+            r"C:\Windows\system32\mspaint.exe",
+            r"C:\Tools\wow!\viewer.exe",
+            "notepad.exe",
+            "",
+        ] {
+            assert!(!names_packaged_app(program), "{program}");
+        }
+    }
 
     #[test]
     fn a_program_path_gives_its_first_icon() {
