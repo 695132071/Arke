@@ -371,6 +371,25 @@ pub(crate) fn restore_folder_handler() -> Result<(), RestoreError> {
     }
 }
 
+/// The program `exe` is gone and an update couldn't put any version back (#2169): when folders are
+/// this exe's, File Explorer opens them again, or each one would fail with "Class not
+/// registered". Only the per-user registration, the way turning the setting off undoes it; the
+/// setting stays on, so the Arke installed again registers itself again. Another copy's
+/// registration stays.
+pub(crate) fn give_back_for_missing(exe: &Path) {
+    let Some(handler) = Handler::real() else {
+        return;
+    };
+    if handler.exe.as_path() != exe || !folder_handler::handled_by(&*handler.registry, exe) {
+        return;
+    }
+    log::warn!(
+        "folder handler: {} is gone, File Explorer opens folders again",
+        exe.display()
+    );
+    handler.restore();
+}
+
 /// Whether folders or Win+E are registered to this exe (and not to another copy of Arke).
 pub(crate) fn handled_by_this_exe() -> bool {
     Handler::real().is_some_and(|h| folder_handler::handled_by(&*h.registry, &h.exe))
