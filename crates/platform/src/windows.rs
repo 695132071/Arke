@@ -587,7 +587,51 @@ pub fn listed_drives() -> u32 {
     // SAFETY: no arguments; reads the current drive letter bitmask.
     let drives = unsafe { GetLogicalDrives() };
     // SAFETY: plain query; the shell reads the policy, the machine's before the user's.
-    drives & !unsafe { SHRestricted(REST_NODRIVES) }
+    let shown = drives & !unsafe { SHRestricted(REST_NODRIVES) };
+    with_a_root(shown, |letter| {
+        let w = wide(format!("{letter}:\\"));
+        // SAFETY: w is a NUL-terminated "X:\" wide string; reads the recorded drive type only.
+        unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) }
+    })
+}
+
+/// `GetDriveTypeW`: the type can't be determined.
+const DRIVE_UNKNOWN: u32 = 0;
+/// `GetDriveTypeW`: the letter has no root directory (a leftover of a drive that is gone).
+const DRIVE_NO_ROOT_DIR: u32 = 1;
+
+/// `mask` (a bit per letter) without the letters whose drive type says there is nothing behind
+/// them: a program that provides drives can leave a letter assigned when its drive goes, which
+/// File Explorer doesn't list and which can't be opened. `drive_type` gives a letter's
+/// `GetDriveTypeW` number.
+fn with_a_root(mask: u32, drive_type: impl Fn(char) -> u32) -> u32 {
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .filter(|i| {
+            !matches!(
+                drive_type(char::from(b'A' + i)),
+                DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR
+            )
+        })
+        .fold(0u32, |kept, i| kept | (1u32 << i))
+}
+
+#[cfg(test)]
+mod drive_letter_tests {
+    use super::*;
+
+    #[test]
+    fn a_letter_with_nothing_behind_it_is_not_listed() {
+        let kinds = |letter: char| match letter {
+            'C' | 'D' => DRIVE_FIXED,
+            'E' => 5,
+            'G' => DRIVE_NO_ROOT_DIR,
+            _ => DRIVE_UNKNOWN,
+        };
+        let mask = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 7);
+        assert_eq!(with_a_root(mask, kinds), (1 << 2) | (1 << 3) | (1 << 4));
+        assert_eq!(with_a_root(0, kinds), 0);
+    }
 }
 
 /// The drives to list ([`listed_drives`]), each root (`C:\`) with its `GetDriveTypeW` number: what

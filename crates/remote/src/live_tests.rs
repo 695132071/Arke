@@ -354,6 +354,42 @@ fn a_download_sent_to_another_server_waits_to_be_allowed_over_winhttp() {
     );
 }
 
+/// #2094: a server that answers a folder asked for without the slash with a 301 to the slashed
+/// address: listing, moving and deleting a folder work through the real WinHTTP transport.
+#[cfg(windows)]
+#[test]
+fn folders_work_on_a_server_that_redirects_to_the_slash_over_winhttp() {
+    use crate::testing_dav::{DavOptions, serve_dav_with};
+    let (root, _root) = temp_dir("dav-slash");
+    let (cache, _cache) = temp_dir("dav-slash-cache");
+    std::fs::create_dir_all(root.join("folder").join("inner")).unwrap();
+    std::fs::write(root.join("folder").join("a.txt"), b"hello").unwrap();
+    let port = serve_dav_with(
+        root.clone(),
+        DavOptions {
+            slash_redirects: true,
+            ..DavOptions::default()
+        },
+    );
+    let hub = Remotes::new(RemotesConfig {
+        known_hosts: None,
+        cache_dir: cache,
+        secrets: Arc::new(crate::creds::NoSecrets),
+        transport: Arc::new(crate::http::WinHttp::new().unwrap()),
+        portable: Arc::new(crate::mtp::NoDevices),
+    });
+    let url = RemoteUrl::from_path(Path::new(&format!("http://{USER}@127.0.0.1:{port}/"))).unwrap();
+    hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
+    let folder = url.join("folder");
+    assert_eq!(listed(&hub, &folder).len(), 2);
+    assert!(hub.stat(&folder).unwrap().is_dir_like());
+    hub.rename(&folder, &url.join("moved")).unwrap();
+    assert!(root.join("moved").join("a.txt").is_file());
+    assert!(!root.join("folder").exists());
+    hub.delete(&url.join("moved"), &NoProgress).unwrap();
+    assert!(!root.join("moved").exists());
+}
+
 fn ftp_url(port: u16, user: Option<&str>) -> RemoteUrl {
     let at = user.map_or_else(String::new, |user| format!("{user}@"));
     RemoteUrl::from_path(Path::new(&format!("ftp://{at}127.0.0.1:{port}/"))).unwrap()

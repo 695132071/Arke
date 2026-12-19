@@ -425,6 +425,7 @@ impl Workspace {
         // Asked before the eject: it only reads the drive type, and the disc is gone afterwards.
         let optical = shell.is_optical(&drive);
         let view = self.active_view().clone();
+        let checker = Arc::clone(&shell);
         let (tx, rx) = flume::bounded(1);
         let target = drive.clone();
         crate::explorer::spawn_thread("eject", move || {
@@ -453,6 +454,9 @@ impl Workspace {
                                 | crate::shell::EjectError::BusyBy { .. }
                         ))
                     );
+                    // Whatever the eject said: the drives are looked at again, so a drive that is
+                    // gone without a notice is not left in the lists (#2111).
+                    crate::drive_check::ejected(&checker, cx);
                     let notice = match result {
                         Ok(true) => {
                             this.reload_all_places(cx);
