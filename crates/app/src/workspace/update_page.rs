@@ -23,8 +23,10 @@ use crate::update::{self, UpdateState};
 
 /// Summary text on the right side of the card: the update status. The version itself is shown
 /// once, in the About header.
-fn summary(state: &UpdateState) -> String {
+fn summary(state: &UpdateState, admin: bool) -> String {
     match state {
+        // A restart doesn't put it in (#2165).
+        UpdateState::Ready(..) if admin => t!("update.as_admin").into_owned(),
         UpdateState::Idle => t!("update.never_checked").into_owned(),
         UpdateState::Checking => t!("update.checking").into_owned(),
         UpdateState::UpToDate => t!("update.up_to_date").into_owned(),
@@ -44,7 +46,8 @@ pub(super) fn update_card(
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
     let state = UpdateState::get(cx);
-    let spoken = summary(&state);
+    let admin = needs_admin(&state, cx);
+    let spoken = summary(&state, admin);
     let summary = div()
         .text_size(theme::fs_12())
         .text_color(if UpdateState::has_news(cx) {
@@ -52,7 +55,7 @@ pub(super) fn update_card(
         } else {
             theme::text_muted()
         })
-        .child(summary(&state))
+        .child(summary(&state, admin))
         .into_any_element();
     expander_spoken(
         "update",
@@ -64,14 +67,68 @@ pub(super) fn update_card(
         body(
             s,
             &state,
-            crate::update_quiet::hidden(cx),
-            crate::update_quiet::host(cx).has_source(),
+            Facts {
+                quiet: crate::update_quiet::hidden(cx),
+                source: crate::update_quiet::host(cx).has_source(),
+                admin,
+            },
             shell,
             ui,
             cx.weak_entity(),
         ),
         cx,
     )
+}
+
+/// What the update card shows besides the state.
+struct Facts {
+    /// The background download's: found and downloading, no buttons.
+    quiet: bool,
+    /// This build has a releases repository to update from.
+    source: bool,
+    /// The downloaded installer needs "Update as administrator" ([`update::needs_admin`]).
+    admin: bool,
+}
+
+/// Whether the update shown in `state` needs "Update as administrator" (#2165).
+fn needs_admin(state: &UpdateState, cx: &App) -> bool {
+    match state {
+        UpdateState::Ready(_, file) | UpdateState::Canceled(_, file) => {
+            update::needs_admin(file, cx)
+        }
+        _ => false,
+    }
+}
+
+/// The label of the button that puts a downloaded update in: "Restart now", or "Update as
+/// administrator" when it needs approval (#2165).
+pub(super) fn restart_label(admin: bool) -> Cow<'static, str> {
+    if admin {
+        t!("update.as_admin")
+    } else {
+        t!("update.restart")
+    }
+}
+
+/// Why an update waits for "Update as administrator", and how to have it go in by itself again
+/// (#2165).
+fn admin_note() -> AnyElement {
+    div()
+        .id("update-admin-note")
+        .debug_selector(|| "update-admin-note".to_owned())
+        .px(theme::s_12())
+        .flex()
+        .flex_col()
+        .gap(theme::s_4())
+        .text_size(theme::fs_12())
+        .text_color(theme::text_muted())
+        .child(t!("update.admin_needed").into_owned())
+        .child(
+            div()
+                .text_color(theme::text_subtle())
+                .child(t!("update.admin_reinstall").into_owned()),
+        )
+        .into_any_element()
 }
 
 #[expect(
@@ -81,12 +138,16 @@ pub(super) fn update_card(
 fn body(
     s: &Settings,
     state: &UpdateState,
-    quiet: bool,
-    source: bool,
+    facts: Facts,
     shell: &dyn crate::shell::Shell,
     ui: &Ui,
     panel: gpui::WeakEntity<SettingsPanel>,
 ) -> AnyElement {
+    let Facts {
+        quiet,
+        source,
+        admin,
+    } = facts;
     // Scoop or winget owns the exe: channels and checks don't apply, point at its command instead.
     if let Some(manager) = update::package_manager() {
         // Installed from a release's package with no repository to update it from: say how to
@@ -300,10 +361,19 @@ fn body(
         UpdateState::Ready(release, exe) => status_line(
             Icon::Check,
             theme::signal(),
-            t!("update.ready", version = release.version).into_owned(),
+            // Not "restart to update": a restart doesn't put it in (#2165).
+            if admin {
+                t!("update.available", version = release.version).into_owned()
+            } else {
+                t!("update.ready", version = release.version).into_owned()
+            },
             Some(button(
-                "update-restart",
-                t!("update.restart"),
+                if admin {
+                    "update-as-admin"
+                } else {
+                    "update-restart"
+                },
+                restart_label(admin),
                 true,
                 move |_, _, cx| {
                     update::restart(&exe, cx);
@@ -326,6 +396,7 @@ fn body(
     };
     out = out
         .child(line)
+        .when(admin, |d| d.child(admin_note()))
         .children(
             s.update_checked
                 .map(|checked| last_checked_line(checked, shell)),
@@ -636,6 +707,9 @@ pub(super) fn sidebar_badge(cx: &App) -> Option<AnyElement> {
     }
     let label = if crate::update_quiet::restart_waiting(cx) {
         t!("update.restart_after_ops")
+    } else if needs_admin(&UpdateState::get(cx), cx) {
+        // Its click runs the installer as administrator (`update_quiet::restart_now`, #2165).
+        t!("update.as_admin")
     } else {
         t!("update.ready_short")
     };
@@ -685,8 +759,11 @@ pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
     if dismissed.as_deref() == Some(release.version.as_str()) {
         return None;
     }
+    let admin = needs_admin(&state, cx);
     let body = match &state {
         UpdateState::Downloading(r, got, total) => downloading_text(&r.version, *got, *total),
+        // Why it doesn't go in with a restart (#2165).
+        UpdateState::Ready(..) if admin => t!("update.admin_needed").into_owned(),
         UpdateState::Ready(r, _) => t!("update.ready", version = r.version).into_owned(),
         UpdateState::Canceled(r, _) => t!("update.canceled", version = r.version).into_owned(),
         _ => t!("update.notice_body").into_owned(),
@@ -721,7 +798,7 @@ pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
         }
         UpdateState::Ready(_, exe) => vec![button(
             "update-notice-restart",
-            t!("update.restart"),
+            restart_label(admin),
             true,
             move |_, _, cx| update::restart(&exe, cx),
         )],

@@ -288,7 +288,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   ([integration](integration.md)).
 - Updates download quietly in the background and install the next time Arke restarts, never while
   files are being copied and never over a metered connection. One that can't be installed leaves the
-  version you have in place, also when a security program takes the new version away.
+  version you have in place, also when a security program takes the new version away. When Arke's
+  folder can only be changed with administrator approval, the update waits for "Update as
+  administrator".
 - Quiet when idle: nothing on screen changing means nothing redrawn, minimized included. Folder sizes,
   indexing and the search service run at low priority in Windows' efficiency mode, and with only the
   tray icon left Arke frees its caches and, once no copy runs and you are away (locked, screen off
