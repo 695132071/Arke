@@ -184,6 +184,7 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn only_shortcuts_and_the_pins_file_count() {
         let changed =
             |paths: &[&str]| WatchEvent::Changed(paths.iter().map(PathBuf::from).collect());
