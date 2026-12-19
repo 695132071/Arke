@@ -1,6 +1,5 @@
 //! Folder sizes summed from the index instead of walking the disk, with the delta's changes.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -84,11 +83,9 @@ impl Index {
         // Per node after `target`: which child of `target` it is under (NONE: not under one).
         let mut slots = vec![NONE; self.nodes.len().saturating_sub(first)];
         let mut out: Vec<IndexedDirSize> = Vec::new();
-        // Folders renamed or moved since the build: counted where they are now, after the
-        // passes ([`Self::sum_moved`]), which leave them out where they were. The folders
-        // directly in `dir` by id, to find which one a moved folder is in now.
+        // Folders renamed or moved since the build: counted where they are now, after the pass
+        // over the index ([`Tally`]), which leaves them out where they were.
         let moves = delta.filter(|d| d.has_moves());
-        let mut tops: HashMap<u32, u32> = HashMap::new();
         for (i, node) in self.nodes.iter().enumerate().skip(first) {
             if i % (64 * 1024) == 0 && cancel.load(Ordering::Relaxed) {
                 return None;
@@ -135,9 +132,6 @@ impl Index {
                     name: look.name.to_string(),
                     ..IndexedDirSize::default()
                 });
-                if moves.is_some() {
-                    tops.insert(id, slot);
-                }
             }
             let child = &mut out[slot as usize];
             if is_dir {
@@ -171,7 +165,6 @@ impl Index {
                 detail,
                 direct: &mut direct,
                 out: &mut out,
-                tops: &mut tops,
             };
             tally.moved_since(target, first, &slots, cancel)?;
         } else if let Some(delta) = delta {
@@ -274,18 +267,17 @@ const NO_SLOT: u32 = u32::MAX;
 
 /// [`Index::sum_below`]'s count of the delta when folders were renamed or moved since the build
 /// ([`Delta::has_moves`]): the delta's items are then no longer a folder before what it holds,
-/// so each item hung under `target` (directly, through a folder the pass over the index counted,
-/// or a main folder moved there) is counted with everything it holds now, folder by folder
-/// ([`Delta::members`]). What the pass over the index left out where a folder was is counted
-/// here where it is.
+/// so each item hung under what was counted (`target` itself, or a folder the pass over the
+/// index counted) is counted with everything it holds now, folder by folder
+/// ([`Delta::members`]): the delta's new items and the main folders moved since, which the pass
+/// over the index left out where they were. Whatever else is below them is reached from them,
+/// so each item is counted once.
 struct Tally<'a> {
     index: &'a Index,
     delta: &'a Delta,
     detail: Option<u64>,
     direct: &'a mut crate::dirsize::Usage,
     out: &'a mut Vec<IndexedDirSize>,
-    /// The folders directly in `target` with their slot in `out`.
-    tops: &'a mut HashMap<u32, u32>,
 }
 
 impl Tally<'_> {
@@ -300,8 +292,20 @@ impl Tally<'_> {
     ) -> Option<()> {
         let delta = self.delta;
         let base = delta.main_len();
-        // The delta's items in a folder of the index the pass counted (not one moved, nor below
-        // one): what is below them comes with them.
+        // Where an item in folder `p` goes: directly in `target`, or in a folder the pass over
+        // the index counted (one moved, or below one, it left out).
+        let slot_in = |p: u32| {
+            if p == target {
+                Some(NO_SLOT)
+            } else if p < base && p > target {
+                slots
+                    .get(p as usize - first)
+                    .copied()
+                    .filter(|&slot| slot != NO_SLOT)
+            } else {
+                None
+            }
+        };
         for local in 0..u32::try_from(delta.len()).ok()? {
             if local % 4096 == 0 && cancel.load(Ordering::Relaxed) {
                 return None;
@@ -310,54 +314,19 @@ impl Tally<'_> {
             if !delta.is_there(id) || delta.is_copy(id) {
                 continue;
             }
-            let p = delta.parent_of(id);
-            let slot = if p == target {
-                NO_SLOT
-            } else if p < base && p > target {
-                match slots.get(p as usize - first) {
-                    Some(&slot) if slot != NO_SLOT => slot,
-                    _ => continue,
-                }
-            } else {
-                continue;
-            };
-            self.tree(id, slot);
+            if let Some(slot) = slot_in(delta.parent_of(id)) {
+                self.tree(id, slot);
+            }
         }
-        // Main folders moved since, where they are now: under `target` through the folder
-        // directly in it on their way up, unless a folder moved too is on the way (they come
-        // with that one).
         for id in delta.moved_items() {
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            if !delta.is_there(id) {
-                continue;
+            if delta.is_there(id)
+                && let Some(slot) = slot_in(delta.parent_of(id))
+            {
+                self.tree(id, slot);
             }
-            let (mut top, mut up) = (id, delta.parent_of(id));
-            let mut steps = 0;
-            let under = loop {
-                if up == target {
-                    break true;
-                }
-                if up == NO_PARENT || delta.is_moved(up) || steps > 4096 {
-                    break false;
-                }
-                top = up;
-                up = delta.parent_of(up);
-                steps += 1;
-            };
-            if !under {
-                continue;
-            }
-            let slot = if top == id {
-                NO_SLOT
-            } else {
-                match self.tops.get(&top) {
-                    Some(&slot) => slot,
-                    None => continue,
-                }
-            };
-            self.tree(id, slot);
         }
         Some(())
     }
@@ -402,7 +371,6 @@ impl Tally<'_> {
                 name: look.name.to_string(),
                 ..IndexedDirSize::default()
             });
-            self.tops.insert(id, top);
             return self.enters(id, top);
         }
         let child = self.out.get_mut(slot as usize)?;
