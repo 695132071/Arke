@@ -89,12 +89,7 @@ fn draft(cx: &App) -> ReportDraft {
 
 /// Who the report must not name: from the environment.
 fn identity() -> arke_core::scrub::Identity {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-    arke_core::scrub::Identity {
-        profile: var("USERPROFILE"),
-        user: var("USERNAME"),
-        computer: var("COMPUTERNAME"),
-    }
+    arke_core::scrub::Identity::from_env()
 }
 
 /// The window the report is about, as it is known on the UI thread when the report is prepared:

@@ -571,13 +571,7 @@ impl Workspace {
         });
         cx.spawn(async move |this, cx| match rx.recv_async().await {
             Ok(Ok(true)) => {
-                let _ = this.update(cx, |this, cx| {
-                    for tab in &this.tabs {
-                        for pane in &tab.panes {
-                            pane.view.read(cx).reload_places();
-                        }
-                    }
-                });
+                let _ = this.update(cx, |this, cx| this.reload_all_places(cx));
             }
             Ok(Err(err)) => log::warn!("network drive dialog failed: {err}"),
             _ => {}

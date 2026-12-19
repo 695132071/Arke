@@ -52,7 +52,9 @@ const IDLE: Duration = Duration::from_mins(5);
 const IDLE: Duration = Duration::from_millis(1500);
 /// After the host failed to start, how long before trying again.
 const SPAWN_COOLDOWN: Duration = Duration::from_secs(60);
-/// How often a wait looks whether it was given up on, and the host which devices are stalled.
+/// How often a request that waits for the host looks whether its caller gave up. The caller's
+/// `cancelled` is a question, not an event, so it is asked while the request is under way, never
+/// while the host or Arke is idle.
 const POLL: Duration = Duration::from_millis(250);
 /// Bytes of a file in one message.
 #[cfg(not(test))]
@@ -354,6 +356,17 @@ trait Served: Portable {
     }
     /// Closes the opened devices.
     fn release(&self) {}
+    /// From now on `poke` is sent whenever [`Portable::stalled`] may have changed other than by
+    /// the time passing: a request begins, or one that was stalled answers or ends. What changes
+    /// by time alone is [`Self::stall_due`].
+    fn watch_stalls(&self, poke: flume::Sender<()>) {
+        let _ = poke;
+    }
+    /// When a request that is not stalled yet will count as stalled if the driver stays silent;
+    /// `None` when no request waits on the driver.
+    fn stall_due(&self) -> Option<Instant> {
+        None
+    }
 }
 
 impl Served for arke_remote::wpd::Wpd {
@@ -362,6 +375,12 @@ impl Served for arke_remote::wpd::Wpd {
     }
     fn quiet(&self) -> bool {
         Self::quiet(self)
+    }
+    fn watch_stalls(&self, poke: flume::Sender<()>) {
+        Self::watch_stalls(self, poke);
+    }
+    fn stall_due(&self) -> Option<Instant> {
+        Self::stall_due(self)
     }
     fn release(&self) {
         self.release_devices();
@@ -398,6 +417,8 @@ impl Sayer {
 /// The requests under way in the host.
 #[derive(Default)]
 struct Ledger {
+    /// Told when a request begins or is done, so the host's loop looks again ([`serve`]).
+    poke: Option<flume::Sender<()>>,
     waiting: Waiting,
     /// Whether each was given up on.
     cancels: HashMap<u64, Arc<AtomicBool>>,
@@ -408,10 +429,25 @@ struct Ledger {
 }
 
 impl Ledger {
+    /// A request to `device` begins.
+    fn begin(&mut self, device: &str, id: u64, errand: Errand) {
+        self.waiting.add(device, id, errand);
+        self.poked();
+    }
+
     fn done(&mut self, id: u64) {
         self.waiting.remove(id);
         self.cancels.remove(&id);
         self.writes.remove(&id);
+        self.poked();
+    }
+
+    /// The host's loop looks again: what it waits for may have changed.
+    fn poked(&self) {
+        if let Some(poke) = &self.poke {
+            // Ignored: a poke is already waiting when the queue is full.
+            let _ = poke.try_send(());
+        }
     }
 
     /// Arke is gone: everything under way is given up on.
@@ -437,7 +473,14 @@ where
         let say = say.clone();
         move |text| say.say(0, Answer::Note(text))
     });
-    let ledger = Arc::new(Mutex::new(Ledger::default()));
+    // What the loop below sleeps on: a poke wakes it when a request begins or is done, when a
+    // stall may have begun or ended, and when Arke's input ends.
+    let (poke, poked) = flume::bounded::<()>(1);
+    let ledger = Arc::new(Mutex::new(Ledger {
+        poke: Some(poke.clone()),
+        ..Ledger::default()
+    }));
+    devices.watch_stalls(poke.clone());
     let input_ended = Arc::new(AtomicBool::new(false));
     let reading = {
         let (devices, ledger, say, input_ended) = (
@@ -462,6 +505,7 @@ where
                     true
                 });
                 input_ended.store(true, Ordering::Release);
+                let _ = poke.try_send(());
             })
     };
     if let Err(err) = reading {
@@ -471,7 +515,6 @@ where
     let mut stalled: Vec<String> = Vec::new();
     let mut busy_at = Instant::now();
     loop {
-        std::thread::sleep(POLL);
         let mut now: Vec<String> = ledger.lock().waiting.devices();
         now.retain(|device| devices.stalled(device));
         now.sort();
@@ -498,8 +541,17 @@ where
                 break;
             }
         }
+        // Asleep until something changes: a poke, or the time a stall would begin, or the time
+        // the host has been idle long enough to leave. Nothing is looked at in between.
+        let wake_at = devices
+            .stall_due()
+            .map_or(busy_at + idle, |due| due.min(busy_at + idle));
+        if poked.recv_deadline(wake_at).is_ok() {
+            // A request began or ended: that is not idle.
+            busy_at = Instant::now();
+        }
     }
-    finish(&*devices, &ledger);
+    finish(&*devices, &ledger, &poked);
     host_pipe::notes::stop();
     let _ = out_tx.send(Out::End);
     if let Some(writer) = writer {
@@ -544,7 +596,7 @@ fn take(devices: &Arc<dyn Served>, ledger: &Arc<Mutex<Ledger>>, say: &Sayer, ask
                     // Never begun: Arke asks the next host.
                     return;
                 }
-                ledger.waiting.add(&device, id, what.errand());
+                ledger.begin(&device, id, what.errand());
                 ledger.cancels.insert(id, Arc::clone(&cancelled));
                 let pieces = matches!(what, What::Write { .. }).then(|| {
                     let (tx, rx) = flume::unbounded();
@@ -646,7 +698,7 @@ fn answer(
 /// Arke is gone, or the host leaves: what wasn't begun is refused, what waits on the driver is
 /// withdrawn, and what is with it is waited for, so the driver is never left with a request of a
 /// process that ended. Then the devices are closed.
-fn finish(devices: &dyn Served, ledger: &Mutex<Ledger>) {
+fn finish(devices: &dyn Served, ledger: &Mutex<Ledger>, poked: &flume::Receiver<()>) {
     devices.close();
     let waiting = {
         let mut ledger = ledger.lock();
@@ -662,12 +714,13 @@ fn finish(devices: &dyn Served, ledger: &Mutex<Ledger>) {
             log::warn!("phone host: a request is still with the driver; leaving it");
             break;
         }
-        std::thread::sleep(POLL);
+        // Poked when a request is done and when the backend has nothing left to do.
+        let _ = poked.recv_deadline(until);
     }
     devices.release();
     let until = Instant::now() + Duration::from_secs(5);
     while !devices.quiet() && Instant::now() < until {
-        std::thread::sleep(POLL);
+        let _ = poked.recv_deadline(until);
     }
 }
 
@@ -1325,6 +1378,7 @@ pub(crate) mod tests {
         devices: FakeDevices,
         stalled: AtomicBool,
         given_up: AtomicBool,
+        poke: Mutex<Option<flume::Sender<()>>>,
     }
 
     impl Portable for StandInDevices {
@@ -1334,11 +1388,13 @@ pub(crate) mod tests {
         fn list(&self, device: &str, path: &str) -> RemoteResult<Vec<Object>> {
             if path == "/Internal/hang" {
                 self.stalled.store(true, Ordering::Release);
+                self.poke();
                 let until = Instant::now() + Duration::from_secs(20);
                 while !self.given_up.load(Ordering::Acquire) && Instant::now() < until {
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 self.stalled.store(false, Ordering::Release);
+                self.poke();
                 return Err(RemoteError::Cancelled);
             }
             if path == "/Internal/slow" {
@@ -1386,7 +1442,20 @@ pub(crate) mod tests {
         }
     }
 
-    impl Served for StandInDevices {}
+    impl StandInDevices {
+        /// Tells the host's loop that [`Portable::stalled`] changed, as the real backend does.
+        fn poke(&self) {
+            if let Some(poke) = self.poke.lock().as_ref() {
+                let _ = poke.try_send(());
+            }
+        }
+    }
+
+    impl Served for StandInDevices {
+        fn watch_stalls(&self, poke: flume::Sender<()>) {
+            *self.poke.lock() = Some(poke);
+        }
+    }
 
     /// The host process in tests: the test binary started by `host_pipe::host_command` runs only
     /// this.
@@ -1403,6 +1472,7 @@ pub(crate) mod tests {
                 devices: plugged(),
                 stalled: AtomicBool::new(false),
                 given_up: AtomicBool::new(false),
+                poke: Mutex::new(None),
             });
             serve(devices, std::io::stdin(), std::io::stdout(), IDLE);
             std::process::exit(0);

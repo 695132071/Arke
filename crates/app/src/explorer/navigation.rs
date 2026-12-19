@@ -22,6 +22,28 @@ const LOADING_DELAY: Duration = Duration::from_millis(150);
 /// in a new tab anyway.
 const LOCKED_PROBE_WAIT: Duration = Duration::from_millis(500);
 
+/// A pane that wants the list of places (the sidebar's drives and folders).
+pub(crate) struct PlacesTarget {
+    shell: Arc<dyn crate::shell::Shell>,
+    tx: flume::Sender<AppEvent>,
+}
+
+/// Reads the places once, on a thread of its own, and gives the same list to every pane in
+/// `targets`: a drive coming or going used to be read again by each pane of each tab of each
+/// window, each asking every drive for its volume, space and cloud root.
+pub(crate) fn reload_places_of(targets: Vec<PlacesTarget>) {
+    let Some(first) = targets.first() else {
+        return;
+    };
+    let shell = Arc::clone(&first.shell);
+    spawn_thread("places", move || {
+        let places = shell.load_places();
+        for target in targets {
+            let _ = target.tx.send(AppEvent::Places(places.clone()));
+        }
+    });
+}
+
 impl Explorer {
     /// Path to show right now: the target while navigating, so feedback is immediate.
     pub(crate) fn display_path(&self) -> Option<&Path> {
@@ -581,12 +603,12 @@ impl Explorer {
         });
     }
 
-    pub(crate) fn reload_places(&self) {
-        let shell = Arc::clone(&self.services.shell);
-        let tx = self.events_tx.clone();
-        spawn_thread("places", move || {
-            let _ = tx.send(AppEvent::Places(shell.load_places()));
-        });
+    /// Where a read of the places is delivered for this pane, see [`reload_places_of`].
+    pub(crate) fn places_target(&self) -> PlacesTarget {
+        PlacesTarget {
+            shell: Arc::clone(&self.services.shell),
+            tx: self.events_tx.clone(),
+        }
     }
 
     /// State for the sidebar nav buttons: (can go back, can go forward, can refresh).

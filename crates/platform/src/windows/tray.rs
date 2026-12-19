@@ -72,6 +72,15 @@ static TAKEOVER: AtomicBool = AtomicBool::new(false);
 static UPDATE: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
 /// Message Windows broadcasts when the taskbar is recreated (id registered at runtime)
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+/// Who is told when the taskbar is created again ([`follow_taskbar_restarts`]).
+static RESTARTS: parking_lot::Mutex<Option<flume::Sender<()>>> = parking_lot::Mutex::new(None);
+
+/// Sends `tx` a message each time Explorer restarts (the taskbar is created again), or stops doing
+/// so with `None`. For what Windows changes at that moment and must be read again then, in place
+/// of a timer. Only heard while the icon's window exists.
+pub fn follow_taskbar_restarts(tx: Option<flume::Sender<()>>) {
+    *RESTARTS.lock() = tx;
+}
 
 /// Set up the command receiver (once); `labels` gives the menu's words each time it opens. Show
 /// the icon separately with [`set_visible`]. `unnamed`: this copy has no shortcut of the
@@ -418,6 +427,10 @@ unsafe extern "system" fn window_proc(
     if message != 0 && message == TASKBAR_CREATED.load(Ordering::Relaxed) {
         // Explorer restarted and the icon is gone: add it back.
         add_icon(hwnd);
+        if let Some(tx) = RESTARTS.lock().as_ref() {
+            // Ignored: a message is already waiting when the queue is full.
+            let _ = tx.try_send(());
+        }
         return LRESULT(0);
     }
     // SAFETY: other messages get default handling.

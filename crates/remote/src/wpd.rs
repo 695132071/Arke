@@ -143,7 +143,10 @@ impl Wpd {
                 };
                 for job in rx {
                     job(&mut state);
-                    done.fetch_sub(1, Ordering::AcqRel);
+                    if done.fetch_sub(1, Ordering::AcqRel) == 1 {
+                        // Quiet now: whoever waits for that is told.
+                        state.pulse.poke();
+                    }
                 }
             });
         if let Err(err) = spawned {
@@ -199,6 +202,20 @@ impl Wpd {
         self.in_flight.load(Ordering::Acquire) == 0
     }
 
+    /// From now on `poke` is sent when [`Portable::stalled`] may have changed other than by time
+    /// passing (a request begins, or one that was stalled answers or ends) and when the last job
+    /// is done ([`Self::quiet`]). What changes by time alone is [`Self::stall_due`]. So the caller
+    /// can sleep instead of asking every so often.
+    pub fn watch_stalls(&self, poke: flume::Sender<()>) {
+        *self.pulse.poke.lock() = Some(poke);
+    }
+
+    /// When a request that waits on the driver now counts as stalled if the driver stays silent;
+    /// `None` when none waits on it (or it already counts).
+    pub fn stall_due(&self) -> Option<Instant> {
+        self.pulse.due()
+    }
+
     /// Closes the opened devices, after what was handed over before: the driver is told this
     /// process is done with them, rather than finding out when it ends.
     pub fn release_devices(&self) {
@@ -219,31 +236,73 @@ pub(crate) struct Pulse {
     /// When the requests waiting on the device were withdrawn ([`Wpd::give_up`]), until the one
     /// under way returns.
     withdrawn: Mutex<Option<Instant>>,
+    /// Told when [`Self::stalled`] may have changed other than by time ([`Wpd::watch_stalls`]).
+    poke: Mutex<Option<flume::Sender<()>>>,
 }
 
 impl Pulse {
     /// A request to `device` begins.
     fn begin(&self, device: &str) {
         *self.busy.lock() = Some((device.to_owned(), Some(Instant::now())));
+        // The first deadline is for whoever sleeps until one.
+        self.poke();
     }
 
     /// The driver answered; waiting on it again from now.
     pub(crate) fn beat(&self) {
-        if let Some((_, since)) = self.busy.lock().as_mut() {
+        let changes = self.busy.lock().as_mut().is_some_and(|(_, since)| {
+            // Pokes only when the waiting changes meaning: a stalled device answers, or the wait
+            // starts again after the caller's. An answer in time just moves the deadline later,
+            // which whoever sleeps until it finds out when it comes.
+            let changes = since.is_none_or(|at| at.elapsed() >= STALL_AFTER);
             *since = Some(Instant::now());
+            changes
+        });
+        if changes {
+            self.poke();
         }
     }
 
     /// Waiting for the caller, not the driver, until the next [`Self::beat`].
     pub(crate) fn pause(&self) {
-        if let Some((_, since)) = self.busy.lock().as_mut() {
-            *since = None;
+        let was_stalled = self
+            .busy
+            .lock()
+            .as_mut()
+            .and_then(|(_, since)| since.take())
+            .is_some_and(|at| at.elapsed() >= STALL_AFTER);
+        if was_stalled {
+            self.poke();
         }
     }
 
     /// The request is done.
     fn end(&self) {
-        self.busy.lock().take();
+        let was_stalled = self
+            .busy
+            .lock()
+            .take()
+            .and_then(|(_, since)| since)
+            .is_some_and(|at| at.elapsed() >= STALL_AFTER);
+        if was_stalled {
+            self.poke();
+        }
+    }
+
+    /// Tells whoever [`Wpd::watch_stalls`] was given that [`Self::stalled`] may have changed.
+    fn poke(&self) {
+        if let Some(poke) = self.poke.lock().as_ref() {
+            // Ignored: a poke is already waiting when the queue is full.
+            let _ = poke.try_send(());
+        }
+    }
+
+    /// When a request that waits on the driver now will count as stalled, if the driver stays
+    /// silent; `None` when none waits on it, or it already does.
+    fn due(&self) -> Option<Instant> {
+        let (_, since) = self.busy.lock().clone()?;
+        let due = since? + STALL_AFTER;
+        (Instant::now() < due).then_some(due)
     }
 
     /// Whether a request to `device` has waited on the driver for [`STALL_AFTER`].
