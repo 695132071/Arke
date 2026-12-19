@@ -246,6 +246,53 @@ fn low_memory_drops_every_registered_cache(cx: &mut TestAppContext) {
     assert!(told.get() >= 1);
 }
 
+/// Draws the window until `view` has at least `count` pictures decoded.
+fn wait_for_pictures(view: &Entity<Explorer>, cx: &mut VisualTestContext, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while loaded_media(view, cx).len() < count {
+        assert!(Instant::now() < deadline, "{:?}", loaded_media(view, cx));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Memory running short takes every window's decoded thumbnails and what its views pinned, a
+/// minimized window's too: one draws no frame, so it pins nothing again meanwhile, and its swap
+/// chain is given back as well (the test window has no system handle, so that part does nothing
+/// here). Once the window draws again, as a restored one does, the thumbnails it shows come back.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn low_memory_frees_thumbnails_until_the_window_draws_again(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\pics", vec![file("a.png", 100), file("b.png", 100)]);
+    fs.set_content(r"C:\pics\a.png", png_bytes(400, 200));
+    fs.set_content(r"C:\pics\b.png", png_bytes(50, 50));
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), shell, r"C:\pics");
+    cx.update(|_, cx| crate::low_memory::watch(cx));
+    wait_until(cx, &view, "load", loaded(r"C:\pics"));
+    cx.simulate_keystrokes("ctrl-shift-2");
+    wait_for_pictures(&view, cx, 2);
+    let media = view.update(cx, |v, _| v.media.clone());
+    assert!(media.read_with(cx, |m, _| m.wanted_count()) > 0);
+
+    // Read before anything draws again: a window on screen pins its pictures on its next frame.
+    let (bytes, pictures, wanted) = cx.update(|_, cx| {
+        crate::low_memory::run_subscribers(cx);
+        let media = media.read(cx);
+        (
+            media.decoded_bytes(),
+            media.loaded_count(),
+            media.wanted_count(),
+        )
+    });
+    assert_eq!((bytes, pictures, wanted), (0, 0, 0));
+
+    wait_for_pictures(&view, cx, 2);
+    assert!(media.read_with(cx, |m, _| m.wanted_count()) > 0);
+}
+
 /// How many times the GPU was let go with no window open, and whether it waits for file
 /// operations to end first (`resident.rs`).
 fn gpu_release(cx: &mut VisualTestContext) -> (usize, bool) {
