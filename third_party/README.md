@@ -406,6 +406,21 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   click dropped it. Capture moving to a window of the same thread (menus, OLE drag and drop, the
   move loop) is left alone. Arke's `crates/app/src/press_guard.rs` sends the same release when a
   move or press shows a button is up, and treats `click_count` 0 as "cancelled".
+- `src/events.rs` `handle_nc_mouse_down_msg`, `release_taken_press`, `taken_release`,
+  `lost_release` (now also used by `handle_capture_changed_msg`) and `button_vk`: a left press on
+  the frame that the app didn't take goes to `DefWindowProc` from the handler itself, and if the
+  button is up when it returns, the app gets the same `click_count` 0 release far outside the
+  window. On the title bar `DefWindowProc` runs the system's move loop, which keeps the release:
+  no `WM_NCLBUTTONUP` follows, so the app went on holding the press until the pointer next moved.
+  Arke's press guard takes a second press of a held button for one whose release went elsewhere
+  and keeps it, so the `WM_NCLBUTTONDBLCLK` of a double click a program sends (`SendInput`,
+  AutoHotkey's `Click 2`), whose second press is queued ahead of the move the system sends after
+  its loop, never reached `DefWindowProc` and the window wasn't maximized. By hand, the move came
+  first and the guard sent the same release then; now it comes as the loop ends. The press of
+  the double click itself is still down when `DefWindowProc` returns from the maximize, and gets
+  its own release as before. Tests:
+  `a_release_the_system_kept_is_told_as_a_lost_one`, `each_button_is_read_from_its_own_key`,
+  and in `window.rs` `a_sent_double_click_with_no_time_between_counts`. (#1754)
 - Window classes and the integration API (`src/window.rs` `WINDOW_CLASS_NAME`, `POPUP_CLASS_NAME`,
   `window_class_for`, `register_window_class`, `set_copydata_handler`, `answer_copydata`,
   `window_procedure`; `src/gpui_windows.rs` exports). Upstream registers every window as

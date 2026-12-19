@@ -266,11 +266,10 @@ impl Render for Workspace {
                     });
                 }),
             )
-            // Pressing or releasing Ctrl/Shift/Alt during a drag updates the drop action shown on the drag card.
+            // Pressing or releasing Ctrl/Shift/Alt during a drag updates the drop action shown on
+            // the drag card at once (#1474).
             .on_modifiers_changed(|_, window, cx| {
-                if cx.has_active_drag() {
-                    window.refresh();
-                }
+                crate::explorer::keys_changed_mid_drag(window, cx);
             })
             .child(body)
             .child(Self::watch_pointer_exit(cx))

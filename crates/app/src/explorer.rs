@@ -104,8 +104,8 @@ pub(crate) use dnd::{
     Added, DragPreview, DraggedFiles, DraggingOutside, DropPlace, Edges, FileDrag, Look,
     PendingDragOut, PendingDrop, RecycledDrag, RightDrag, ScrollAxis, ShelfDrag, TakesDrops,
     clear_drop_hover, decide_other, edge_scroller, end_list_drag, favorite_leaves_at,
-    forget_shortcuts, hovered_at, in_drop_folder, list_drag_ended, new_drop_folder, report_nothing,
-    stop_drag, told_highlight,
+    forget_shortcuts, hovered_at, in_drop_folder, keys_changed_mid_drag, list_drag_ended,
+    new_drop_folder, report_nothing, stop_drag, told_highlight,
 };
 #[cfg(test)]
 pub(crate) use dnd::{ListDragStart, decide_for_test, drop_for_test, drop_hover_for_test};

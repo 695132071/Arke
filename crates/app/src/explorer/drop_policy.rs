@@ -2619,6 +2619,37 @@ mod tests {
         assert_eq!(effect(drag(Source::External, Target::Nothing)), None);
     }
 
+    /// #1474: the keys win over the drives, as in File Explorer: Shift moves and Ctrl copies on
+    /// the same drive and across, and Ctrl+Shift makes shortcuts, for Arke's own files, the
+    /// shelf's and another program's alike. The cursor shows the same.
+    #[test]
+    fn the_keys_win_over_the_drives() {
+        for source in [Source::Files, Source::Shelf, Source::External] {
+            for (volume, drive) in [("c:", "the same drive"), ("d:", "another drive")] {
+                let plain = drag(source, ROW).to(DestKind::Local, volume);
+                let answer = |input: DropInput<'static>| {
+                    let decision = decide(&input);
+                    (decision.op, decision.ole_effect)
+                };
+                assert_eq!(
+                    answer(plain.shift()),
+                    (MOVE, Some(DropEffect::Move)),
+                    "{source:?}, Shift, {drive}"
+                );
+                assert_eq!(
+                    answer(plain.ctrl()),
+                    (COPY, Some(DropEffect::Copy)),
+                    "{source:?}, Ctrl, {drive}"
+                );
+                assert_eq!(
+                    answer(plain.ctrl().shift()),
+                    (LINK, Some(DropEffect::Link)),
+                    "{source:?}, Ctrl+Shift, {drive}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_keys_hint_shows_where_keys_change_the_drop() {
         let matter = |input: DropInput<'static>| decide(&input).keys_matter;
