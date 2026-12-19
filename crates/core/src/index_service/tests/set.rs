@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::fs::WatchEvent;
+use crate::index::IndexHit;
+use crate::index_query::NameMatch;
 use crate::index_service::set::{drive_file, newest_header};
 
 /// Two drives, `C:\Users\me` with a report and `D:\data` with a sheet.
@@ -254,4 +256,99 @@ fn an_index_saved_together_is_split_when_a_drive_goes() {
         3,
         "kept for when D: is back"
     );
+}
+
+/// The drives are searched at once, and the best hits of all come back as one list: the same
+/// as each drive's best put together, best first, at most `limit`.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_drives_are_searched_at_once_best_first() {
+    let (_, cache, _tmp) = temp_cache("set-search");
+    let fs = FakeFs::new();
+    let file = |name: &str| Entry::new(name, EntryKind::File, 1, None, 0);
+    fs.insert_dir(
+        r"C:\Users\me",
+        vec![file("report.docx"), file("old-report-draft.docx")],
+    );
+    fs.insert_dir(
+        r"D:\data",
+        vec![file("report.txt"), file("quarterly-report-final.pdf")],
+    );
+    let set = IndexSet::start(fs, set_opts(&cache, &[r"C:\", r"D:\"]), || {});
+    wait("both drives", || found_in(&set, "report").len() == 4);
+    let cancel = AtomicBool::new(false);
+    for limit in [1, 2, 3, 10] {
+        let together = set
+            .search_until(
+                "report",
+                Clock::default(),
+                NameMatch::Any,
+                limit,
+                false,
+                &cancel,
+            )
+            .unwrap();
+        let mut each: Vec<IndexHit> = set
+            .parts()
+            .iter()
+            .flat_map(|part| {
+                part.search_until(
+                    "report",
+                    Clock::default(),
+                    NameMatch::Any,
+                    limit,
+                    false,
+                    &cancel,
+                )
+                .unwrap()
+            })
+            .collect();
+        each.sort_by_key(|hit| std::cmp::Reverse(hit.score()));
+        each.truncate(limit);
+        assert_eq!(together, each, "limit {limit}");
+        assert!(
+            together.windows(2).all(|w| w[0].score() >= w[1].score()),
+            "best first"
+        );
+    }
+}
+
+/// Whether two drives' first builds run at once: each drive's folder hangs, and a build that
+/// reached its own while the other's hangs ran beside it.
+fn built_at_once(drives: Vec<RootDrive>) -> bool {
+    let (_, cache, _tmp) = temp_cache("set-turns");
+    let fs = two_drives();
+    let (c, d) = (Path::new(r"C:\Users\me"), Path::new(r"D:\data"));
+    fs.hang(c);
+    fs.hang(d);
+    let set = IndexSet::start(
+        Arc::clone(&fs) as Arc<dyn Fs>,
+        IndexOptions {
+            drives,
+            ..set_opts(&cache, &[r"C:\", r"D:\"])
+        },
+        || {},
+    );
+    let listed = || fs.listings_of(c) + fs.listings_of(d);
+    wait("a build reached its folder", || listed() >= 1);
+    // Time for the other to get there too, unless it waits for its turn.
+    std::thread::sleep(Duration::from_millis(200));
+    let at_once = listed() >= 2;
+    fs.release_all();
+    wait_both(&set);
+    at_once
+}
+
+/// Drives on different disks build at once; the partitions of one hard disk take turns; drives
+/// without a seek penalty build at once, as one build of all of them went.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn drives_build_at_once_unless_they_share_a_hard_disk() {
+    let seeking = |disk: &str| RootDrive::Seeking(disk.to_owned());
+    assert!(built_at_once(vec![seeking("disk0"), seeking("disk1")]));
+    assert!(built_at_once(vec![
+        RootDrive::Parallel,
+        RootDrive::Parallel
+    ]));
+    assert!(!built_at_once(vec![seeking("disk0"), seeking("disk0")]));
 }

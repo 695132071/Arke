@@ -132,11 +132,14 @@ impl Shared {
                 return;
             }
         }
-        // One build of a set of drives at a time ([`super::IndexSet`]): the others wait here.
-        let turn = self.build_gate.lock();
+        // Drives of one hard disk take turns ([`super::BuildTurns`]): the others wait here. The
+        // builds running share the memory budget.
+        let disk = self.turns.disk(&self.opts.drives);
+        let turn = disk.as_ref().map(|disk| disk.lock());
         if self.stopped.load(Ordering::Relaxed) {
             return;
         }
+        let running = super::Running::start(&self.turns.running);
         // Held for the whole build: a change of the exclusions meanwhile gets a build of its own.
         let next = self.next_rules.lock().take();
         if let Some(next) = next {
@@ -380,7 +383,8 @@ impl Shared {
         if let Some(old) = replaced {
             let _ = std::fs::remove_file(old);
         }
-        // The next drive's build may start: this one's index is saved and in.
+        // The next build on this disk may start: this one's index is saved and in.
+        drop(running);
         drop(turn);
         // Ready only now: the new index is in and the file it replaced is gone, so what comes
         // next (a search, a start of the service with the same files) sees this build's result.

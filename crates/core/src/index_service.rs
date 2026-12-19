@@ -487,13 +487,53 @@ struct Shared {
     root_counts: Mutex<Option<RootCounts>>,
     /// A thread is counting items per root.
     root_counting: AtomicBool,
-    /// Held while a build walks or lists its roots: the indexes of one set of drives
-    /// ([`IndexSet`]) take turns, so two partitions of one disk aren't walked at once and two
-    /// builds don't each take the memory one may.
-    build_gate: Arc<Mutex<()>>,
+    /// How its builds go beside those of the other drives of its set ([`IndexSet`]).
+    turns: Arc<BuildTurns>,
     /// What the next merge does instead of saving one file ([`IndexService::split_at_next_merge`]).
     split: Mutex<Option<Split>>,
     on_change: Box<dyn Fn() + Send + Sync>,
+}
+
+/// How the builds of the drives of one set ([`IndexSet`]) go beside each other, as one build of
+/// all of them went (#1329, #1242): the drives of one hard disk take turns (a lock per disk, by
+/// [`RootDrive::Seeking`]), other drives build at once, and the builds running share the memory
+/// budget ([`crate::index::BuildProgress::builds_now`]).
+#[derive(Default)]
+pub(super) struct BuildTurns {
+    /// A lock per hard disk, by its name.
+    disks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Builds running now.
+    running: Arc<AtomicUsize>,
+}
+
+impl BuildTurns {
+    /// The lock a build of `drives` takes its turn by: its hard disk's. `None` for drives without
+    /// a seek penalty, or not known: built at once with the others.
+    fn disk(&self, drives: &[RootDrive]) -> Option<Arc<Mutex<()>>> {
+        let disk = drives.iter().find_map(|drive| match drive {
+            RootDrive::Seeking(disk) => Some(disk),
+            RootDrive::Parallel => None,
+        })?;
+        Some(Arc::clone(
+            self.disks.lock().entry(disk.clone()).or_default(),
+        ))
+    }
+}
+
+/// Counts a build as running while it lives ([`BuildTurns::running`]).
+struct Running<'a>(&'a AtomicUsize);
+
+impl<'a> Running<'a> {
+    fn start(running: &'a AtomicUsize) -> Self {
+        running.fetch_add(1, Ordering::Relaxed);
+        Self(running)
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// A merge of an index of several drives that writes one file per drive instead
@@ -570,18 +610,20 @@ impl IndexService {
         opts: IndexOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        Self::start_in(fs, opts, Arc::new(Mutex::new(())), on_change)
+        Self::start_in(fs, opts, Arc::default(), on_change)
     }
 
-    /// [`Self::start`] for one of several indexes whose builds take turns through `build_gate`
-    /// ([`IndexSet`]).
+    /// [`Self::start`] for one of the drives of a set ([`IndexSet`]), whose builds go beside
+    /// each other by `turns`.
     #[expect(clippy::too_many_lines, reason = "the startup steps, in order")]
     pub(super) fn start_in(
         fs: Arc<dyn Fs>,
         opts: IndexOptions,
-        build_gate: Arc<Mutex<()>>,
+        turns: Arc<BuildTurns>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Self {
+        let progress = BuildProgress::default();
+        let _ = progress.builds_now.set(Arc::clone(&turns.running));
         let shared = Arc::new(Shared {
             fs,
             rules: RwLock::new(Arc::new(opts.rules())),
@@ -591,7 +633,7 @@ impl IndexService {
             delta: RwLock::new(None),
             replay: Mutex::new(None),
             unsaved: Mutex::new(delta_log::Unsaved::default()),
-            progress: BuildProgress::default(),
+            progress,
             building: AtomicBool::new(true),
             stopped: AtomicBool::new(false),
             deferred: AtomicBool::new(false),
@@ -644,7 +686,7 @@ impl IndexService {
             root_changed: Mutex::new(Vec::new()),
             root_counts: Mutex::new(None),
             root_counting: AtomicBool::new(false),
-            build_gate,
+            turns,
             split: Mutex::new(None),
             on_change: Box::new(on_change),
         });
