@@ -190,6 +190,68 @@ fn the_streamed_merge_is_the_merge_made_in_memory() {
     );
 }
 
+/// An index of two drives split into one per drive ([`Index::merge_plan_of_root`]): each has its
+/// root, its journal position, its items and only its names, with the changes below it, and
+/// reads back from its saved file as written.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn an_index_of_two_drives_splits_into_one_each() {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\Users\me",
+        vec![file("report.docx"), file("c-only.txt")],
+    );
+    fs.insert_dir(r"D:\data", vec![file("report.docx"), file("d-only.txt")]);
+    let roots = [PathBuf::from(r"C:\"), PathBuf::from(r"D:\")];
+    let cursor = |usn| Some(Cursor { journal: 1, usn });
+    let both = Index::build(
+        fs.as_ref(),
+        &roots,
+        2,
+        &AtomicBool::new(false),
+        &BuildProgress::default(),
+        &|| {},
+        false,
+    )
+    .with_cursors(vec![cursor(10), cursor(20)]);
+    let changes: Changes = vec![
+        (PathBuf::from(r"D:\data\added.txt"), Some(seen(false, 5, 1))),
+        (PathBuf::from(r"C:\Users\me\c-only.txt"), None),
+    ];
+    let (both, delta) = with_changes(both, &changes);
+    let cancel = AtomicBool::new(false);
+    let rules = BuildRules::default();
+    let mut total = 0;
+    for (r, root) in roots.iter().enumerate() {
+        let plan = both
+            .merge_plan_of_root(Some(&delta), None, &rules, &cancel, r)
+            .unwrap();
+        assert!(plan.unplaced().is_empty(), "{:?}", plan.unplaced());
+        let one = plan.in_memory(&cancel).unwrap();
+        assert_eq!(one.roots(), std::slice::from_ref(root));
+        assert_eq!(one.cursor(0), cursor(10 * (i64::try_from(r).unwrap() + 1)));
+        assert!(
+            all_paths(&one)
+                .iter()
+                .all(|p| crate::path::is_within(Path::new(p), root)),
+            "{:?}",
+            all_paths(&one)
+        );
+        // Its own names only: the other drive's aren't in its pool.
+        let other = if r == 0 { "d-only.txt" } else { "c-only.txt" };
+        assert!(!one.names.contains(other));
+        let mut bytes = Vec::new();
+        one.write_to(&mut bytes).unwrap();
+        assert_eq!(bytes.len(), one.file_len());
+        let back = Index::read_from(&mut bytes.as_slice()).unwrap();
+        assert_eq!(items_of(&back), items_of(&one));
+        total += one.len();
+    }
+    assert_eq!(total, both.len() - 1 + 1, "one removed, one added");
+    let merged = both.merged(Some(&delta), None, &rules, &cancel).unwrap();
+    assert_eq!(merged.index.len(), total);
+}
+
 fn paths_sorted(hits: &[IndexHit]) -> Vec<String> {
     let mut out = paths(hits);
     out.sort();
@@ -235,18 +297,43 @@ fn a_merge_holds_bits_per_item_not_the_new_index() {
         .merge_plan(Some(&delta), None, &BuildRules::default(), &cancel)
         .unwrap();
     let held = plan.heap_bytes();
-    // A bit and its rank per item, the changes, one buffer of a piece.
-    let bound = main.len() / 8 + main.len() / 16 + delta.heap_bytes() + PIECE + 64 * 1024;
+    // A bit and its rank per item, a bit per 32 bytes of names, the changes, one buffer of a
+    // piece.
+    let bound = main.len() / 8
+        + main.len() / 16
+        + main.name_bytes() / 32
+        + delta.heap_bytes()
+        + PIECE
+        + 64 * 1024;
     assert!(held <= bound, "{held} of at most {bound}");
     assert!(
         held * 8 < main.size_bytes(),
         "{held} bytes held for an index of {}",
         main.size_bytes()
     );
-    let in_memory = main
-        .merged_in_memory(Some(&delta), None, &BuildRules::default())
-        .unwrap();
+    // What the process allocates at its height, planning and writing, against the merge that
+    // made the whole new index in memory (exact under nextest, one test per process).
+    let (planned, streamed_peak) = crate::alloc_peak::during(|| {
+        let plan = main
+            .merge_plan(Some(&delta), None, &BuildRules::default(), &cancel)
+            .unwrap();
+        plan.write_to(&mut Counted::default(), &cancel).unwrap();
+        plan.len()
+    });
+    let (in_memory, in_memory_peak) = crate::alloc_peak::during(|| {
+        main.merged_in_memory(Some(&delta), None, &BuildRules::default())
+            .unwrap()
+    });
+    assert_eq!(planned, in_memory.index.len());
     assert!(in_memory.index.heap_bytes() > main.size_bytes() / 2);
+    assert!(
+        streamed_peak <= bound,
+        "{streamed_peak} bytes at the height, at most {bound}"
+    );
+    assert!(
+        streamed_peak * 8 < in_memory_peak,
+        "{streamed_peak} bytes at the height against {in_memory_peak} in memory"
+    );
     let mut out = Counted::default();
     plan.write_to(&mut out, &cancel).unwrap();
     assert_eq!(out.bytes, plan.file_len());
