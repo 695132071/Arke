@@ -1180,6 +1180,9 @@ pub(crate) struct Explorer {
     /// The sidebar's places, shared: the sidebar, the rail and Home take them on every frame,
     /// before drawing needs `cx` to itself, and a copy of the list would be made each time.
     pub(crate) places: Arc<[Place]>,
+    /// Where the known folders (Desktop, Downloads...) are, made from `places` whenever they
+    /// are set ([`Self::set_places`]): the one map their names and icons come from (#1820).
+    pub(crate) known: Arc<crate::known_places::KnownMap>,
     pub(crate) pane: PaneInfo,
     /// Dual pane folder compare: how this pane's items differ from the other side's, by name.
     /// Dropped on navigation.
@@ -1586,6 +1589,7 @@ impl Explorer {
             ops_list: op_view::OpsList::default(),
             notice: view::toasts::Notice::new(),
             places: Arc::default(),
+            known: Arc::default(),
             pane: PaneInfo::default(),
             compare: None,
             press: Press::default(),

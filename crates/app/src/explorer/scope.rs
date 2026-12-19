@@ -424,7 +424,7 @@ impl Explorer {
             .filter(|rel| !rel.as_os_str().is_empty());
         Some(below.map_or_else(
             || {
-                if let Some(name) = crate::place_names::shown_name(&self.display.place_names, dir) {
+                if let Some(name) = self.place_name(dir) {
                     return name;
                 }
                 arke_core::path::shown_name(dir)

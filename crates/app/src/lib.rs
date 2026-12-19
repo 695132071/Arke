@@ -105,6 +105,7 @@ mod home;
 mod host_pipe;
 mod instance;
 mod key_reorder;
+mod known_places;
 mod layout;
 #[cfg(windows)]
 mod legacy_tools;

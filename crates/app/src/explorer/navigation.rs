@@ -80,14 +80,30 @@ impl Explorer {
     }
 
     /// The folder's name for its tab: the folder name (`C:\` for drive roots, the share name for
-    /// `\server\share`), or the name given to a mapped drive or network place.
+    /// `\server\share`), the name given to a mapped drive or network place, or a known folder's
+    /// own name wherever it was moved to (#1820).
     pub(crate) fn folder_title(&self) -> SharedString {
         match self.display_path() {
-            Some(p) => crate::place_names::shown_name(&self.display.place_names, p)
+            Some(p) => self
+                .place_name(p)
                 .unwrap_or_else(|| tab_title_for(p))
                 .into(),
             None => "Arke".into(),
         }
+    }
+
+    /// The name a place has of its own: one given to a mapped drive or network place, or a
+    /// known folder's (Desktop, Downloads...), where the user keeps it. Every place that names a
+    /// folder (tab, window title, path bar, columns) asks here (#1820).
+    pub(crate) fn place_name(&self, path: &Path) -> Option<String> {
+        crate::place_names::shown_name(&self.display.place_names, path)
+            .or_else(|| self.known.name_of(path).map(str::to_owned))
+    }
+
+    /// What a folder is called: [`Self::place_name`], else as [`crate::place_names::folder_name`].
+    pub(crate) fn folder_label(&self, path: &Path) -> String {
+        self.place_name(path)
+            .unwrap_or_else(|| crate::place_names::folder_name(path))
     }
 
     /// Sends a navigation request and returns immediately. The switch happens when the first result

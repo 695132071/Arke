@@ -384,9 +384,9 @@ pub(crate) fn entry_visual(
 }
 
 /// The current user's known folders (Desktop, Downloads, ...) in or under a folder being listed,
-/// by path key: [`crate::shell::Shell::load_places`] finds them where they are, a moved one
-/// (`D:\Downloads`) too (#915). Made once per frame; in nearly every folder it holds none, and
-/// then asks nothing of a row.
+/// by path key, from the [`crate::known_places::KnownMap`]: the shell finds them where they are, a
+/// moved one (`D:\Downloads`) too (#915, #1820). Made once per frame; in nearly every folder it
+/// holds none, and then asks nothing of a row.
 pub(crate) struct KnownHere {
     dir: PathBuf,
     places: Vec<(String, KnownFolder)>,
@@ -394,21 +394,17 @@ pub(crate) struct KnownHere {
 
 impl KnownHere {
     /// The known folders with an icon of their own ([`known_folder_icon`]) in or under `dir`.
-    pub(crate) fn new(dir: &Path, places: &[crate::shell::Place]) -> Self {
+    pub(crate) fn new(dir: &Path, known: &crate::known_places::KnownMap) -> Self {
         let mut dir_key = None;
         let mut found = Vec::new();
-        for place in places {
-            let crate::shell::PlaceKind::Folder(kind) = place.kind else {
-                continue;
-            };
+        for (key, kind) in known.folders() {
             if known_glyph(kind).is_none() {
                 continue;
             }
             let here: &str = dir_key.get_or_insert_with(|| arke_core::path::key(dir));
-            let key = arke_core::path::key(&place.path);
             // No folder: the hits of a search of the whole PC, named by their whole path.
-            if here.is_empty() || (key != here && arke_core::path::key_within(&key, here)) {
-                found.push((key, kind));
+            if here.is_empty() || (key != here && arke_core::path::key_within(key, here)) {
+                found.push((key.to_owned(), kind));
             }
         }
         Self {
@@ -825,7 +821,7 @@ mod whole_pc_hit_tests {
             path: PathBuf::from(r"D:\My files\Downloads"),
             kind: PlaceKind::Folder(KnownFolder::Downloads),
         }];
-        let here = KnownHere::new(Path::new(""), &places);
+        let here = KnownHere::new(Path::new(""), &crate::known_places::KnownMap::of(&places));
         assert_eq!(
             here.of(&hit(r"D:\My files\Downloads")),
             Some(KnownFolder::Downloads)
