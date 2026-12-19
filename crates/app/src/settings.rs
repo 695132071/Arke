@@ -1231,6 +1231,10 @@ pub(crate) struct Settings {
     pub(crate) column_widths: ColumnWidths,
     /// Width the preview pane was dragged to, app-wide (`None`: follows the window).
     pub(crate) preview_width: Option<u16>,
+    /// The width of the pane's room (what the list and the preview share) when the preview was
+    /// dragged to `preview_width`: the width is kept as a share of it as the window changes.
+    /// `None` with a width saved before this existed: the width is taken as it is.
+    pub(crate) preview_room: Option<u16>,
     /// Share of the preview pane's height the dragged preview content takes above its details, in
     /// thousandths (`None`: automatic, from the content's shape).
     pub(crate) preview_split: Option<u16>,
@@ -1477,6 +1481,7 @@ impl Default for Settings {
             show_created: false,
             column_widths: ColumnWidths::default(),
             preview_width: None,
+            preview_room: None,
             preview_split: None,
             preview_info_hidden: false,
             look_width: None,
