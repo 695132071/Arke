@@ -36,6 +36,10 @@
 //!   happened, so one that changed is walked (once: that walk counts until it changes again).
 //!   Other folders the index has no contents for are walked.
 //!
+//! - **Drives** ([`IndexSet`]): the local drives' index is a service per drive, each with a
+//!   saved file of its own, searched as one: adding a drive builds only it, a merge or a journal
+//!   gap rewrites only its drive.
+//!
 //! Dropping the service stops it: walks end early and watches are removed.
 
 use parking_lot::{Mutex, RwLock};
@@ -66,6 +70,9 @@ mod left_out;
 mod merge_policy;
 mod rebuild;
 mod search;
+mod set;
+
+pub use set::IndexSet;
 
 /// The delta is made again without the items taken out again once this many more have piled up
 /// ([`Shared::drop_needless_removals`]).
@@ -480,7 +487,23 @@ struct Shared {
     root_counts: Mutex<Option<RootCounts>>,
     /// A thread is counting items per root.
     root_counting: AtomicBool,
+    /// Held while a build walks or lists its roots: the indexes of one set of drives
+    /// ([`IndexSet`]) take turns, so two partitions of one disk aren't walked at once and two
+    /// builds don't each take the memory one may.
+    build_gate: Arc<Mutex<()>>,
+    /// What the next merge does instead of saving one file ([`IndexService::split_at_next_merge`]).
+    split: Mutex<Option<Split>>,
     on_change: Box<dyn Fn() + Send + Sync>,
+}
+
+/// A merge of an index of several drives that writes one file per drive instead
+/// ([`IndexService::split_at_next_merge`]).
+struct Split {
+    /// Each root's own saved file.
+    file_of: Box<dyn Fn(&Path) -> PathBuf + Send + Sync>,
+    /// Run once they are all written: the caller starts each drive's index from its file and
+    /// drops this one.
+    then: Box<dyn FnOnce() + Send>,
 }
 
 /// The folders the index skips (build folders, exclusions) whose totals it took from a listing
@@ -542,10 +565,21 @@ impl SkippedChanges {
 impl IndexService {
     /// Starts the service (cache loading, watching and rebuilding all happen in the background).
     /// Calls `on_change` on a background thread when status changes.
-    #[expect(clippy::too_many_lines, reason = "the startup steps, in order")]
     pub fn start(
         fs: Arc<dyn Fs>,
         opts: IndexOptions,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        Self::start_in(fs, opts, Arc::new(Mutex::new(())), on_change)
+    }
+
+    /// [`Self::start`] for one of several indexes whose builds take turns through `build_gate`
+    /// ([`IndexSet`]).
+    #[expect(clippy::too_many_lines, reason = "the startup steps, in order")]
+    pub(super) fn start_in(
+        fs: Arc<dyn Fs>,
+        opts: IndexOptions,
+        build_gate: Arc<Mutex<()>>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let shared = Arc::new(Shared {
@@ -610,6 +644,8 @@ impl IndexService {
             root_changed: Mutex::new(Vec::new()),
             root_counts: Mutex::new(None),
             root_counting: AtomicBool::new(false),
+            build_gate,
+            split: Mutex::new(None),
             on_change: Box::new(on_change),
         });
         let weak = Arc::downgrade(&shared);
@@ -736,6 +772,25 @@ impl IndexService {
             waiting: self.shared.deferred.load(Ordering::Relaxed),
             partial: self.shared.watch_partial.load(Ordering::Relaxed),
         }
+    }
+
+    /// The roots this service indexes.
+    pub fn roots(&self) -> &[PathBuf] {
+        &self.shared.opts.roots
+    }
+
+    /// Has the next merge write one saved file per root, each named by `file_of`, instead of
+    /// one for all, then run `then` (which starts each root's index from its file): how an index
+    /// of several drives saved before 0.14.1 becomes one per drive without a rebuild.
+    pub(super) fn split_at_next_merge(
+        &self,
+        file_of: impl Fn(&Path) -> PathBuf + Send + Sync + 'static,
+        then: impl FnOnce() + Send + 'static,
+    ) {
+        *self.shared.split.lock() = Some(Split {
+            file_of: Box::new(file_of),
+            then: Box::new(then),
+        });
     }
 
     /// Rewalks (no-op if a build is already running).

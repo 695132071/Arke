@@ -132,6 +132,11 @@ impl Shared {
                 return;
             }
         }
+        // One build of a set of drives at a time ([`super::IndexSet`]): the others wait here.
+        let turn = self.build_gate.lock();
+        if self.stopped.load(Ordering::Relaxed) {
+            return;
+        }
         // Held for the whole build: a change of the exclusions meanwhile gets a build of its own.
         let next = self.next_rules.lock().take();
         if let Some(next) = next {
@@ -375,6 +380,8 @@ impl Shared {
         if let Some(old) = replaced {
             let _ = std::fs::remove_file(old);
         }
+        // The next drive's build may start: this one's index is saved and in.
+        drop(turn);
         // Ready only now: the new index is in and the file it replaced is gone, so what comes
         // next (a search, a start of the service with the same files) sees this build's result.
         self.building.store(false, Ordering::Release);
@@ -474,6 +481,28 @@ impl Shared {
             .lock()
             .as_ref()
             .map_or_else(|| (*now).clone(), |followed| followed.rules(&now));
+        // An index of several drives saved before each had a file of its own: this merge writes
+        // one file per drive instead, and the caller starts each drive's index from its file.
+        let split = self.split.lock().take();
+        if let Some(split) = split {
+            let cursors = quiet.then_some(cursors.as_slice());
+            if self.split_files(&index, &delta, &gone, &rules, cursors, &split) {
+                drop(delta);
+                *self.replay.lock() = None;
+                self.merges.fetch_add(1, Ordering::Relaxed);
+                self.merging.store(false, Ordering::Release);
+                self.building.store(false, Ordering::Release);
+                log::info!(
+                    "global search: split the index of {} into a file per drive, took {:.1} s",
+                    crate::index::roots_label(&self.opts.roots),
+                    started.elapsed().as_secs_f32()
+                );
+                (split.then)();
+                return true;
+            }
+            // Not written: merged as one file, and split at the next merge.
+            *self.split.lock() = Some(split);
+        }
         // Worked out, then written to the file as it goes: the new index is never put together
         // in memory ([`crate::index::MergePlan`]).
         let plan = index.merge_plan(Some(&*delta), Some(gone.as_slice()), &rules, &self.stopped);
@@ -562,6 +591,49 @@ impl Shared {
         );
         // The rules changed while it merged.
         self.align_if_due();
+        true
+    }
+
+    /// Writes each root's own saved file ([`Split::file_of`]) from `index` with `delta`'s changes
+    /// folded in ([`Index::merge_plan_of_root`]), as a merge writes one; with the journal
+    /// positions of `cursors` (every change up to them applied) when given. Whether all were
+    /// written: a file written before one that failed is left for the next start to pass over
+    /// (older than the index of several drives, which it then still loads).
+    ///
+    /// [`Split::file_of`]: super::Split::file_of
+    fn split_files(
+        &self,
+        index: &Index,
+        delta: &crate::index::Delta,
+        gone: &[u64],
+        rules: &BuildRules,
+        cursors: Option<&[Option<Cursor>]>,
+        split: &super::Split,
+    ) -> bool {
+        let rules_extension = self.rules_extension();
+        for (r, root) in index.roots().iter().enumerate() {
+            let Some(mut plan) =
+                index.merge_plan_of_root(Some(delta), Some(gone), rules, &self.stopped, r)
+            else {
+                return false;
+            };
+            if let Some(cursor) = cursors.and_then(|c| c.get(r).copied())
+                && cursor.is_some()
+                && plan.unplaced().is_empty()
+            {
+                plan.set_cursors(vec![cursor]);
+            }
+            if let Some(bytes) = &rules_extension {
+                plan.set_extension(crate::index::extension_tags::RULES, bytes.clone());
+            }
+            let file = (split.file_of)(root);
+            if let Err(err) = super::cache::save_with(&file, |w| plan.write_to(w, &self.stopped)) {
+                log::warn!("failed to save index file {}: {err}", file.display());
+                return false;
+            }
+            let bytes = std::fs::metadata(&file).map_or(0, |m| m.len());
+            self.index_bytes_written.fetch_add(bytes, Ordering::Relaxed);
+        }
         true
     }
 

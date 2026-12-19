@@ -194,6 +194,19 @@ impl Shared {
     }
 }
 
+/// Every file an index service keeps beside its saved index `cache`: the index, its alternate,
+/// its log of changes, the older checkpoint, the roots left out and when it was last walked.
+pub(super) fn saved_files(cache: &Path) -> [PathBuf; 6] {
+    [
+        cache.to_path_buf(),
+        alt_path(cache),
+        super::delta_log::delta_path(cache),
+        super::checkpoint::checkpoint_path(cache),
+        super::left_out::left_out_path(cache),
+        walked_path(cache),
+    ]
+}
+
 /// When the saved index was last walked in full (not refreshed), in Unix seconds as text.
 pub(super) fn walked_path(cache: &Path) -> PathBuf {
     cache.with_extension("walked")

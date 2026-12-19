@@ -15,7 +15,7 @@ use super::storage::{Column, NAME_CHUNK, Names, entry_name, push_name};
 use super::{
     BuildRules, CHANGE_PART, Delta, FLAG_CLOUD, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED,
     Index, Look, MAX_ITEMS, NAME_MAX, NO_PARENT, Node, SIZE_BIG, SKIPPED_WORDS, Seen, attrs_of,
-    lists_into,
+    lists_into, rel_components,
 };
 use crate::journal::Cursor;
 
@@ -114,6 +114,8 @@ pub struct MergePlan<'a> {
     name_count: usize,
     big_count: usize,
     skipped: Vec<(u32, [u64; SKIPPED_WORDS])>,
+    /// The new index's roots: the old one's, or the one root kept.
+    roots: Vec<PathBuf>,
     cursors: Vec<Option<Cursor>>,
     skipped_build_dirs: bool,
     excluded_hash: u32,
@@ -143,10 +145,6 @@ impl Index {
     /// The result keeps the walk time plus one second: it stays as stale as the walk for volumes
     /// that miss changes while Arke is closed, yet sorts after the index it came from, so the
     /// newer file is loaded and old checkpoints don't apply to it.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one pass over the index, then one over the delta and one over the pool"
-    )]
     pub fn merge_plan<'a>(
         &'a self,
         delta: Option<&'a Delta>,
@@ -154,7 +152,42 @@ impl Index {
         rules: &BuildRules,
         cancel: &AtomicBool,
     ) -> Option<MergePlan<'a>> {
+        self.plan(delta, gone, rules, cancel, None)
+    }
+
+    /// [`Self::merge_plan`] for root `root` alone (its place in [`Self::roots`]): a saved index of
+    /// that drive by itself, with its journal position, what the delta changed below it, and a
+    /// name pool of its own names only. How an index of several drives is split into one file
+    /// per drive without walking any of them. `None` if cancelled or there is no such root.
+    pub fn merge_plan_of_root<'a>(
+        &'a self,
+        delta: Option<&'a Delta>,
+        gone: Option<&[u64]>,
+        rules: &BuildRules,
+        cancel: &AtomicBool,
+        root: usize,
+    ) -> Option<MergePlan<'a>> {
+        self.roots.get(root)?;
+        self.plan(delta, gone, rules, cancel, Some(root))
+    }
+
+    /// [`Self::merge_plan`], of root `root` alone when given ([`Self::merge_plan_of_root`]).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over the index, then one over the delta and one over the pool"
+    )]
+    fn plan<'a>(
+        &'a self,
+        delta: Option<&'a Delta>,
+        gone: Option<&[u64]>,
+        rules: &BuildRules,
+        cancel: &AtomicBool,
+        root: Option<usize>,
+    ) -> Option<MergePlan<'a>> {
         debug_assert!(delta.is_none_or(|d| Arc::as_ptr(d.main()) == std::ptr::from_ref(self)));
+        // The root kept, when only one is: its node's name is its path.
+        let only = root.and_then(|r| self.roots.get(r));
+        let only_name = only.map(|r| r.to_string_lossy().into_owned());
         let was_gone = |id: u32| match gone {
             Some(bits) => bit_set(bits, id),
             None => self.is_gone(id),
@@ -190,7 +223,15 @@ impl Index {
                 continue;
             }
             let parent = node.parent();
-            if parent != NO_PARENT && !bit_set(&kept, parent) {
+            if parent == NO_PARENT {
+                // Another root than the one kept: nothing below it is either.
+                if only_name
+                    .as_deref()
+                    .is_some_and(|only| self.name(node) != only)
+                {
+                    continue;
+                }
+            } else if !bit_set(&kept, parent) {
                 continue;
             }
             // Renamed in letter case only: the name it has now.
@@ -284,7 +325,11 @@ impl Index {
                 });
                 let new = kept_count as usize + placed.len();
                 let Some((parent, _)) = parent.filter(|_| new < MAX_ITEMS) else {
-                    unplaced.push(delta.path_of(id));
+                    let path = delta.path_of(id);
+                    // Below another root than the one kept: that root's own file has it.
+                    if only.is_none_or(|only| rel_components(&path, only).is_some()) {
+                        unplaced.push(path);
+                    }
                     continue;
                 };
                 let mut flags = look.flags;
@@ -337,7 +382,8 @@ impl Index {
             }
             at = next;
         }
-        let anew = dead * CHANGE_PART >= pool.len().max(1);
+        // One root of several: its pool has its own names only, not every drive's.
+        let anew = root.is_some() || dead * CHANGE_PART >= pool.len().max(1);
         // Where an entry the pool keeps already has a new name, in the new pool.
         let mut found = vec![NO_NAME; names.list.len()];
         let (pool_plan, start, count) = if anew {
@@ -417,7 +463,11 @@ impl Index {
             name_count,
             big_count,
             skipped,
-            cursors: self.cursors.clone(),
+            roots: only.map_or_else(|| self.roots.clone(), |only| vec![only.clone()]),
+            cursors: match root {
+                Some(r) => vec![self.cursor(r)],
+                None => self.cursors.clone(),
+            },
             // The rules changed since the build are in it now ([`Index::leave_out`]).
             skipped_build_dirs: rules.skip_build_dirs,
             excluded_hash: rules.fingerprint(),
@@ -487,6 +537,14 @@ impl MergePlan<'_> {
         self.cursors = cursors;
     }
 
+    /// Says in the new index's file that it follows the rules the old one was built with (build
+    /// folders, exclusions), not the ones given: a file split off an index that isn't installed,
+    /// whose rules aren't known otherwise.
+    pub fn keep_build_rules(&mut self) {
+        self.skipped_build_dirs = self.index.skipped_build_dirs;
+        self.excluded_hash = self.index.excluded_hash;
+    }
+
     /// Sets extension `tag` of the new index's file, as [`Index::set_extension`].
     pub fn set_extension(&mut self, tag: u32, bytes: Vec<u8>) {
         match self.extensions.iter_mut().find(|(t, _)| *t == tag) {
@@ -534,7 +592,7 @@ impl MergePlan<'_> {
             built_at: self.index.built_at + 1,
             skipped_build_dirs: self.skipped_build_dirs,
             excluded_hash: self.excluded_hash,
-            roots: &self.index.roots,
+            roots: &self.roots,
             cursors: &self.cursors,
             names_len: start + self.tail.len(),
             count: self.len(),
