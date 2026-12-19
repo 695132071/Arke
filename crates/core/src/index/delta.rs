@@ -1449,8 +1449,8 @@ mod tests {
             Some(&delta),
             true,
             &cancel,
-            &mut |rel, _| {
-                rels.push(rel.to_owned());
+            &mut |item| {
+                rels.push(item.rel.to_owned());
                 std::ops::ControlFlow::Continue(())
             },
         )

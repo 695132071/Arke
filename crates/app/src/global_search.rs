@@ -106,9 +106,9 @@ pub(crate) fn indexed_tree(
     let services = NET_SERVICES.read().clone();
     let mut handed = false;
     for service in services {
-        let tree = service.items_under(dir, show_hidden, cancel, &mut |rel, entry| {
+        let tree = service.items_under(dir, show_hidden, cancel, &mut |item| {
             handed = true;
-            found(rel, entry)
+            found(item)
         });
         // Once one handed over items, it was the one covering `dir`, even if it stopped.
         if tree.is_some() || handed {

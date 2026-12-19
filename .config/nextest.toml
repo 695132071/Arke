@@ -42,6 +42,13 @@ retries = 3
 filter = 'test(purge_bin_empties_a_very_deep_folder_on_a_small_stack)'
 slow-timeout = { period = "30s", terminate-after = 4 }
 
+# Searches over two million items, one more than the cap a search used to stop at, to show every
+# item is kept: a few hundred megabytes and some seconds in a debug build.
+[[profile.default.overrides]]
+filter = 'package(arke-core) & test(every_item_is_kept_and_let_go_when_the_search_ends)'
+test-group = 'heavy'
+slow-timeout = { period = "60s", terminate-after = 3 }
+
 # Benchmarks, only run by hand: they take as long as they take.
 [[profile.default.overrides]]
 filter = 'test(/_timing$/)'
