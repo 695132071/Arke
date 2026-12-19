@@ -331,6 +331,64 @@ fn a_folder_left_out_moves_along_with_its_folder() {
     drop(svc);
 }
 
+/// A service slow to answer (one asked again in an older version) while the start resumes a
+/// saved index and its log: an exclusion set meanwhile is brought in line once the start is
+/// done, changes are followed, and the index doesn't stay "updating".
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn an_exclusion_set_while_the_start_waits_for_the_service_is_aligned() {
+    let (_, cache, _tmp) = temp_cache("slow-service");
+    let fs = FakeFs::new();
+    let hot = Path::new(r"C:\data\hot");
+    let keep = Path::new(r"C:\keep");
+    fs.insert_dir(
+        hot,
+        vec![Entry::new("hot-report.txt", EntryKind::File, 1, None, 0)],
+    );
+    fs.insert_dir(
+        keep,
+        vec![Entry::new("keep-report.txt", EntryKind::File, 1, None, 0)],
+    );
+    let journal = FakeJournal::new(6);
+    {
+        let svc = IndexService::start(
+            Arc::clone(&fs) as Arc<dyn Fs>,
+            journal_opts(&cache, &journal),
+            || {},
+        );
+        wait("first build", || ready(&svc) && svc.status().live);
+        // A change, so there is a log of changes to resume with.
+        fs.add_file(keep, "logged-report.txt", 1);
+        journal.push(keep.join("logged-report.txt"), false);
+        wait("the change", || found(&svc, "logged-report").len() == 1);
+        svc.save_changes();
+    }
+    journal.hold_cursor();
+    let asked = journal.cursor_calls();
+    let svc = IndexService::start(
+        Arc::clone(&fs) as Arc<dyn Fs>,
+        journal_opts(&cache, &journal),
+        || {},
+    );
+    wait("the start asks the service", || {
+        journal.cursor_calls() > asked
+    });
+    assert!(svc.status().scanning.is_some(), "held while it waits");
+    svc.set_excluded(vec![hot.to_path_buf()]);
+    journal.release_cursor();
+    wait("following", || svc.status().live);
+    wait("the exclusion brought in line", || {
+        found(&svc, "hot-report").is_empty()
+    });
+    wait("not updating", || svc.status().scanning.is_none());
+    assert_eq!(found(&svc, "logged-report"), [r"C:\keep\logged-report.txt"]);
+    assert_eq!(svc.rebuilds(), 0, "resumed, not rebuilt");
+    fs.add_file(keep, "live-report.txt", 1);
+    journal.push(keep.join("live-report.txt"), false);
+    wait("a change now", || found(&svc, "live-report").len() == 1);
+    drop(svc);
+}
+
 /// Journal gaps that keep coming back wait longer each time, up to a limit.
 #[test]
 fn repeated_journal_gaps_wait_longer() {

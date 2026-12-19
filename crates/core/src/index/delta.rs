@@ -675,11 +675,23 @@ impl Delta {
         let mut stack = Vec::new();
         self.push_below(id, &mut stack);
         let mut taken = 0;
+        let mut left = self.walk_bound();
         while let Some(at) = stack.pop() {
+            let Some(rest) = left.checked_sub(1) else {
+                break;
+            };
+            left = rest;
             taken += self.take_out_one(at);
             self.push_below(at, &mut stack);
         }
         taken
+    }
+
+    /// Items a walk down the folders as they are now ([`Self::members`]) visits at most: each
+    /// one once. Moves never put a folder in its own subtree ([`Self::rename`]); the bound only
+    /// keeps a damaged log from making such a walk endless while it holds the index.
+    pub(super) fn walk_bound(&self) -> usize {
+        self.len as usize + self.items.len() + 1
     }
 
     /// Pushes what is directly in `at` now ([`Self::members`]).

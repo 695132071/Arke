@@ -733,8 +733,7 @@ impl IndexService {
                     // while we were closed, no rewalk.
                     Start::Resume(cursors) if !(shared.has_unjournaled() && shared.is_stale()) => {
                         shared.follow_all(&cursors);
-                        shared.building.store(false, Ordering::Release);
-                        (shared.on_change)();
+                        shared.done_starting();
                     }
                     Start::Resume(_) => shared.build(Rebuild::Stale),
                     Start::NoJournal if shared.is_stale() => shared.build(shared.stale_reason()),
@@ -747,8 +746,7 @@ impl IndexService {
                     }
                     Start::NoJournal => {
                         // Saved index is fresh enough: no rewalk.
-                        shared.building.store(false, Ordering::Release);
-                        (shared.on_change)();
+                        shared.done_starting();
                     }
                 }
                 drop(shared);

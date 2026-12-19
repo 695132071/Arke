@@ -315,7 +315,14 @@ impl Index {
         let len = delta.main_len();
         let mut taken = 0;
         let mut folders = vec![id];
+        // Each item is gone into once at most; the bound only stops a damaged delta (an item in
+        // its own subtree) from holding the index forever.
+        let mut left = delta.walk_bound();
         while let Some(folder) = folders.pop() {
+            let Some(rest) = left.checked_sub(1) else {
+                break;
+            };
+            left = rest;
             for kid in delta.members(folder) {
                 if kid < len && self.since.take_out(kid) {
                     taken += 1;
@@ -335,7 +342,10 @@ impl Index {
         };
         let mut usage = Usage::default();
         let mut folders = vec![id];
+        // As in `forget_below_now`: a damaged delta can't hold the index forever (not known).
+        let mut left = delta.walk_bound();
         while let Some(folder) = folders.pop() {
+            left = left.checked_sub(1)?;
             for kid in delta.members(folder) {
                 if !delta.is_there(kid) {
                     continue;
