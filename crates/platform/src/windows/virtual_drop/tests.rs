@@ -246,6 +246,10 @@ pub(crate) struct MadeLater {
 /// A program's data object offering [`FakeItem`]s as virtual files, as Outlook or a browser
 /// does when its items are dropped or copied.
 #[implement(IDataObject, IDataObjectAsyncCapability)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of a test double"
+)]
 pub struct FakeSource {
     items: Vec<FakeItem>,
     /// ANSI descriptor (`FileGroupDescriptor`) instead of the wide one.
@@ -609,13 +613,17 @@ impl IDataObject_Impl for FakeSource_Impl {
         medium: *const STGMEDIUM,
         release: BOOL,
     ) -> windows::core::Result<()> {
-        // SAFETY: the caller passes a valid FORMATETC and STGMEDIUM.
-        let (format, given) = unsafe { (&*format, &*medium) };
+        // SAFETY: the caller passes a valid FORMATETC.
+        let format = unsafe { &*format };
+        // SAFETY: the caller passes a valid STGMEDIUM.
+        let given = unsafe { &*medium };
         if given.tymed != TYMED_HGLOBAL.0 as u32 {
             return Err(E_NOTIMPL.into());
         }
-        // SAFETY: the medium holds an HGLOBAL, as its tymed says, alive for the call.
-        let bytes = unsafe { super::global_bytes(given.u.hGlobal, Some(4)) }.unwrap_or_default();
+        // SAFETY: the medium holds an HGLOBAL, as its tymed says.
+        let global = unsafe { given.u.hGlobal };
+        // SAFETY: that HGLOBAL is alive for the call.
+        let bytes = unsafe { super::global_bytes(global, Some(4)) }.unwrap_or_default();
         let number = bytes
             .get(..4)
             .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));

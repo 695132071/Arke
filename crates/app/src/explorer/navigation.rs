@@ -101,7 +101,7 @@ impl Explorer {
     }
 
     /// What a folder is called: [`Self::place_name`], else as [`crate::place_names::folder_name`].
-    pub(crate) fn folder_label(&self, path: &Path) -> String {
+    pub(crate) fn path_label(&self, path: &Path) -> String {
         self.place_name(path)
             .unwrap_or_else(|| crate::place_names::folder_name(path))
     }

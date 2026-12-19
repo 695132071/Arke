@@ -298,7 +298,7 @@ impl Explorer {
             };
         }
         self.display_path()
-            .map_or_default(|path| self.folder_label(path))
+            .map_or_default(|path| self.path_label(path))
     }
 
     fn row_shell(
