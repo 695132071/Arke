@@ -26,10 +26,16 @@ impl Shared {
     /// merge runs (each asks again when it ends). Background threads only.
     pub(super) fn align_if_due(self: &Arc<Self>) {
         if self.building.swap(true, Ordering::AcqRel) {
+            log::debug!(
+                "global search {}: rules changed while the index is held, brought in line after",
+                crate::index::roots_label(&self.opts.roots)
+            );
             return;
         }
+        self.step("bringing the index in line with the rules");
         let taken_back = self.align_held();
         self.building.store(false, Ordering::Release);
+        self.step("idle");
         match taken_back {
             Some(folders) => self.list_taken_back(folders),
             None => self.request_build(Rebuild::SettingsChanged),
@@ -46,6 +52,7 @@ impl Shared {
     /// line now, as a build or a merge does when it ends.
     pub(super) fn done_starting(self: &Arc<Self>) {
         self.building.store(false, Ordering::Release);
+        self.step("start: done, the index is let go");
         (self.on_change)();
         if self.align_due() {
             self.align_soon();

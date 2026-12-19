@@ -441,6 +441,7 @@ impl Shared {
                 // Written by an earlier 0.14.1 build (by path, or before moves): written anew in
                 // this format.
                 let older = saved.paths.is_some() || saved.older;
+                self.step("start: putting the log's changes back");
                 self.resume_with(
                     &index,
                     delta,
@@ -449,6 +450,7 @@ impl Shared {
                     saved.paths,
                     saved.skipped,
                 );
+                self.step("start: noting where the log ends");
                 let mut file = self.delta_file.lock();
                 file.built_at = Some(built);
                 file.len = good as u64;

@@ -46,5 +46,7 @@ features = [
 workspace = true
 
 [dev-dependencies]
+# FakeFs: the whole index over a fake service of an older version (server.rs tests)
+arke-core = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 env_logger.workspace = true

@@ -106,6 +106,7 @@ impl Shared {
     /// [`RootFailure`]: crate::index::RootFailure
     #[expect(clippy::too_many_lines, reason = "the build's steps, in order")]
     pub(super) fn build(self: &Arc<Self>, reason: Rebuild) {
+        self.step("rebuild: starting");
         if !(self.opts.can_build)() {
             *self.deferred_reason.lock() = Some(reason);
             if !self.deferred.swap(true, Ordering::Relaxed) {
@@ -135,6 +136,7 @@ impl Shared {
         // Drives of one hard disk take turns ([`super::BuildTurns`]): the others wait here. The
         // builds running share the memory budget.
         let disk = self.turns.disk(&self.opts.drives);
+        self.step("rebuild: waiting for the other drives of its disk");
         let turn = disk.as_ref().map(|disk| disk.lock());
         if self.stopped.load(Ordering::Relaxed) {
             return;
@@ -199,6 +201,7 @@ impl Shared {
         let skipped_since = self.skipped.lock().seq;
         // Record journal positions before walking: changes during the walk are replayed from here
         // (duplicates are harmless).
+        self.step("rebuild: asking the index service for journal positions");
         let cursors: Vec<Option<Cursor>> = {
             let journaled = self.journaled.lock().clone();
             self.opts
@@ -258,6 +261,7 @@ impl Shared {
             .want_partial
             .store(current.is_none(), Ordering::Relaxed);
         let full = base.is_none();
+        self.step("rebuild: listing the drive");
         let index = match &base {
             Some((old, relist)) => Index::refresh(
                 self.fs.as_ref(),
@@ -347,6 +351,7 @@ impl Shared {
         // the index there is while a build runs).
         *self.followed.lock() = Some(super::Followed::of(&rules));
         let written_before = self.index_bytes_written.load(Ordering::Relaxed);
+        self.step("rebuild: saving");
         let (index, replaced) = self.save_and_map(index);
         let written = self.index_bytes_written.load(Ordering::Relaxed);
         if written > written_before {
@@ -389,6 +394,7 @@ impl Shared {
         // Ready only now: the new index is in and the file it replaced is gone, so what comes
         // next (a search, a start of the service with the same files) sees this build's result.
         self.building.store(false, Ordering::Release);
+        self.step("rebuild: done, following the journal");
         (self.on_change)();
         self.follow_all(&cursors);
         // The rules changed while it was built.
@@ -448,6 +454,7 @@ impl Shared {
     /// developer disk this replaces a full rebuild every hour or so. `false` if there is nothing
     /// to merge into or it was stopped: rebuild then.
     fn merge(self: &Arc<Self>) -> bool {
+        self.step("merge: taking the changes");
         let Some(index) = self.index.read().clone() else {
             return false;
         };

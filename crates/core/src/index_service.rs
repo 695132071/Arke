@@ -45,8 +45,8 @@
 use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use crate::dirsize::Usage;
@@ -375,6 +375,8 @@ struct Shared {
     unsaved: Mutex<delta_log::Unsaved>,
     progress: BuildProgress,
     building: AtomicBool,
+    /// What holds `building` now ([`Shared::step`]), for the log when it holds it long.
+    step: Mutex<Step>,
     stopped: AtomicBool,
     /// Rebuild deferred ([`IndexOptions::can_build`] said no).
     deferred: AtomicBool,
@@ -603,6 +605,87 @@ impl SkippedChanges {
     }
 }
 
+/// A step of the work that holds `building` (the start, a build, a merge, an alignment) and when
+/// it began ([`Shared::step`]).
+struct Step {
+    what: &'static str,
+    since: Instant,
+    /// Logged as held long already.
+    warned: bool,
+}
+
+impl Step {
+    fn new(what: &'static str) -> Self {
+        Self {
+            what,
+            since: Instant::now(),
+            warned: false,
+        }
+    }
+}
+
+/// A step that holds the index this long is logged (once), so a start or a build that waits on
+/// something shows in the log with where it waits.
+#[cfg(not(test))]
+const STEP_WARN: Duration = Duration::from_secs(30);
+#[cfg(test)]
+const STEP_WARN: Duration = Duration::from_millis(300);
+/// How often the watch over the steps looks.
+#[cfg(not(test))]
+const STEP_WATCH: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const STEP_WATCH: Duration = Duration::from_millis(50);
+
+impl Shared {
+    /// Notes the step the work holding the index is at, logged at debug level: the last one
+    /// logged is where a start or a build stopped.
+    fn step(&self, what: &'static str) {
+        log::debug!(
+            "global search {}: {what}",
+            crate::index::roots_label(&self.opts.roots)
+        );
+        *self.step.lock() = Step::new(what);
+    }
+
+    /// Logs once, as a warning, a step that holds the index longer than [`STEP_WARN`] (the index
+    /// shows as updating all the while). Whether it did.
+    fn warn_if_held_long(&self) -> bool {
+        if !self.building.load(Ordering::Acquire) || self.merging.load(Ordering::Acquire) {
+            return false;
+        }
+        let (what, held) = {
+            let mut step = self.step.lock();
+            let held = step.since.elapsed();
+            if step.warned || held < STEP_WARN {
+                return false;
+            }
+            step.warned = true;
+            (step.what, held)
+        };
+        log::warn!(
+            "global search: {} has been at \"{what}\" for {} s, the index shows as updating \
+             meanwhile",
+            crate::index::roots_label(&self.opts.roots),
+            held.as_secs()
+        );
+        true
+    }
+
+    /// Watches the steps ([`Self::warn_if_held_long`]) until the service stops.
+    fn watch_steps(weak: &Weak<Self>) {
+        loop {
+            std::thread::sleep(STEP_WATCH);
+            let Some(shared) = weak.upgrade() else {
+                return;
+            };
+            if shared.stopped.load(Ordering::Relaxed) {
+                return;
+            }
+            shared.warn_if_held_long();
+        }
+    }
+}
+
 impl IndexService {
     /// Starts the service (cache loading, watching and rebuilding all happen in the background).
     /// Calls `on_change` on a background thread when status changes.
@@ -636,6 +719,7 @@ impl IndexService {
             unsaved: Mutex::new(delta_log::Unsaved::default()),
             progress,
             building: AtomicBool::new(true),
+            step: Mutex::new(Step::new("starting")),
             stopped: AtomicBool::new(false),
             deferred: AtomicBool::new(false),
             cache_file: Mutex::new(None),
@@ -691,6 +775,14 @@ impl IndexService {
             split: Mutex::new(None),
             on_change: Box::new(on_change),
         });
+        let watched = Arc::downgrade(&shared);
+        spawn(
+            "index-steps",
+            &Arc::clone(&shared.opts.thread_init),
+            move || {
+                Shared::watch_steps(&watched);
+            },
+        );
         let weak = Arc::downgrade(&shared);
         spawn(
             "index-start",
@@ -699,7 +791,9 @@ impl IndexService {
                 let Some(shared) = weak.upgrade() else {
                     return;
                 };
+                shared.step("start: loading the saved index");
                 shared.load_cache();
+                shared.step("start: reading the log of changes");
                 shared.load_checkpoint();
                 if shared.opts.passive {
                     shared.building.store(false, Ordering::Release);
@@ -709,23 +803,29 @@ impl IndexService {
                 // Saved with other exclusions and nothing says which: rebuilt. Otherwise brought
                 // in line with the rules now, before following changes (`building` is held);
                 // rebuilt too when that would list too much again, or how much isn't known.
-                let unknown_rules =
-                    shared.index.read().is_some() && shared.followed.lock().is_none();
+                shared.step("start: looking at the rules the saved index follows");
+                let has_index = shared.index.read().is_some();
+                let unknown_rules = has_index && shared.followed.lock().is_none();
+                shared.step("start: bringing the index in line with the rules");
                 let taken_back = if unknown_rules {
                     None
                 } else {
                     shared.align_held()
                 };
+                shared.step("start: looking at the drives left out before");
                 let back = shared.recall_left_out();
                 // Which roots have the journal, whatever comes next.
+                shared.step("start: asking the index service for journal positions");
                 let resume = shared.choose_sources();
                 let resume = if taken_back.is_none() {
                     Start::Build(Rebuild::SettingsChanged)
                 } else {
                     resume
                 };
+                shared.step("start: watching the drives without the journal");
                 shared.watch_roots(&weak);
                 shared.list_taken_back(taken_back.unwrap_or_default());
+                shared.step("start: following the journal");
                 match resume {
                     Start::Build(reason) => shared.build(reason),
                     _ if back => shared.build(Rebuild::RootReadable),

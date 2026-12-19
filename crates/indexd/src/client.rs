@@ -308,9 +308,14 @@ static LEGACY_SERVICE: AtomicBool = AtomicBool::new(false);
 /// connection is opened again with the Hello it knows.
 fn session(custom: Option<&str>) -> Option<(OwnedHandle, Agreed)> {
     let legacy = LEGACY_SERVICE.load(Ordering::Relaxed);
+    log::debug!(
+        "index service: connecting (Hello of version {})",
+        if legacy { 1 } else { proto::VERSION }
+    );
     match hello_on(connect(custom).ok()?, legacy) {
         Ok(session) => Some(session),
         Err(err) if !legacy => {
+            log::debug!("index service: no answer to the newer Hello ({err}), asking in version 1");
             let session = hello_on(connect(custom).ok()?, true)
                 .inspect_err(|err| log::warn!("Arke index service didn't answer: {err}"))
                 .ok()?;
@@ -331,7 +336,10 @@ fn hello_on(pipe: OwnedHandle, legacy: bool) -> io::Result<(OwnedHandle, Agreed)
     send(&pipe, &hello)?;
     let reply = receive(&pipe)?;
     match proto::agreed(&hello, &reply) {
-        Some(agreed) => Ok((pipe, agreed)),
+        Some(agreed) => {
+            log::debug!("index service: Hello answered, using {agreed:?}");
+            Ok((pipe, agreed))
+        }
         None => Err(io::Error::other(format!("version mismatch: {reply:?}"))),
     }
 }
@@ -429,14 +437,25 @@ impl Journal for ServiceJournal {
     fn cursor(&self, root: &Path) -> Option<Cursor> {
         let root = root.to_path_buf();
         let custom = self.custom.clone();
-        with_timeout(CONNECT_TIMEOUT * 2, move || {
+        let asked = root.display().to_string();
+        let answer = with_timeout(CONNECT_TIMEOUT * 2, move || {
             let (pipe, _) = session(custom.as_deref())?;
+            log::debug!(
+                "index service: asking the journal position of {}",
+                root.display()
+            );
             send(&pipe, &Request::Cursor { root }).ok()?;
-            match receive(&pipe).ok()? {
+            let reply = receive(&pipe);
+            log::debug!("index service: journal position answer: {reply:?}");
+            match reply.ok()? {
                 Reply::Cursor(cursor) => cursor,
                 _ => None,
             }
-        })
+        });
+        if answer.is_none() {
+            log::debug!("index service: no journal position for {asked} (no answer, or none)");
+        }
+        answer
     }
 
     fn list(&self, root: &Path, sink: ListSink) -> io::Result<()> {
@@ -526,6 +545,7 @@ impl Journal for ServiceJournal {
             // Changes come as this side reads them whatever was agreed: the service sends only
             // what both can do.
             let (pipe, _) = session(custom.as_deref())?;
+            log::debug!("index service: following {} from {from:?}", root.display());
             send(&pipe, &Request::Follow { root, from }).ok()?;
             Some(pipe)
         })
@@ -547,7 +567,10 @@ impl Journal for ServiceJournal {
                         Ok(Reply::Changes { changes, cursor }) => {
                             JournalEvent::Changed { changes, cursor }
                         }
-                        Ok(Reply::CaughtUp) => JournalEvent::CaughtUp,
+                        Ok(Reply::CaughtUp) => {
+                            log::debug!("index service: caught up with the journal");
+                            JournalEvent::CaughtUp
+                        }
                         Ok(Reply::Ping) => continue,
                         // Unknown reply: changes may be missed.
                         Ok(_) => {
