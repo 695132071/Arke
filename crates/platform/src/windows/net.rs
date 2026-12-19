@@ -317,6 +317,7 @@ fn drive_letter(path: &Path) -> Option<(char, &str)> {
 fn drive_target(letter: char) -> Option<(PathBuf, bool)> {
     /// No such drive: an unconnected remembered drive has no root yet.
     const DRIVE_NO_ROOT_DIR: u32 = 1;
+    const DRIVE_UNKNOWN: u32 = 0;
     const ERROR_CONNECTION_UNAVAIL: u32 = 1201;
     if !mpr() {
         return None;
@@ -325,9 +326,25 @@ fn drive_target(letter: char) -> Option<(PathBuf, bool)> {
     // SAFETY: root is NUL-terminated and outlives the call; only queries the drive type.
     let connected = match unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) } {
         DRIVE_REMOTE => true,
-        DRIVE_NO_ROOT_DIR => false,
+        // Some providers' unconnected drives answer "unknown" instead.
+        DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR => false,
         _ => return None,
     };
+    let (result, target) = connection_of(letter);
+    let expected = if connected {
+        0
+    } else {
+        ERROR_CONNECTION_UNAVAIL
+    };
+    if result != WIN32_ERROR(expected) {
+        return None;
+    }
+    Some((target, connected))
+}
+
+/// What Windows' stored mapping says of drive `letter`: the result of `WNetGetConnectionW` and the
+/// remote name it gave. Whatever network provider made the connection. No network access.
+fn connection_of(letter: char) -> (WIN32_ERROR, PathBuf) {
     let local = wide(format!("{letter}:"));
     let mut buf = vec![0u16; 1024];
     let mut len = buf.len() as u32;
@@ -339,16 +356,17 @@ fn drive_target(letter: char) -> Option<(PathBuf, bool)> {
             &raw mut len,
         )
     };
-    let expected = if connected {
-        0
-    } else {
-        ERROR_CONNECTION_UNAVAIL
-    };
-    if result != WIN32_ERROR(expected) {
-        return None;
-    }
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    Some((PathBuf::from(OsString::from_wide(&buf[..end])), connected))
+    (result, PathBuf::from(OsString::from_wide(&buf[..end])))
+}
+
+/// Whether drive `letter` is a mapped drive Windows remembers (reconnect at sign-in) that isn't
+/// connected now: File Explorer lists it with a red cross. Any network provider counts, not
+/// only SMB shares. The drive type of such a letter says nothing (no root), so the stored mapping
+/// is asked instead. No network access.
+pub fn remembered_unconnected(letter: char) -> bool {
+    const ERROR_CONNECTION_UNAVAIL: u32 = 1201;
+    mpr() && connection_of(letter).0 == WIN32_ERROR(ERROR_CONNECTION_UNAVAIL)
 }
 
 /// The drive letter of `path` if it's on a mapped drive Windows remembers but hasn't connected:
