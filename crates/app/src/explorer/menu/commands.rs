@@ -118,13 +118,19 @@ impl Explorer {
                 self.open_as_folder(&archives, cx);
             }
             C::OpenInNewTab => {
-                if !Self::open_folders_in_tabs(&targets, cx)
-                    && let Some((path, true)) = targets.first().cloned()
-                {
-                    cx.emit(ExplorerEvent::OpenInNewTab {
-                        path,
-                        activate: crate::explorer::MENU_NEW_TAB_IN_FRONT,
-                    });
+                if Self::open_folders_in_tabs(&targets, cx) {
+                    // Several folders, each in a tab of its own.
+                } else if let Some((path, is_dir)) = targets.first().cloned() {
+                    let activate = crate::explorer::MENU_NEW_TAB_IN_FRONT;
+                    if is_dir {
+                        cx.emit(ExplorerEvent::OpenInNewTab { path, activate });
+                    } else {
+                        // A shortcut to a folder (#875): resolved as a double click does.
+                        self.open_archives_in(
+                            &[path],
+                            crate::explorer::enter::EnterIn::Tab { activate },
+                        );
+                    }
                 }
             }
             C::OpenInSplit => {
