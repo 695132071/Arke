@@ -591,6 +591,12 @@ pub(crate) fn release_gpu() {}
 /// Making the GPU devices again ahead of a window: nothing was let go here.
 pub(crate) fn prepare_gpu() {}
 
+/// A minimized window giving back its swap chain when memory is short: the renderer here keeps
+/// it.
+pub(crate) const fn release_minimized_surface(_window: WindowRef) -> bool {
+    false
+}
+
 /// Sums the Recycle Bin ahead of the first delete: no fast Recycle Bin here.
 pub(crate) fn warm_up_recycle_bin() {}
 

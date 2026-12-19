@@ -663,6 +663,25 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   vblank anyway, so the timer added a second render out of step with the display while the edge
   moved. It still runs the queued tasks, and draws an idle window as before. Worth offering
   upstream. (#1340)
+- A minimized window's swap chain given back (`src/window.rs` `release_minimized_surface`,
+  `SurfaceRelease`, `WindowsWindowState::surface_release`; `src/directx_renderer.rs`
+  `release_surface`; `src/events.rs` `handle_size_msg`; `src/gpui_windows.rs` export). A
+  minimized window draws nothing, but upstream keeps its swap chain at the window's size: 12
+  bytes per window pixel for the 3 buffers, plus 4 for the depth buffer if its last frame had an
+  opaque rectangle, about 50 to 65 MB for a 2560x1600 window, counted as the process's private
+  bytes on GPUs that share system memory. `release_minimized_surface(hwnd)` (UI thread) does
+  nothing unless the window is minimized; then it shrinks the swap chain to one pixel through
+  the same `resize_buffers` every resize uses (the depth buffer goes with it) and flushes the
+  immediate context, since Direct3D destroys the old buffers only on a flush and a minimized
+  window presents nothing (the app calls it after taking its images out of the atlases, so the
+  same flush destroys the atlas textures they emptied). A failure invalidates the devices, as a failed resize before a frame
+  does, and they are made again at one pixel. The `WM_SIZE` that restores the window then notes
+  its size for the next frame even though the size didn't change, and marks that frame forced
+  (`force_render_pending`), so it is drawn in full rather than presenting a scene whose images
+  the app may have let go meanwhile. Once per release (`SurfaceRelease`); minimizing alone changes
+  nothing, so a plain restore costs what it did. Arke calls it for each window when the system
+  is short of memory (`crates/app/src/low_memory.rs`). Test:
+  `a_minimized_window_gives_its_swap_chain_back_once_until_restored`.
 - What the UI thread is busy with (`src/ui_activity.rs`, new; `src/window.rs` and
   `src/platform.rs` `window_procedure`, `src/platform.rs` `translate_accelerator`,
   `run_foreground_task` and `run_marked`, `src/window.rs` `begin_modal_drag` and the

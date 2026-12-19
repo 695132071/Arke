@@ -298,6 +298,13 @@ impl WindowsWindowInner {
         } else {
             should_resize_renderer = true;
         }
+        // Arke: a swap chain given back while the window was minimized (`release_minimized_surface`)
+        // is one pixel: it takes the window's size before the next frame, and that frame is drawn
+        // in full, since the app let go of the images the old one showed meanwhile.
+        if self.state.surface_release.take_on_restore() {
+            should_resize_renderer = true;
+            self.state.force_render_pending.set(true);
+        }
 
         self.handle_size_change(new_size, scale_factor, should_resize_renderer);
         Some(0)

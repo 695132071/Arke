@@ -2,10 +2,10 @@
 //!
 //! [`watch`] (called once at startup) listens through `arke_platform::memory` and, each time the
 //! system runs short of memory, runs every subscriber on the UI thread. The first subscriber is
-//! `droppable::drop_all`. Anything else that can give memory back when asked (a window's swap
-//! chain, say) joins with [`subscribe`] and is called the same way: once per time memory ran short,
-//! and again only after memory was plentiful in between, so a subscriber need not guard against
-//! being called in a storm.
+//! `droppable::drop_all`, the second [`release_minimized_surfaces`]. Anything else that can give
+//! memory back when asked joins with [`subscribe`] and is called the same way: once per time
+//! memory ran short, and again only after memory was plentiful in between, so a subscriber need
+//! not guard against being called in a storm.
 //!
 //! A subscriber should free what it can rebuild and return quickly: the UI thread is waiting.
 
@@ -34,6 +34,7 @@ pub(crate) fn watch(cx: &mut App) {
     }
     cx.set_global(Watching);
     subscribe(cx, crate::droppable::drop_all);
+    subscribe(cx, release_minimized_surfaces);
     // One pending signal is as good as many: the subscribers run for all of them.
     let (tx, rx) = flume::bounded::<()>(1);
     arke_platform::memory::on_low_memory(move || {
@@ -45,6 +46,36 @@ pub(crate) fn watch(cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Each of Arke's windows that is minimized now gives back the memory its picture on screen takes
+/// (Windows: its swap chain, about 4 bytes per window pixel for each of its buffers, and its depth
+/// buffer), which a minimized window doesn't draw into. Restoring it makes them again at its size
+/// before its first frame, a frame drawn in full. Only when memory is short, never on minimizing:
+/// a restore that has to make them again costs more than one that finds them.
+///
+/// Its thumbnails need nothing here: `droppable::drop_all`, called first, lets go of every decoded
+/// image and of what each view pinned, and takes the images out of every window's GPU atlas. A
+/// minimized window draws no frame, so it pins nothing again until it is restored, when the ones
+/// it shows are decoded again from the compressed copies (or the disk cache).
+fn release_minimized_surfaces(cx: &mut App) {
+    // Behind the images `drop_all` takes out of the windows' atlases, which are deferred the same
+    // way: the flush that gives a swap chain back then destroys their textures too, which nothing
+    // else would do while every window is minimized and none presents.
+    cx.defer(|cx| {
+        let mut released = 0;
+        for window in cx.windows() {
+            let handle = window.update(cx, |_, window, _| crate::shell::window_ref(window));
+            if let Ok(Some(handle)) = handle
+                && crate::platform::sys::release_minimized_surface(handle)
+            {
+                released += 1;
+            }
+        }
+        if released > 0 {
+            log::info!("{released} minimized window(s) gave back their swap chains");
+        }
+    });
 }
 
 /// Marks that [`watch`] has started.
