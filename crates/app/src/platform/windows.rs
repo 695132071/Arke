@@ -336,14 +336,10 @@ pub(crate) fn note_ui_thread() {
     use windows::Win32::System::Threading::{
         GetCurrentThreadId, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
     };
-    // SAFETY: plain calls taking this thread's id; the handle is only stored.
-    if let Ok(handle) = unsafe {
-        OpenThread(
-            THREAD_QUERY_LIMITED_INFORMATION,
-            false,
-            GetCurrentThreadId(),
-        )
-    } {
+    // SAFETY: a plain call, no pointers.
+    let me = unsafe { GetCurrentThreadId() };
+    // SAFETY: a plain call taking this thread's id; the handle is only stored.
+    if let Ok(handle) = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, me) } {
         UI_THREAD.store(handle.0 as isize, Ordering::Release);
     }
 }

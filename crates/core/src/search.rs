@@ -775,7 +775,7 @@ enum Came<'a> {
 impl Came<'_> {
     fn name(&self) -> &str {
         match self {
-            Self::Listed { entry, .. } => &*entry.name,
+            Self::Listed { entry, .. } => &entry.name,
             Self::Indexed(item) => item.name,
         }
     }

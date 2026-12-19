@@ -41,8 +41,7 @@ pub(crate) fn register(cx: &mut App, name: &'static str, drop: impl Fn(&mut App)
 #[cfg(test)]
 pub(crate) fn names(cx: &App) -> Vec<&'static str> {
     cx.try_global::<Registered>()
-        .map(|list| list.0.iter().map(|(name, _)| *name).collect())
-        .unwrap_or_default()
+        .map_or_else(Vec::new, |list| list.0.iter().map(|(name, _)| *name).collect())
 }
 
 /// Empties every droppable cache, then gives the heap's free pages back.

@@ -31,7 +31,7 @@ pub(crate) fn for_read<T>(file: &flume::Receiver<T>) -> Option<T> {
         return without_devices(file);
     };
     let first = flume::Selector::new()
-        .recv(file, |result| result.ok())
+        .recv(file, Result::ok)
         .recv(ready, |_| None)
         .wait();
     // The devices may have come as the read finished: take a result that is there.

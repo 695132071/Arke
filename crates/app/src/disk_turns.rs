@@ -30,6 +30,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gpui::{App, Global};
 use parking_lot::{Condvar, Mutex};
 
+/// What a volume's disk said about seeking (`None`: it doesn't say), and its turn, if reads there
+/// take turns.
+type Known = (Option<bool>, Option<Arc<Mutex<()>>>);
+
 /// The turns of reading, one per volume whose disk seeks, and the walks under way.
 pub(crate) struct DiskTurns {
     /// Whether the disk of the volume at a root seeks; `None` when it doesn't say.
@@ -155,6 +159,7 @@ impl DiskTurns {
 
     /// Asks the system about the disk of the volume `path` is on now, whatever is known, and
     /// returns its turn as [`Self::turn`] does. Background thread.
+    #[cfg(test)]
     pub(crate) fn ask(&self, path: &Path) -> Option<Arc<Mutex<()>>> {
         let root = self.state.lock().root_of(path)?;
         self.ask_root(root).1
@@ -162,7 +167,7 @@ impl DiskTurns {
 
     /// What the disk of the volume `path` is on said, and its turn, asking it if that isn't
     /// current. `None` for a path on no volume known.
-    fn known(&self, path: &Path) -> Option<(Option<bool>, Option<Arc<Mutex<()>>>)> {
+    fn known(&self, path: &Path) -> Option<Known> {
         let root = {
             let state = self.state.lock();
             let root = state.root_of(path)?;
@@ -176,7 +181,7 @@ impl DiskTurns {
         Some(self.ask_root(root))
     }
 
-    fn ask_root(&self, root: PathBuf) -> (Option<bool>, Option<Arc<Mutex<()>>>) {
+    fn ask_root(&self, root: PathBuf) -> Known {
         // Not holding the lock: this reads the system (sysfs, or the drive on Windows).
         let seeks = (self.seeks)(&root);
         let mut state = self.state.lock();
@@ -308,6 +313,10 @@ mod tests {
     static ASKED: AtomicUsize = AtomicUsize::new(0);
 
     /// Only the spinning disk's volume seeks.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "stands in for the system's answer, which may be unknown"
+    )]
     fn hdd_only(root: &Path) -> Option<bool> {
         ASKED.fetch_add(1, Ordering::SeqCst);
         Some(root == Path::new(if cfg!(windows) { r"D:\" } else { "/mnt/hdd" }))

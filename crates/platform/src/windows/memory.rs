@@ -28,19 +28,18 @@ const HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION: u32 = 1;
 /// each call it waits for the system's high-memory object instead (memory is plentiful again)
 /// and only then arms the low one again. Both waits are for the system's signal: nothing is polled.
 pub(crate) fn run_low_memory_watch(on_low: impl Fn()) {
-    // SAFETY: plain Win32 calls; the handles are closed when the owners drop.
-    let (low, high) = unsafe {
-        (
-            CreateMemoryResourceNotification(LowMemoryResourceNotification),
-            CreateMemoryResourceNotification(HighMemoryResourceNotification),
-        )
-    };
+    // SAFETY: a plain Win32 call; the handle is closed when its owner drops.
+    let low = unsafe { CreateMemoryResourceNotification(LowMemoryResourceNotification) };
+    // SAFETY: as above.
+    let high = unsafe { CreateMemoryResourceNotification(HighMemoryResourceNotification) };
     let (Ok(low), Ok(high)) = (low, high) else {
         log::debug!("the system's memory notifications are not available");
         return;
     };
-    // SAFETY: both handles were just created and nothing else closes them.
-    let (low, high) = unsafe { (Owned::new(low), Owned::new(high)) };
+    // SAFETY: the handle was just created and nothing else closes it.
+    let low = unsafe { Owned::new(low) };
+    // SAFETY: as above.
+    let high = unsafe { Owned::new(high) };
     loop {
         if !wait(*low) {
             return;

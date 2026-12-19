@@ -151,15 +151,17 @@ fn disk_numbers(volume: &Handle) -> Option<Vec<u32>> {
         )
     }
     .ok()?;
-    let base = buf.as_ptr().cast::<u8>();
-    // SAFETY: the buffer starts with the count, a u32, and is aligned for it.
-    let written = unsafe { base.cast::<u32>().read() } as usize;
+    // An extent's alignment is the header's too, so the buffer reads as the header.
+    let head = buf.as_ptr().cast::<VOLUME_DISK_EXTENTS>();
+    // SAFETY: the buffer holds at least the header, aligned for it, and the driver wrote it.
+    let written = unsafe { (*head).NumberOfDiskExtents } as usize;
     // Fewer may have come back (the volume changed between the asks); more would have failed.
     let count = written.min(count);
-    // SAFETY: the extents start `header` bytes in (an extent's alignment, as the buffer's start)
-    // and `count` of them fit in the buffer, as sized above; the driver wrote them.
-    let extents =
-        unsafe { std::slice::from_raw_parts(base.add(header).cast::<DISK_EXTENT>(), count) };
+    // SAFETY: as above; this only names the field, reading nothing.
+    let first = unsafe { &raw const (*head).Extents }.cast::<DISK_EXTENT>();
+    // SAFETY: the extents start at `first` (the buffer's own memory, `header` bytes in) and `count`
+    // of them fit in the buffer, as sized above; the driver wrote them.
+    let extents = unsafe { std::slice::from_raw_parts(first, count) };
     Some(distinct_disks(extents))
 }
 

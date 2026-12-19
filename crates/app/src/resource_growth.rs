@@ -74,7 +74,8 @@ impl Growth {
 /// the user waits on.
 pub(crate) fn check() -> ResourceCounts {
     let counts = crate::platform::sys::resource_counts();
-    if let Some(line) = LOGGED_GROWTH.lock().observe(counts) {
+    let line = LOGGED_GROWTH.lock().observe(counts);
+    if let Some(line) = line {
         log::warn!("{line}");
     }
     counts

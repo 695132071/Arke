@@ -65,6 +65,10 @@ fn none_known(_: &Path, _: Option<SystemTime>) -> Option<DirSize> {
 }
 
 /// Adds one directory's files to `total` and returns its subfolders. `None` if unreadable.
+#[expect(
+    clippy::significant_drop_tightening,
+    reason = "the disk's turn is held for the whole listing, then handed on fairly"
+)]
 fn scan(
     fs: &dyn Fs,
     dir: &Path,
@@ -1591,8 +1595,7 @@ mod tests {
         };
         // Known: `same` (one level down) and `kept` (below the levels reported).
         let known = |path: &Path, _: Option<SystemTime>| match path.to_str() {
-            Some(r"C:\s\same") => Some(kept),
-            Some(r"C:\s\a\deep\kept") => Some(kept),
+            Some(r"C:\s\same" | r"C:\s\a\deep\kept") => Some(kept),
             _ => None,
         };
         let walk = SizeWalk {
@@ -1603,7 +1606,7 @@ mod tests {
         let reads = fs.read_dir_calls();
         let mut found = Vec::new();
         let total = dir_size_tree_with(&*fs, Path::new(r"C:\s"), 1, &walk, &mut |s| {
-            found.push(s.path)
+            found.push(s.path);
         })
         .unwrap();
         assert_eq!(total.bytes, 1 + 10 + 100 + 5000 + 5000);
