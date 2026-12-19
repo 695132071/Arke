@@ -124,7 +124,7 @@ fn a_share_opened_again_comes_first_on_home_without_a_write(cx: &mut TestAppCont
     let shares = |cx: &mut VisualTestContext| session_state(cx).net_places;
     for share in [r"\\nas\one", r"\\nas\two"] {
         view.update(cx, |v, cx| {
-            v.navigate(PathBuf::from(share), NavKind::New, cx)
+            v.navigate(PathBuf::from(share), NavKind::New, cx);
         });
         wait_until(cx, &view, share, loaded(share));
     }

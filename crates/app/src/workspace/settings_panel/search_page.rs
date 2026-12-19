@@ -700,9 +700,9 @@ fn network_search_rows(s: &crate::settings::Settings, cx: &App) -> Vec<AnyElemen
     let global = crate::global_search::GlobalSearch::global(cx);
     let drives = crate::platform::sys::network_drive_roots();
     // The shares opened lately are the session's (`session_state.rs`).
-    let shares = crate::settings::SettingsStore::try_global(cx)
-        .map(|store| store.read(cx).state.get().net_places.clone())
-        .unwrap_or_default();
+    let shares = crate::settings::SettingsStore::try_global(cx).map_or_else(Vec::new, |store| {
+        store.read(cx).state.get().net_places.clone()
+    });
     let searched = s.searched_network(&drives, &shares, crate::global_search::network_target);
     let state_of = |root: &PathBuf| -> Option<String> {
         let g = global.as_ref()?.read(cx);
