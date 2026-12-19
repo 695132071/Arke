@@ -272,7 +272,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   ([integration](integration.md)).
 - Updates download quietly in the background and install the next time Arke restarts, never while
   files are being copied and never over a metered connection. One that can't be installed leaves the
-  version you have in place.
+  version you have in place, also when a security program takes the new version away.
 - Quiet when idle: nothing on screen changing means nothing redrawn, minimized included. Folder sizes,
   indexing and the search service run at low priority in Windows' efficiency mode, and with only the
   tray icon left Arke frees its caches.
