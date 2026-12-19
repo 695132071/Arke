@@ -847,7 +847,7 @@ fn push_hit(sink: &Sink, progress: &Progress, kept: Kept, name: &str, rel: &str)
     let extra = spellings.len() as u64;
     let mut bytes = matcher_bytes(&[name, rel]);
     for text in spellings {
-        bytes += matcher_bytes(&[&text]);
+        bytes += matcher_bytes(&[text.as_str()]);
         sink.injector.push(kept, move |_, cols| {
             cols[COL_NAME] = text.into();
         });
