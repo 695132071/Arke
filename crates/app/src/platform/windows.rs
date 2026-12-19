@@ -644,6 +644,19 @@ pub(crate) fn before_background() {
     fileops::render_clipboard_in_background();
 }
 
+/// No window is open and the background work that could need one is done: the renderer lets go
+/// of the GPU devices once the last window is torn down, and with them the graphics driver's
+/// threads and memory (#966). The next window makes them again.
+pub(crate) fn release_gpu() {
+    gpui_windows::release_gpu_when_idle();
+}
+
+/// A window is asked for: the GPU devices start being made again at once, on another thread, if
+/// they were let go. Any thread.
+pub(crate) fn prepare_gpu() {
+    gpui_windows::prepare_gpu();
+}
+
 /// Re-reads the Windows settings the widgets follow: "Animation effects" and "Always show
 /// scrollbars". Tests keep the scrollbars' default (dynamic).
 pub(crate) fn refresh_ui_settings() {

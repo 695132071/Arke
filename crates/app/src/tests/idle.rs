@@ -186,3 +186,84 @@ fn closing_the_last_window_frees_thumbnails(cx: &mut TestAppContext) {
     assert!(crate::resident::is_resident());
     crate::resident::leave();
 }
+
+/// How many times the GPU was let go with no window open, and whether it waits for file
+/// operations to end first (`resident.rs`).
+fn gpu_release(cx: &mut VisualTestContext) -> (usize, bool) {
+    cx.cx.update(|cx| crate::resident::gpu_release_for_test(cx))
+}
+
+/// With nothing running, the GPU goes as the last window closes (#966), and again when a request
+/// that woke Arke opened no window.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_gpu_goes_with_the_last_window(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\idle", vec![file("a.txt", 10)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, shell, r"C:\idle");
+    cx.update(|_, cx| crate::resident::watch(cx));
+    wait_until(cx, &view, "load", loaded(r"C:\idle"));
+    assert_eq!(gpu_release(cx), (0, false), "a window is open");
+
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(crate::resident::is_resident());
+    assert_eq!(gpu_release(cx), (1, false));
+
+    // A window was asked for (the device starts again) and none opened: it goes again.
+    crate::resident::leave();
+    cx.cx.update(crate::resident::enter_without_window);
+    assert_eq!(gpu_release(cx), (2, false));
+    crate::resident::leave();
+}
+
+/// The last window closes while a copy runs: the GPU stays, since the copy may need a window (a
+/// conflict, a failure), and goes as the copy ends, on the operation's own update rather than
+/// after a wait.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_gpu_goes_once_file_operations_without_a_window_are_done(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\ops", vec![file("a.txt", 10)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, shell, r"C:\ops");
+    cx.update(|_, cx| crate::resident::watch(cx));
+    wait_until(cx, &view, "load", loaded(r"C:\ops"));
+    let (id, _progress) = cx.update(|_, cx| OpCenter::begin(cx, "copy", None));
+    cx.run_until_parked();
+
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(crate::resident::is_resident());
+    assert_eq!(gpu_release(cx), (0, true), "the copy still runs");
+
+    cx.cx
+        .update(|cx| OpCenter::finish::<String>(cx, id, "copy", &Ok(OpOutcome::Done)));
+    cx.run_until_parked();
+    assert_eq!(gpu_release(cx), (1, false), "the copy is done");
+    crate::resident::leave();
+}
+
+/// A window asked for while the copy still runs keeps the GPU when the copy then ends.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_window_asked_for_meanwhile_keeps_the_gpu(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\ops", vec![file("a.txt", 10)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, shell, r"C:\ops");
+    cx.update(|_, cx| crate::resident::watch(cx));
+    wait_until(cx, &view, "load", loaded(r"C:\ops"));
+    let (id, _progress) = cx.update(|_, cx| OpCenter::begin(cx, "copy", None));
+    cx.run_until_parked();
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert_eq!(gpu_release(cx), (0, true));
+
+    crate::resident::leave();
+    cx.cx
+        .update(|cx| OpCenter::finish::<String>(cx, id, "copy", &Ok(OpOutcome::Done)));
+    cx.run_until_parked();
+    assert_eq!(gpu_release(cx), (0, false), "a window is on its way");
+}

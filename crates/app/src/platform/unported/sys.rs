@@ -559,6 +559,12 @@ pub(crate) fn before_quit() {}
 /// here.
 pub(crate) fn before_background() {}
 
+/// Letting the GPU devices go with no window needed: the renderer here keeps them.
+pub(crate) fn release_gpu() {}
+
+/// Making the GPU devices again ahead of a window: nothing was let go here.
+pub(crate) fn prepare_gpu() {}
+
 /// Sums the Recycle Bin ahead of the first delete: no fast Recycle Bin here.
 pub(crate) fn warm_up_recycle_bin() {}
 

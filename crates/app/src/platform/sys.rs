@@ -313,6 +313,12 @@ pub(crate) use super::windows::{long_tempdir, profile_label};
 pub(crate) use super::port::sys::{before_background, before_quit};
 #[cfg(windows)]
 pub(crate) use super::windows::{before_background, before_quit};
+// The GPU devices while no window is needed: let go once the last window is torn down, and made
+// again as soon as a window is asked for (any thread)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::{prepare_gpu, release_gpu};
+#[cfg(windows)]
+pub(crate) use super::windows::{prepare_gpu, release_gpu};
 // The platform's one-shot helper commands of arke.exe (`None`: not one of them)
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::run_helper;
