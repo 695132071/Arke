@@ -266,104 +266,9 @@ pub(super) fn engine_settled(
     // The one place every copy meets the engine, so the one place what it can't copy is taken over
     // (#1905). An elevated run is another process's: its failures are reported as they are.
     if !elevate && matches!(op.op, FileOp::Copy { .. }) && done.0.is_err() {
-        return copy_what_the_engine_could_not(op, done, progress);
+        return super::long_retry::complete(op, done, progress);
     }
     done
-}
-
-/// `path` relative to `base`, the names compared without regard to case; `None` when it isn't in it.
-fn relative_to(path: &Path, base: &Path) -> Option<PathBuf> {
-    use arke_core::path::unverbatim;
-    let (path, base) = (unverbatim(path), unverbatim(base));
-    let lower = |c: std::path::Component<'_>| c.as_os_str().to_string_lossy().to_lowercase();
-    let mut inside = path.components();
-    for part in base.components() {
-        if lower(inside.next()?) != lower(part) {
-            return None;
-        }
-    }
-    Some(inside.as_path().to_path_buf())
-}
-
-/// The engine can't copy a path past `MAX_PATH` at all (#1905): each item it failed on for that
-/// (the reason, or a path past the limit, which [`engine_cannot_take`] decides) is copied by Arke
-/// itself into the folder it was going to ([`fast_copy::copy_too_long`]), to any drive. What that
-/// copies is no longer a failure and joins the undo; what it can't take stays as the engine
-/// reported it, and what fails there is reported with its own reason. Costs nothing when the engine
-/// had no such failure.
-fn copy_what_the_engine_could_not(
-    op: &SettledOp,
-    (result, undo): (Result<OpOutcome, PlatformError>, EngineUndo),
-    progress: &std::sync::Arc<crate::types::OpProgress>,
-) -> (Result<OpOutcome, PlatformError>, EngineUndo) {
-    use crate::windows::long_path::engine_cannot_take;
-    let Err(PlatformError::Items { failed }) = &result else {
-        return (result, undo);
-    };
-    let mut resolved = vec![false; failed.len()];
-    let mut extra: Vec<ItemFailure> = Vec::new();
-    let mut made_top: Vec<PathBuf> = Vec::new();
-    let mut cancelled = false;
-    for (at, fail) in failed.iter().enumerate() {
-        if fail.reason != arke_core::failure::FailReason::PathTooLong
-            && !engine_cannot_take(&fail.path)
-        {
-            continue;
-        }
-        // Where it was going: its item's copy, and the same way down.
-        let Some((source, folder, top)) = op.items.iter().find_map(|item| {
-            if item.landing != Landing::Free {
-                return None;
-            }
-            let rel = relative_to(&fail.path, &item.source)?;
-            let name = item.source.file_name()?;
-            let copy = item.folder.join(name).join(&rel);
-            let folder = if rel.as_os_str().is_empty() {
-                item.folder.clone()
-            } else {
-                copy.parent()?.to_path_buf()
-            };
-            Some((item.source.join(&rel), folder, rel.as_os_str().is_empty()))
-        }) else {
-            continue;
-        };
-        if cancelled || progress.cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            cancelled = true;
-            break;
-        }
-        let copied = fast_copy::copy_too_long(std::slice::from_ref(&source), &folder, progress);
-        cancelled = copied.cancelled;
-        if (copied.rest.is_empty() && !copied.made.is_empty()) || !copied.failed.is_empty() {
-            resolved[at] = true;
-            extra.extend(copied.failed);
-        }
-        if top {
-            made_top.extend(copied.made.into_iter().map(|(_, copy)| copy));
-        }
-    }
-    if !resolved.contains(&true) && !cancelled {
-        return (result, undo);
-    }
-    let mut remaining: Vec<ItemFailure> = failed
-        .iter()
-        .zip(&resolved)
-        .filter(|(_, done)| !**done)
-        .map(|(fail, _)| fail.clone())
-        .collect();
-    remaining.extend(extra);
-    let result = if cancelled {
-        Ok(OpOutcome::Cancelled)
-    } else if remaining.is_empty() {
-        Ok(OpOutcome::Done)
-    } else {
-        Err(PlatformError::Items { failed: remaining })
-    };
-    let undo = if made_top.is_empty() {
-        undo
-    } else {
-        undo.and(EngineUndo::Recorded(Some(Undo::Remove(made_top))))
-    };
-    (result, undo)
 }
 
 /// Whether `placed` goes under its own name straight into the folder `dest`: what the fast paths
@@ -743,22 +648,6 @@ mod tests {
     use super::*;
     use crate::types::OpProgress;
     use crate::windows::fast_copy::REFUSED;
-
-    /// #1905: where a failed path sits in its item, whatever its case or `\\?\` form.
-    #[test]
-    fn a_failed_path_is_found_inside_its_item() {
-        let base = Path::new(r"C:\Src\Folder");
-        assert_eq!(
-            relative_to(Path::new(r"c:\src\folder\a\b.txt"), base),
-            Some(PathBuf::from(r"a\b.txt"))
-        );
-        assert_eq!(
-            relative_to(Path::new(r"\\?\C:\Src\Folder"), base),
-            Some(PathBuf::new())
-        );
-        assert_eq!(relative_to(Path::new(r"C:\Src\Other\a.txt"), base), None);
-        assert_eq!(relative_to(Path::new(r"C:\Src"), base), None);
-    }
 
     type Ran = (Result<OpOutcome, PlatformError>, Option<Undo>);
 

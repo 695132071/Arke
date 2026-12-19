@@ -30,6 +30,7 @@ pub mod lazy_clipboard;
 pub(crate) mod clipboard;
 mod drag;
 mod engine;
+mod long_retry;
 mod perform;
 #[expect(
     clippy::ref_as_ptr,
