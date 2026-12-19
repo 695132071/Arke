@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use gpui::{AnyElement, Context, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{group_with, needs};
+use super::rows::{self, group_with, needs};
 use super::{
     Page, SettingsPanel, about, appearance, arrangement, context_menu, files, general, reset,
     search, search_page, shortcuts, sorting, startup, tabs_sidebar,
@@ -1566,7 +1566,9 @@ fn draw_row(
         .map(|_| reset::Mark::new(row, row.modified(p.s), p.panel, cx));
     search::keywords(row.keywords);
     reset::begin(mark.clone());
+    rows::begin_texts(row.key);
     let drawn = (row.draw)(p, cx);
+    rows::end_texts();
     reset::end();
     search::keywords(&[]);
     Some(match mark {
