@@ -9509,10 +9509,11 @@ mod tests {
     #[gpui::test]
     fn a11y_debug_tree_is_kept_only_when_asked(cx: &mut TestAppContext) {
         let window = cx.add_window(|_, _| EmptyView);
+        // The frame after a screen reader connects builds the tree; draw past it.
         let draw = |cx: &mut TestAppContext| {
             for _ in 0..3 {
-                window.update(cx, |_, window, _| window.refresh()).unwrap();
-                cx.run_until_parked();
+                cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+                    .unwrap();
             }
         };
         let kept = |cx: &mut TestAppContext| {
