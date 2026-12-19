@@ -110,6 +110,7 @@ impl Shared {
             return None;
         }
         let mut dropped = false;
+        let mut only_in_delta = 0;
         {
             let mut current = self.delta.write();
             if let Some(delta) = current.as_mut().filter(|d| Arc::ptr_eq(d.main(), &index)) {
@@ -123,6 +124,31 @@ impl Shared {
                     {
                         skipped.mark(dir);
                         dropped = true;
+                    }
+                }
+                // A folder made since the build is only in the delta, where the walk of the main
+                // index doesn't see it: a user's exclusion new now is looked for there too.
+                let left_out: Vec<String> = aligned
+                    .folders_left_out
+                    .iter()
+                    .map(|p| crate::path::key(p))
+                    .collect();
+                let was: Vec<String> = before
+                    .excluded
+                    .iter()
+                    .map(|p| crate::path::key(p))
+                    .collect();
+                for dir in &rules.excluded {
+                    let key = crate::path::key(dir);
+                    if was.contains(&key) || left_out.contains(&key) {
+                        continue;
+                    }
+                    if let Some(id) = delta.find(dir)
+                        && delta.forget_inside(id) > 0
+                    {
+                        skipped.mark(dir);
+                        dropped = true;
+                        only_in_delta += 1;
                     }
                 }
                 drop(skipped);
@@ -141,7 +167,7 @@ impl Shared {
             "global search: brought the index of {} in line with the exclusions, no rebuild ({} \
              folders left out with {} items, {} listed again, {:.2} s)",
             crate::index::roots_label(&self.opts.roots),
-            aligned.folders_left_out.len(),
+            aligned.folders_left_out.len() + only_in_delta,
             aligned.left_out,
             aligned.taken_back.len(),
             started.elapsed().as_secs_f32()
