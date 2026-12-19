@@ -623,7 +623,14 @@ pub(crate) fn on_quit(cx: &mut App) {
     if update::is_setup(&file) && (session_end || !host.installs_silently()) {
         // Windows may end the installer halfway through shutting down, and one that asks for
         // approval would ask out of nowhere: both wait for a start of their own.
-        log::info!("update: the installer waits for the next start");
+        log::info!(
+            "update: the installer waits for the next start ({})",
+            if session_end {
+                "Windows is shutting down"
+            } else {
+                "Arke's folder can't be written without approval: only \"Restart now\" runs it"
+            }
+        );
         return;
     }
     match host.apply(&file, Launch::Nothing) {
@@ -967,8 +974,7 @@ impl Host for RealHost {
             if interrupted(launch) {
                 return Ok(Applied::Interrupted);
             }
-            let mut setup = std::process::Command::new(file);
-            setup.args(update::setup_flags(self.installs_silently()));
+            let mut setup = update::setup_command(file, self.installs_silently());
             match launch {
                 Launch::Nothing => {}
                 Launch::Background => {
