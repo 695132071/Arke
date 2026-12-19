@@ -636,6 +636,14 @@ pub(crate) fn before_quit() {
     remote_clip::clear_on_quit();
 }
 
+/// What Windows needs once Arke's last window closes and it waits in the background: clipboard
+/// formats Arke promised and nobody asked for yet are made and put there now, so programs reading
+/// the clipboard meanwhile don't wait for a process in the background (#1888). Doesn't wait;
+/// nothing to do if Arke put no files on the clipboard.
+pub(crate) fn before_background() {
+    fileops::render_clipboard_in_background();
+}
+
 /// Re-reads the Windows settings the widgets follow: "Animation effects" and "Always show
 /// scrollbars". Tests keep the scrollbars' default (dynamic).
 pub(crate) fn refresh_ui_settings() {

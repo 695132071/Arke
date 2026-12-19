@@ -307,11 +307,12 @@ pub(crate) use arke_platform::windows::diagnostics::drive_type_of as drive_type;
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::{long_tempdir, profile_label};
 
-// Arke's process: what the system needs as it starts and before it ends
+// Arke's process: what the system needs as it starts, once it waits in the background with no
+// window, and before it ends
 #[cfg(not(windows))]
-pub(crate) use super::port::sys::before_quit;
+pub(crate) use super::port::sys::{before_background, before_quit};
 #[cfg(windows)]
-pub(crate) use super::windows::before_quit;
+pub(crate) use super::windows::{before_background, before_quit};
 // The platform's one-shot helper commands of arke.exe (`None`: not one of them)
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::run_helper;
