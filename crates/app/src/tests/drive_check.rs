@@ -225,6 +225,36 @@ fn a_dismounted_drive_is_looked_for_once_its_letter_had_time_to_go(cx: &mut Test
     wait_until(cx, &view, "Z: no longer listed", |v| !lists(r"Z:\")(v));
 }
 
+/// A drive Arke ejects whose letter goes without any notice (a virtual disc drive a program
+/// provides, #2111): the drives are looked at after the eject, whatever it answered, so the drive
+/// is not left in the lists. The fake shell's eject says the drive is in use, which is the answer
+/// that used to skip the look.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn a_drive_gone_after_an_eject_without_a_notice_leaves_the_lists(cx: &mut TestAppContext) {
+    let (shell, _ws, view, cx) = window_with_z(cx, r"C:\t");
+    shell.ejectable.lock().push(PathBuf::from(r"Z:\"));
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    open_home(cx, false);
+    // What opening Home reads is over, and no read is held back for being too soon.
+    std::thread::sleep(Duration::from_millis(100));
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    // The letter is gone already, and nothing said so.
+    set_drives(&shell, &['C']);
+    side_menus::right_click(cx, "home-card Local Disk (Z:)");
+    side_menus::pick(cx, &t!("sidebar.eject"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while view.update(cx, |v, _| lists(r"Z:\")(v)) {
+        assert!(Instant::now() < deadline, "Z: still listed after the eject");
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!shell.ejects.lock().is_empty(), "the eject was asked for");
+}
+
 /// Without leaving Arke: Home reads the drives as it is shown.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "Windows drive letters")]
