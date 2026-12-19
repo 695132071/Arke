@@ -626,7 +626,7 @@ impl Shared {
             if let Some(bytes) = &rules_extension {
                 plan.set_extension(crate::index::extension_tags::RULES, bytes.clone());
             }
-            let file = (split.file_of)(root);
+            let file = (split.file_of)(root.as_path());
             if let Err(err) = super::cache::save_with(&file, |w| plan.write_to(w, &self.stopped)) {
                 log::warn!("failed to save index file {}: {err}", file.display());
                 return false;

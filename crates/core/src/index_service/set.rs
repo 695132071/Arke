@@ -465,9 +465,10 @@ impl SetInner {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = entry.path();
+            // `index-drive-c.bin`, not its alternate (`index-drive-c.alt.bin`).
             let drive_index = name.starts_with("index-drive-")
-                && name.ends_with(".bin")
-                && !name.ends_with(".alt.bin");
+                && path.extension().is_some_and(|ext| ext == "bin")
+                && !name.contains(".alt.");
             if !drive_index || ours.contains(&path) {
                 continue;
             }
