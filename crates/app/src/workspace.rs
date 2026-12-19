@@ -808,7 +808,7 @@ impl Workspace {
         let view = cx.new(|cx| {
             let mut explorer = Explorer::new(services, path, bench, started_at, window, cx);
             if let Some(known) = known {
-                explorer.places = known;
+                explorer.set_places(known);
             }
             explorer
         });

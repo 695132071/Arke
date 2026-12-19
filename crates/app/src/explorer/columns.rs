@@ -904,7 +904,7 @@ impl Explorer {
             return column.into_any_element();
         };
         let column = column.a11y_lazy(gpui::Role::ListBox, || match &shown.level {
-            ParentLevel::Folder(dir) => crate::place_names::folder_name(dir),
+            ParentLevel::Folder(dir) => self.folder_label(dir),
             ParentLevel::Drives => t!("sidebar.this_pc").into_owned(),
         });
         let (column, len) = match (&shown.listing, &shown.level) {

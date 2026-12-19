@@ -50,7 +50,7 @@ impl Explorer {
                         *space = known;
                     }
                 }
-                self.places = places.into();
+                self.set_places(places.into());
                 self.refresh_network_space();
                 self.refresh_locked_drives();
                 self.folder_view_on_places(cx);

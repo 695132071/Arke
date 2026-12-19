@@ -48,7 +48,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Dates follow Windows' regional format, and the Size column can show every size in KB, like
   File Explorer.
 - Tabs you can pin, name or save as workspaces, in the sidebar, on top or in the title bar. A tab
-  shows its folder's own icon, as the favorites do.
+  shows its folder's own icon, as the favorites do. Desktop, Downloads and the other user folders
+  keep their names and icons in the list, path bar and tabs wherever they were moved to.
   Middle-click or Ctrl+click a folder in the sidebar, on Home or in the address bar to open it in a
   new tab (Ctrl+double-click in the file list); Ctrl+middle-click opens it and switches to it.
   The menu of several selected folders opens each in a tab or a window of its own, up to 8.
