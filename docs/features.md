@@ -8,7 +8,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 
 ## Browse
 
-- Details, List, icons (any size up to 256 px, Ctrl+mouse wheel), columns and Photos views; the
+- Details, List, icons (any size up to 256 px; Ctrl+mouse wheel or a pinch zooms through Details, List, then the icon sizes), columns and Photos views; the
   size icons and pictures open at in folders without one of their own is a slider beside the
   default view in Settings › Browsing. In
   Details, folders can expand in place, and you can sort by several columns, reorder columns and

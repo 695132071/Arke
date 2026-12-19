@@ -732,10 +732,11 @@ impl RecycleBin {
         self.wheel -= whole;
         // A wheel never sends anywhere near i32's range.
         let steps = whole.clamp(-16., 16.) as i32;
-        match icon_zoom(self.view, self.icons, steps) {
+        // The bin has no List view: the order skips it.
+        match icon_zoom(self.view, self.icons, steps, false) {
             Some(ZoomTarget::Icons(size)) => self.show_view(ViewMode::Icons, Some(size), cx),
             Some(ZoomTarget::Details) => self.show_view(ViewMode::Details, None, cx),
-            Some(ZoomTarget::Photos(_)) | None => {}
+            Some(ZoomTarget::List | ZoomTarget::Photos(_)) | None => {}
         }
         true
     }

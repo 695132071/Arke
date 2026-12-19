@@ -93,12 +93,19 @@ fn icon_sizes_by_keys_and_ctrl_wheel(cx: &mut TestAppContext) {
     );
     ctrl_wheel(cx, &view, 1.);
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::LARGEST));
-    // Wheel down past small icons lands in Details, and up again comes back to small icons.
+    // Wheel down past small icons lands in List, then Details, and up again comes back through
+    // List to small icons (#2128).
     cx.simulate_keystrokes("ctrl-shift-3");
     ctrl_wheel(cx, &view, -2.);
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::SMALL));
     ctrl_wheel(cx, &view, -1.);
+    assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::List);
+    ctrl_wheel(cx, &view, -1.);
     assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::Details);
+    ctrl_wheel(cx, &view, -1.);
+    assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::Details);
+    ctrl_wheel(cx, &view, 1.);
+    assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::List);
     ctrl_wheel(cx, &view, 1.);
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::SMALL));
     // Touchpads send small precise amounts; they add up to a step.
@@ -175,7 +182,7 @@ fn touchpad_pinch_sizes_the_icons(cx: &mut TestAppContext) {
     pinch(cx, &view, Ended, 0.);
     let (mode, shrunk) = icons_of(&view, cx);
     assert!(
-        mode == ViewMode::Details || shrunk < grown,
+        mode != ViewMode::Icons || shrunk < grown,
         "pinching in shrinks them"
     );
 }
