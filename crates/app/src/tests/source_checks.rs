@@ -946,6 +946,14 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "the crash log writer's queue; never drawn",
     ),
     (
+        "crashlog.rs WHO",
+        "the user and machine names the log leaves out; read once, never drawn",
+    ),
+    (
+        "crashlog.rs ON_PANIC",
+        "what a panic saves before the process ends; never drawn",
+    ),
+    (
         "explorer.rs CLAIMED",
         "cold-start timing logged once; never drawn",
     ),
@@ -1778,6 +1786,10 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "when Quick Access was last read; never drawn",
     ),
     (
+        "disk_turns.rs GlobalTurns",
+        "the disks' reading turns, set once; background readers wait on them, never drawn",
+    ),
+    (
         "recent_watch.rs RecentWatch",
         "whether the recent items changed since they were read; read on activation, never drawn",
     ),
@@ -2062,6 +2074,7 @@ const TEST_HOOKS: &[(&str, &str)] = &[
         SETS_UP,
     ),
     ("app/explorer/elevate.rs run_elevated_for_test", INSIDE),
+    ("app/resident.rs gpu_release_for_test", INSIDE),
     ("app/archive_password.rs appears_for_test", MOTION),
     ("app/explorer/confirm.rs confirm_pressed_for_test", DRAWN),
     ("app/explorer/details.rs header_columns_for_test", DRAWN),
