@@ -716,8 +716,9 @@ impl Global for BackdropHeld {}
 
 /// Gives back the background image's pixels and its copies in the windows' GPU memory, once no
 /// window is left to draw it (`crate::droppable`). Open windows keep it: dropping it under them
-/// would show an empty paper until it was decoded again. The next window decodes it again.
-fn drop_backdrop(cx: &mut App) {
+/// would show an empty paper until it was decoded again, and a minimized one is restored to it. The
+/// next window decodes it again.
+fn drop_backdrop(cx: &mut App, _reason: crate::droppable::Reason) {
     if !cx.has_global::<BackdropHeld>() || !cx.windows().is_empty() {
         return;
     }

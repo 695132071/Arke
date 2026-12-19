@@ -33,7 +33,9 @@ pub(crate) fn watch(cx: &mut App) {
         return;
     }
     cx.set_global(Watching);
-    subscribe(cx, crate::droppable::drop_all);
+    subscribe(cx, |cx| {
+        crate::droppable::drop_all(cx, crate::droppable::Reason::MemoryShort);
+    });
     subscribe(cx, release_minimized_surfaces);
     // One pending signal is as good as many: the subscribers run for all of them.
     let (tx, rx) = flume::bounded::<()>(1);
@@ -54,10 +56,12 @@ pub(crate) fn watch(cx: &mut App) {
 /// before its first frame, a frame drawn in full. Only when memory is short, never on minimizing:
 /// a restore that has to make them again costs more than one that finds them.
 ///
-/// Its thumbnails need nothing here: `droppable::drop_all`, called first, lets go of every decoded
-/// image and of what each view pinned, and takes the images out of every window's GPU atlas. A
-/// minimized window draws no frame, so it pins nothing again until it is restored, when the ones
-/// it shows are decoded again from the compressed copies (or the disk cache).
+/// Its thumbnails need nothing here: `droppable::drop_all`, called first, lets go of what each
+/// minimized window's views pinned and of every decoded image no visible window shows, and takes
+/// those images out of every window's GPU atlas (what a visible window shows stays: it would be
+/// decoded again on its next frame). A minimized window draws no frame, so it pins nothing again
+/// until it is restored, when the ones it shows are decoded again from the compressed copies (or
+/// the disk cache).
 fn release_minimized_surfaces(cx: &mut App) {
     // Behind the images `drop_all` takes out of the windows' atlases, which are deferred the same
     // way: the flush that gives a swap chain back then destroys their textures too, which nothing

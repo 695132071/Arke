@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::*;
+use crate::droppable::Reason;
 use crate::op_center::OpCenter;
 use crate::shell::OpOutcome;
 
@@ -187,12 +188,17 @@ fn closing_the_last_window_frees_thumbnails(cx: &mut TestAppContext) {
     crate::resident::leave();
 }
 
-/// Registers a cache that counts the times it is dropped, and returns the count.
-fn counting_cache(cx: &mut gpui::App) -> Rc<Cell<usize>> {
+/// Registers a cache that counts the times it is dropped and remembers why the last time, and
+/// returns both.
+fn counting_cache(cx: &mut gpui::App) -> (Rc<Cell<usize>>, Rc<Cell<Option<Reason>>>) {
     let dropped = Rc::new(Cell::new(0));
-    let seen = Rc::clone(&dropped);
-    crate::droppable::register(cx, "test cache", move |_| seen.set(seen.get() + 1));
-    dropped
+    let why = Rc::new(Cell::new(None));
+    let (seen, last) = (Rc::clone(&dropped), Rc::clone(&why));
+    crate::droppable::register(cx, "test cache", move |_, reason| {
+        seen.set(seen.get() + 1);
+        last.set(Some(reason));
+    });
+    (dropped, why)
 }
 
 /// The last window closing drops every registered cache, once, and a registered name is kept once
@@ -204,7 +210,7 @@ fn closing_the_last_window_drops_every_registered_cache(cx: &mut TestAppContext)
     fs.insert_dir(r"C:\pics", vec![file("a.png", 100)]);
     let shell = Arc::new(FakeShell::default());
     let (_view, cx) = setup(cx, Arc::clone(&fs), shell, r"C:\pics");
-    let dropped = cx.update(|_, cx| {
+    let (dropped, why) = cx.update(|_, cx| {
         crate::resident::watch(cx);
         let _ = counting_cache(cx);
         counting_cache(cx)
@@ -223,15 +229,16 @@ fn closing_the_last_window_drops_every_registered_cache(cx: &mut TestAppContext)
 
     assert!(crate::resident::is_resident());
     assert_eq!(dropped.get(), 1);
+    assert_eq!(why.get(), Some(Reason::NoWindow));
     crate::resident::leave();
 }
 
-/// The system running short of memory drops every registered cache, and tells the others who
-/// subscribed to it.
+/// The system running short of memory drops every registered cache, saying why, and tells the
+/// others who subscribed to it.
 #[gpui::test]
 fn low_memory_drops_every_registered_cache(cx: &mut TestAppContext) {
     let told = Rc::new(Cell::new(0));
-    let dropped = cx.update(|cx| {
+    let (dropped, why) = cx.update(|cx| {
         crate::low_memory::watch(cx);
         let seen = Rc::clone(&told);
         crate::low_memory::subscribe(cx, move |_| seen.set(seen.get() + 1));
@@ -243,6 +250,7 @@ fn low_memory_drops_every_registered_cache(cx: &mut TestAppContext) {
 
     // At least once: the system itself may have signalled in the meantime.
     assert!(dropped.get() >= 1);
+    assert_eq!(why.get(), Some(Reason::MemoryShort));
     assert!(told.get() >= 1);
 }
 
@@ -257,13 +265,28 @@ fn wait_for_pictures(view: &Entity<Explorer>, cx: &mut VisualTestContext, count:
     }
 }
 
-/// Memory running short takes every window's decoded thumbnails and what its views pinned, a
-/// minimized window's too: one draws no frame, so it pins nothing again meanwhile, and its swap
-/// chain is given back as well (the test window has no system handle, so that part does nothing
-/// here). Once the window draws again, as a restored one does, the thumbnails it shows come back.
+/// A thumbnail of a file no window lists, decoded and held.
+fn off_screen_picture(media: &Entity<crate::media::MediaStore>, cx: &mut VisualTestContext) {
+    let key = crate::media::MediaKey::sized(
+        std::path::Path::new(r"C:\elsewhere"),
+        &file("far.png", 100),
+        Some(96),
+    )
+    .expect("a thumbnail");
+    let thumb = arke_core::thumbs::Thumbnail {
+        width: 8,
+        height: 8,
+        rgba: vec![200; 8 * 8 * 4],
+    };
+    media.update(cx, |m, cx| m.deliver(key, Some(thumb), cx));
+}
+
+/// Memory running short frees the decoded thumbnails no visible window shows and keeps the ones it
+/// does: those would be decoded again on the next frame, so dropping them only makes them blink
+/// while the machine is struggling.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
-fn low_memory_frees_thumbnails_until_the_window_draws_again(cx: &mut TestAppContext) {
+fn low_memory_keeps_what_a_visible_window_shows(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\pics", vec![file("a.png", 100), file("b.png", 100)]);
     fs.set_content(r"C:\pics\a.png", png_bytes(400, 200));
@@ -275,19 +298,45 @@ fn low_memory_frees_thumbnails_until_the_window_draws_again(cx: &mut TestAppCont
     cx.simulate_keystrokes("ctrl-shift-2");
     wait_for_pictures(&view, cx, 2);
     let media = view.update(cx, |v, _| v.media.clone());
-    assert!(media.read_with(cx, |m, _| m.wanted_count()) > 0);
+    off_screen_picture(&media, cx);
+    let before = media.read_with(cx, |m, _| m.loaded_count());
+    assert_eq!(before, 3);
 
-    // Read before anything draws again: a window on screen pins its pictures on its next frame.
-    let (bytes, pictures, wanted) = cx.update(|_, cx| {
+    // Read before anything draws again, so what stays is what was kept, not what was decoded anew.
+    let (pictures, wanted) = cx.update(|_, cx| {
         crate::low_memory::run_subscribers(cx);
         let media = media.read(cx);
-        (
-            media.decoded_bytes(),
-            media.loaded_count(),
-            media.wanted_count(),
-        )
+        (media.loaded_count(), media.wanted_count())
     });
-    assert_eq!((bytes, pictures, wanted), (0, 0, 0));
+
+    assert_eq!(pictures, 2, "the two on screen stay, the one off it goes");
+    assert!(wanted > 0, "what the window shows is still pinned");
+}
+
+/// A minimized window shows nothing, so what its views pinned counts as off screen and goes with
+/// the rest; once it is restored and draws again, the thumbnails it shows are decoded again.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn low_memory_frees_a_minimized_windows_thumbnails(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\pics", vec![file("a.png", 100), file("b.png", 100)]);
+    fs.set_content(r"C:\pics\a.png", png_bytes(400, 200));
+    fs.set_content(r"C:\pics\b.png", png_bytes(50, 50));
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), shell, r"C:\pics");
+    wait_until(cx, &view, "load", loaded(r"C:\pics"));
+    cx.simulate_keystrokes("ctrl-shift-2");
+    wait_for_pictures(&view, cx, 2);
+    let media = view.update(cx, |v, _| v.media.clone());
+    let window = cx.update(|window, _| window.window_handle().window_id());
+
+    // The test window can't be minimized: it stands in for one.
+    let (pictures, wanted) = cx.update(|_, cx| {
+        media.update(cx, |m, cx| m.drop_off_screen(&[window], cx));
+        let media = media.read(cx);
+        (media.loaded_count(), media.wanted_count())
+    });
+    assert_eq!((pictures, wanted), (0, 0));
 
     wait_for_pictures(&view, cx, 2);
     assert!(media.read_with(cx, |m, _| m.wanted_count()) > 0);

@@ -328,9 +328,9 @@ pub(crate) use super::windows::{prepare_gpu, release_gpu};
 // A minimized window's swap chain, given back when the system is short of memory and made again
 // when the window is restored (UI thread; whether it was given back now)
 #[cfg(not(windows))]
-pub(crate) use super::port::sys::release_minimized_surface;
+pub(crate) use super::port::sys::{is_minimized, release_minimized_surface};
 #[cfg(windows)]
-pub(crate) use super::windows::release_minimized_surface;
+pub(crate) use super::windows::{is_minimized, release_minimized_surface};
 // The platform's one-shot helper commands of arke.exe (`None`: not one of them)
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::run_helper;
