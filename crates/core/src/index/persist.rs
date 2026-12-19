@@ -50,10 +50,6 @@ impl Index {
     /// 8-aligned.
     ///
     /// [`pool_entry`]: super::storage::pool_entry
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the file's fields, one after another"
-    )]
     pub fn write_to(&self, w: &mut impl Write) -> io::Result<()> {
         let mut w = Counting::new(w);
         self.head().put(&mut w)?;

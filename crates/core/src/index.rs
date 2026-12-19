@@ -684,15 +684,27 @@ pub struct BuildProgress {
     /// The build stopped at [`Self::memory_budget`]: what it made is incomplete, and the index it
     /// was to replace stays.
     pub over_budget: AtomicBool,
+    /// Builds running now that share the memory there is with this one (the drives of one
+    /// index set, each built by a service of its own): each may hold its part of
+    /// [`Self::memory_budget`], as one build of all of them held the whole. Unset: alone.
+    pub builds_now: std::sync::OnceLock<Arc<AtomicUsize>>,
 }
 
 impl BuildProgress {
-    /// Whether a build holding `bytes` is past its [`Self::memory_budget`]; the first time, marks
-    /// it [`Self::over_budget`]. Asked as the build goes (each listed batch or folder), so it costs
-    /// a comparison, no timer.
+    /// Whether a build holding `bytes` is past its [`Self::memory_budget`] (its part of it while
+    /// other builds run, [`Self::builds_now`]); the first time, marks it [`Self::over_budget`].
+    /// Asked as the build goes (each listed batch or folder), so it costs a comparison, no timer.
     pub(crate) fn past_budget(&self, bytes: usize) -> bool {
         let budget = self.memory_budget.load(Ordering::Relaxed);
-        if budget == 0 || bytes <= budget {
+        if budget == 0 {
+            return false;
+        }
+        let builds = self
+            .builds_now
+            .get()
+            .map_or(1, |n| n.load(Ordering::Relaxed).max(1));
+        let budget = (budget / builds).max(1);
+        if bytes <= budget {
             return false;
         }
         if !self.over_budget.swap(true, Ordering::Relaxed) {

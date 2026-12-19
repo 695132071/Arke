@@ -13,12 +13,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use parking_lot::{Mutex, RwLock};
+use parking_lot::RwLock;
 
 use super::cache::{save_with, saved_files, usable_caches};
-use super::{IndexOptions, IndexService, IndexStatus, Rebuild, RootStatus, spawn};
+use super::{BuildTurns, IndexOptions, IndexService, IndexStatus, Rebuild, RootStatus, spawn};
 use crate::frecency::FrecencySnapshot;
 use crate::fs::Fs;
+use crate::index::RootDrive;
 use crate::index::{BuildRules, Index, IndexHeader, IndexHit, IndexedTree, ItemSink};
 use crate::index_query::{Clock, NameMatch};
 
@@ -36,8 +37,8 @@ struct SetInner {
     fs: Arc<dyn Fs>,
     /// The whole set's options: every drive's roots, the files beside `cache`.
     opts: IndexOptions,
-    /// The drives' builds take turns ([`IndexService::start_in`]).
-    gate: Arc<Mutex<()>>,
+    /// How the drives' builds go beside each other ([`IndexService::start_in`]).
+    turns: Arc<BuildTurns>,
     /// The drives' services, in the order of the roots.
     parts: RwLock<Vec<Arc<IndexService>>>,
     on_change: Arc<dyn Fn() + Send + Sync>,
@@ -93,7 +94,7 @@ impl IndexSet {
         let inner = Arc::new(SetInner {
             fs,
             opts,
-            gate: Arc::new(Mutex::new(())),
+            turns: Arc::default(),
             parts: RwLock::new(Vec::new()),
             on_change: Arc::new(on_change),
             stopped: AtomicBool::new(false),
@@ -109,7 +110,7 @@ impl IndexSet {
     }
 
     /// The drives' services as they are now.
-    fn parts(&self) -> Vec<Arc<IndexService>> {
+    pub(super) fn parts(&self) -> Vec<Arc<IndexService>> {
         self.inner.parts.read().clone()
     }
 
@@ -226,8 +227,10 @@ impl IndexSet {
         .unwrap_or_default()
     }
 
-    /// [`IndexService::search_until`] over every drive, one after the other (each searches on
-    /// several threads), their best `limit` hits as one list.
+    /// [`IndexService::search_until`] over every drive at once, a thread each (and each drive
+    /// on several threads, narrowing within its own earlier matches), so a search takes about as
+    /// long as the slowest drive's; their best `limit` hits as one list. `None` once `cancel` is
+    /// set.
     pub fn search_until(
         &self,
         input: &str,
@@ -237,9 +240,40 @@ impl IndexSet {
         show_hidden: bool,
         cancel: &AtomicBool,
     ) -> Option<Vec<IndexHit>> {
+        let parts = self.parts();
+        let search = |part: &Arc<IndexService>| {
+            part.search_until(input, clock, names, limit, show_hidden, cancel)
+        };
+        let (first, others) = match parts.as_slice() {
+            [] => return Some(Vec::new()),
+            [one] => return search(one),
+            [first, others @ ..] => (first, others),
+        };
+        let found: Vec<Option<Vec<IndexHit>>> = std::thread::scope(|scope| {
+            let running: Vec<_> = others
+                .iter()
+                .map(|part| {
+                    let started = std::thread::Builder::new()
+                        .name("index-search-drive".into())
+                        .spawn_scoped(scope, || search(part));
+                    // A thread that can't start: that drive is searched here instead.
+                    started.map_err(|_| part)
+                })
+                .collect();
+            let mut found = vec![search(first)];
+            for one in running {
+                found.push(match one {
+                    Ok(thread) => thread
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                    Err(part) => search(part),
+                });
+            }
+            found
+        });
         let mut hits = Vec::new();
-        for part in self.parts() {
-            hits.extend(part.search_until(input, clock, names, limit, show_hidden, cancel)?);
+        for one in found {
+            hits.extend(one?);
         }
         Some(best(hits, limit))
     }
@@ -378,7 +412,8 @@ impl SetInner {
             return roots.iter().map(|r| (vec![r.clone()], None)).collect();
         };
         let ours = |r: &PathBuf| roots.iter().any(|root| crate::path::same(root, r));
-        let mut parts: Vec<(Vec<PathBuf>, Option<PathBuf>)> = Vec::new();
+        // The roots of an index of several drives saved before, used as it is.
+        let mut together: Option<Vec<PathBuf>> = None;
         if let Some((file, header)) = newest_header(&cache) {
             let split_since = header.roots.iter().all(|r| {
                 newest_header(&drive_file(&cache, r))
@@ -388,19 +423,24 @@ impl SetInner {
                 log::info!("global search: each drive has its own index file now");
                 remove_saved(&cache);
             } else if header.roots.iter().all(ours) {
-                parts.push((header.roots.clone(), Some(cache.clone())));
+                together = Some(header.roots);
             } else if self.split_saved(&file, &cache) {
                 remove_saved(&cache);
             }
         }
-        for root in roots {
-            if !parts
-                .iter()
-                .flat_map(|(r, _)| r)
-                .any(|r| crate::path::same(r, root))
-            {
-                parts.push((vec![root.clone()], Some(drive_file(&cache, root))));
-            }
+        let mut parts: Vec<(Vec<PathBuf>, Option<PathBuf>)> = roots
+            .iter()
+            .filter(|root| {
+                together
+                    .iter()
+                    .flatten()
+                    .all(|r| !crate::path::same(r, root))
+            })
+            .map(|root| (vec![root.clone()], Some(drive_file(&cache, root))))
+            .collect();
+        self.forget_away(&cache);
+        if let Some(together) = together {
+            parts.push((together, Some(cache)));
         }
         let place = |part: &(Vec<PathBuf>, Option<PathBuf>)| {
             roots
@@ -409,7 +449,6 @@ impl SetInner {
                 .unwrap_or(usize::MAX)
         };
         parts.sort_by_key(place);
-        self.forget_away(&cache);
         parts
     }
 
@@ -493,14 +532,14 @@ impl SetInner {
         let service = Arc::new(IndexService::start_in(
             Arc::clone(&self.fs),
             opts,
-            Arc::clone(&self.gate),
+            Arc::clone(&self.turns),
             move || on_change(),
         ));
         if roots.len() > 1
             && let Some(cache) = self.opts.cache.clone()
         {
             let weak = Arc::downgrade(self);
-            let split = roots.clone();
+            let split = roots;
             service.split_at_next_merge(
                 move |root| drive_file(&cache, root),
                 move || {
@@ -524,11 +563,10 @@ impl SetInner {
     /// The service of several drives `roots` wrote a file per drive at its merge: it goes, and
     /// each of its drives still among the roots starts from its own file.
     fn replace_split(self: &Arc<Self>, roots: &[PathBuf]) {
-        let old = {
-            let mut parts = self.parts.write();
-            let at = parts.iter().position(|part| part.roots() == roots);
-            at.map(|at| parts.remove(at))
-        };
+        let mut parts = self.parts.write();
+        let at = parts.iter().position(|part| part.roots() == roots);
+        let old = at.map(|at| parts.remove(at));
+        drop(parts);
         // Its journal followers and watchers stop before the drives' own start.
         drop(old);
         let Some(cache) = self.opts.cache.clone() else {
@@ -557,12 +595,23 @@ impl SetInner {
                     .and_then(|i| o.drives.get(i).cloned())
                     .unwrap_or_default()
             })
-            .collect();
+            .collect::<Vec<RootDrive>>();
+        // Drives without a seek penalty build at once, sharing the threads one build of all of
+        // them had ([`IndexOptions::threads`]) rather than each taking them all; an index of
+        // several drives shares them within.
+        let parallel = (0..o.roots.len())
+            .filter(|&i| matches!(o.drives.get(i), None | Some(RootDrive::Parallel)))
+            .count();
+        let threads = if roots.len() == 1 && drives.iter().all(|d| *d == RootDrive::Parallel) {
+            (o.threads / parallel.max(1)).max(1)
+        } else {
+            o.threads
+        };
         IndexOptions {
             roots: roots.to_vec(),
             drives,
             cache,
-            threads: o.threads,
+            threads,
             thread_init: Arc::clone(&o.thread_init),
             refresh_after: o.refresh_after,
             journal: o.journal.as_ref().map(Arc::clone),
