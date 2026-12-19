@@ -29,6 +29,31 @@ pub struct Change {
     pub path: PathBuf,
     /// A folder moved in (or renamed): its contents need relisting too.
     pub moved_in: bool,
+    /// The folder at `path` was renamed or moved there from this path on the same volume: what
+    /// the index has there moves along, without listing it again. Only from a service that pairs
+    /// a rename's two records, for a client that said it takes them; `moved_in` is set too, for
+    /// when the old place isn't known.
+    pub renamed_from: Option<PathBuf>,
+}
+
+impl Change {
+    /// A change of `path` (`moved_in`: a folder moved in, list it too).
+    pub fn at(path: impl Into<PathBuf>, moved_in: bool) -> Self {
+        Self {
+            path: path.into(),
+            moved_in,
+            renamed_from: None,
+        }
+    }
+
+    /// The folder at `from` renamed or moved to `to`.
+    pub fn renamed(from: impl Into<PathBuf>, to: impl Into<PathBuf>) -> Self {
+        Self {
+            path: to.into(),
+            moved_in: true,
+            renamed_from: Some(from.into()),
+        }
+    }
 }
 
 /// Event delivered to a [`Journal::follow`] callback.
@@ -173,10 +198,17 @@ mod fake {
 
         /// Records a change (current followers get it immediately).
         pub fn push(&self, path: impl Into<PathBuf>, moved_in: bool) {
-            let change = Change {
-                path: path.into(),
-                moved_in,
-            };
+            self.push_change(Change::at(path, moved_in));
+        }
+
+        /// Records a folder renamed or moved from `from` to `to`, as a service that pairs a
+        /// rename's records sends it.
+        pub fn push_rename(&self, from: impl Into<PathBuf>, to: impl Into<PathBuf>) {
+            self.push_change(Change::renamed(from, to));
+        }
+
+        /// Records `change` (current followers get it immediately).
+        pub fn push_change(&self, change: Change) {
             let (followers, cursor) = {
                 let mut s = self.state.lock();
                 let usn = s.next;

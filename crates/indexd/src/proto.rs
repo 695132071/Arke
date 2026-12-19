@@ -401,9 +401,16 @@ impl Reply {
                 w.u8(2);
                 w.cursor(*cursor);
                 w.u32(changes.len() as u32);
+                // A byte of flags (moved in; renamed, its old path after the path), the path.
+                // Version 1 has only the first flag: a renamed change is never sent to a client
+                // that didn't say it takes them ([`answer`]).
                 for c in changes {
-                    w.u8(u8::from(c.moved_in));
+                    let renamed = c.renamed_from.as_deref();
+                    w.u8(u8::from(c.moved_in) | (u8::from(renamed.is_some()) << 1));
                     w.path(&c.path);
+                    if let Some(from) = renamed {
+                        w.path(from);
+                    }
                 }
             }
             Self::CaughtUp => w.u8(3),
@@ -447,9 +454,18 @@ impl Reply {
                 }
                 let mut changes = Vec::with_capacity(n);
                 for _ in 0..n {
-                    let moved_in = r.u8()? != 0;
+                    let flags = r.u8()?;
                     let path = r.path()?;
-                    changes.push(Change { path, moved_in });
+                    let renamed_from = if flags & 2 == 0 {
+                        None
+                    } else {
+                        Some(r.path()?)
+                    };
+                    changes.push(Change {
+                        path,
+                        moved_in: flags & 1 != 0,
+                        renamed_from,
+                    });
                 }
                 Self::Changes { changes, cursor }
             }
@@ -559,14 +575,9 @@ mod tests {
             Reply::Cursor(Some(cursor)),
             Reply::Changes {
                 changes: vec![
-                    Change {
-                        path: PathBuf::from(r"C:\Users\me\報告.docx"),
-                        moved_in: false,
-                    },
-                    Change {
-                        path: odd,
-                        moved_in: true,
-                    },
+                    Change::at(r"C:\Users\me\報告.docx", false),
+                    Change::at(odd.clone(), true),
+                    Change::renamed(r"C:\Users\me\舊", odd),
                 ],
                 cursor,
             },

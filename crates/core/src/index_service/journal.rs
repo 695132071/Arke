@@ -211,11 +211,19 @@ impl Shared {
         }
         match event {
             JournalEvent::Changed { changes, cursor } => {
-                self.enqueue(
-                    changes
-                        .into_iter()
-                        .map(|Change { path, moved_in }| (path, moved_in)),
-                );
+                self.enqueue(changes.into_iter().flat_map(
+                    |Change {
+                         path,
+                         moved_in,
+                         renamed_from,
+                     }| {
+                        // The old place goes, the new one is listed.
+                        renamed_from
+                            .map(|from| (from, false))
+                            .into_iter()
+                            .chain([(path, moved_in)])
+                    },
+                ));
                 // Queue first, then record the position, so a checkpoint sees pending work and
                 // the positions the drain counts as applied never cover a change not queued yet.
                 if let Some(slot) = self.latest.lock().get_mut(root) {

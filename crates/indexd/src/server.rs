@@ -487,7 +487,7 @@ impl Server {
             }
             empty_wakes = 0;
             usn = next;
-            let changes = to_changes(&records, &mut resolve, privacy);
+            let changes = to_changes(&records, &mut resolve, privacy, agreed.renames());
             if !changes.is_empty() {
                 write_reply(
                     io,
