@@ -178,7 +178,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Network shares that fail fast when a server is offline and show the last known contents;
   `\\server` lists its shares. SFTP, WebDAV and FTP locations (experimental; plain http and FTP
   only after you allow the unencrypted connection for that location; FTP is plain FTP, passive
-  mode, with names in UTF-8 or GBK, no FTPS yet). An address typed with its password
+  mode, with names in UTF-8 or GBK, no FTPS yet; servers that need no sign-in and servers that
+  answer oddly about an item that is not there are read by the standard replies). An address typed with its password
   (`ftp://user:password@host`) signs in with it for the session, as File Explorer does, without
   the password showing anywhere. Mapped drives and network places can get names of their own,
   kept in Arke only.

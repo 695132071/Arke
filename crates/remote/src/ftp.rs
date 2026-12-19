@@ -192,6 +192,50 @@ fn check(reply: Reply, ok: &[u16], unknown: Unknown) -> RemoteResult<Reply> {
     }
 }
 
+/// What a reply to a command that asks about one item says about whether it is there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Verdict {
+    /// The command's success code: it is.
+    Found,
+    /// 450, 550, 551 (RFC 959: the file is unavailable or unknown): it isn't.
+    Missing,
+    /// Another refusal (500 to 504: not understood, not in this form, not implemented; 553 and
+    /// the like): nothing is said about the item.
+    Unsure,
+}
+
+/// `reply` read as an answer to "is it there?"; `found` are the codes that say it is. A server
+/// that is closing or wants a sign-in, or an unexpected reply, is an error, not an answer.
+fn verdict(reply: &Reply, found: &[u16]) -> RemoteResult<Verdict> {
+    match reply.code {
+        code if found.contains(&code) => Ok(Verdict::Found),
+        450 | 550 | 551 => Ok(Verdict::Missing),
+        code if code / 100 == 5 && code != 530 => Ok(Verdict::Unsure),
+        _ => Err(failure(reply, Unknown::Server)),
+    }
+}
+
+/// The item an MLST reply (RFC 3659: the facts of one item in the line after the first) is about
+/// `arg`. Only a line whose name is the last part of `arg` counts, so a server that gives the
+/// listing of the folder, or the facts of something else, does not make a missing item exist.
+fn mlst_item(reply: &Reply, arg: &[u8]) -> Option<Item> {
+    let last = |name: &[u8]| -> Vec<u8> {
+        let trimmed = name.strip_suffix(b"/").unwrap_or(name);
+        let at = trimmed
+            .iter()
+            .rposition(|b| *b == b'/')
+            .map_or(0, |at| at + 1);
+        trimmed[at..].to_vec()
+    };
+    let wanted = last(arg);
+    reply
+        .lines
+        .iter()
+        .skip(1)
+        .filter_map(|line| listing::parse_mlsd(line.strip_prefix(' ').unwrap_or(line).as_bytes()))
+        .find(|item| last(&item.name) == wanted)
+}
+
 /// The code of a reply's first (or last) line, and whether more lines follow (`NNN-`).
 fn status_of(line: &[u8]) -> Option<(u16, bool)> {
     let digits = line.get(..3)?;
@@ -505,13 +549,25 @@ impl Session {
         if hello.code == 120 {
             hello = self.read_reply(cancel)?;
         }
-        if hello.code != 220 {
-            return Err(RemoteError::Server(format!(
-                "{} {}",
-                hello.code,
-                hello.text()
-            )));
+        match hello.code {
+            // Ready for a new user.
+            220 => self.log_in(login, cancel)?,
+            // A server with no accounts says at once that nobody needs to sign in (RFC 959 knows
+            // no such greeting, but it is how they say it): USER and PASS would only confuse it.
+            230 => {}
+            _ => {
+                return Err(RemoteError::Server(format!(
+                    "{} {}",
+                    hello.code,
+                    hello.text()
+                )));
+            }
         }
+        self.set_up(cancel)
+    }
+
+    /// USER and PASS, as far as the server wants them.
+    fn log_in(&mut self, login: &Login, cancel: Cancel<'_>) -> RemoteResult<()> {
         let user = login.user.as_deref().unwrap_or("anonymous");
         let mut reply = self.command(cancel, "USER", user.as_bytes())?;
         if reply.code == 331 || reply.code == 332 {
@@ -519,11 +575,15 @@ impl Session {
             reply = self.command(cancel, "PASS", password.as_bytes())?;
         }
         match reply.code {
-            230 | 202 => {}
-            530 | 331 => return Err(login.refused()),
-            332 => return Err(RemoteError::Server("the server wants an account".into())),
-            _ => return Err(failure(&reply, Unknown::Server)),
+            230 | 202 => Ok(()),
+            530 | 331 => Err(login.refused()),
+            332 => Err(RemoteError::Server("the server wants an account".into())),
+            _ => Err(failure(&reply, Unknown::Server)),
         }
+    }
+
+    /// What every signed in connection is asked: the server's features, binary mode, UTF-8.
+    fn set_up(&mut self, cancel: Cancel<'_>) -> RemoteResult<()> {
         let features = self.command(cancel, "FEAT", b"")?;
         if features.code == 211 {
             self.features = Features::parse(&features.lines);
@@ -701,7 +761,11 @@ impl Session {
         self.tuning.reply = saved;
     }
 
-    /// What `path` is, or `None` when there is nothing there.
+    /// What `path` is, or `None` when there is nothing there. This is the one place that asks the
+    /// server whether something exists (stat, a name that is taken, a rename's target, the file an
+    /// upload goes over), and every reply goes through [`verdict`]: 550 is "not there", the success
+    /// code is "there", and any other refusal (a command the server doesn't know or doesn't take in
+    /// this form) says nothing, so the next, independent way of asking decides.
     fn probe(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Option<Item>> {
         if path == "/" {
             return Ok(Some(folder()));
@@ -709,26 +773,25 @@ impl Session {
         let arg = self.wire(path)?;
         if self.features.mlst {
             let reply = self.command(cancel, "MLST", &arg)?;
-            return match reply.code {
-                250 => reply
-                    .lines
-                    .get(1)
-                    .and_then(|line| {
-                        listing::parse_mlsd(line.strip_prefix(' ').unwrap_or(line).as_bytes())
-                    })
-                    .map(Some)
-                    .ok_or_else(|| RemoteError::Server("unexpected reply from the server".into())),
-                450 | 550 => Ok(None),
-                _ => Err(failure(&reply, Unknown::Server)),
-            };
+            match verdict(&reply, &[250])? {
+                Verdict::Missing => return Ok(None),
+                Verdict::Found => {
+                    // The line of the item asked about; a server that answers with the listing of
+                    // the folder (or with no line) has not told anything about it.
+                    if let Some(item) = mlst_item(&reply, &arg) {
+                        return Ok(Some(item));
+                    }
+                }
+                Verdict::Unsure => {}
+            }
         }
-        // No MLST: a folder can be entered; a file has a size.
+        // A folder can be entered; a file has a size.
         if self.is_dir(path, cancel)? {
             return Ok(Some(folder()));
         }
         let reply = self.command(cancel, "SIZE", &arg)?;
-        match reply.code {
-            213 => {
+        match verdict(&reply, &[213])? {
+            Verdict::Found => {
                 let size = reply
                     .lines
                     .first()
@@ -742,16 +805,21 @@ impl Session {
                     modified,
                 }))
             }
-            // No SIZE either: the folder's listing is all there is to ask.
-            500..=504 => self.probe_in_parent(path, cancel),
-            _ => Ok(None),
+            Verdict::Missing => Ok(None),
+            // Nothing else to ask: the folder's listing is all there is.
+            Verdict::Unsure => self.probe_in_parent(path, cancel),
         }
     }
 
     fn probe_in_parent(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<Option<Item>> {
         let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
         let parent = if parent.is_empty() { "/" } else { parent };
-        let items = self.list_items(parent, cancel)?;
+        let items = match self.list_items(parent, cancel) {
+            Ok(items) => items,
+            // No folder, so nothing in it.
+            Err(RemoteError::NotFound) => return Ok(None),
+            Err(err) => return Err(err),
+        };
         Ok(items
             .into_iter()
             .find(|(listed, _)| listed == name)
@@ -771,7 +839,7 @@ impl Session {
     fn is_dir(&mut self, path: &str, cancel: Cancel<'_>) -> RemoteResult<bool> {
         let arg = self.wire(path)?;
         let reply = self.command(cancel, "CWD", &arg)?;
-        Ok(reply.class() == 2)
+        Ok(verdict(&reply, &[250, 200])? == Verdict::Found)
     }
 
     /// Whether the link at `path` leads to a folder; a link that can't be told is a file.
@@ -1206,7 +1274,9 @@ mod tests {
 
     use super::*;
     use crate::testing::{PASSWORD, USER};
-    use crate::testing_ftp::{FtpHandle, FtpOptions, Hostile, ListFormat, serve_ftp};
+    use crate::testing_ftp::{
+        FtpHandle, FtpOptions, Greeting, Hostile, ListFormat, MlstMissing, serve_ftp,
+    };
 
     fn never() -> bool {
         false
@@ -1573,6 +1643,71 @@ mod tests {
                 fx.run(|s| s.stat("/missing", &never)),
                 Err(RemoteError::NotFound)
             ));
+        }
+    }
+
+    /// A server with no accounts answers the connection with 230 (#2071): nothing is sent to sign
+    /// in, and the folder is read. A greeting of several lines is one reply.
+    #[test]
+    fn a_greeting_that_is_already_signed_in_skips_the_sign_in() {
+        for greeting in [Greeting::SignedIn, Greeting::Multiline, Greeting::Normal] {
+            let fx = fixture(
+                FtpOptions {
+                    greeting,
+                    ..options(ListFormat::Mlsd)
+                },
+                quick(),
+            );
+            std::fs::write(fx.root.join("a.txt"), b"hi").unwrap();
+            assert_eq!(fx.names("/"), ["a.txt"], "{greeting:?}");
+            let signed_in = fx
+                .handle
+                .commands()
+                .iter()
+                .any(|c| c.starts_with("USER") || c.starts_with("PASS"));
+            assert_eq!(signed_in, greeting != Greeting::SignedIn, "{greeting:?}");
+        }
+    }
+
+    /// Whatever a server answers for an item that is not there (550, 501, nothing, or the
+    /// entries of the folder), it is missing, and what is there is found (#2074): a new file
+    /// can be written, one that exists is told from it.
+    #[test]
+    fn an_item_that_is_not_there_is_not_found_whatever_the_server_says() {
+        let styles = [
+            None,
+            Some(MlstMissing::Syntax),
+            Some(MlstMissing::Empty),
+            Some(MlstMissing::ParentListing),
+        ];
+        for mlst_missing in styles {
+            let fx = fixture(
+                FtpOptions {
+                    mlst_missing,
+                    ..options(ListFormat::Mlsd)
+                },
+                quick(),
+            );
+            std::fs::create_dir(fx.root.join("docs")).unwrap();
+            std::fs::write(fx.root.join("other.apk"), b"12345").unwrap();
+            let missing = fx.run(|s| s.stat("/new.apk", &never));
+            assert!(
+                matches!(missing, Err(RemoteError::NotFound)),
+                "{mlst_missing:?}: {missing:?}"
+            );
+            let missing = fx.run(|s| s.stat("/docs/new.apk", &never));
+            assert!(
+                matches!(missing, Err(RemoteError::NotFound)),
+                "{mlst_missing:?}: {missing:?}"
+            );
+            let file = fx.run(|s| s.stat("/other.apk", &never)).unwrap();
+            assert_eq!((file.kind, file.size), (EntryKind::File, 5));
+            let dir = fx.run(|s| s.stat("/docs", &never)).unwrap();
+            assert_eq!(dir.kind, EntryKind::Dir);
+            let mut data: &[u8] = b"apk";
+            fx.run(|s| s.store("/new.apk", &mut data, &never, &mut |_| {}))
+                .unwrap();
+            assert_eq!(fx.run(|s| s.stat("/new.apk", &never)).unwrap().size, 3);
         }
     }
 
