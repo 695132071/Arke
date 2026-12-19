@@ -124,6 +124,70 @@ fn missing_in(source: &Path, copy: &Path, out: &mut Vec<(PathBuf, PathBuf)>, see
     }
 }
 
+/// What finishing one item of the operation here came to ([`finish_item`]).
+struct Finished {
+    /// What failed while copying, or couldn't be taken.
+    failed: Vec<ItemFailure>,
+    /// Top-level copies made, for the undo.
+    made_top: Vec<PathBuf>,
+    /// Everything of the item is now at its copy.
+    clean: bool,
+}
+
+/// Copies here what is missing of `item` at `copy` (all of it when nothing is there), folder by
+/// folder. Sets `cancelled` when the operation is cancelled; stops then.
+fn finish_item(
+    item: &crate::types::Placed,
+    copy: &Path,
+    progress: &Arc<OpProgress>,
+    cancelled: &mut bool,
+) -> Finished {
+    let mut parts: Vec<(PathBuf, PathBuf)> = Vec::new();
+    if fast_copy::absent(&arke_core::path::verbatim(copy)) {
+        parts.push((item.source.clone(), item.folder.clone()));
+    } else {
+        missing_in(&item.source, copy, &mut parts, &mut 0);
+    }
+    let mut done = Finished {
+        failed: Vec::new(),
+        made_top: Vec::new(),
+        clean: true,
+    };
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for (_, folder) in &parts {
+        if !folders.contains(folder) {
+            folders.push(folder.clone());
+        }
+    }
+    for folder in folders {
+        if *cancelled || progress.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            *cancelled = true;
+            break;
+        }
+        let from: Vec<PathBuf> = parts
+            .iter()
+            .filter(|(_, into)| *into == folder)
+            .map(|(from, _)| from.clone())
+            .collect();
+        let copied = fast_copy::copy_too_long(&from, &folder, progress);
+        *cancelled = copied.cancelled;
+        done.clean &= copied.failed.is_empty() && copied.rest.is_empty();
+        done.failed.extend(copied.failed);
+        // What it couldn't take stays unsaid by the engine too: say it here.
+        done.failed.extend(
+            copied
+                .rest
+                .into_iter()
+                .map(|(_, path)| ItemFailure::new(path, FailReason::Other, String::new())),
+        );
+        if folder == item.folder {
+            done.made_top
+                .extend(copied.made.into_iter().map(|(_, shown)| shown));
+        }
+    }
+    done
+}
+
 /// After the copy engine ran with `done`: copies here what it couldn't for a path past `MAX_PATH`
 /// (module docs). What that copies is no longer a failure and joins the undo; what can't be taken
 /// stays reported, and what fails there is reported with its own reason.
@@ -173,47 +237,10 @@ pub(super) fn complete(
     let mut whole: BTreeSet<usize> = BTreeSet::new();
     let mut cancelled = false;
     for &at in &wanted {
-        let item = items[at];
-        let copy = copy_of(at);
-        let mut parts: Vec<(PathBuf, PathBuf)> = Vec::new();
-        if fast_copy::absent(&arke_core::path::verbatim(&copy)) {
-            parts.push((item.source.clone(), item.folder.clone()));
-        } else {
-            missing_in(&item.source, &copy, &mut parts, &mut 0);
-        }
-        let mut clean = true;
-        let mut folders: Vec<PathBuf> = Vec::new();
-        for (_, folder) in &parts {
-            if !folders.contains(folder) {
-                folders.push(folder.clone());
-            }
-        }
-        for folder in folders {
-            if cancelled || progress.cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                cancelled = true;
-                break;
-            }
-            let from: Vec<PathBuf> = parts
-                .iter()
-                .filter(|(_, into)| *into == folder)
-                .map(|(from, _)| from.clone())
-                .collect();
-            let copied = fast_copy::copy_too_long(&from, &folder, progress);
-            cancelled = copied.cancelled;
-            clean &= copied.failed.is_empty() && copied.rest.is_empty();
-            extra.extend(copied.failed);
-            // What it couldn't take stays unsaid by the engine too: say it here.
-            extra.extend(
-                copied
-                    .rest
-                    .into_iter()
-                    .map(|(_, path)| ItemFailure::new(path, FailReason::Other, String::new())),
-            );
-            if folder == item.folder {
-                made_top.extend(copied.made.into_iter().map(|(_, shown)| shown));
-            }
-        }
-        if clean {
+        let done = finish_item(items[at], &copy_of(at), progress, &mut cancelled);
+        extra.extend(done.failed);
+        made_top.extend(done.made_top);
+        if done.clean {
             whole.insert(at);
         }
     }
