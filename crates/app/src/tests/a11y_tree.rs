@@ -1732,15 +1732,20 @@ fn a_settings_rows_text_is_read_with_its_switch(cx: &mut TestAppContext) {
     let title = t!("settings.keep_running");
     let switch = named_as(&t, "Switch", &title);
     assert!(
-        nodes(&t).any(|n| role(n) == "Label" && label(n) == title),
+        nodes(&t).any(|n| role(n) == "Label" && n["aria"]["value"].as_str() == Some(&*title)),
         "the row's title is text of its own"
+    );
+    assert!(
+        !nodes(&t).any(|n| role(n) == "Label" && label(n) == title),
+        "and doesn't take the switch's name a second time"
     );
     let desc = switch["aria"]["description"]
         .as_str()
         .unwrap_or_default()
         .to_owned();
     assert!(
-        desc.is_empty() || nodes(&t).any(|n| role(n) == "Label" && label(n) == desc),
+        desc.is_empty()
+            || nodes(&t).any(|n| role(n) == "Label" && n["aria"]["value"].as_str() == Some(&desc)),
         "the line the switch is told is text of its own too: {desc:?}"
     );
 }

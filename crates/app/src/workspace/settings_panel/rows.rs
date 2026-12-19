@@ -425,7 +425,8 @@ fn readable(text: SharedString) -> AnyElement {
     let spoken = text.clone();
     div()
         .id(SharedString::from(format!("row-text-{key}-{n}")))
-        .a11y_text(move || spoken.to_string())
+        // Value only: a name would be the control's name twice (the switch, the dropdown).
+        .a11y_text_only(move || spoken.to_string())
         .child(text)
         .into_any_element()
 }
