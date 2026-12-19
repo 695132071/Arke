@@ -150,6 +150,21 @@ and `wayland` features, unchanged except for:
 - No X input method server is not an error (`src/linux/x11/client.rs` `take_xim`). Upstream logged
   "bug: XIM connection not set" on every focus change and click when none runs (a desktop without
   IBus or Fcitx, or one whose server went away); now the input method is just skipped.
+- Idle X11 windows don't wake on every vblank (`src/linux/x11/window.rs` `FrameDemand`,
+  `X11WindowStatePtr::frame_demand`, `schedule_frame`, `frame_waker`, `draw`;
+  `src/linux/x11/client.rs` `RefreshState::Parked`, `WindowRef::wake_token`, `open_window`,
+  `drop_window`, `update_refresh_loop`, `wake_refresh_loop`, `start_refresh_loop`, the
+  `X11Connection` drop; test `frame_demand_wakes_only_a_parked_refresh_loop`). After
+  zed-industries/zed#67766, still open upstream. A visible window's refresh timer fired at the
+  display's rate for as long as the window was visible, whether or not anything changed, so an
+  idle Arke kept the UI thread waking 60 to 144 times a second. Now a tick in which GPUI neither
+  asked for a frame nor drew one stops the timer (`Parked`); `schedule_frame`, the frame waker
+  (any `notify`, animation or resize) and a draw ring a calloop ping owned by the client, whose
+  handler starts it again. The upstream PR waits four idle ticks before it parks; Arke parks after
+  one, as the Windows frame gate does (a draw counts as demand, which gives anything deferred
+  meanwhile and a GPU recovery its next tick). Expose events still draw directly; hiding a parked
+  window makes it `Hidden` as before. Without a ping the loop never parks. Replace this with
+  upstream's once merged.
 
 ## gpui-pre-wgpu 0.3.14
 
