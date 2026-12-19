@@ -1015,7 +1015,7 @@ fn an_installer_needing_approval_is_offered_as_administrator(cx: &mut TestAppCon
     let bounds = cx.debug_bounds("update-as-admin").expect("the button");
     cx.simulate_click(bounds.center(), gpui::Modifiers::none());
     cx.run_until_parked();
-    assert_eq!(*host.as_admin.lock(), [setup.clone()]);
+    assert_eq!(*host.as_admin.lock(), std::slice::from_ref(&setup));
     assert!(host.applied().is_empty(), "never run without approval");
     assert!(
         matches!(state(cx), UpdateState::Canceled(ref r, ref f) if r.version == "99.1.0" && *f == setup)

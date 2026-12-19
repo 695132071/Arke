@@ -1834,6 +1834,11 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "a press comes from a finger; read when a drag starts",
     ),
     (
+        "update.rs AdminSetup",
+        "whether the installer run as administrator is running; read when a quit is asked for, \
+         never drawn (the card follows UpdateState)",
+    ),
+    (
         "update_quiet.rs HostGlobal",
         "the updater's system access; never drawn",
     ),

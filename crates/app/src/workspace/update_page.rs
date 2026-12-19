@@ -110,6 +110,17 @@ pub(super) fn restart_label(admin: bool) -> Cow<'static, str> {
     }
 }
 
+/// The id of the card's button that puts a downloaded update in: the same for "Restart now" (or
+/// "Update as administrator") and for the "Try again" that takes its place when it didn't go in,
+/// so the keyboard stays on it instead of going nowhere.
+const fn put_in_id(admin: bool) -> &'static str {
+    if admin {
+        "update-as-admin"
+    } else {
+        "update-restart"
+    }
+}
+
 /// Why an update waits for "Update as administrator", and how to have it go in by itself again
 /// (#2165).
 fn admin_note() -> AnyElement {
@@ -368,11 +379,7 @@ fn body(
                 t!("update.ready", version = release.version).into_owned()
             },
             Some(button(
-                if admin {
-                    "update-as-admin"
-                } else {
-                    "update-restart"
-                },
+                put_in_id(admin),
                 restart_label(admin),
                 true,
                 move |_, _, cx| {
@@ -385,7 +392,7 @@ fn body(
             theme::danger(),
             t!("update.canceled", version = release.version).into_owned(),
             Some(button(
-                "update-retry",
+                put_in_id(admin),
                 t!("update.retry"),
                 true,
                 move |_, _, cx| {
