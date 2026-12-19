@@ -46,9 +46,37 @@ pub enum Hostile {
     HugeListing,
 }
 
+/// What the server says when a connection is made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Greeting {
+    /// `220 test server ready`, then USER and PASS.
+    #[default]
+    Normal,
+    /// A greeting of several lines (`220-` ... `220 `), then USER and PASS.
+    Multiline,
+    /// `230 Ready!` at once: nobody has to sign in, USER and PASS are not asked for.
+    SignedIn,
+}
+
+/// How MLST answers for an item that is not there (only with [`ListFormat::Mlsd`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MlstMissing {
+    /// `501`, as a server that takes the name for a bad argument does.
+    Syntax,
+    /// `250` with the entries of the folder the item would be in, as a server that lists the
+    /// folder for any name does.
+    ParentListing,
+    /// `250` with no line of facts at all.
+    Empty,
+}
+
 /// How a [`serve_ftp`] server behaves.
 #[derive(Clone, Default)]
 pub struct FtpOptions {
+    /// What it says on connecting.
+    pub greeting: Greeting,
+    /// How MLST answers for an item that is not there; `550` when `None`.
+    pub mlst_missing: Option<MlstMissing>,
     /// How folders are listed.
     pub format: ListFormat,
     /// EPSV is an unknown command.
@@ -161,7 +189,14 @@ fn connection(
         }
         _ => {}
     }
-    conn.say("220 test server ready")?;
+    match options.greeting {
+        Greeting::Normal => conn.say("220 test server ready")?,
+        Greeting::Multiline => conn.say("220-test server\r\n a line in between\r\n220 ready")?,
+        Greeting::SignedIn => {
+            conn.signed_in = true;
+            conn.say("230 Ready!")?;
+        }
+    }
     loop {
         let mut line = Vec::new();
         if reader.read_until(b'\n', &mut line)? == 0 {
@@ -493,18 +528,42 @@ impl Conn<'_> {
                 self.say(&format!("213 {time}"))?;
             }
             "MDTM" => self.say("550 Could not get file modification time.")?,
-            "MLST" if self.options.format == ListFormat::Mlsd && path.exists() => {
-                let facts = if path.is_dir() {
-                    "type=dir;modify=20240115154500;".to_owned()
-                } else {
-                    let size = std::fs::metadata(&path)?.len();
-                    format!("type=file;size={size};modify=20240115154500;")
-                };
-                self.say(&format!("250-Listing {name}\r\n {facts} {name}\r\n250 End"))?;
-            }
+            "MLST" if self.options.format == ListFormat::Mlsd => self.mlst(name, &path)?,
             "MLST" => self.say("550 No such file or directory.")?,
             _ => self.say("502 Command not implemented.")?,
         }
         Ok(())
+    }
+
+    /// Answers MLST.
+    fn mlst(&mut self, name: &str, path: &Path) -> std::io::Result<()> {
+        if path.exists() {
+            let facts = if path.is_dir() {
+                "type=dir;modify=20240115154500;".to_owned()
+            } else {
+                let size = std::fs::metadata(path)?.len();
+                format!("type=file;size={size};modify=20240115154500;")
+            };
+            return self.say(&format!("250-Listing {name}\r\n {facts} {name}\r\n250 End"));
+        }
+        match self.options.mlst_missing {
+            None => self.say("550 No such file or directory."),
+            Some(MlstMissing::Syntax) => self.say("501 No such file or directory."),
+            Some(MlstMissing::Empty) => self.say("250 End"),
+            Some(MlstMissing::ParentListing) => {
+                let parent = path
+                    .parent()
+                    .filter(|parent| parent.is_dir())
+                    .unwrap_or(self.root);
+                let body = self.listing(parent, false);
+                let mut text = format!("250-Listing {name}\r\n").into_bytes();
+                for line in body.split_inclusive(|b| *b == b'\n') {
+                    text.push(b' ');
+                    text.extend_from_slice(line);
+                }
+                text.extend_from_slice(b"250 End\r\n");
+                self.out.write_all(&text)
+            }
+        }
     }
 }
