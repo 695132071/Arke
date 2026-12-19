@@ -719,32 +719,11 @@ impl Drop for Hook {
 /// priority. Both are hints; the hook runs either way.
 fn keep_responsive() {
     use windows::Win32::System::Threading::{
-        GetCurrentThread, SetThreadInformation, SetThreadPriority,
-        THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-        THREAD_POWER_THROTTLING_STATE, THREAD_PRIORITY_TIME_CRITICAL, ThreadPowerThrottling,
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
     };
+    super::opt_out_of_ecoqos("Win+E hook");
     // SAFETY: GetCurrentThread returns a pseudo handle that needs no closing.
     let thread = unsafe { GetCurrentThread() };
-    // The control bit set with the state bit clear: explicitly not throttled, whatever the
-    // process asks for.
-    let state = THREAD_POWER_THROTTLING_STATE {
-        Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
-        ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-        StateMask: 0,
-    };
-    // SAFETY: thread is this thread's pseudo handle; state is a valid
-    // THREAD_POWER_THROTTLING_STATE of the size passed.
-    let unthrottled = unsafe {
-        SetThreadInformation(
-            thread,
-            ThreadPowerThrottling,
-            (&raw const state).cast(),
-            u32::try_from(size_of::<THREAD_POWER_THROTTLING_STATE>()).unwrap_or(12),
-        )
-    };
-    if let Err(err) = unthrottled {
-        log::debug!("Win+E hook: could not opt out of EcoQoS: {err}");
-    }
     // SAFETY: thread is this thread's pseudo handle; only this thread changes.
     if let Err(err) = unsafe { SetThreadPriority(thread, THREAD_PRIORITY_TIME_CRITICAL) } {
         log::debug!("Win+E hook: could not raise its priority: {err}");

@@ -541,6 +541,10 @@ pub(crate) fn cloud_files_available() -> bool {
 /// What the system needs before Arke's process ends: nothing here.
 pub(crate) fn before_quit() {}
 
+/// What the system needs once Arke's last window closes and it waits in the background: nothing
+/// here.
+pub(crate) fn before_background() {}
+
 /// Sums the Recycle Bin ahead of the first delete: no fast Recycle Bin here.
 pub(crate) fn warm_up_recycle_bin() {}
 
