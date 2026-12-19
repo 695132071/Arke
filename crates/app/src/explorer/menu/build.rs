@@ -20,7 +20,7 @@ use super::{
 };
 use crate::assets::Icon;
 use crate::explorer::drop_policy::{Choice, Offers, Transfer};
-use crate::explorer::enter::as_folder;
+use crate::explorer::enter::{as_folder, is_shortcut_file};
 use crate::explorer::{Explorer, PendingDrop, ViewMode};
 use crate::settings::SettingsStore;
 
@@ -755,7 +755,10 @@ impl Explorer {
         {
             entries.push(item(t!("menu.open_as_folder"), None, C::OpenAsFolder));
         }
-        if all_folders {
+        // A shortcut may lead to a folder; whether it does is read when it is picked, not while
+        // the menu opens (#875).
+        let folder_shortcut = single && !*is_dir && !self.search.mode && is_shortcut_file(path);
+        if all_folders || folder_shortcut {
             entries.push(item(
                 lab("open_tab", t!("menu.open_in_new_tab")),
                 KEYED,
