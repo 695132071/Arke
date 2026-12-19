@@ -285,9 +285,11 @@ impl Explorer {
         // exclude).
         let net_search = match targets.as_slice() {
             [(path, true)] => {
-                let st = &SettingsStore::global(cx).read(cx).settings;
+                let store = SettingsStore::global(cx).read(cx);
+                let st = &store.settings;
                 if crate::global_search::is_network_path(path) {
-                    Some(crate::global_search::is_searched(st, path))
+                    let shares = store.state.get().net_places.clone();
+                    Some(crate::global_search::is_searched(st, &shares, path))
                 } else {
                     crate::global_search::local_search_state(st, path)
                 }

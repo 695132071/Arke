@@ -81,9 +81,11 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - With "New windows open to: Last tabs", the windows open when you quit Arke (or Windows shuts
   down) come back with their tabs, in their order on the taskbar and stacked as they were. A window
   you close while others stay open isn't kept.
-- Opening folders and moving windows write nothing to the disk: the tabs, window places and recent
-  folders are saved (in `session.json`, beside the settings) when you switch to another program,
-  close a window, quit, or the PC sleeps or shuts down, and only when they changed.
+- Opening folders and moving windows write nothing to the disk: the tabs, window places, recent
+  folders and the network shares opened lately (the one used last first) are saved (in
+  `session.json`, beside the settings) when you switch to another program, close a window, quit,
+  or the PC sleeps or shuts down, and only when they changed. They aren't part of a settings
+  backup.
 - The › before the drive in the path bar jumps to Home, Documents, any drive or a network share you
   opened; the ⌄ at its end lists the folders you visited last.
 - Swipe with two fingers on a touchpad to go back and forward, pinch to size the icons.

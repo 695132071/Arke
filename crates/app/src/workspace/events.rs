@@ -115,14 +115,11 @@ impl Workspace {
         }
         self.history_landed(source.entity_id(), kind, cx);
         crate::search_history::SearchHistory::record(path, true, cx);
-        // The recent folders change in memory only, written at the next moment that saves the
-        // session (`session_state.rs`); the settings change only for a share opened the first
-        // time (the sidebar's Network list).
+        // The recent folders and the Network list change in memory only, written at the next
+        // moment that saves the session (`session_state.rs`); no setting changes.
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.state.remember(path, s.settings.remember_folders);
-            if s.settings.new_share(path).is_some() {
-                s.update(|st| st.remember_share(path), cx);
-            }
+            s.remember_share(path, cx);
         });
         self.pane_navigated(tab_ix, pane_ix, path, cx);
     }

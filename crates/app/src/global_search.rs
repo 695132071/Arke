@@ -268,7 +268,8 @@ impl GlobalSearch {
     }
 
     fn sync(&mut self, cx: &mut Context<Self>) {
-        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let store = SettingsStore::global(cx).read(cx);
+        let settings = &store.settings;
         let want = settings.global_search;
         let skip = settings.search_skip_build_dirs;
         // The history's use is read from other threads too (the integration API's `search`).
@@ -284,10 +285,13 @@ impl GlobalSearch {
             } else {
                 Vec::new()
             };
+            // The shares opened lately are the session's (`session_state.rs`).
+            let shares = store.state.get().net_places.clone();
             // Where a mapped drive points comes from Windows' own record, no network access.
-            one_walk_per_share(settings.searched_network(&drives, network_target), |root| {
-                real.then(|| network_target(root)).flatten()
-            })
+            one_walk_per_share(
+                settings.searched_network(&drives, &shares, network_target),
+                |root| real.then(|| network_target(root)).flatten(),
+            )
         } else {
             Vec::new()
         };
@@ -1281,16 +1285,25 @@ pub(crate) fn default_cache_path() -> Option<PathBuf> {
 pub(crate) use crate::platform::sys::is_network_path;
 
 /// Whether a network location is in "this PC" search: added explicitly, or (in auto mode) a mapped
-/// drive or recent share that isn't excluded.
-pub(crate) fn is_searched(st: &crate::settings::Settings, path: &std::path::Path) -> bool {
+/// drive or recent share (`shares`, the session's network list) that isn't excluded.
+pub(crate) fn is_searched(
+    st: &crate::settings::Settings,
+    shares: &[PathBuf],
+    path: &std::path::Path,
+) -> bool {
     st.search_network.iter().any(|p| p == path)
-        || (auto_covered(st, path) && !st.search_network_excluded.iter().any(|p| p == path))
+        || (auto_covered(st, shares, path) && !st.search_network_excluded.iter().any(|p| p == path))
 }
 
-fn auto_covered(st: &crate::settings::Settings, path: &std::path::Path) -> bool {
+fn auto_covered(
+    st: &crate::settings::Settings,
+    shares: &[PathBuf],
+    path: &std::path::Path,
+) -> bool {
     st.auto_covers(
         path,
         &crate::platform::sys::network_drive_roots(),
+        shares,
         network_target,
     )
 }
@@ -1306,10 +1319,11 @@ pub(crate) fn network_target(path: &std::path::Path) -> Option<PathBuf> {
 /// use the exclusion list; adding also turns on global search.
 pub(crate) fn toggle_network(path: PathBuf, cx: &mut App) {
     SettingsStore::global(cx).update(cx, |s, cx| {
+        let shares = s.state.get().net_places.clone();
         s.update(
             |st| {
-                let auto = auto_covered(st, &path);
-                if is_searched(st, &path) {
+                let auto = auto_covered(st, &shares, &path);
+                if is_searched(st, &shares, &path) {
                     st.search_network.retain(|p| *p != path);
                     if auto && !st.search_network_excluded.contains(&path) {
                         st.search_network_excluded.push(path);

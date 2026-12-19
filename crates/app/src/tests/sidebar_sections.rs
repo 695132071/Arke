@@ -207,7 +207,7 @@ fn the_favorites_heading_sits_above_its_tiles(cx: &mut TestAppContext) {
 #[gpui::test]
 fn network_collapses_to_its_heading(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    change(cx, |st| st.net_places = vec![PathBuf::from(r"\\nas\docs")]);
+    change_shares(cx, |shares| *shares = vec![PathBuf::from(r"\\nas\docs")]);
     refresh(cx);
     let share = format!(
         "sidebar {}",

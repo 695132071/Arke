@@ -1045,9 +1045,9 @@ pub(crate) struct Settings {
     /// The default exclusions the user added back to global search, by their ids
     /// ([`arke_core::index::DefaultRule::id`]).
     pub(crate) search_defaults_added_back: Vec<String>,
-    /// Recently opened network shares (`\\server\share`), newest first (sidebar Network section).
-    pub(crate) net_places: Vec<PathBuf>,
-    /// Shares the user took out of the Network list: opening one no longer puts it back.
+    /// Shares the user took out of the Network list: opening one no longer puts it back. The
+    /// list itself, the shares opened lately, is kept with the session (`session_state.rs`): it
+    /// changes as shares are opened.
     pub(crate) net_places_removed: Vec<PathBuf>,
     /// Saved SFTP, WebDAV and FTP locations (sidebar Network section). Never holds a password:
     /// those stay in Windows Credential Manager.
@@ -1399,7 +1399,6 @@ impl Default for Settings {
             remember_commands: true,
             home_recent_files: true,
             home_hidden: Vec::new(),
-            net_places: Vec::new(),
             net_places_removed: Vec::new(),
             remote_places: Vec::new(),
             insecure_http: Vec::new(),
@@ -1530,7 +1529,7 @@ impl Default for Settings {
 }
 
 /// Max entries in the sidebar Network section.
-const NET_PLACES_MAX: usize = 6;
+pub(crate) const NET_PLACES_MAX: usize = 6;
 /// Most removed shares remembered; the oldest removal is forgotten first.
 const NET_PLACES_REMOVED_MAX: usize = 100;
 
@@ -1559,41 +1558,6 @@ impl Settings {
         }
     }
 
-    /// Records the share root of a network location that was opened, the first time: a share
-    /// already in the list stays where it is, so opening folders on it changes no setting and the
-    /// settings file isn't written for it. When the list is full the share added longest ago
-    /// makes room. Only real SMB servers: WSL distros and localhost already have their own place
-    /// under This PC.
-    pub(crate) fn remember_share(&mut self, path: &Path) {
-        if let Some(share) = self.new_share(path) {
-            self.net_places.insert(0, share);
-            self.net_places.truncate(NET_PLACES_MAX);
-        }
-    }
-
-    /// The share [`Self::remember_share`] would add for `path`; `None` when it changes nothing,
-    /// which is nearly every folder opened (asked first, so opening one copies no settings).
-    pub(crate) fn new_share(&self, path: &Path) -> Option<PathBuf> {
-        if !self.remember_folders || arke_core::net::server_of(path).is_none() {
-            return None;
-        }
-        let share = arke_core::net::share_root(path)?;
-        let same = |p: &PathBuf| arke_core::path::same(p, &share);
-        (!self.net_places.iter().any(same) && !self.net_places_removed.iter().any(same))
-            .then_some(share)
-    }
-
-    /// Drops the copies of a share a file saved by 0.11.1 holds (the same share in another letter
-    /// case or with a trailing separator), keeping the newest, and the ones the user removed.
-    fn dedupe_net_places(&mut self) {
-        let removed = &self.net_places_removed;
-        let mut seen = std::collections::HashSet::new();
-        self.net_places.retain(|p| {
-            let key = arke_core::path::key(p);
-            !removed.iter().any(|r| arke_core::path::key(r) == key) && seen.insert(key)
-        });
-    }
-
     /// A share typed in the path bar: no longer removed, so opening it lists it again. Only
     /// visits by other ways (a link, history) leave a removed share out.
     pub(crate) fn unforget_share(&mut self, path: &Path) {
@@ -1603,10 +1567,10 @@ impl Settings {
         }
     }
 
-    /// Takes a share out of the Network list for good: visiting it later does not add it again,
-    /// unless it is typed in the path bar (`unforget_share`).
+    /// Keeps a share out of the Network list for good (the list itself is the session's,
+    /// [`SettingsStore::forget_share`] takes it out of both): visiting it later does not add it
+    /// again, unless it is typed in the path bar (`unforget_share`).
     pub(crate) fn forget_share(&mut self, share: &Path) {
-        self.net_places.retain(|p| !arke_core::path::same(p, share));
         if !self
             .net_places_removed
             .iter()
@@ -2172,6 +2136,8 @@ impl SettingsStore {
         self.loaded = true;
         self.last_session_folder = state.state.recent.first().cloned();
         self.state.set_loaded(state, loaded.remember_folders);
+        self.state
+            .change_if(|st| st.tidy_shares(&loaded.net_places_removed));
         let file = loaded.clone();
         // What this start found out about RedirectionGuard, written like any change.
         loaded.redirection_guard_by_policy =
@@ -2206,6 +2172,30 @@ impl SettingsStore {
         if self.loaded {
             self.schedule_save(cx);
         }
+    }
+
+    /// A network location was opened: its share goes first in the Network list, in the session
+    /// state (written with the session, not now). What draws the list or follows it (the sidebar,
+    /// Home, global search's auto mode) is notified when it changed, which is only when another
+    /// share than the one used last is opened.
+    pub(crate) fn remember_share(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let on = self.settings.remember_folders;
+        let removed = &self.settings.net_places_removed;
+        if self
+            .state
+            .change_if(|st| st.remember_share(path, on, removed))
+        {
+            cx.notify();
+        }
+    }
+
+    /// Takes a share out of the Network list for good: out of the list (the session's) and into
+    /// the removed ones (a setting, written as any).
+    pub(crate) fn forget_share(&mut self, share: &Path, cx: &mut Context<Self>) {
+        if self.state.change_if(|st| st.forget_share(share)) {
+            cx.notify();
+        }
+        self.update(|st| st.forget_share(share), cx);
     }
 
     /// Writes the settings shortly, as one write with any change that follows.
@@ -2424,7 +2414,6 @@ fn decode(bytes: &[u8]) -> serde_json::Result<Settings> {
     let mut settings: Settings = serde_json::from_slice(bytes)?;
     // Not a migration: every version writes Acrylic this way, for 0.10's sake.
     settings.read_backdrop(bytes);
-    settings.dedupe_net_places();
     let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
     for migrate in MIGRATIONS.iter().skip(from) {
         migrate(&mut settings, bytes);
@@ -2485,11 +2474,9 @@ impl Settings {
     /// Version 0 to 1: the conversions every file got when files had no version (0.11.0 and
     /// earlier), unchanged, so such a file loads as before.
     fn migrate_to_1(&mut self, bytes: &[u8]) {
-        // Older versions also remembered WSL paths as network shares.
-        self.net_places
-            .retain(|p| arke_core::net::server_of(p).is_some());
-        // The one window's tabs of before 0.7 become the last session where the session is
-        // read now (`session_state.rs`).
+        // The one window's tabs of before 0.7 become the last session, and the WSL paths older
+        // versions remembered as network shares are left out, where the session is read now
+        // (`session_state.rs`).
         self.migrate_single_window(bytes);
         self.migrate_this_pc_collapsed(bytes);
         self.migrate_pin_owners(bytes);
@@ -2734,30 +2721,33 @@ impl Settings {
     }
 
     /// Whether auto mode adds `path` to global search: it is a network drive in `drives` or a recent
-    /// share, and not on a WebDAV server (`unc` says where a mapped drive points). Walking one of
-    /// those whole gets the connection throttled and dropped (#1592); the user can still add it by
-    /// hand. The one place that decides what auto mode covers.
+    /// share (`shares`, the session's network list), and not on a WebDAV server (`unc` says where
+    /// a mapped drive points). Walking one of those whole gets the connection throttled and
+    /// dropped (#1592); the user can still add it by hand. The one place that decides what auto
+    /// mode covers.
     pub(crate) fn auto_covers(
         &self,
         path: &Path,
         drives: &[PathBuf],
+        shares: &[PathBuf],
         unc: impl Fn(&Path) -> Option<PathBuf>,
     ) -> bool {
         self.search_network_auto
-            && (drives.iter().chain(&self.net_places).any(|p| p == path))
+            && (drives.iter().chain(shares).any(|p| p == path))
             && !arke_core::net::is_webdav_location(path, unc)
     }
 
     /// Network locations global search actually indexes: user-added ones plus, when auto is on, network
-    /// drives `drives` and recent shares (see [`Self::auto_covers`]), minus exclusions.
+    /// drives `drives` and recent shares `shares` (see [`Self::auto_covers`]), minus exclusions.
     pub(crate) fn searched_network(
         &self,
         drives: &[PathBuf],
+        shares: &[PathBuf],
         unc: impl Fn(&Path) -> Option<PathBuf>,
     ) -> Vec<PathBuf> {
         let mut out = self.search_network.clone();
-        for p in drives.iter().chain(&self.net_places) {
-            if !out.contains(p) && self.auto_covers(p, drives, &unc) {
+        for p in drives.iter().chain(shares) {
+            if !out.contains(p) && self.auto_covers(p, drives, shares, &unc) {
                 out.push(p.clone());
             }
         }
@@ -2921,17 +2911,17 @@ mod tests {
         let p = PathBuf::from;
         let mut s = Settings {
             search_network: vec![p(r"\\nas\manual")],
-            net_places: vec![p(r"\\nas\recent"), p(r"\\nas\manual")],
             search_network_excluded: vec![p(r"\\nas\recent")],
             ..Settings::default()
         };
+        let shares = [p(r"\\nas\recent"), p(r"\\nas\manual")];
         assert_eq!(
-            s.searched_network(&[p(r"X:\"), p(r"Y:\")], |_| None),
+            s.searched_network(&[p(r"X:\"), p(r"Y:\")], &shares, |_| None),
             [p(r"\\nas\manual"), p(r"X:\"), p(r"Y:\")]
         );
         s.search_network_auto = false;
         assert_eq!(
-            s.searched_network(&[p(r"X:\")], |_| None),
+            s.searched_network(&[p(r"X:\")], &shares, |_| None),
             [p(r"\\nas\manual")]
         );
     }
@@ -2947,17 +2937,22 @@ mod tests {
         };
         let s = Settings {
             search_network: vec![p(r"\\h@SSL\DavWWWRoot\mine")],
-            net_places: vec![p(r"\\nas\recent"), p(r"\\h@SSL\DavWWWRoot\recent")],
             ..Settings::default()
         };
+        let shares = [p(r"\\nas\recent"), p(r"\\h@SSL\DavWWWRoot\recent")];
         let drives = [p(r"X:\"), dav_drive.clone()];
         assert_eq!(
-            s.searched_network(&drives, unc),
+            s.searched_network(&drives, &shares, unc),
             [p(r"\\h@SSL\DavWWWRoot\mine"), p(r"X:\"), p(r"\\nas\recent")]
         );
-        assert!(!s.auto_covers(&dav_drive, &drives, unc));
-        assert!(s.auto_covers(Path::new(r"X:\"), &drives, unc));
-        assert!(!s.auto_covers(Path::new(r"\\h@SSL\DavWWWRoot\recent"), &drives, unc));
+        assert!(!s.auto_covers(&dav_drive, &drives, &shares, unc));
+        assert!(s.auto_covers(Path::new(r"X:\"), &drives, &shares, unc));
+        assert!(!s.auto_covers(
+            Path::new(r"\\h@SSL\DavWWWRoot\recent"),
+            &drives,
+            &shares,
+            unc
+        ));
     }
 
     /// A UTF-8 BOM from Notepad or PowerShell still loads instead of falling back to defaults,
@@ -3071,13 +3066,17 @@ mod tests {
         assert_eq!(state.recent, [PathBuf::from(r"C:\a")]);
         s.remember_folders = false;
         state.remember(Path::new(r"C:\b"), s.remember_folders);
-        s.remember_share(Path::new(r"\\nas\share\x"));
+        state.remember_share(
+            Path::new(r"\\nas\share\x"),
+            s.remember_folders,
+            &s.net_places_removed,
+        );
         assert_eq!(
             state.recent,
             [PathBuf::from(r"C:\a")],
             "nothing new while off"
         );
-        assert!(s.net_places.is_empty());
+        assert!(state.net_places.is_empty());
         let off = parse_settings(
             br#"{"remember_folders": false, "home_recent_files": false}"#,
             Path::new("settings.json"),
@@ -3121,6 +3120,8 @@ mod tests {
         let old = br#"{
             "show_hidden": true,
             "recent": ["C:\\a"],
+            "net_places": ["\\\\nas\\docs"],
+            "net_places_removed": ["\\\\nas\\old"],
             "session": {"tabs": [{"panes": ["C:\\a", "C:\\b"]}, {"panes": ["C:\\c"]}], "active": 1},
             "session_windows": [{"tabs": [{"panes": ["C:\\a"]}], "active": 0, "place": null}],
             "window": {"x": 10, "y": 20, "width": 900, "height": 700},
@@ -3129,6 +3130,11 @@ mod tests {
         }"#;
         let s = parse_settings(old, Path::new("settings.json")).unwrap();
         assert!(s.show_hidden);
+        assert_eq!(
+            s.net_places_removed,
+            [PathBuf::from(r"\\nas\old")],
+            "the shares removed stay a setting"
+        );
         assert_eq!(
             s.other.keys().collect::<Vec<_>>(),
             ["future_switch"],
@@ -3963,66 +3969,22 @@ mod tests {
         );
     }
 
+    /// A share taken out of the Network list is a setting: kept once, whatever the spelling.
+    /// (The list itself, and that visiting a removed share doesn't bring it back:
+    /// `session_state.rs`'s tests.)
     #[test]
     #[cfg_attr(not(windows), ignore = "UNC paths")]
-    fn a_removed_share_is_not_remembered_again() {
+    fn a_removed_share_is_kept_once() {
         let mut s = Settings::default();
-        s.remember_share(Path::new(r"\\nas\docs\a"));
         s.forget_share(Path::new(r"\\nas\docs"));
-        assert!(s.net_places.is_empty());
-        s.remember_share(Path::new(r"\\NAS\Docs\b"));
-        assert!(
-            s.net_places.is_empty(),
-            "visiting it does not bring it back"
-        );
-        s.forget_share(Path::new(r"\\nas\docs\"));
+        s.forget_share(Path::new(r"\\NAS\Docs\"));
         assert_eq!(
             s.net_places_removed.len(),
             1,
             "removed once, whatever the spelling"
         );
-    }
-
-    #[test]
-    #[cfg_attr(not(windows), ignore = "UNC paths")]
-    fn saved_copies_of_a_share_are_merged_on_load() {
-        let json = r#"{"net_places": ["\\\\nas\\docs", "\\\\NAS\\Docs\\", "\\\\nas\\gone", "\\\\nas\\media"],
-            "net_places_removed": ["\\\\NAS\\GONE"]}"#;
-        let s = decode(json.as_bytes()).expect("settings decode");
-        assert_eq!(
-            s.net_places,
-            [PathBuf::from(r"\\nas\docs"), PathBuf::from(r"\\nas\media")]
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(windows), ignore = "UNC paths")]
-    fn remembers_the_shares_of_network_folders() {
-        let mut s = Settings::default();
-        s.remember_share(Path::new(r"C:\Users"));
-        s.remember_share(Path::new(r"\\?\C:\x"));
-        s.remember_share(Path::new(r"\\wsl.localhost\Ubuntu\home"));
-        s.remember_share(Path::new(r"\\wsl$\Ubuntu"));
-        assert!(
-            s.net_places.is_empty(),
-            "local and WSL paths are not remembered"
-        );
-        s.remember_share(Path::new(r"\\nas\docs\2026\report"));
-        s.remember_share(Path::new(r"\\nas\media"));
-        assert!(s.new_share(Path::new(r"\\NAS\DOCS\other")).is_none());
-        s.remember_share(Path::new(r"\\NAS\DOCS\other"));
-        assert_eq!(
-            s.net_places,
-            [PathBuf::from(r"\\nas\media"), PathBuf::from(r"\\nas\docs")],
-            "the share itself, case-insensitive, newest first; one known stays where it is"
-        );
-        for i in 0..10 {
-            s.remember_share(Path::new(&format!(r"\\server{i}\share")));
-        }
-        assert_eq!(s.net_places.len(), NET_PLACES_MAX);
-        assert!(s.net_places.contains(&PathBuf::from(r"\\server9\share")));
-        s.forget_share(Path::new(r"\\server9\share"));
-        assert!(!s.net_places.contains(&PathBuf::from(r"\\server9\share")));
+        s.unforget_share(Path::new(r"\\nas\docs\sub"));
+        assert!(s.net_places_removed.is_empty(), "typed in the path bar");
     }
 
     #[test]
@@ -4563,7 +4525,7 @@ mod tests {
             update_channel_choice: Some(crate::build_info::Channel::Rc),
             pinned: vec![p(r"D:\projects")],
             favorites: Some(vec![p(r"C:\Users\u\Desktop")]),
-            net_places: vec![p(r"\\nas\docs")],
+            net_places_removed: vec![p(r"\\nas\old")],
             column_widths: ColumnWidths {
                 name: Some(320),
                 ..ColumnWidths::default()

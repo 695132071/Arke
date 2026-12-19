@@ -956,11 +956,14 @@ impl Sidebar {
         // Named first, with the names borrowed rather than copied on every frame: drawing the rows
         // needs `cx` to itself.
         let (shares, remotes) = {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
+            let store = SettingsStore::global(cx).read(cx);
+            let settings = &store.settings;
             let names = &settings.place_names;
-            // Stored newest first (for eviction) but listed by name, so rows don't jump around as
-            // shares are visited.
-            let mut shares: Vec<PathBuf> = settings
+            // Stored newest first (for eviction, in the session) but listed by name, so rows
+            // don't jump around as shares are visited.
+            let mut shares: Vec<PathBuf> = store
+                .state
+                .get()
                 .net_places
                 .iter()
                 .filter(|s| !crate::place_names::listed_among(places, s))
@@ -1231,9 +1234,11 @@ fn remote_label(url: &Path) -> String {
 }
 
 /// What a place that can be renamed is called without a custom name: a mapped drive (its name
-/// without the letter), a recently opened share or a saved remote location. `None` for the rest.
+/// without the letter), a recently opened share (`shares`, the session's network list) or a saved
+/// remote location. `None` for the rest.
 pub(in crate::workspace) fn place_default_name(
     settings: &crate::settings::Settings,
+    shares: &[PathBuf],
     places: &[Place],
     path: &Path,
 ) -> Option<String> {
@@ -1245,7 +1250,7 @@ pub(in crate::workspace) fn place_default_name(
     {
         return Some(drive_default_name(drive));
     }
-    if settings.net_places.iter().any(|p| same(p)) {
+    if shares.iter().any(|p| same(p)) {
         return Some(share_label(path));
     }
     settings
