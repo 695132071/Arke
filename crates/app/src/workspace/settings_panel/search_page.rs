@@ -326,7 +326,7 @@ fn hot_row(ix: usize, entry: HotEntry, on: bool, cx: &mut Context<SettingsPanel>
         .items_center()
         .pl(theme::s_16())
         .child(check)
-        .child(div().flex_1().child(network_row(
+        .child(div().flex_1().min_w_0().child(network_row(
             ("index-hot-exclude", ix),
             Icon::Folder,
             &folder,
@@ -922,10 +922,14 @@ fn network_row(
             },
         ))
         .child(
-            row_text(title, state.map(|text| row_desc(Cow::Owned(text))))
-                .when(dimmed, |d| d.text_color(theme::text_muted())),
+            super::rows::row_path_text(
+                gpui::ElementId::NamedInteger(format!("{}-path", id.0).into(), id.1 as u64),
+                title,
+                state.map(|text| row_desc(Cow::Owned(text))),
+            )
+            .when(dimmed, |d| d.text_color(theme::text_muted())),
         )
-        .child(row_control(button))
+        .child(row_control(button).flex_none())
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
         .into_any_element()
 }

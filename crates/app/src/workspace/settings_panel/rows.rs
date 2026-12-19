@@ -359,6 +359,32 @@ pub(in crate::workspace) fn row_text(title: SharedString, desc: Option<AnyElemen
         .children(desc)
 }
 
+/// [`row_text`] for a path: on one line, cut short with "…" where the row hasn't the room (a path
+/// has no spaces to wrap at, so it would run under the row's button), whole in a tooltip.
+pub(in crate::workspace) fn row_path_text(
+    id: gpui::ElementId,
+    path: SharedString,
+    desc: Option<AnyElement>,
+) -> gpui::Div {
+    let name = path.clone();
+    div()
+        .debug_selector(move || format!("row-text {name}"))
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(theme::s_2())
+        .child(
+            div()
+                .id(id)
+                .min_w_0()
+                .truncate()
+                .tooltip(crate::workspace::tooltip(path.clone()))
+                .child(path),
+        )
+        .children(desc)
+}
+
 /// Second line of a row: a short description or status.
 pub(in crate::workspace) fn row_desc(text: Cow<'static, str>) -> AnyElement {
     div()
