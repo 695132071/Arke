@@ -655,6 +655,9 @@ fn content_search_on_an_indexed_share_uses_the_index(cx: &mut TestAppContext) {
                 |st| {
                     st.global_search = true;
                     st.search_network = vec![PathBuf::from(r"\\nas\share")];
+                    // The list's own folder sizes read the share's folders in the background
+                    // whenever they get to it; only what the search reads is counted below.
+                    st.folder_sizes = false;
                 },
                 cx,
             );
