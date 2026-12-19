@@ -191,8 +191,11 @@ fn an_index_is_brought_in_line_with_other_rules() {
 #[test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_merge_drops_the_names_no_item_uses() {
+    // Each name once, as a build stores them (a merge drops the names no item uses; it doesn't
+    // look for two entries of one name that items still use).
     let mut index = Index {
         roots: vec![PathBuf::from(r"C:\")],
+        dedup: Some(hashbrown::HashTable::new()),
         ..Index::default()
     };
     let root = index.push(NO_PARENT, r"C:\", FLAG_DIR, 0, 0).unwrap();
@@ -205,6 +208,8 @@ fn a_merge_drops_the_names_no_item_uses() {
     let docs = index.push(root, "docs", FLAG_DIR, 0, 0).unwrap();
     index.push(docs, "keep.txt", 0, 1, 0).unwrap();
     index.push(root, "keep.txt", 0, 1, 0).unwrap();
+    // Build-time only, as after a build.
+    index.dedup = None;
     index.index_children();
     assert_eq!(index.forget_tree(tmp), 101);
     let before = index.name_bytes();

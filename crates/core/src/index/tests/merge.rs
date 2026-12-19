@@ -134,7 +134,8 @@ fn the_streamed_merge_is_the_merge_made_in_memory() {
     let cancel = AtomicBool::new(false);
     let mut pools = (false, false);
     for seed in 1..=24u64 {
-        let mut rng = Rng(seed * 0x9E37_79B9_7F4A_7C15);
+        // A spread of starting states; never 0, where xorshift stays.
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let (index, paths) = random_tree(&mut rng, 400);
         // Few changes keep the pool; many removals make it anew.
         let changes = if seed % 2 == 0 { 8 } else { 300 };
