@@ -187,6 +187,19 @@ pub trait A11yExt: StatefulInteractiveElement + Sized {
             .a11y_node(move |node| node.set_value(text))
     }
 
+    /// Text a screen reader reaches that is only the text: a label node with the text as its value
+    /// and no name, so it never shares a name with a control that the same words name (a settings
+    /// row's title and its switch). Only while a client is attached.
+    #[must_use]
+    fn a11y_text_only(self, text: impl FnOnce() -> String) -> Self {
+        if !active() {
+            return self;
+        }
+        let text = text();
+        self.role(Role::Label)
+            .a11y_node(move |node| node.set_value(text))
+    }
+
     /// A button that can be off or on (preview pane, split view).
     #[must_use]
     fn a11y_toggle(self, label: impl Into<SharedString>, on: bool) -> Self {

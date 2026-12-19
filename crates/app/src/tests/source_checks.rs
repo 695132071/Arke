@@ -1587,6 +1587,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "the Settings row being drawn, set and read within one draw",
     ),
     (
+        "workspace/settings_panel/rows.rs ROW_TEXTS",
+        "the Settings row being drawn and how many of its texts have a node, set and read within one draw",
+    ),
+    (
         "workspace/settings_panel/search.rs BUILD",
         "the Settings search's rows, filled and read within one draw",
     ),
