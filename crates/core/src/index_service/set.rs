@@ -298,7 +298,12 @@ impl IndexSet {
         best(hits, max)
     }
 
-    /// [`IndexService::usage_below`] from the drive `dir` is on.
+    /// [`IndexService::usage_below`] from the drive `dir` is on. `None` for a `cluster` that asks
+    /// for the space on disk (not 0): the index knows each file's size and nothing of what the file
+    /// system stores for it, and a file that is compressed (NTFS or by Windows) or sparse takes
+    /// less than its size rounded up to clusters. Windows' Properties counts those as stored
+    /// ([`crate::dirsize::count_file_in`]), so a count that shows the space on disk is walked or read
+    /// from the file table, which both ask for those files.
     pub fn usage_below(
         &self,
         dir: &Path,
@@ -307,6 +312,9 @@ impl IndexSet {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(&crate::dirsize::Space),
     ) -> Option<crate::dirsize::Space> {
+        if cluster != 0 {
+            return None;
+        }
         self.part_of(dir)?
             .usage_below(dir, cluster, profiles, cancel, progress)
     }
