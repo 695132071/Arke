@@ -355,7 +355,7 @@ pub(in crate::workspace) fn row_text(title: SharedString, desc: Option<AnyElemen
         .flex()
         .flex_col()
         .gap(theme::s_2())
-        .child(title)
+        .child(readable(title))
         .children(desc)
 }
 
@@ -390,7 +390,43 @@ pub(in crate::workspace) fn row_desc(text: Cow<'static, str>) -> AnyElement {
     div()
         .text_size(theme::fs_12())
         .text_color(theme::text_subtle())
-        .child(SharedString::from(text.into_owned()))
+        .child(readable(SharedString::from(text.into_owned())))
+        .into_any_element()
+}
+
+thread_local! {
+    /// The settings row being drawn (its key) and how many of its texts have a node so far, so
+    /// each text gets an id of its own that stays the same from frame to frame.
+    static ROW_TEXTS: std::cell::Cell<Option<(&'static str, usize)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// The registry row with `key` is about to be drawn: its title and description become text nodes
+/// (see [`readable`]).
+pub(super) fn begin_texts(key: &'static str) {
+    ROW_TEXTS.set(Some((key, 0)));
+}
+
+/// The row is drawn.
+pub(super) fn end_texts() {
+    ROW_TEXTS.set(None);
+}
+
+/// A row's title or description as text a screen reader reaches: with the pointer on it or moving
+/// by text it is read, as the control's own name only comes with the control (#2190). The control
+/// next to it is named after the same text (`a11y::label_scope`). Only for rows drawn through the
+/// registry, whose key makes the node's id unique, and only while a screen reader is attached;
+/// otherwise the text is drawn as it was.
+fn readable(text: SharedString) -> AnyElement {
+    let Some((key, n)) = crate::a11y::active().then(|| ROW_TEXTS.get()).flatten() else {
+        return text.into_any_element();
+    };
+    ROW_TEXTS.set(Some((key, n + 1)));
+    let spoken = text.clone();
+    div()
+        .id(SharedString::from(format!("row-text-{key}-{n}")))
+        .a11y_text(move || spoken.to_string())
+        .child(text)
         .into_any_element()
 }
 

@@ -2650,8 +2650,8 @@ const KEY_IN_TEXT_ALLOWED: &[(&str, &str)] = &[
     ),
     (
         "menuorder.keys",
-        "Alt with the arrows on a row of the menu order's lists: the rows' own keys in their own \
-         key context (menu_editor::bind_keys), not Go up",
+        "Shift+Alt (and Alt) with the arrows on a row of the menu order's lists: the rows' own \
+         keys in their own key context (menu_editor::bind_keys), not Go up",
     ),
 ];
 

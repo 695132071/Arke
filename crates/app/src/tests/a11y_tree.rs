@@ -1680,6 +1680,23 @@ fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
         nodes(&t).any(|n| role(n) == "Heading" && label(n) == t!("onboarding.welcome")),
         "its title is a heading"
     );
+    // The line under the title and what Get started will change are text a reader reaches, after
+    // the heading (#2188).
+    let screen = screen::Screen::read(cx);
+    let order = screen.in_order();
+    let at = |role_is: &str, text: &str| {
+        order
+            .iter()
+            .position(|n| n.role() == role_is && n.label() == text)
+    };
+    let heading = at("Heading", &t!("onboarding.welcome")).expect("the heading");
+    let lead = at("Label", &t!("welcome.lead")).expect("the line under the title is a Label");
+    assert!(heading < lead, "read after the heading");
+    assert!(
+        at("Label", &t!("welcome.will_nothing")).is_some()
+            || at("Label", &t!("welcome.will_title")).is_some(),
+        "what Get started changes is text too"
+    );
     cx.simulate_keystrokes("tab");
     assert_eq!(
         focus_desc(&tree(cx)),
@@ -1699,6 +1716,33 @@ fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
         "the Settings tab is back, with the button that opened it"
     );
     assert!(focus_desc(&t).is_some(), "with the keyboard in it");
+}
+
+/// A settings row's title and the line under it are text a screen reader reaches (with the pointer
+/// on them or moving by text), and the row's switch is named after the same title and carries the
+/// line as its description (#2190).
+#[gpui::test]
+fn a_settings_rows_text_is_read_with_its_switch(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1400.)));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    settings_category(cx, &t!("settings.page_general"));
+    cx.run_until_parked();
+    let t = tree(cx);
+    let title = t!("settings.keep_running");
+    let switch = named_as(&t, "Switch", &title);
+    assert!(
+        nodes(&t).any(|n| role(n) == "Label" && label(n) == title),
+        "the row's title is text of its own"
+    );
+    let desc = switch["aria"]["description"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        desc.is_empty() || nodes(&t).any(|n| role(n) == "Label" && label(n) == desc),
+        "the line the switch is told is text of its own too: {desc:?}"
+    );
 }
 
 /// From the pane row, the keyboard goes to `name` (Right from the first button).

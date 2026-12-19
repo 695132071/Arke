@@ -14,7 +14,9 @@
 //!   are said to be always shown. Dragged back, a hidden one is shown again: an entry or a pinned
 //!   command where it is let go, another program's item among the others, where it was.
 //! - From the keyboard the menu and the box are a list each, and each list is one Tab stop
-//!   (#2013): Up, Down, Home, End, Page Up and Page Down go from row to row, Alt with Up or Down,
+//!   (#2013), the menu's starting with the icon row's buttons; "Add separator" is a stop of its own
+//!   between the two lists and puts the line below the row the keyboard was last on. Up, Down,
+//!   Home, End, Page Up and Page Down go from row to row, Alt with Up or Down,
 //!   Home or End moves the row (Shift+Alt too, as in the other lists that are reordered, #836),
 //!   Space or Delete puts it into the box (or, in the box, back), Ctrl+Z takes the last change
 //!   back. Screen readers are told what happened.
@@ -52,6 +54,13 @@ use crate::theme::{self, UiFont as _};
 pub(crate) const ROW_CONTEXT: &str = "MenuEditorRow";
 /// The key context of the page.
 const PAGE_CONTEXT: &str = "MenuEditor";
+
+/// Tab's order on the page (GPUI goes by these, then by where things are drawn): the controls and
+/// the menu's list first, then "Add separator", which is drawn over the menu but is used on the
+/// row the keyboard was left on, then the box of hidden entries (#2013).
+const MENU_TAB: isize = 0;
+const ADD_LINE_TAB: isize = 1;
+const HIDDEN_TAB: isize = 2;
 
 actions!(
     menu_editor,
@@ -108,6 +117,9 @@ pub(in crate::workspace) struct Editor {
     turn: usize,
     /// The page's own focus, which the keys of the page are on until a row has them.
     pub(in crate::workspace) page: FocusHandle,
+    /// "Add separator"'s focus, which puts it after the menu's list in Tab's order
+    /// ([`ADD_LINE_TAB`]).
+    add_line: FocusHandle,
 }
 
 impl Editor {
@@ -125,6 +137,7 @@ impl Editor {
             said: None,
             turn: 0,
             page: cx.focus_handle(),
+            add_line: cx.focus_handle().tab_index(ADD_LINE_TAB),
         }
     }
 }
@@ -142,10 +155,11 @@ struct Roving {
 }
 
 impl Roving {
-    /// The list of `owners`; `last`: the row of it the keyboard was last on.
+    /// The list of `owners`; `last`: the row of it the keyboard was last on; `tab`: its place in
+    /// Tab's order ([`MENU_TAB`], [`HIDDEN_TAB`]).
     fn new(
         editor: &Editor,
-        last: &RefCell<Option<String>>,
+        (last, tab): (&RefCell<Option<String>>, isize),
         owners: &[MenuOwner],
         window: &Window,
         cx: &mut App,
@@ -163,10 +177,13 @@ impl Roving {
             let mut known = editor.focus.borrow_mut();
             keys.iter()
                 .map(|key| {
+                    // A row keeps its handle when it goes between the lists, so its place in the
+                    // order is set each time.
                     known
                         .entry(key.clone())
-                        .or_insert_with(|| cx.focus_handle().tab_index(0))
+                        .or_insert_with(|| cx.focus_handle())
                         .clone()
+                        .tab_index(tab)
                 })
                 .collect()
         };
@@ -214,9 +231,24 @@ impl RowKeys {
     }
 }
 
-/// The things the menu `shown` moves, top to bottom, each once.
+/// The icon row's buttons that move (New folder stays in the row), left to right.
+fn icon_owners(shown: &[Shown]) -> Vec<MenuOwner> {
+    shown
+        .iter()
+        .filter_map(|place| match place {
+            Shown::Icons(buttons) => Some(buttons),
+            Shown::Row(_) | Shown::Line(_) => None,
+        })
+        .flatten()
+        .filter_map(|button| button.key)
+        .map(MenuOwner::Entry)
+        .collect()
+}
+
+/// The things the menu `shown` moves, top to bottom, each once: the icon row's buttons first, as
+/// the menu has them, so the keyboard reaches them too (#2013).
 fn menu_owners(shown: &[Shown]) -> Vec<MenuOwner> {
-    let mut owners: Vec<MenuOwner> = Vec::new();
+    let mut owners = icon_owners(shown);
     for owner in rows_of(shown).into_iter().filter_map(owner_of) {
         if !owners.contains(&owner) {
             owners.push(owner);
@@ -585,9 +617,14 @@ fn show_hidden(s: &mut Settings, owner: &MenuOwner) {
     s.menu_hidden.retain(|k| Some(k) != key.as_ref());
 }
 
-/// A line put into the menu of `kind`: below its first row that has another right under it in its
-/// group, where it shows at once. Dragged from there to where it belongs.
-fn add_line(s: &mut Settings, kind: MenuKind) {
+/// A line put into the menu of `kind`: right below `below`, the row selected (#2013), where it
+/// has a row under it to be seen between; with none selected, below the menu's first row that has
+/// another right under it in its group, where it shows at once. Dragged from there to where it
+/// belongs.
+fn add_line(s: &mut Settings, kind: MenuKind, below: Option<&MenuOwner>) {
+    if below.is_some_and(|owner| add_line_below(s, kind, owner)) {
+        return;
+    }
     let mut change = Change::of(s, kind);
     let mut above: Option<MenuOwner> = None;
     for row in rows_of(&menu_sample(kind, s)) {
@@ -609,18 +646,91 @@ fn add_line(s: &mut Settings, kind: MenuKind) {
     }
 }
 
+/// A line right below the rows of `owner` in the menu of `kind`, if there is a row under them for
+/// it to go between (a line already there, or the end of the menu, leaves the menu as it is). Whether
+/// `owner` was a place for one: not an icon button or another program's item, which a line can't
+/// follow, nor a line.
+fn add_line_below(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> bool {
+    let shown = menu_sample(kind, s);
+    if icon_owners(&shown).contains(owner) || matches!(owner, MenuOwner::Item(_)) {
+        return false;
+    }
+    let mut owners: Vec<MenuOwner> = Vec::new();
+    for o in rows_of(&shown).into_iter().filter_map(owner_of) {
+        if !owners.contains(&o) {
+            owners.push(o);
+        }
+    }
+    let Some(at) = owners.iter().position(|o| o == owner) else {
+        return false;
+    };
+    if let Some(next) = owners.get(at + 1)
+        && line_fits(owner, next)
+    {
+        let mut change = Change::of(s, kind);
+        if let Some(index) = change.index(owner) {
+            change.layout.insert(index + 1, Token::Line);
+            change.save(s);
+        }
+    }
+    true
+}
+
 /// What a row moved by the keyboard is now.
 struct Moved {
+    /// Its place among the menu's rows (the icon row's buttons aside).
     place: usize,
     /// How many places there are.
     count: usize,
+    /// How many places come before the first row: the icon row's buttons, which the keyboard
+    /// counts too.
+    before: usize,
     owner: MenuOwner,
+}
+
+/// Shift+Alt with an arrow, Home or End on the icon row's button `owner`: it moves one place (or
+/// to an end) among the buttons, and stays a button.
+fn move_icon_by_key(
+    s: &mut Settings,
+    kind: MenuKind,
+    owner: &MenuOwner,
+    to: KeyMove,
+) -> Option<Moved> {
+    let shown = menu_sample(kind, s);
+    let buttons = icon_owners(&shown);
+    let at = buttons.iter().position(|o| o == owner)?;
+    let place = crate::key_reorder::target(at, buttons.len(), to)?;
+    // Told as a place of the whole list the keyboard goes along, which the buttons start.
+    let count = menu_owners(&shown).len();
+    let mut change = Change::of(s, kind);
+    let from = change.index(owner)?;
+    if let Token::Entry(key) = change.layout[from] {
+        change.layout[from] = Token::Icon(key);
+    }
+    let (after, before) = if place < at {
+        let after = place.checked_sub(1).and_then(|p| change.index(&buttons[p]));
+        (after, change.index(&buttons[place]))
+    } else {
+        (change.index(&buttons[place]), None)
+    };
+    change.layout = menu_layout::dropped(&change.layout, from, after, before);
+    change.save(s);
+    Some(Moved {
+        place,
+        count,
+        before: 0,
+        owner: owner.clone(),
+    })
 }
 
 /// Shift+Alt with an arrow, Home or End on the row moving `owner`: it moves one place (or to an
 /// end) among the rows of the menu of `kind`, as a drag to there does.
 fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove) -> Option<Moved> {
     let shown = menu_sample(kind, s);
+    let icons = icon_owners(&shown).len();
+    if icon_owners(&shown).contains(owner) {
+        return move_icon_by_key(s, kind, owner, to);
+    }
     let mut owners: Vec<MenuOwner> = Vec::new();
     for o in shown.iter().filter_map(owner_of) {
         if !owners.contains(&o) {
@@ -651,6 +761,7 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
         return Some(Moved {
             place,
             count,
+            before: icons,
             owner: MenuOwner::Line(line),
         });
     }
@@ -670,6 +781,7 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
     Some(Moved {
         place,
         count,
+        before: icons,
         owner,
     })
 }
@@ -817,8 +929,20 @@ pub(super) fn draw(
         .filter_map(|key| hidden_row(s, key).map(|row| (key.clone(), row)))
         .collect();
     let hidden_owners: Vec<MenuOwner> = hidden.iter().map(|(_, row)| row.owner.clone()).collect();
-    let menu_keys = Roving::new(editor, &editor.menu_stop, &menu_owners(&shown), window, cx);
-    let hidden_keys = Roving::new(editor, &editor.hidden_stop, &hidden_owners, window, cx);
+    let menu_keys = Roving::new(
+        editor,
+        (&editor.menu_stop, MENU_TAB),
+        &menu_owners(&shown),
+        window,
+        cx,
+    );
+    let hidden_keys = Roving::new(
+        editor,
+        (&editor.hidden_stop, HIDDEN_TAB),
+        &hidden_owners,
+        window,
+        cx,
+    );
     let title = title_row(s, &weak, cx);
     let menu = menu_panel(editor, &shown, drag, &menu_keys, &weak, cx);
     let tray = hidden_tray(editor, &hidden, drag, &hidden_keys, &weak, cx);
@@ -882,9 +1006,23 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
         .variant(ButtonVariant::Quiet)
         .icon(Icon::Plus)
         .key_stop()
+        .track_focus(&editor.add_line)
         .on_click(move |_: &ClickEvent, _, cx: &mut App| {
-            edit(&weak, cx, |s, kind| {
-                add_line(s, kind);
+            // Below the row the keyboard was last on: the button has taken it by now.
+            let selected = weak.upgrade().and_then(|panel| {
+                panel
+                    .read(cx)
+                    .menu_editor
+                    .as_ref()
+                    .and_then(|e| e.menu_stop.borrow().clone())
+            });
+            edit(&weak, cx, move |s, kind| {
+                let below = selected.and_then(|key| {
+                    menu_owners(&menu_sample(kind, s))
+                        .into_iter()
+                        .find(|owner| owner_key(owner) == key)
+                });
+                add_line(s, kind, below.as_ref());
                 None
             });
         })
@@ -1000,7 +1138,7 @@ fn menu_panel(
     let count = rows.len();
     let mut children: Vec<AnyElement> = Vec::with_capacity(count + 4);
     if !icons.is_empty() {
-        children.push(icon_row(icons, drag, weak));
+        children.push(icon_row(editor, icons, drag, keys, weak));
     }
     let target = match drag.target {
         Some(Target::Row(at)) => Some(Target::Row(landing(&rows, at))),
@@ -1143,7 +1281,11 @@ fn keyed(
             edit(&weak, cx, |s, kind| {
                 let moved = move_by_key(s, kind, &owner, to)?;
                 now = Some(moved.owner);
-                Some(crate::key_reorder::position_text(moved.place, moved.count))
+                // Counted as the list is: the icon row's buttons come first in it.
+                Some(crate::key_reorder::position_text(
+                    moved.before + moved.place,
+                    moved.before + moved.count,
+                ))
             });
             if let Some(now) = now.filter(|now| *now != owner) {
                 keep_focus(&weak, &owner, &now, cx);
@@ -1213,22 +1355,21 @@ fn shown_row(
     let name = owner
         .filter(|_| row_keys.is_some())
         .map_or_else(|| format!("row {ix}"), owner_key);
+    // The key as it is now (when the row's command can be given another), else as built.
+    let shortcut = row
+        .key_of
+        .map_or(row.shortcut, |id| crate::commands::key_static(id, cx));
     let tail = emptied(div(), away)
         .flex_none()
         .flex()
         .items_center()
-        // The key as it is now (when the row's command can be given another), else as built.
-        .children(
-            row.key_of
-                .map_or(row.shortcut, |id| crate::commands::key_static(id, cx))
-                .map(|s| {
-                    div()
-                        .pl(theme::s_16())
-                        .text_size(theme::fs_12())
-                        .text_color(theme::text_subtle())
-                        .child(s)
-                }),
-        )
+        .children(shortcut.map(|s| {
+            div()
+                .pl(theme::s_16())
+                .text_size(theme::fs_12())
+                .text_color(theme::text_subtle())
+                .child(s)
+        }))
         .when(row.submenu, |d| {
             d.child(crate::explorer::submenu_chevron(false))
         });
@@ -1236,6 +1377,9 @@ fn shown_row(
         .id(("menu-editor-row", ix))
         .debug_selector(move || format!("menu-editor {name}"))
         .a11y(Role::ListItem, row.label.clone())
+        // Told as the real menu's rows tell theirs ("Alt+Enter"), not left to be read out of the
+        // drawn text (#1842).
+        .when_some(shortcut, gpui::StatefulInteractiveElement::aria_keyshortcuts)
         .group(group.clone())
         .relative()
         .h(row_h())
@@ -1388,7 +1532,13 @@ fn draggable(
 /// The icon row on top, as the menu opening down from the pointer has it, its line under it. Its
 /// buttons are dragged as the rows are, into the rows and back; where a button lands is the
 /// insertion mark every reordered row of tiles has, upright in the gap before it.
-fn icon_row(icons: &[ShownButton], drag: Drag<'_>, weak: &WeakEntity<SettingsPanel>) -> AnyElement {
+fn icon_row(
+    editor: &Editor,
+    icons: &[ShownButton],
+    drag: Drag<'_>,
+    keys: &Roving,
+    weak: &WeakEntity<SettingsPanel>,
+) -> AnyElement {
     let count = icons.len();
     let letters: usize = icons.iter().map(|b| b.label.chars().count()).sum();
     let cells = icons.iter().enumerate().map(|(ix, button)| {
@@ -1431,22 +1581,26 @@ fn icon_row(icons: &[ShownButton], drag: Drag<'_>, weak: &WeakEntity<SettingsPan
             return cell.into_any_element();
         };
         let group = SharedString::from(format!("menu-editor-icon-{ix}"));
+        let owner = MenuOwner::Entry(key);
         let dragged = DraggedRow {
-            owner: MenuOwner::Entry(key),
+            owner: owner.clone(),
             label: button.label.clone(),
             glyph: button.glyph,
             image: None,
             hidden: false,
         };
-        draggable(
+        let el = draggable(
             cell.group(group.clone()),
             group,
             dragged,
             Some(Target::Icon(ix)),
             drag.on,
             weak,
-        )
-        .into_any_element()
+        );
+        // The keyboard reaches the buttons as the rows: they are the first of the menu's list
+        // (#2013).
+        let row_keys = keys.of(editor, &owner);
+        keyed(el, &owner, (row_keys, false), weak).into_any_element()
     });
     let end = {
         let weak = weak.clone();
@@ -1847,7 +2001,7 @@ mod tests {
                 rows
             };
             let mut s = Settings::default();
-            add_line(&mut s, kind);
+            add_line(&mut s, kind, None);
             let after = labels(kind, &s);
             let lines = (0..after.len()).filter(|&ix| after[ix] == "—");
             let added = lines.filter(|&ix| without(&after, ix) == before).count();
@@ -2183,7 +2337,44 @@ mod tests {
                 .count()
         };
         let before = lines(&s);
-        add_line(&mut s, MenuKind::File);
+        add_line(&mut s, MenuKind::File, None);
         assert_eq!(lines(&s), before + 1);
+    }
+
+    /// "Add separator" puts the line right below the selected row, where that has a row under it,
+    /// not at the first place that fits (#2013).
+    #[test]
+    fn a_separator_goes_below_the_selected_row() {
+        let kind = MenuKind::File;
+        let built = Settings::default();
+        let before = labels(kind, &built);
+        // The row before the last of its group, other than where the first fitting place is.
+        let owners_now = owners(kind, &built);
+        let target = owners_now
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, o)| Some((ix, o.clone()?)))
+            .filter(|(_, o)| matches!(o, MenuOwner::Entry(_)))
+            .filter(|(ix, o)| {
+                let next = owners_now.get(*ix + 1).cloned().flatten();
+                next.is_some_and(|next| next != *o && !matches!(next, MenuOwner::Line(_)))
+            })
+            .last()
+            .expect("a row with another right under it");
+        let mut s = Settings::default();
+        add_line(&mut s, kind, Some(&target.1));
+        let after = labels(kind, &s);
+        assert_eq!(after.len(), before.len() + 1, "{after:?}");
+        let below = at(kind, &s, &target.1);
+        let rows = owners(kind, &s);
+        // Right under the selected row's own rows is the new line.
+        let last_of_it = (below..rows.len())
+            .take_while(|ix| rows[*ix].as_ref() == Some(&target.1))
+            .last()
+            .unwrap();
+        assert!(
+            matches!(rows[last_of_it + 1], Some(MenuOwner::Line(_))),
+            "{after:?}"
+        );
     }
 }
