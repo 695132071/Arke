@@ -89,6 +89,8 @@ pub struct WindowsWindowState {
     pub(crate) surface_release: SurfaceRelease,
 
     pub click_state: ClickState,
+    /// Arke (#1754): left presses on the title bar (see `handle_nc_mouse_down_msg`).
+    pub(crate) caption_clicks: CaptionClicks,
     pub current_cursor: Cell<Option<HCURSOR>>,
     /// Shared with [`WindowsPlatformState::cursor_visible`].
     pub cursor_visible: Arc<AtomicBool>,
@@ -229,6 +231,7 @@ impl WindowsWindowState {
             force_render_pending: Cell::new(false),
             surface_release: SurfaceRelease::default(),
             click_state,
+            caption_clicks: CaptionClicks::default(),
             current_cursor: Cell::new(current_cursor),
             cursor_visible,
             nc_button_pressed: Cell::new(nc_button_pressed),
@@ -1857,6 +1860,98 @@ impl ClickState {
             && diff.x.0.abs() <= self.double_click_spatial_tolerance_width.get()
             && diff.y.0.abs() <= self.double_click_spatial_tolerance_height.get()
     }
+
+    /// Arke (#1754): the system's double-click time and rectangle, as last read (they follow
+    /// `system_update`), for the title bar's own count ([`CaptionClicks`]).
+    pub(crate) fn system_rule(&self) -> DoubleClickRule {
+        DoubleClickRule {
+            interval_ms: u32::try_from(self.double_click_interval.get().as_millis())
+                .unwrap_or(u32::MAX),
+            width: self.double_click_spatial_tolerance_width.get(),
+            height: self.double_click_spatial_tolerance_height.get(),
+        }
+    }
+}
+
+/// Arke (#1754): what makes two presses a double click to the system: the second comes less than
+/// `interval_ms` after the first (by their message times), inside a `width` by `height` rectangle
+/// centered on it (`GetDoubleClickTime`, `SM_CXDOUBLECLK`, `SM_CYDOUBLECLK`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DoubleClickRule {
+    pub interval_ms: u32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Arke (#1754): what a left press on the title bar (`HTCAPTION`) is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CaptionPress {
+    /// A single press, which may start a double click: the system's move loop gets it.
+    Single,
+    /// The second press of a double click, which the system reported as one
+    /// (`WM_NCLBUTTONDBLCLK`): it maximizes or restores the window.
+    Double,
+    /// The second press of a double click by the system's own rule ([`DoubleClickRule`]) that
+    /// the system reported as a single press (`WM_NCLBUTTONDOWN`). Seen with a double click a
+    /// program sends with `SendInput` (both presses and releases in one batch, no time between
+    /// them, no move): left to the system it started the move loop instead, and the window
+    /// wasn't maximized. Arke takes it as the double click it is.
+    Missed,
+}
+
+/// Arke (#1754): the left presses on the title bar, so a double click there that the system
+/// reported as two single presses is still one ([`CaptionPress::Missed`]).
+#[derive(Debug, Default)]
+pub(crate) struct CaptionClicks {
+    /// The last press that may start a double click: its message time and point on the screen.
+    last: Cell<Option<(u32, POINT)>>,
+}
+
+impl CaptionClicks {
+    /// A left press on the title bar at `at` (screen pixels) with message time `time`;
+    /// `reported_double` when the system sent it as `WM_NCLBUTTONDBLCLK`. As the system does, the
+    /// press after a double click starts over.
+    pub(crate) fn press(
+        &self,
+        reported_double: bool,
+        time: u32,
+        at: POINT,
+        rule: DoubleClickRule,
+    ) -> CaptionPress {
+        let last = self.last.take();
+        if reported_double {
+            return CaptionPress::Double;
+        }
+        if last.is_some_and(|last| pairs(last, (time, at), rule)) {
+            return CaptionPress::Missed;
+        }
+        self.last.set(Some((time, at)));
+        CaptionPress::Single
+    }
+
+    /// A left press in the client area at `at` with message time `time`. Returns whether it is
+    /// the second press of a double click begun on the title bar: the system's hit test found
+    /// the client area there this time, and the app is asked what is there. Either way no double
+    /// click on the title bar goes on from it.
+    pub(crate) fn press_in_client(&self, time: u32, at: POINT, rule: DoubleClickRule) -> bool {
+        self.last
+            .take()
+            .is_some_and(|last| pairs(last, (time, at), rule))
+    }
+
+    /// A left press on the frame or a caption button: no double click on the title bar goes on.
+    pub(crate) fn forget(&self) {
+        self.last.set(None);
+    }
+}
+
+/// Whether the press `second` (message time, screen point) makes a double click with `first`
+/// under `rule`. Message times wrap around after 49.7 days.
+fn pairs(first: (u32, POINT), second: (u32, POINT), rule: DoubleClickRule) -> bool {
+    let ((then, from), (now, to)) = (first, second);
+    now.wrapping_sub(then) < rule.interval_ms
+        && (to.x - from.x).abs() <= rule.width / 2
+        && (to.y - from.y).abs() <= rule.height / 2
 }
 
 #[derive(Copy, Clone)]
@@ -2520,9 +2615,13 @@ fn comes_back_maximized(placement: &WINDOWPLACEMENT) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClickState, SurfaceRelease, comes_back_maximized};
+    use super::{
+        CaptionClicks, CaptionPress, ClickState, DoubleClickRule, SurfaceRelease,
+        comes_back_maximized,
+    };
     use gpui::{DevicePixels, MouseButton, point};
     use std::time::Duration;
+    use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::{
         SHOW_WINDOW_CMD, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT,
         WINDOWPLACEMENT_FLAGS, WPF_RESTORETOMAXIMIZED,
@@ -2607,6 +2706,115 @@ mod tests {
         assert_eq!(state.update(MouseButton::Left, at), 3);
         // Another button starts again.
         assert_eq!(state.update(MouseButton::Middle, at), 1);
+    }
+
+    /// Windows' defaults: 500 ms, a 4 by 4 pixel rectangle.
+    const RULE: DoubleClickRule = DoubleClickRule {
+        interval_ms: 500,
+        width: 4,
+        height: 4,
+    };
+
+    fn at(x: i32, y: i32) -> POINT {
+        POINT { x, y }
+    }
+
+    // Arke (#1754): AutoHotkey's `Click 2` on the title bar: down, up, down, up in one
+    // `SendInput`, all with the same message time and no move between. The releases never reach
+    // the count (the move loop keeps the first). The system reported both presses as single
+    // ones; the second is a double click by the system's own rule.
+    #[test]
+    fn a_sent_double_click_on_the_title_bar_is_one() {
+        let clicks = CaptionClicks::default();
+        let time = 1_000_000;
+        assert_eq!(
+            clicks.press(false, time, at(900, 20), RULE),
+            CaptionPress::Single
+        );
+        assert_eq!(
+            clicks.press(false, time, at(900, 20), RULE),
+            CaptionPress::Missed
+        );
+        // A third press starts over, as the system does after a double click.
+        assert_eq!(
+            clicks.press(false, time, at(900, 20), RULE),
+            CaptionPress::Single
+        );
+        assert_eq!(
+            clicks.press(false, time, at(900, 20), RULE),
+            CaptionPress::Missed,
+            "a second batch is a double click again"
+        );
+    }
+
+    // A double click by hand: the system reports the second press as one, and nothing is added.
+    #[test]
+    fn the_systems_double_click_on_the_title_bar_stays_its_own() {
+        let clicks = CaptionClicks::default();
+        assert_eq!(
+            clicks.press(false, 10_000, at(900, 20), RULE),
+            CaptionPress::Single
+        );
+        assert_eq!(
+            clicks.press(true, 10_090, at(901, 20), RULE),
+            CaptionPress::Double
+        );
+        assert_eq!(
+            clicks.press(false, 10_200, at(901, 20), RULE),
+            CaptionPress::Single,
+            "a third press starts over"
+        );
+    }
+
+    #[test]
+    fn presses_too_late_or_too_far_apart_are_single() {
+        let clicks = CaptionClicks::default();
+        clicks.press(false, 10_000, at(900, 20), RULE);
+        assert_eq!(
+            clicks.press(false, 10_500, at(900, 20), RULE),
+            CaptionPress::Single,
+            "the double-click time has passed"
+        );
+        assert_eq!(
+            clicks.press(false, 10_600, at(903, 20), RULE),
+            CaptionPress::Single,
+            "outside the double-click rectangle"
+        );
+        assert_eq!(
+            clicks.press(false, 10_700, at(905, 22), RULE),
+            CaptionPress::Missed,
+            "inside it: half its width and height either way"
+        );
+        // Message times wrap around after 49.7 days.
+        clicks.press(false, u32::MAX - 10, at(0, 0), RULE);
+        assert_eq!(
+            clicks.press(false, 20, at(0, 0), RULE),
+            CaptionPress::Missed
+        );
+    }
+
+    // The second press found in the client area (the system's hit test couldn't ask the app) is
+    // told apart, once; a press on a caption button or the frame ends the pair.
+    #[test]
+    fn a_pair_ends_anywhere_else() {
+        let clicks = CaptionClicks::default();
+        clicks.press(false, 10_000, at(900, 20), RULE);
+        assert!(clicks.press_in_client(10_000, at(900, 20), RULE));
+        assert!(!clicks.press_in_client(10_000, at(900, 20), RULE), "once");
+        assert_eq!(
+            clicks.press(false, 10_000, at(900, 20), RULE),
+            CaptionPress::Single
+        );
+        assert!(
+            !clicks.press_in_client(10_000, at(200, 300), RULE),
+            "a press elsewhere in the client area"
+        );
+        clicks.press(false, 10_000, at(900, 20), RULE);
+        clicks.forget();
+        assert_eq!(
+            clicks.press(false, 10_000, at(900, 20), RULE),
+            CaptionPress::Single
+        );
     }
 
     #[test]

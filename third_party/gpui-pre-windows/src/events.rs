@@ -671,6 +671,11 @@ impl WindowsWindowInner {
         button: MouseButton,
         lparam: LPARAM,
     ) -> Option<isize> {
+        if button == MouseButton::Left
+            && let Some(answer) = self.caption_double_in_client(handle, lparam)
+        {
+            return Some(answer);
+        }
         unsafe { SetCapture(handle) };
         let pressed = &self.state.pressed_buttons;
         pressed.set(pressed.get() | button_bit(button));
@@ -1567,37 +1572,85 @@ impl WindowsWindowInner {
             return None;
         }
 
-        // Arke: not asked during a modal drag, when the app can't answer (see `begin_modal_drag`).
-        let callback = if in_modal_drag() {
-            None
-        } else {
-            self.state.callbacks.hit_test_window_control.take()
-        };
-        let mut callback = callback?;
-        // Arke: asked for this point, which the system asks about, as File Explorer answers; the
-        // point where the app last saw the pointer is a move behind (the pointer jumped onto the
-        // maximize button: no snap layouts, #658).
+        self.window_control_at(cursor_point)
+            .and_then(|area| match area {
+                WindowControlArea::Drag if self.is_movable => Some(HTCAPTION as _),
+                WindowControlArea::Drag => None,
+                WindowControlArea::Close => Some(HTCLOSE as _),
+                WindowControlArea::Max if self.is_resizable => Some(HTMAXBUTTON as _),
+                WindowControlArea::Max if self.is_movable => Some(HTCAPTION as _),
+                WindowControlArea::Max => Some(HTNOWHERE as _),
+                WindowControlArea::Min if self.is_minimizable => Some(HTMINBUTTON as _),
+                WindowControlArea::Min if self.is_movable => Some(HTCAPTION as _),
+                WindowControlArea::Min => Some(HTNOWHERE as _),
+            })
+    }
+
+    /// Arke: the window control the app draws at `client` (physical pixels in the client area),
+    /// if any. Asked for this point, which the system asks about, as File Explorer answers; the
+    /// point where the app last saw the pointer is a move behind (the pointer jumped onto the
+    /// maximize button: no snap layouts, #658). Not asked during a modal drag or an input
+    /// callback, when the app can't answer (see `begin_modal_drag`).
+    fn window_control_at(&self, client: POINT) -> Option<WindowControlArea> {
+        if in_modal_drag() {
+            return None;
+        }
+        let mut callback = self.state.callbacks.hit_test_window_control.take()?;
         let scale_factor = self.state.scale_factor.get();
         let area = callback(logical_point(
-            cursor_point.x as f32,
-            cursor_point.y as f32,
+            client.x as f32,
+            client.y as f32,
             scale_factor,
         ));
         self.state
             .callbacks
             .hit_test_window_control
             .set(Some(callback));
-        area.and_then(|area| match area {
-            WindowControlArea::Drag if self.is_movable => Some(HTCAPTION as _),
-            WindowControlArea::Drag => None,
-            WindowControlArea::Close => Some(HTCLOSE as _),
-            WindowControlArea::Max if self.is_resizable => Some(HTMAXBUTTON as _),
-            WindowControlArea::Max if self.is_movable => Some(HTCAPTION as _),
-            WindowControlArea::Max => Some(HTNOWHERE as _),
-            WindowControlArea::Min if self.is_minimizable => Some(HTMINBUTTON as _),
-            WindowControlArea::Min if self.is_movable => Some(HTCAPTION as _),
-            WindowControlArea::Min => Some(HTNOWHERE as _),
-        })
+        area
+    }
+
+    /// Arke (#1754): a left press in the client area at `lparam` (client pixels). If it is the
+    /// second press of a double click begun on the title bar and the app has the title bar there
+    /// too, the system's hit test found the client area this time (it couldn't ask the app), and
+    /// the press does what a double click on the title bar does. Returns the answer then.
+    fn caption_double_in_client(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
+        let client = POINT {
+            x: lparam.signed_loword().into(),
+            y: lparam.signed_hiword().into(),
+        };
+        let mut screen = client;
+        if !unsafe { ClientToScreen(handle, &mut screen) }.as_bool() {
+            self.state.caption_clicks.forget();
+            return None;
+        }
+        // Message times are milliseconds that wrap around; the bits are what count.
+        let time = unsafe { GetMessageTime() }.cast_unsigned();
+        let rule = self.state.click_state.system_rule();
+        if !self
+            .state
+            .caption_clicks
+            .press_in_client(time, screen, rule)
+        {
+            return None;
+        }
+        let area = self.window_control_at(client);
+        let title_bar = area == Some(WindowControlArea::Drag) && self.is_movable;
+        log::info!(
+            "title bar: the second press of a double click arrived as a client press (the app has \
+             {area:?} there){}",
+            if title_bar {
+                "; taken as a double click on the title bar"
+            } else {
+                ""
+            }
+        );
+        if !title_bar {
+            return None;
+        }
+        let at = LPARAM(((screen.y as u16 as isize) << 16) | (screen.x as u16 as isize));
+        Some(
+            unsafe { DefWindowProcW(handle, WM_NCLBUTTONDBLCLK, WPARAM(HTCAPTION as usize), at) }.0,
+        )
     }
 
     fn handle_nc_mouse_move_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
@@ -1638,8 +1691,26 @@ impl WindowsWindowInner {
         if button == MouseButton::Left && is_resize_border(wparam.0 as u32) {
             return None;
         }
+        // Arke (#1754): what a left press on the title bar is, by the system's message and its own
+        // double-click rule (see `CaptionPress`).
+        let caption = (button == MouseButton::Left && wparam.0 as u32 == HTCAPTION).then(|| {
+            let at = POINT {
+                x: lparam.signed_loword().into(),
+                y: lparam.signed_hiword().into(),
+            };
+            let time = unsafe { GetMessageTime() }.cast_unsigned();
+            let rule = self.state.click_state.system_rule();
+            self.state
+                .caption_clicks
+                .press(msg == WM_NCLBUTTONDBLCLK, time, at, rule)
+        });
+        if button == MouseButton::Left && caption.is_none() {
+            // On the frame or a caption button: no double click on the title bar goes on.
+            self.state.caption_clicks.forget();
+        }
         // Arke (#1754): whether the app was told about this press (see `release_taken_press`).
         let mut told = false;
+        let mut click_count = 0;
         if let Some(mut func) = self.state.callbacks.input.take() {
             told = true;
             let scale_factor = self.state.scale_factor.get();
@@ -1649,7 +1720,7 @@ impl WindowsWindowInner {
             };
             unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
             let physical_point = point(DevicePixels(cursor_point.x), DevicePixels(cursor_point.y));
-            let click_count = self.state.click_state.update(button, physical_point);
+            click_count = self.state.click_state.update(button, physical_point);
 
             let input = PlatformInput::MouseDown(MouseDownEvent {
                 button,
@@ -1662,10 +1733,33 @@ impl WindowsWindowInner {
             self.state.callbacks.input.set(Some(func));
 
             if handled {
+                if let Some(caption) = caption {
+                    log_caption_press(msg, caption, click_count, "the app took it");
+                }
                 return Some(0);
             }
         } else {
         };
+
+        // Arke (#1754): the second press of a double click on the title bar that the system
+        // reported as a single press does what the system does with a double click there
+        // (maximize or restore), instead of starting the move loop.
+        if caption == Some(CaptionPress::Missed) {
+            log_caption_press(
+                msg,
+                CaptionPress::Missed,
+                click_count,
+                "taken as a double click",
+            );
+            return Some(unsafe { DefWindowProcW(handle, WM_NCLBUTTONDBLCLK, wparam, lparam) }.0);
+        }
+        if let Some(caption) = caption {
+            let what = match caption {
+                CaptionPress::Double => "the system's double click",
+                CaptionPress::Single | CaptionPress::Missed => "a single press",
+            };
+            log_caption_press(msg, caption, click_count, what);
+        }
 
         // Since these are handled in handle_nc_mouse_up_msg we must prevent the default window proc
         if button == MouseButton::Left {
@@ -2757,6 +2851,16 @@ fn touch_event(id: TouchId, phase: TouchPhase, position: Point<Pixels>) -> Platf
         predicted_position: None,
         force: None,
     })
+}
+
+/// Arke (#1754): one line per left press on the title bar, so a problem report shows what each
+/// was: the message the system sent (a double click or not), what Arke made of it, GPUI's own
+/// click count, and what became of it. Presses on the title bar are rare: nothing to throttle.
+fn log_caption_press(message: u32, press: CaptionPress, click_count: usize, outcome: &str) {
+    log::info!(
+        "title bar press: {} ({press:?}), click count {click_count}: {outcome}",
+        crate::ui_activity::message_name(message).unwrap_or("?"),
+    );
 }
 
 /// Arke: the release of a press of `button` whose real release this window never got: far

@@ -410,17 +410,31 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   `lost_release` (now also used by `handle_capture_changed_msg`) and `button_vk`: a left press on
   the frame that the app didn't take goes to `DefWindowProc` from the handler itself, and if the
   button is up when it returns, the app gets the same `click_count` 0 release far outside the
-  window. On the title bar `DefWindowProc` runs the system's move loop, which keeps the release:
-  no `WM_NCLBUTTONUP` follows, so the app went on holding the press until the pointer next moved.
-  Arke's press guard takes a second press of a held button for one whose release went elsewhere
-  and keeps it, so the `WM_NCLBUTTONDBLCLK` of a double click a program sends (`SendInput`,
-  AutoHotkey's `Click 2`), whose second press is queued ahead of the move the system sends after
-  its loop, never reached `DefWindowProc` and the window wasn't maximized. By hand, the move came
-  first and the guard sent the same release then; now it comes as the loop ends. The press of
-  the double click itself is still down when `DefWindowProc` returns from the maximize, and gets
-  its own release as before. Tests:
-  `a_release_the_system_kept_is_told_as_a_lost_one`, `each_button_is_read_from_its_own_key`,
-  and in `window.rs` `a_sent_double_click_with_no_time_between_counts`. (#1754)
+  window. On the title bar `DefWindowProc` runs the system's move loop, which may keep the
+  release, and the app would go on holding the press until the pointer next moved (Arke's press
+  guard takes a second press of a held button for one whose release went elsewhere). This alone
+  didn't make a sent double click maximize the window (measured on the ARM test PC); see the next
+  entry. A press whose button is still down when `DefWindowProc` returns gets its own release as
+  before. Tests: `a_release_the_system_kept_is_told_as_a_lost_one`,
+  `each_button_is_read_from_its_own_key`, and in `window.rs`
+  `a_sent_double_click_with_no_time_between_counts`. (#1754)
+- `src/window.rs` `CaptionClicks`, `CaptionPress`, `DoubleClickRule`, `ClickState::system_rule`
+  and `WindowsWindowState::caption_clicks`; `src/events.rs` `handle_nc_mouse_down_msg`,
+  `handle_mouse_down_msg`, `caption_double_in_client`, `window_control_at` (now also used by
+  `handle_hit_test_msg`) and `log_caption_press`: a double click on the title bar that a program
+  sends (`SendInput` with down, up, down, up in one batch, no time and no move between them:
+  AutoHotkey's `Click 2`) didn't maximize the window; the same presses 90 ms apart did. Each left
+  press on the title bar is now counted by the system's own double-click rule (its time and
+  rectangle, by message time and screen point). A second press that the system reported as a
+  single `WM_NCLBUTTONDOWN` goes to `DefWindowProc` as the `WM_NCLBUTTONDBLCLK` it is, instead of
+  starting the move loop; one that arrived as a client press where the app has the title bar
+  (the system's hit test couldn't ask the app) does the same. A double click the system reported
+  as one is left to it, as before, and the press after a double click starts over, as the
+  system's does. Each title bar press logs one line (the message, what it was taken for, GPUI's
+  click count, what became of it), so a report shows which step a double click stops at. Tests:
+  `a_sent_double_click_on_the_title_bar_is_one`,
+  `the_systems_double_click_on_the_title_bar_stays_its_own`,
+  `presses_too_late_or_too_far_apart_are_single`, `a_pair_ends_anywhere_else`. (#1754)
 - Window classes and the integration API (`src/window.rs` `WINDOW_CLASS_NAME`, `POPUP_CLASS_NAME`,
   `window_class_for`, `register_window_class`, `set_copydata_handler`, `answer_copydata`,
   `window_procedure`; `src/gpui_windows.rs` exports). Upstream registers every window as
