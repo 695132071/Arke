@@ -2415,7 +2415,11 @@ mod tests {
                         held.push(Arc::clone(&shown));
                     }
                 }
-                assert_eq!(names(&shown), names(&whole), "{spec:?}, shared: {shared}");
+                assert_eq!(
+                    names(shown.as_slice()),
+                    names(whole.as_slice()),
+                    "{spec:?}, shared: {shared}"
+                );
             }
         }
     }
