@@ -494,6 +494,7 @@ impl Index {
     /// time, when something inside it changed) is still one, as its copy says.
     pub fn pruned_folders_with(&self, delta: Option<&Delta>) -> PrunedFolders {
         let mut keys = HashSet::new();
+        let mut ids = Vec::new();
         for (i, node) in self.nodes.iter().enumerate() {
             let flags = node.flags();
             let id = u32::try_from(i).unwrap_or(NO_PARENT);
@@ -520,9 +521,11 @@ impl Index {
             };
             let key = crate::path::key(&path);
             keys.insert(crate::hash::fnv1a(key.as_bytes()));
+            ids.push(id);
         }
         keys.shrink_to_fit();
-        PrunedFolders { keys }
+        ids.shrink_to_fit();
+        PrunedFolders { keys, ids }
     }
 
     /// [`Self::children_of`] without the children table: one pass over the index for all of
@@ -629,12 +632,33 @@ impl Index {
 #[derive(Debug, Default)]
 pub struct PrunedFolders {
     keys: HashSet<u64>,
+    /// The same folders by id (4 bytes each), to tell whether a folder moved holds one.
+    ids: Vec<u32>,
 }
 
 impl PrunedFolders {
     /// No folders.
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
+    }
+
+    /// Whether one of the folders is item `id` or below it, as `delta` has the folders now: a
+    /// folder holding one that is renamed or moved leaves the set's paths behind, so the set is
+    /// made again. Goes up from each folder of the set (a few thousand, a few levels each).
+    pub fn any_within(&self, id: u32, delta: &Delta) -> bool {
+        self.ids.iter().any(|&folder| {
+            let mut at = folder;
+            for _ in 0..=super::delta::PATH_DEPTH_MAX {
+                if at == id {
+                    return true;
+                }
+                if at == NO_PARENT {
+                    return false;
+                }
+                at = delta.parent_of(at);
+            }
+            false
+        })
     }
 
     /// The outermost folder of the set that `path` is inside (`path` itself doesn't count), as

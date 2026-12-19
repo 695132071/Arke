@@ -40,7 +40,7 @@ static EPOCHS: AtomicU64 = AtomicU64::new(1);
 
 /// Folders a path goes up through at most. A folder is never moved into itself
 /// ([`Delta::rename`]), so a path always ends at its root; this only bounds a damaged log.
-const PATH_DEPTH_MAX: usize = 4096;
+pub(super) const PATH_DEPTH_MAX: usize = 4096;
 
 /// What an item holds now, the main index's or the delta's ([`Delta::look`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,16 +196,12 @@ impl Delta {
             None if self.is_moved(id) => self.replaced.get(&id).copied(),
             None => None,
         };
-        match local {
-            Some(local) => {
-                let node = self.items.nodes.get(local as usize)?;
-                Some((node.parent(), self.items.name(node)))
-            }
-            None => {
-                let node = self.main.nodes.get(id as usize)?;
-                Some((node.parent(), self.main.name(node)))
-            }
+        if let Some(local) = local {
+            let node = self.items.nodes.get(local as usize)?;
+            return Some((node.parent(), self.items.name(node)));
         }
+        let node = self.main.nodes.get(id as usize)?;
+        Some((node.parent(), self.main.name(node)))
     }
 
     /// What is in folder `folder` (a global id) now, taken out or not: the main index's
@@ -732,46 +728,40 @@ impl Delta {
             self.remove(other);
         }
         let mtime = u32::try_from(seen.modified).unwrap_or(u32::MAX);
-        let copy = match self.local(id) {
-            Some(local) => Some(local),
-            None => self.replaced.get(&id).copied(),
-        };
-        match copy {
-            Some(local) => {
-                let old = self.items.nodes.get(local as usize)?.flags();
-                if self.local(parent).is_some_and(|p| p > local) {
-                    self.disordered = true;
-                }
-                self.relocate(local, parent, name);
-                self.items.set_item(
-                    local,
-                    name,
-                    seen_flags(seen, old),
-                    seen.size,
-                    mtime,
-                    seen.attrs,
-                )?;
+        let copy = self.local(id).or_else(|| self.replaced.get(&id).copied());
+        if let Some(local) = copy {
+            let old = self.items.nodes.get(local as usize)?.flags();
+            if self.local(parent).is_some_and(|p| p > local) {
+                self.disordered = true;
             }
-            None => {
-                let old = self.main.nodes.get(id as usize)?.flags();
-                let local = self.items.push_item(
-                    parent,
-                    name,
-                    seen_flags(seen, old),
-                    seen.size,
-                    mtime,
-                    seen.attrs,
-                )?;
-                // Taken out after the copy is in: a search in between may miss it, never finds
-                // it twice.
-                self.main.forget_one(id);
-                self.items.since.grow(self.items.len());
-                self.by_name
-                    .insert((parent, name_hash(&name.to_lowercase())), local);
-                self.kids.entry(parent).or_default().push(local);
-                self.replaced.insert(id, local);
-                self.copy_of.insert(local, id);
-            }
+            self.relocate(local, parent, name);
+            self.items.set_item(
+                local,
+                name,
+                seen_flags(seen, old),
+                seen.size,
+                mtime,
+                seen.attrs,
+            )?;
+        } else {
+            let old = self.main.nodes.get(id as usize)?.flags();
+            let local = self.items.push_item(
+                parent,
+                name,
+                seen_flags(seen, old),
+                seen.size,
+                mtime,
+                seen.attrs,
+            )?;
+            // Taken out after the copy is in: a search in between may miss it, never finds it
+            // twice.
+            self.main.forget_one(id);
+            self.items.since.grow(self.items.len());
+            self.by_name
+                .insert((parent, name_hash(&name.to_lowercase())), local);
+            self.kids.entry(parent).or_default().push(local);
+            self.replaced.insert(id, local);
+            self.copy_of.insert(local, id);
         }
         if id < self.len {
             self.note_moved(id, parent, name);
@@ -789,7 +779,7 @@ impl Delta {
         let Some(id) = self.find(from) else {
             return Recorded::Nothing;
         };
-        if !seen.is_dir || !self.look_now(id).is_some_and(|l| l.flags & FLAG_DIR != 0) {
+        if !seen.is_dir || self.look_now(id).is_none_or(|l| l.flags & FLAG_DIR == 0) {
             return Recorded::Nothing;
         }
         let (Some(dir), Some(name)) = (to.parent(), to.file_name()) else {
@@ -959,7 +949,10 @@ impl Delta {
     /// build; what the delta had inside is in the log as it was).
     pub fn removed_as_saved(&mut self, id: u32) {
         if id < self.len {
-            self.main.forget_tree(id);
+            // What it holds now: a folder moved out of it since stays (the log's items, read
+            // before, made it one).
+            self.main.forget_one(id);
+            self.main.forget_below_now(id, Some(&*self));
             self.removed_main.push(id);
         }
     }
@@ -1502,6 +1495,41 @@ mod tests {
             .unwrap();
         assert_eq!(delta.rename(archive, papers, "loop", &folder), None);
         assert_eq!(delta.rename(docs, docs, "self", &folder), None);
+    }
+
+    /// Excluding a folder goes by what it holds now: a folder moved out of it before stays, and
+    /// its totals count only what is still in it.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn leaving_out_a_folder_goes_by_what_it_holds_now() {
+        let (main, me, docs, _) = main();
+        let mut delta = Delta::new(Arc::clone(&main));
+        let folder = Seen {
+            is_dir: true,
+            ..seen(0)
+        };
+        let users = delta.parent_of(me);
+        assert_eq!(delta.rename(docs, users, "docs2", &folder), Some(docs));
+        let rules = crate::index::BuildRules {
+            excluded: vec![PathBuf::from(r"C:\Users\me")],
+            ..crate::index::BuildRules::default()
+        };
+        let aligned = main
+            .align_with(
+                &crate::index::BuildRules::default(),
+                &rules,
+                &AtomicBool::new(false),
+                Some(&delta),
+            )
+            .unwrap();
+        assert_eq!(aligned.folders_left_out, [PathBuf::from(r"C:\Users\me")]);
+        assert!(found(&main, &delta, "report").is_empty());
+        assert_eq!(
+            found(&main, &delta, "plan"),
+            [r"C:\Users\docs2\plan.txt"],
+            "moved out before: stays"
+        );
+        assert_eq!(main.late_usage(me).map(|u| u.files), Some(1));
     }
 
     /// Compacting drops what was taken out again and keeps the rest as it was.

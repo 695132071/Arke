@@ -184,12 +184,11 @@ impl FakeFs {
             let Some(list) = state.dirs.remove(&dir) else {
                 continue;
             };
-            let rest = dir.strip_prefix(from).unwrap_or(Path::new(""));
-            let moved = if rest.as_os_str().is_empty() {
-                to.to_path_buf()
-            } else {
-                to.join(rest)
-            };
+            let moved = dir
+                .strip_prefix(from)
+                .ok()
+                .filter(|rest| !rest.as_os_str().is_empty())
+                .map_or_else(|| to.to_path_buf(), |rest| to.join(rest));
             state.dirs.insert(moved, list);
         }
         if let (Some(parent), Some(name), Some(entry)) = (to.parent(), to.file_name(), entry) {
@@ -204,6 +203,7 @@ impl FakeFs {
                 entry.attributes,
             ));
         }
+        drop(state);
     }
 
     /// Sets file content for `read`. `hang` works on file paths too.
