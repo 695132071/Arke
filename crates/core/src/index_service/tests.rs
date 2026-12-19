@@ -16,7 +16,6 @@ mod journal;
 mod left_out;
 mod search;
 mod set;
-mod set_usage;
 
 /// Records past which a test's (small) index is due for a merge ([`merge_policy::records_due`]).
 const OVERLAY_MAX: usize = merge_policy::MERGE_FLOOR;
