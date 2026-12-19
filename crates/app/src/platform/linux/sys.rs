@@ -169,7 +169,19 @@ pub(crate) fn sync_ui_settings(cx: &mut gpui::App) {
 /// disk of this machine, and always for a network mount, whose every read waits on a round trip
 /// as a seek does. False when sysfs can't tell.
 pub(crate) fn drive_seeks(root: &std::path::Path) -> bool {
-    arke_platform::linux::disks::seeks(root).unwrap_or(false)
+    drive_seek_penalty(root) == Some(true)
+}
+
+/// [`drive_seeks`], with `None` when sysfs can't tell.
+pub(crate) fn drive_seek_penalty(root: &std::path::Path) -> Option<bool> {
+    arke_platform::linux::disks::seeks(root)
+}
+
+/// Whether watching a whole tree for changes costs nothing until something changes. Not here:
+/// inotify watches one folder at a time, so a tree watch first goes through every folder below
+/// (`arke_core::tree_watch`), a walk of its own.
+pub(crate) const fn tree_watch_is_free() -> bool {
+    false
 }
 
 /// The mount points of the fixed disks the user browses.

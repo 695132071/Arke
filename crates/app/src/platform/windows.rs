@@ -50,15 +50,21 @@ pub(crate) use arke_platform::windows::{
     windows_version,
 };
 pub(crate) use arke_platform::windows::{
-    app_id, bitlocker, cloud, devnotify, dragimage, e_hook, eject, elevation, external_pipe,
-    fast_copy, fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist, long_path, menu,
-    menu_parts, net, open_together, open_with, openinfolder, optical, packaged, pdf, picker,
-    process, program_drop, quick_access, recycle, redirection_guard, registry, shell_drop,
-    shell_new, shell_notify, takeover, taskbar_progress, text, to_explorer, tray, viewsite,
-    virtual_desktop, virtual_drop,
+    app_id, bitlocker, cloud, devnotify, disk_seeks, dragimage, e_hook, eject, elevation,
+    external_pipe, fast_copy, fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist,
+    long_path, menu, menu_parts, net, open_together, open_with, openinfolder, optical, packaged,
+    pdf, picker, process, program_drop, quick_access, recycle, redirection_guard, registry,
+    shell_drop, shell_new, shell_notify, takeover, taskbar_progress, text, to_explorer, tray,
+    viewsite, virtual_desktop, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
+
+/// Whether watching a whole drive for changes costs nothing until something changes: here it is
+/// one recursive change notification on the drive's root folder, which reads nothing.
+pub(crate) const fn tree_watch_is_free() -> bool {
+    true
+}
 
 use crate::shell::WindowRef;
 use crate::shell::{

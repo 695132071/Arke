@@ -768,7 +768,7 @@ fn solid_state(volume: &str) -> bool {
     if let Some(ssd) = known {
         return ssd;
     }
-    let ssd = seek_penalty(volume) == Some(false);
+    let ssd = crate::windows::disk_seeks::seek_penalty(volume) == Some(false);
     log::info!("fast copy: {volume} solid state: {ssd}");
     SOLID_STATE.lock().push((volume.to_owned(), ssd));
     ssd
@@ -789,59 +789,6 @@ pub fn solid_state_at(path: &Path) -> bool {
     name.iter()
         .position(|&c| c == 0)
         .is_some_and(|len| solid_state(&String::from_utf16_lossy(&name[..len])))
-}
-
-/// Whether the drive under `volume` (`\\?\Volume{GUID}\`) has a seek penalty, as its driver
-/// reports it. `None` when it can't be read (a volume over several disks, an old driver).
-fn seek_penalty(volume: &str) -> Option<bool> {
-    use windows::Win32::System::IO::DeviceIoControl;
-    use windows::Win32::System::Ioctl::{
-        IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_PROPERTY_QUERY,
-        StorageDeviceSeekPenaltyProperty,
-    };
-    // The volume device itself, without the trailing backslash; no access rights are needed to
-    // ask about it.
-    let device = HSTRING::from(volume.trim_end_matches('\\'));
-    // SAFETY: device is NUL-terminated.
-    let handle = unsafe {
-        CreateFileW(
-            &device,
-            0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            None,
-        )
-    }
-    .ok()?;
-    // SAFETY: CreateFileW opened the handle for this function alone; it is closed once, on drop.
-    let handle = unsafe { Owned::new(handle) };
-    let query = STORAGE_PROPERTY_QUERY {
-        PropertyId: StorageDeviceSeekPenaltyProperty,
-        QueryType: PropertyStandardQuery,
-        ..Default::default()
-    };
-    // DEVICE_SEEK_PENALTY_DESCRIPTOR: Version, Size, then IncursSeekPenalty (one byte). Read as
-    // plain integers, so no byte the driver writes can make an invalid `bool`.
-    let mut answer = [0u32; 3];
-    let mut written = 0u32;
-    // SAFETY: the handle is open; the query and answer buffers outlive the call and their sizes
-    // are passed with them; no OVERLAPPED, so the call completes before it returns.
-    let asked = unsafe {
-        DeviceIoControl(
-            *handle,
-            IOCTL_STORAGE_QUERY_PROPERTY,
-            Some((&raw const query).cast()),
-            size_of::<STORAGE_PROPERTY_QUERY>() as u32,
-            Some(answer.as_mut_ptr().cast()),
-            size_of_val(&answer) as u32,
-            Some(&raw mut written),
-            None,
-        )
-    };
-    asked.ok()?;
-    (written >= 9).then_some(answer[2] & 0xFF != 0)
 }
 
 // ───────────────────────── Listing ─────────────────────────
