@@ -146,14 +146,18 @@ pub(crate) use super::windows::{connection_metered, shutting_down};
 
 // Drives
 #[cfg(not(windows))]
-pub(crate) use super::port::sys::drive_seeks;
-#[cfg(not(windows))]
 pub(crate) use super::port::sys::{dos_device, fixed_drive_roots, network_drive_roots};
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::{drive_seek_penalty, drive_seeks, tree_watch_is_free};
+#[cfg(windows)]
+pub(crate) use super::windows::disk_seeks::seek_penalty_at as drive_seek_penalty;
+#[cfg(windows)]
+pub(crate) use super::windows::tree_watch_is_free;
 // Where file systems are mounted, the volumes thumbnails go by where there are no drive letters
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{mount_point_of, mount_points};
 #[cfg(windows)]
-pub(crate) use super::windows::eject::seeks as drive_seeks;
+pub(crate) use super::windows::disk_seeks::seeks as drive_seeks;
 #[cfg(windows)]
 pub(crate) use super::windows::{dos_device, fixed_drive_roots, network_drive_roots};
 // Whether a path is on the network (a UNC path or a mapped drive), without network access

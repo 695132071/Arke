@@ -335,6 +335,19 @@ pub(crate) fn drive_seeks(_root: &Path) -> bool {
     false
 }
 
+/// Whether the drive at `root` is a spinning disk: not known here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) fn drive_seek_penalty(_root: &Path) -> Option<bool> {
+    None
+}
+
+/// Whether watching a whole tree for changes costs nothing until something changes: not known
+/// here, so not.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) const fn tree_watch_is_free() -> bool {
+    false
+}
+
 /// The device behind drive letter `letter`: no drive letters here.
 pub(crate) fn dos_device(_letter: char) -> Option<String> {
     None
