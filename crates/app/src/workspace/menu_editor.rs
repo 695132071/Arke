@@ -1870,20 +1870,28 @@ mod tests {
         assert!(!s.menu_layout.is_empty());
     }
 
-    /// Let go between "Open" and "Open as folder", which move as one, a row lands below both, where
-    /// the line is drawn.
+    /// Let go between "Extract to" and "Extract here", which are rows of one entry and move as one,
+    /// a row lands below both, where the line is drawn. Rows of entries of their own ("Open" and
+    /// "Open as folder" once went together) have a place between them.
     #[test]
     fn a_row_lands_below_rows_that_move_as_one() {
         let mut s = Settings::default();
         let shown = menu_sample(MenuKind::File, &s);
         let rows = rows_of(&shown);
+        let extract = MenuOwner::Entry("extract");
+        let of_extract: Vec<usize> = (0..rows.len())
+            .filter(|&ix| owner_of(rows[ix]).as_ref() == Some(&extract))
+            .collect();
+        assert_eq!(of_extract.len(), 2, "Extract to and Extract here");
+        let (first, second) = (of_extract[0], of_extract[1]);
         assert_eq!(landing(&rows, 0), 0, "above Open");
-        assert_eq!(landing(&rows, 1), 2);
-        assert_eq!(landing(&rows, 2), 2);
+        assert_eq!(landing(&rows, 1), 1, "Open as folder is a row of its own");
+        assert_eq!(landing(&rows, first), first);
+        assert_eq!(landing(&rows, second), second + 1);
         assert_eq!(landing(&rows, rows.len()), rows.len());
         let properties = MenuOwner::Entry("properties");
-        drop_row(&mut s, MenuKind::File, &dragged(properties.clone()), 1);
-        assert_eq!(at(MenuKind::File, &s, &properties), 2);
+        drop_row(&mut s, MenuKind::File, &dragged(properties.clone()), second);
+        assert_eq!(at(MenuKind::File, &s, &properties), second + 1);
     }
 
     /// What the menu of `kind` shows, the icon row aside: each row's label, "—" for a line.
@@ -2081,18 +2089,19 @@ mod tests {
         &[
             (
                 K::Folder,
-                "open new_tab - new search_folder - archive move_new_folder - panes \
-                 - new_window target pin search_network terminal shelf cloud \
+                "open new_tab - new paste search_folder - archive move_new_folder - panes \
+                 - new_window open_split target pin search_network terminal shelf cloud \
                  copy_path relative_path reveal properties - more_options",
             ),
             (
                 K::Background,
-                "new - view - pin terminal copy_path reveal properties - more_options",
+                "new paste undo - view - pin terminal copy_path reveal properties - more_options",
             ),
             (
                 K::Side,
-                "new_tab - new_window pin search_network terminal copy_path reveal properties \
-                 - more_options",
+                "new_tab - paste - new_window open_split pin move_place rename_place hide_place \
+                 disconnect eject format cleanup search_network forget secure terminal \
+                 copy_path reveal properties - more_options - remove_recent",
             ),
         ]
     };
@@ -2228,6 +2237,8 @@ mod tests {
     #[test]
     fn the_other_menus_follow_the_one_changed_first() {
         let built = Settings::default();
+        // Every kind is checked before it fails, so one run says what all of them are.
+        let mut wrong: Vec<String> = Vec::new();
         for changed in MenuKind::ALL {
             let layout = menu_built_layout(changed, &[]);
             let s = Settings {
@@ -2244,8 +2255,11 @@ mod tests {
                 .iter()
                 .map(|(kind, keys)| (*kind, keys.as_str()))
                 .collect();
-            assert_eq!(differ, followers(changed), "{changed:?} changed first");
+            if differ != followers(changed) {
+                wrong.push(format!("{changed:?} changed first: {differ:#?}"));
+            }
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// Dropped into the box, an entry is turned off and a pinned command unpinned; one that

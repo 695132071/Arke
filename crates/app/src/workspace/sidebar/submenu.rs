@@ -80,7 +80,7 @@ fn side_rows(
 
 /// What row `ix` of a place's menu is to the file list's menus.
 fn row_command(ix: usize, action: &SidebarAction) -> MenuCommand {
-    list_command(action).unwrap_or(MenuCommand::Side(ix, place_entry(action)))
+    list_command(action).unwrap_or_else(|| MenuCommand::Side(ix, place_entry(action)))
 }
 
 /// The open menu of a place, which the file list's menu draws (`open_folder_menu`).

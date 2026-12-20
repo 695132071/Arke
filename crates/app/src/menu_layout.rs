@@ -934,7 +934,10 @@ mod tests {
             .iter()
             .position(|t| *t == Token::Entry("open"))
             .unwrap();
-        assert_eq!(tokens[open + 1], Token::Pin("B".into()));
+        // "Open as folder" is an entry the layout doesn't mention: right after Open, as in the
+        // default, before the pin placed there.
+        assert_eq!(tokens[open + 1], Token::Entry("open_as_folder"));
+        assert_eq!(tokens[open + 2], Token::Pin("B".into()));
         assert!(!tokens.contains(&Token::Pin("Gone".into())));
         assert!(tokens.contains(&Token::Pin("A".into())));
         // The layout of the menu as built stores nothing.
