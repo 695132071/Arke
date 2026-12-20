@@ -710,6 +710,10 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   - Each vsync thread gets a wake event of its own (`WindowsPlatform::vsync_wake`): a thread
     stopped as the devices go resets and waits on its event until it sees the stop, and could
     otherwise take or clear the wake-up of the thread started for the next window.
+  - The same detector tells the app: `on_user_presence(callback)` (any thread; one callback) runs
+    on the platform's thread as the user goes away (`Some(why)`) and comes back (`None`), from
+    `presence_changed`, so the app can let other things go while the user is away without a
+    detector of its own (Arke closes the menu host processes, #2157).
   - The log says why and how long letting go took (`user away (…), … GPU devices let go`, or
     `GPU memory released`), when they were made ahead (`user back: making the GPU devices again`,
     `a window is asked for: …`), how long the UI thread waited for them and what they were made

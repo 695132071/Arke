@@ -725,6 +725,14 @@ pub(crate) fn release_gpu() {
     gpui_windows::release_gpu_when_idle();
 }
 
+/// What else Arke keeps for a user who is there follows the same detector as the GPU: `callback`
+/// runs as the user goes away (`Some`, why: the session locked, the display off, the computer going
+/// to sleep) and as they come back (`None`), on the platform's thread, so it must only hand work
+/// to a thread of its own. Told once the GPU release has been asked for (`release_gpu`).
+pub(crate) fn on_user_presence(callback: impl Fn(Option<&'static str>) + Send + Sync + 'static) {
+    gpui_windows::on_user_presence(callback);
+}
+
 /// A window is asked for: the GPU devices start being made again at once, on another thread, if
 /// they were let go. Any thread.
 pub(crate) fn prepare_gpu() {

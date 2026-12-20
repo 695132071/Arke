@@ -377,6 +377,49 @@ fn the_gpu_goes_with_the_last_window(cx: &mut TestAppContext) {
     crate::resident::leave();
 }
 
+/// The menu processes follow the GPU's rule (#2157): ended with no window open and none needed
+/// while the user is away, started again ahead as they come back or a window is asked for. With the
+/// user present, or a window open, they stay. (The processes themselves aren't started in tests:
+/// `shell_host/away.rs` records the steps.)
+#[cfg(windows)]
+#[gpui::test]
+fn the_menu_hosts_follow_the_user_being_away(cx: &mut TestAppContext) {
+    use crate::child_hosts::menu_host_user_presence as presence;
+    use crate::shell_host::away_steps_for_test as steps;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\idle", vec![file("a.txt", 10)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, shell, r"C:\idle");
+    cx.update(|_, cx| crate::resident::watch(cx));
+    wait_until(cx, &view, "load", loaded(r"C:\idle"));
+
+    // A window is open: away or not, they stay.
+    presence(Some("the session is locked"));
+    assert!(steps().is_empty());
+    presence(None);
+
+    // No window open, the user present: resident keeps them.
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(crate::resident::is_resident());
+    assert!(steps().is_empty(), "present: kept");
+
+    // Away: ended. Back: made again ahead, before any window is asked for.
+    presence(Some("the display is off"));
+    assert_eq!(steps(), ["close"]);
+    presence(None);
+    assert_eq!(steps(), ["close", "rebuild"]);
+
+    // Away again, then a window is asked for while still away: made again then.
+    presence(Some("the session is locked"));
+    assert_eq!(steps(), ["close", "rebuild", "close"]);
+    crate::resident::leave();
+    assert_eq!(steps(), ["close", "rebuild", "close", "rebuild"]);
+    presence(None);
+    assert_eq!(steps().len(), 4, "nothing more to start");
+}
+
 /// The last window closes while a copy runs: the GPU stays needed, since the copy may need a
 /// window (a conflict, a failure), until the copy ends, told on the operation's own update rather
 /// than after a wait.

@@ -18,6 +18,10 @@
 //!   so a window opened from the background is as quick as before. When the user comes back the
 //!   device is made again at once, ahead of the next window; a window asked for while they are
 //!   still away starts it then ([`leave`]).
+//! - Ends the menu processes (`shell_host/away.rs`) on the same rule as the GPU: only while the
+//!   user is away, not merely with no window open, since a window opened with the user present would
+//!   wait about a second for a host to start (#278). They start again ahead as the user comes back
+//!   or a window is asked for (#2157).
 //! - Writes what changed of the last session (`session_state.rs`).
 //!
 //! It doesn't force the working set out (`EmptyWorkingSet`): that only pages it out, and the next
@@ -34,6 +38,8 @@ static RESIDENT: AtomicBool = AtomicBool::new(false);
 
 /// Enters background mode when the last window closes, and leaves it when one opens.
 pub(crate) fn watch(cx: &mut App) {
+    // The platform's one detector of the user being away (the GPU's) also tells the menu processes.
+    crate::platform::sys::on_user_presence(crate::child_hosts::menu_host_user_presence);
     cx.on_window_closed(|cx, _| {
         if cx.windows().is_empty() {
             enter(cx);
@@ -75,6 +81,7 @@ pub(crate) fn enter_without_window(cx: &mut App) {
 pub(crate) fn leave() {
     crate::update_quiet::window_wanted();
     crate::platform::sys::prepare_gpu();
+    crate::child_hosts::menu_host_window_wanted();
     if RESIDENT.swap(false, Ordering::AcqRel) {
         crate::platform::sys::set_background_priority(false);
         log::info!("window wanted: normal priority");
@@ -128,6 +135,9 @@ fn release_gpu_when_idle(cx: &mut App) {
         cx.default_global::<GpuRelease>().released += 1;
     }
     crate::platform::sys::release_gpu();
+    // The menu processes follow the same rule: ended while the user is away, not merely while no
+    // window is open (a window opened from the tray with the user there would wait for a host).
+    crate::child_hosts::menu_host_no_window_needed();
 }
 
 fn stop_waiting(cx: &mut App) {
