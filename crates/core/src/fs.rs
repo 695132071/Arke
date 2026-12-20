@@ -76,14 +76,34 @@ fn read_rest_of(
         }
         let start = bytes.len();
         let piece = start.max(1).min(len - start);
-        // Into the room reserved above: no zeros written first.
-        let got = io::Read::take(&mut *file, piece as u64).read_to_end(&mut bytes)?;
+        // One read call per piece, into zeroed room: zeroing costs a few milliseconds for a large
+        // file, while reading through `Take::read_to_end` would split each piece into dozens of
+        // small reads that each wait a round trip on a share.
+        bytes.resize(start + piece, 0);
+        let got = read_full(file, &mut bytes[start..])?;
+        bytes.truncate(start + got);
         // Shorter than it said: it was cut short meanwhile.
         if got < piece {
             break;
         }
     }
     Ok(bytes)
+}
+
+/// Fills `buf` from `file` as far as the file goes: as many read calls as the system needs (one
+/// for a whole piece, almost always), fewer bytes only at the end of the file.
+fn read_full(file: &mut dyn ReadSeek, buf: &mut [u8]) -> io::Result<usize> {
+    use io::Read as _;
+    let mut filled = 0;
+    while filled < buf.len() {
+        match file.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(filled)
 }
 
 /// Watch event handler; called on the watcher's background thread.
