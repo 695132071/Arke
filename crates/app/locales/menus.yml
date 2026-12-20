@@ -681,6 +681,22 @@ menu.paste:
   it: Incolla
   pl: Wklej
   uk: Вставити
+menu.paste_into:
+  en: Paste into folder
+  zh-TW: 貼到資料夾
+  zh-CN: 粘贴到文件夹
+  de: In Ordner einfügen
+  es: Pegar en la carpeta
+  pt-BR: Colar na pasta
+  ja: フォルダーに貼り付け
+  ru: "Вставить в папку"
+  fr: "Coller dans le dossier"
+  ko: "폴더에 붙여넣기"
+  th: "วางลงในโฟลเดอร์"
+  vi: Dán vào thư mục
+  it: Incolla nella cartella
+  pl: Wklej do folderu
+  uk: Вставити в папку
 menu.view_details:
   en: Details
   zh-TW: 詳細資料

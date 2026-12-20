@@ -557,7 +557,7 @@ fn folder() -> Vec<MenuEntry> {
             C::OpenInNewWindow,
         ),
         item(t!("menu.open_in_split"), None, C::OpenInSplit),
-        item(t!("menu.paste"), None, C::Paste),
+        item(t!("menu.paste"), None, C::PasteInto),
         item(
             lab("link", t!("menu.go_to_link_target")),
             None,
@@ -682,7 +682,7 @@ fn side() -> Vec<MenuEntry> {
             None,
             C::RevealInExplorer,
         ),
-        item(t!("menu.paste"), None, C::Paste),
+        item(t!("menu.paste"), None, C::PasteInto),
         item(lab("copy_path", t!("menu.copy_path")), None, C::CopyPath),
         item(
             lab("props", t!("menu.properties")),
@@ -816,7 +816,8 @@ mod tests {
         for (kind, key, beside) in [
             (MenuKind::File, "open_as_folder", "open"),
             (MenuKind::Folder, "open_split", "new_window"),
-            (MenuKind::Folder, "paste", "new_window"),
+            (MenuKind::Folder, "paste_into", "new_window"),
+            (MenuKind::Side, "paste_into", "terminal"),
             (MenuKind::Background, "paste", "new"),
             (MenuKind::Background, "undo", "paste"),
             (MenuKind::Side, "hide_place", "pin"),

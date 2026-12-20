@@ -62,7 +62,7 @@ pub(super) const fn list_command(action: &SidebarAction) -> Option<MenuCommand> 
         A::OpenInExplorer(_) => C::RevealInExplorer,
         A::CutItem(_) => C::Cut,
         A::CopyItem(_) => C::Copy,
-        A::PasteInto(_) => C::Paste,
+        A::PasteInto(_) => C::PasteInto,
         A::RenameFolder(_) => C::Rename,
         A::DeleteFolder { .. } => C::Delete,
         A::CopyPath(_) => C::CopyPath,

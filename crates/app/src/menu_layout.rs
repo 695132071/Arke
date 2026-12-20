@@ -32,7 +32,7 @@ use std::rc::Rc;
 /// whole-PC search", `paste` and `undo` (Redo too) the rows of the folder's menu and the empty
 /// space's, which have them in other places, and `move_place` to `secure` and `remove_recent` the
 /// rows only a place's menu in the sidebar or on Home has.
-pub(crate) const ENTRIES: [&str; 42] = [
+pub(crate) const ENTRIES: [&str; 43] = [
     "open",
     "open_as_folder",
     "new_tab",
@@ -61,6 +61,7 @@ pub(crate) const ENTRIES: [&str; 42] = [
     "panes",
     "new_window",
     "open_split",
+    "paste_into",
     "target",
     "open_with",
     "shelf",
@@ -108,7 +109,7 @@ pub(crate) fn item_of(hidden: &str) -> Option<&str> {
 /// they fit, in groups as there. It draws none of the others just as built; what a layout lacks is
 /// added by it. Only lines every menu with the rows around them has are in it: the one below the
 /// cloud's rows comes with them (`part_cloud_items`).
-pub(crate) const DEFAULT: [&str; 53] = [
+pub(crate) const DEFAULT: [&str; 54] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
@@ -150,6 +151,7 @@ pub(crate) const DEFAULT: [&str; 53] = [
     LINE,
     "new_window",
     "open_split",
+    "paste_into",
     "target",
     "open_with",
     "shelf",
@@ -315,7 +317,7 @@ fn place_of(layout: &[Token], key: &str) -> Option<usize> {
 fn add_missing(layout: &mut Vec<Token>) {
     /// Each with the entry it goes beside, and whether below (1) or above it (0). Each goes right
     /// under its entry, so the chain is done in order, the terminal after it.
-    const APART: [(&str, &str, usize); 14] = [
+    const APART: [(&str, &str, usize); 15] = [
         ("pin", "open_with", 1),
         ("move_place", "pin", 1),
         ("rename_place", "move_place", 1),
@@ -330,6 +332,7 @@ fn add_missing(layout: &mut Vec<Token>) {
         ("terminal", "secure", 1),
         ("new_window", "target", 0),
         ("open_split", "new_window", 1),
+        ("paste_into", "open_split", 1),
     ];
     let mut before: Option<&str> = None;
     for group in DEFAULT.split(|text| *text == LINE) {
@@ -860,9 +863,10 @@ mod tests {
     }
 
     /// The rows that were not entries of their own once (#2240): each went with the row before it.
-    const ONCE_FOLLOWING: [&str; 15] = [
+    const ONCE_FOLLOWING: [&str; 16] = [
         "open_as_folder",
         "open_split",
+        "paste_into",
         "paste",
         "undo",
         "move_place",
@@ -934,7 +938,10 @@ mod tests {
             .iter()
             .position(|t| *t == Token::Entry("open"))
             .unwrap();
-        assert_eq!(tokens[open + 1], Token::Pin("B".into()));
+        // "Open as folder" is an entry the layout doesn't mention: right after Open, as in the
+        // default, before the pin placed there.
+        assert_eq!(tokens[open + 1], Token::Entry("open_as_folder"));
+        assert_eq!(tokens[open + 2], Token::Pin("B".into()));
         assert!(!tokens.contains(&Token::Pin("Gone".into())));
         assert!(tokens.contains(&Token::Pin("A".into())));
         // The layout of the menu as built stores nothing.
@@ -957,7 +964,7 @@ mod tests {
             "icon:cut icon:copy icon:rename icon:delete open open_as_folder new_tab \
              - new paste undo search_folder - view \
              - extract - set_background - import_settings - archive move_new_folder - panes \
-             - new_window open_split target open_with pin move_place rename_place hide_place \
+             - new_window open_split paste_into target open_with pin move_place rename_place hide_place \
              disconnect eject format cleanup search_network forget secure terminal shelf cloud \
              copy_path relative_path reveal properties - pin:A more_options - remove_recent"
         );
