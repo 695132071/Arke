@@ -415,6 +415,35 @@ fn is_plain_folder(
         || settings.remote_places.iter().any(|p| is_it(&p.url)))
 }
 
+/// Whether the favorite `path` is a folder on this PC's disks that is no longer there. One stat as
+/// its menu opens. Never for a place that may be slow to answer (a server, a share, a drive from
+/// the network, an archive, a phone): those keep their whole menu.
+fn folder_is_gone(path: &Path, places: &[Place], fs: &dyn arke_core::fs::Fs) -> bool {
+    let slow = arke_core::site::off_disk(path)
+        || in_archive(path)
+        || path.to_string_lossy().starts_with(r"\\")
+        || places.iter().any(|p| {
+            matches!(p.kind, PlaceKind::Drive { remote: true, .. }) && path.starts_with(&p.path)
+        });
+    !slow
+        && fs
+            .stat(path)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The rows of a favorite's menu that still make sense with its folder gone: taking it off the
+/// favorites, where it sits, its name, and copying its path.
+const fn works_without_folder(action: &SidebarAction) -> bool {
+    matches!(
+        action,
+        SidebarAction::TogglePin(_)
+            | SidebarAction::MoveToList(_)
+            | SidebarAction::MoveToTiles(_)
+            | SidebarAction::RenameFavorite(_)
+            | SidebarAction::CopyPath(_)
+    )
+}
+
 /// The menu of a file outside the file list: a recent file on Home, or (`favorite`) a favorite
 /// that is a file (#348), each with a row only it has. "Open file location" goes to the file in
 /// Arke, as the same row does for a shortcut in the file list (File Explorer's rows say "Windows
@@ -774,6 +803,11 @@ impl Workspace {
                     },
                 ),
             ]);
+        }
+        // A favorite whose folder is gone (renamed or deleted elsewhere) keeps the rows that don't
+        // need the folder, so it can still be taken off the list.
+        if favorite && folder_is_gone(path, places, view.services.fs.as_ref()) {
+            items.retain(|(_, action)| works_without_folder(action));
         }
         items
     }
@@ -1735,6 +1769,66 @@ mod tests {
             ..DeviceAccess::default()
         };
         assert!(!device(deletes_only));
+    }
+
+    /// A favorite is gone only when its disk folder says "not found": not one that is there, and
+    /// not a place that may be slow to answer, which is never asked.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_favorite_is_gone_when_its_folder_is_not_found() {
+        use arke_core::entry::{Entry, EntryKind};
+        let fs = arke_core::fake::FakeFs::new();
+        let folder = |name: &str| Entry::new(name, EntryKind::Dir, 0, None, 0);
+        fs.insert_dir(r"C:\w", vec![folder("here")]);
+        let mapped = Place {
+            label: String::new(),
+            path: r"Z:\".into(),
+            kind: PlaceKind::Drive {
+                remote: true,
+                space: None,
+            },
+        };
+        let places = [mapped];
+        let gone = |path: &str| folder_is_gone(Path::new(path), &places, fs.as_ref());
+        assert!(!gone(r"C:\w\here"));
+        assert!(gone(r"C:\w\renamed"));
+        for slow in [
+            r"\\nas\docs\team",
+            r"Z:\renamed",
+            "sftp://me@box/srv",
+            "archive://D:/old/pack.zip!/photos",
+        ] {
+            assert!(!gone(slow), "{slow}");
+        }
+    }
+
+    /// With its folder gone a favorite keeps taking itself off the list, moving and renaming, and
+    /// nothing that opens or reads the folder.
+    #[test]
+    fn a_missing_folders_favorite_keeps_only_what_needs_no_folder() {
+        let path = || PathBuf::from("gone");
+        for keeps in [
+            SidebarAction::TogglePin(path()),
+            SidebarAction::MoveToList(path()),
+            SidebarAction::MoveToTiles(path()),
+            SidebarAction::RenameFavorite(path()),
+            SidebarAction::CopyPath(path()),
+        ] {
+            assert!(works_without_folder(&keeps));
+        }
+        for needs in [
+            SidebarAction::OpenInNewTab(path()),
+            SidebarAction::OpenInNewWindow(path()),
+            SidebarAction::OpenInSplit(path()),
+            SidebarAction::OpenTerminal(path()),
+            SidebarAction::OpenInExplorer(path()),
+            SidebarAction::PasteInto(path()),
+            SidebarAction::CopyItem(path()),
+            SidebarAction::Properties(path(), true),
+            SidebarAction::MoreOptions(path()),
+        ] {
+            assert!(!works_without_folder(&needs));
+        }
     }
 
     /// Paste needs only a place files can go into: the ones above too, but no server, phone's top,
