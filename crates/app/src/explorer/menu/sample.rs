@@ -659,6 +659,10 @@ fn side() -> Vec<MenuEntry> {
         item(pin_label(false), None, C::TogglePin),
         item(t!("sidebar.move_to_list"), None, C::Side(0)),
         MenuEntry::Separator,
+        // A network share's menu has this in a group of its own, between its own rows and the
+        // drive's: without it here the layout this menu starts from put it with "Add to
+        // favorites", and a share's menu drew differently from as built.
+        item(t!("sidebar.search_network"), None, C::ToggleSearchNetwork),
         item(t!("sidebar.eject"), None, C::Side(1)),
         item(t!("menu.format_drive"), None, C::Side(2)),
         item(t!("menu.disk_cleanup"), None, C::Side(3)),
