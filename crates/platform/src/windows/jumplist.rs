@@ -139,7 +139,7 @@ pub fn update(
     recent: &[PathBuf],
     labels: &Labels<'_>,
 ) -> Result<(), crate::error::PlatformError> {
-    let exe = std::env::current_exe()?;
+    let exe = crate::paths::own_exe()?;
     let _com = crate::windows::fileops::Com::init()?;
     let folder_icon = (r"%SystemRoot%\System32\imageres.dll", 3);
     // Every COM call below runs on this thread, where COM is initialized; all interfaces are

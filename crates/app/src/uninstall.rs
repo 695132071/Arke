@@ -117,7 +117,7 @@ impl Machine {
                 .filter(|p| p.is_absolute())
         };
         let sandbox = std::env::var_os(SANDBOX_ENV).is_some();
-        let exe = std::env::current_exe().ok()?;
+        let exe = crate::paths::own_exe().ok()?;
         let appdata = env("APPDATA");
         // A shortcut that is missing or starts this exe is this copy's to remove.
         let ours = |link: PathBuf| {
@@ -783,7 +783,7 @@ pub(crate) fn start_from_app(keep_settings: bool) -> std::io::Result<()> {
     if cfg!(test) {
         return Err(std::io::Error::other("tests never remove Arke"));
     }
-    let exe = std::env::current_exe()?;
+    let exe = crate::paths::own_exe()?;
     if crate::update::installed_by_setup()
         && let Some(dir) = exe.parent()
     {

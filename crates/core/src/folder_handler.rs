@@ -261,7 +261,8 @@ impl Pattern {
 /// (`arke-0.1.1.exe`, `arke-0.1.1-arm64.exe`, which is also what winget installs). Only matching
 /// `arke.exe` made turning the setting off leave a release exe's values behind as "another
 /// program's", and made each update save the previous Arke's command as the value to put back.
-fn is_arke_exe(name: &str) -> bool {
+#[must_use]
+pub fn is_arke_exe(name: &str) -> bool {
     let path = Path::new(name);
     let exe = path
         .extension()

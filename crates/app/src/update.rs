@@ -680,7 +680,7 @@ pub(crate) fn install(new_exe: &Path) -> Result<PathBuf, UpdateError> {
 /// The swap of [`install`] alone, for a download that just passed [`check_download`] and is still
 /// held by it. The download stays, so [`roll_back`] undoes all of it. Returns the new exe's path.
 pub(crate) fn put_in(new_exe: &Path) -> Result<PathBuf, UpdateError> {
-    let me = std::env::current_exe()?;
+    let me = crate::paths::own_exe()?;
     swap_in(new_exe, &me)?;
     Ok(me)
 }
@@ -810,7 +810,7 @@ fn keep_program(steps: &dyn SwapSteps, exe: &Path) -> bool {
 /// next Arke that starts (installed again) registers itself again. Any other path (tests use
 /// folders of their own) is left alone.
 fn program_lost(exe: &Path) {
-    if std::env::current_exe().ok().as_deref() != Some(exe) {
+    if crate::paths::own_exe().ok().as_deref() != Some(exe) {
         return;
     }
     crate::platform::takeover::give_back_for_missing(exe);
@@ -914,7 +914,7 @@ fn delete_old(exe: &Path) {
 /// this version or older (the update that ran, or one overtaken). Returns a download for a newer
 /// version, waiting to be installed (downloaded in the background before a restart).
 pub(crate) fn clean_up_old() -> Option<PathBuf> {
-    if let Ok(me) = std::env::current_exe() {
+    if let Ok(me) = crate::paths::own_exe() {
         delete_old(&me);
     }
     let current = Version::parse(build_info::VERSION)?;

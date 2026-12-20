@@ -35,7 +35,7 @@ const fn is_prefix(c: Component<'_>) -> bool {
 
 /// `\\?\C:\x` becomes `C:\x`, `\\?\UNC\server\share` becomes `\\server\share` (and the NT form
 /// `\??\` that junctions store the same way). Other paths are returned unchanged.
-fn strip_verbatim(path: &Path) -> PathBuf {
+pub fn strip_verbatim(path: &Path) -> PathBuf {
     if let Some(stripped) = strip_lead(path) {
         return stripped;
     }

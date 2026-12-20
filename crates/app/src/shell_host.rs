@@ -687,7 +687,7 @@ fn warm_up(
         Err(flume::RecvTimeoutError::Timeout) => Vec::new(),
         Err(flume::RecvTimeoutError::Disconnected) => return None,
     };
-    let exe = std::env::current_exe().ok()?;
+    let exe = crate::paths::own_exe().ok()?;
     if menus.is_empty() {
         menus.push(Warmer {
             kind: ".exe".to_owned(),

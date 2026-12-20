@@ -48,6 +48,14 @@ administrator). Declined, only those programs keep using File Explorer.
 put back exactly when you turn the setting off or run `arke --restore-explorer`. Turning it off or
 removing Arke asks to remove the COM class again.
 
+**A copy you didn't install** (an exe run from where you downloaded or copied it, not the
+installer's, winget's or Scoop's) puts the same values back each time it quits, without turning the
+setting off: while it isn't running, folders open in File Explorer, so moving or deleting the exe
+never leaves folders that don't open. The next time it starts, it registers again. An update that
+restarts it keeps the registration. While Arke runs, renaming its exe or moving it to another folder
+of the same drive is followed: the registration names the new place at once. Programs running as
+administrator need the approval again for that place ("Fix" under the setting).
+
 Arke also keeps watching for new File Explorer windows for the cases the registration can't reach,
 such as `explorer.exe /select,...`. On PCs where Windows sends Win+E straight to File Explorer without
 asking the registration (a change Windows has been rolling out since late 2026), Arke takes Win+E with
@@ -111,9 +119,8 @@ From a terminal or a script: `arke --uninstall`, with `--keep-settings`, `--quie
 the administrator prompt) or `--dry-run` (only lists what it would remove). Installed with Scoop?
 `arke --uninstall` leaves the exe to it; remove it with `scoop uninstall arke`.
 
-Removing Arke by hand instead? Turn "Open folders in Arke" off (or run `arke --restore-explorer`)
-**before** deleting the exe, so folders keep opening in File Explorer. The same goes for moving the
-exe to another folder: Windows starts it from where it was registered and doesn't fall back to File
-Explorer when it is gone. Already moved it? Start it once from its new place, and it registers itself
-there. Already deleted it and folders don't open? Run `arke --restore-explorer` with any copy of Arke,
+Removing an installed Arke by hand instead? Turn "Open folders in Arke" off (or run
+`arke --restore-explorer`) **before** deleting the exe, so folders keep opening in File Explorer:
+Windows starts the exe from where it was registered and doesn't fall back to File Explorer when it is
+gone. Already deleted it and folders don't open? Run `arke --restore-explorer` with any copy of Arke,
 a portable one too.

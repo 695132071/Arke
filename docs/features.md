@@ -284,7 +284,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Explorer you start yourself (Win+E, the taskbar, Start) stays File Explorer unless you also turn on
   "Win+E and the File Explorer icon open Arke too". On a PC where Windows opens File Explorer
   directly from its taskbar icon, Settings says so under the option: pin Arke to the taskbar
-  instead (#1281). See [what it changes](system-changes.md#open-folders-in-arke).
+  instead (#1281). A copy you didn't install hands folders back to File Explorer whenever it quits,
+  so moving or deleting it never leaves folders that don't open, and renaming or moving Arke's exe
+  on its drive while it runs is followed. See [what it changes](system-changes.md#open-folders-in-arke).
 - Launchers and scripts (Listary, ALTRun, AutoHotkey, PowerShell) can read Arke's windows, tabs and
   selection, search the whole computer and open folders through one JSON interface
   ([integration](integration.md)).
