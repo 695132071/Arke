@@ -270,6 +270,19 @@ impl Sidebar {
     }
 }
 
+/// Moves the tabs to `layout`, the one place a click on a tab layout button or menu item goes
+/// through. Nothing else writes the layout while the window runs (splitting a tab, resizing the
+/// window and folding the strip's buttons only draw differently), so the log line says which
+/// control changed it when a report says the tabs moved on their own (#2105).
+pub(in crate::workspace) fn set_tab_layout(
+    layout: crate::settings::TabLayout,
+    from: &str,
+    cx: &mut App,
+) {
+    log::info!("tabs moved to {layout:?} from {from}");
+    SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.tab_layout = layout, cx));
+}
+
 /// Toggles tabs between the sidebar and the top. `horizontal` is the current layout.
 pub(in crate::workspace) fn tab_layout_button(horizontal: bool) -> Stateful<Div> {
     use crate::settings::TabLayout;
@@ -291,13 +304,16 @@ pub(in crate::workspace) fn tab_layout_button(horizontal: bool) -> Stateful<Div>
     .size(IconButtonSize::Compact)
     .icon_color(theme::text_subtle())
     .into_div()
+    // Apart from the Workspaces button beside it (two overlapping windows, which reads as a
+    // split view): a click a little off it moved the tabs instead of opening the workspaces.
+    .ml(theme::s_6())
     .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
         let layout = if horizontal {
             TabLayout::Vertical
         } else {
             TabLayout::Horizontal
         };
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.tab_layout = layout, cx));
+        set_tab_layout(layout, "the tab layout button", cx);
     })
     .tooltip_below(tip)
 }
