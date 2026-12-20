@@ -120,7 +120,7 @@ pub(crate) fn follow_registration(store: &Entity<SettingsStore>, resident: bool,
         if !store.loaded {
             return;
         }
-        let wanted = store.settings.open_folders_in_arke;
+        let wanted = store.settings.folders_open_in_arke();
         if applied.replace(wanted) != Some(wanted) {
             let _ = tx.send(wanted);
         }

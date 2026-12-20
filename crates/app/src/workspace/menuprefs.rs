@@ -181,6 +181,11 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
         Icon::Pin,
         &["sidebar.add_favorite", "sidebar.remove_favorite"],
     ),
+    entry(
+        "search_network",
+        Icon::Search,
+        &["sidebar.search_network", "sidebar.unsearch_network"],
+    ),
     entry("terminal", Icon::Terminal, &["menu.open_terminal"]),
     entry("extract", Icon::Zip, &["menu.extract_here"]),
     entry("archive", Icon::Zip, &["menu.compress"]),

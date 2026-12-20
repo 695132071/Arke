@@ -27,14 +27,16 @@ use std::rc::Rc;
 /// Arke's own entries: each is a row of the menus (or a few rows that go together). No menu as
 /// built has rows of one in two places, which a layout couldn't draw: `extract` is "Extract to"
 /// and "Extract here" (`archive` is "Compress"), `panes` copying and moving to the other pane,
-/// `target` a link's target and a file's location.
-pub(crate) const ENTRIES: [&str; 27] = [
+/// `target` a link's target and a file's location. `search_network` is a folder's "Add to
+/// whole-PC search" (#2240): a row of its own, not one that goes with "Add to favorites".
+pub(crate) const ENTRIES: [&str; 28] = [
     "open",
     "new_tab",
     "new",
     "view",
     "search_folder",
     "pin",
+    "search_network",
     "terminal",
     "extract",
     "archive",
@@ -89,7 +91,7 @@ pub(crate) fn item_of(hidden: &str) -> Option<&str> {
 /// they fit, in groups as there. It draws none of the others just as built; what a layout lacks is
 /// added by it. Only lines every menu with the rows around them has are in it: the one below the
 /// cloud's rows comes with them (`part_cloud_items`).
-pub(crate) const DEFAULT: [&str; 37] = [
+pub(crate) const DEFAULT: [&str; 38] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
@@ -103,6 +105,7 @@ pub(crate) const DEFAULT: [&str; 37] = [
     "view",
     LINE,
     "pin",
+    "search_network",
     "terminal",
     LINE,
     "extract",
@@ -274,12 +277,15 @@ fn place_of(layout: &[Token], key: &str) -> Option<usize> {
 ///
 /// "Add to favorites", the terminal and "Open in new window" are in another place in each menu.
 /// They go where a file's menu has the first, where a folder's has the last, and nothing goes by
-/// them.
+/// them. "Add to whole-PC search" only a folder has: right under "Add to favorites", above the
+/// terminal.
 fn add_missing(layout: &mut Vec<Token>) {
-    /// Each with the entry it goes beside, and whether below (1) or above it (0).
-    const APART: [(&str, &str, usize); 3] = [
+    /// Each with the entry it goes beside, and whether below (1) or above it (0). Each goes right
+    /// under its entry, so the one done later is the nearer: the search row after the terminal.
+    const APART: [(&str, &str, usize); 4] = [
         ("pin", "open_with", 1),
         ("terminal", "pin", 1),
+        ("search_network", "pin", 1),
         ("new_window", "target", 0),
     ];
     let mut before: Option<&str> = None;
@@ -735,7 +741,7 @@ mod tests {
         ("Search", Some("search_folder")),
         ("—", Some("-")),
         ("Pin", Some("pin")),
-        ("Search network", None),
+        ("Search network", Some("search_network")),
         ("Terminal", Some("terminal")),
         ("—", Some("-")),
         ("Copy path", Some("copy_path")),
@@ -810,6 +816,42 @@ mod tests {
         assert_eq!(tokens[at + 1], Token::Entry("shelf"));
     }
 
+    /// #2240: "Add to whole-PC search" is an entry of its own. A layout saved before it had a
+    /// key has it right under "Add to favorites", wherever that went; moving one of the two
+    /// rows moves only that row.
+    #[test]
+    fn the_search_row_is_its_own_entry() {
+        let before: Vec<&str> = DEFAULT
+            .iter()
+            .copied()
+            .filter(|t| *t != "search_network")
+            .collect();
+        let tokens = resolve(&texts(&before), &[]);
+        let at = |tokens: &[Token], key: &str| tokens.iter().position(|t| t.key() == Some(key));
+        assert_eq!(
+            at(&tokens, "search_network"),
+            at(&tokens, "pin").map(|at| at + 1),
+            "the old order loads with the row at its default place"
+        );
+        // Favorites kept the place it was dragged to; the search row came after it.
+        let mut moved = before.clone();
+        let pin = moved.iter().position(|t| *t == "pin").unwrap();
+        moved.remove(pin);
+        moved.insert(1, "pin");
+        let tokens = resolve(&texts(&moved), &[]);
+        assert_eq!(at(&tokens, "pin"), Some(1));
+        assert_eq!(at(&tokens, "search_network"), Some(2));
+        // Only the search row dragged to the top.
+        let mut only = DEFAULT.to_vec();
+        let net = only.iter().position(|t| *t == "search_network").unwrap();
+        only.remove(net);
+        only.insert(0, "search_network");
+        let rows = arranged(&FOLDER, &layout(&only, &[]));
+        assert_eq!(rows[0], "Search network");
+        let pin = rows.iter().position(|r| *r == "Pin").unwrap();
+        assert_eq!(rows[pin + 1], "Terminal", "Pin stayed where it was");
+    }
+
     #[test]
     fn pinned_commands_go_above_more_options_unless_placed() {
         let pinned = texts(&["A", "B"]);
@@ -848,7 +890,7 @@ mod tests {
             written(&layout),
             "icon:cut icon:copy icon:rename icon:delete open new_tab - new search_folder - view \
              - extract - set_background - import_settings - archive move_new_folder - panes \
-             - new_window target open_with pin terminal shelf cloud \
+             - new_window target open_with pin search_network terminal shelf cloud \
              copy_path relative_path reveal properties - pin:A more_options"
         );
         let built: Vec<&str> = BACKGROUND.iter().map(|(label, _)| *label).collect();

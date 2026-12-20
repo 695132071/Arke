@@ -1270,6 +1270,7 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             C::OpenInNewTab => Some("new_tab"),
             C::OpenInNewWindow => Some("new_window"),
             C::TogglePin => Some("pin"),
+            C::ToggleSearchNetwork => Some("search_network"),
             C::OpenTerminal => Some("terminal"),
             C::ExtractToFolder | C::ExtractHere | C::ExtractAll => Some("extract"),
             C::Compress => Some("archive"),

@@ -234,9 +234,7 @@ pub(crate) fn follow_takeover_setting(
             return;
         }
         // Not in portable mode: it is the folder registration's half (#345).
-        let wanted = store.settings.open_folders_in_arke
-            && store.settings.keep_running
-            && !paths::is_portable();
+        let wanted = store.settings.folders_open_in_arke() && !paths::is_portable();
         platform::tray::set_takeover(wanted);
         let mut watcher = watcher.borrow_mut();
         if wanted && watcher.is_none() {
@@ -299,8 +297,7 @@ pub(crate) fn follow_win_e_hook(
             if !store.loaded {
                 return;
             }
-            let s = &store.settings;
-            let on = s.open_folders_in_arke && s.win_e_opens_arke && s.keep_running;
+            let on = store.settings.win_e_opens_arke_now();
             // The platform logs a File Explorer at Home or This PC with no hook running only
             // while Win+E is to open Arke.
             platform::takeover::set_key_wanted(on);

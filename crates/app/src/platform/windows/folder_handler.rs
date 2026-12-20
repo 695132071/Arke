@@ -256,8 +256,10 @@ pub(crate) fn follow_setting(store: &Entity<SettingsStore>, handler: Handler, cx
         if !store.loaded {
             return;
         }
+        // Not registered while Arke doesn't stay in the background to answer, whatever the user
+        // chose; the choice is kept and registers again when it is back on (#2233).
         let wanted = (
-            store.settings.open_folders_in_arke,
+            store.settings.folders_open_in_arke(),
             store.settings.win_e_opens_arke,
         );
         if applied.replace(wanted) != Some(wanted) {
@@ -503,6 +505,54 @@ mod tests {
             before,
             "the other program's command is back"
         );
+    }
+
+    /// #2233: with "Keep running" off nothing is registered, and the user's choice stays as it was:
+    /// it is registered again, with no change to the settings, when "Keep running" is back on.
+    #[gpui::test]
+    fn the_registration_waits_for_keep_running_and_keeps_the_choice(cx: &mut TestAppContext) {
+        let reg = Arc::new(MemoryRegistry::default());
+        let backup = Arc::new(MemoryBackup::default());
+        reg.put(DIR_CMD, "", r#""D:\Other\fm.exe" "%1""#);
+        let before = reg.snapshot();
+        let store = cx.update(|cx| {
+            let store = SettingsStore::global(cx);
+            store.update(cx, SettingsStore::mark_loaded);
+            follow_setting(
+                &store,
+                Handler::new(
+                    Arc::clone(&reg) as Arc<dyn Registry>,
+                    Arc::clone(&backup) as Arc<dyn BackupStore>,
+                    PathBuf::from(r"C:\Apps\Arke\arke.exe"),
+                ),
+                cx,
+            );
+            store
+        });
+        let change = |cx: &mut TestAppContext, f: fn(&mut crate::settings::Settings)| {
+            cx.update(|cx| store.update(cx, |s, cx| s.update(f, cx)));
+        };
+        change(cx, |st| {
+            st.open_folders_in_arke = true;
+            st.win_e_opens_arke = true;
+        });
+        wait_for(cx, "registered", || backup.load().unwrap().is_some());
+
+        change(cx, |st| st.keep_running = false);
+        wait_for(cx, "restored", || backup.load().unwrap().is_none());
+        assert_eq!(
+            reg.snapshot(),
+            before,
+            "the other program's command is back"
+        );
+        let kept = cx.update(|cx| store.read(cx).settings.clone());
+        assert!(
+            kept.open_folders_in_arke && kept.win_e_opens_arke,
+            "the choice is kept"
+        );
+
+        change(cx, |st| st.keep_running = true);
+        wait_for(cx, "registered again", || backup.load().unwrap().is_some());
     }
 
     /// The resident Arke's check decides whether the folder verbs call it over COM, both ways;
