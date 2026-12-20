@@ -1123,7 +1123,9 @@ fn folder_pictures(
     FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
     let listing = fs.read_dir(dir).ok()?;
     let mut photos = Vec::new();
-    for entry in arke_core::folder_pictures::pick(listing) {
+    let candidates = arke_core::folder_pictures::pick(listing);
+    let tried = candidates.len();
+    for entry in candidates {
         if photos.len() == arke_core::folder_pictures::MAX_PICTURES {
             break;
         }
@@ -1138,7 +1140,13 @@ fn folder_pictures(
             if arke_core::folder_pictures::is_video(&entry) {
                 // None when the host can't be asked or Windows has no frame: the next one is
                 // taken instead.
-                return shell.video_thumbnail(&path, px.max(1)).ok().flatten();
+                return match shell.video_thumbnail(&path, px.max(1)) {
+                    Ok(frame) => frame,
+                    Err(e) => {
+                        log::info!("folder picture: no frame of {}: {e}", path.display());
+                        None
+                    }
+                };
             }
             let turn = turns.turn(&path);
             picture_thumbnail(fs, &path, px.max(1), turn.as_deref())
@@ -1147,8 +1155,21 @@ fn folder_pictures(
         });
         photos.extend(photo);
     }
+    // A folder that holds pictures or videos but shows none keeps the plain folder icon for good
+    // (#2185): say once which folder it was, so the log tells a missing frame from a folder that
+    // simply holds nothing to show.
+    if tried > 0 && photos.is_empty() && FOLDER_PICTURES_LOGGED.first(&dir.to_string_lossy()) {
+        log::info!(
+            "folder picture: {} holds {tried} picture or video file(s) but none gave an image, \
+             so it keeps the plain folder icon",
+            dir.display()
+        );
+    }
     arke_core::folder_pictures::compose(&photos, px)
 }
+
+/// Folders [`folder_pictures`] logged as holding pictures or videos yet showing none this run.
+static FOLDER_PICTURES_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 
 /// The default apps' icons read this run, by extension and the size asked (#280), for the system
 /// icon loader alone: a badge evicted with the decoded pictures and wanted again is taken from
