@@ -55,7 +55,8 @@ a keyboard hook while it runs in the background: it only reacts to E while a Win
 never records what you type. When File Explorer opens at Home or This PC anyway, the log gets one line
 saying how long ago a key and a Windows key reached the hook, and whether Shift, Ctrl or Alt was held
 with a Win+E; when the program in front ran as administrator (Windows passes none of its keys to
-the hook then), also that program's file name. Where no hook runs, the line says instead what Arke
+the hook then), also that program's file name. When a program running as administrator asks File
+Explorer for a window, which Arke can't take from it, the log names that program. Where no hook runs, the line says instead what Arke
 read to decide that Windows doesn't send Win+E straight to File Explorer. Each Win+E Arke takes gets
 a line too: how long the hook took, and whether another program's keyboard hook kept the key or sent
 it again. The same Windows change sends the taskbar's File Explorer icon straight to File Explorer,
@@ -111,5 +112,8 @@ the administrator prompt) or `--dry-run` (only lists what it would remove). Inst
 `arke --uninstall` leaves the exe to it; remove it with `scoop uninstall arke`.
 
 Removing Arke by hand instead? Turn "Open folders in Arke" off (or run `arke --restore-explorer`)
-**before** deleting the exe, so folders keep opening in File Explorer. Already deleted it and folders
-don't open? Run `arke --restore-explorer` with any copy of Arke, a portable one too.
+**before** deleting the exe, so folders keep opening in File Explorer. The same goes for moving the
+exe to another folder: Windows starts it from where it was registered and doesn't fall back to File
+Explorer when it is gone. Already moved it? Start it once from its new place, and it registers itself
+there. Already deleted it and folders don't open? Run `arke --restore-explorer` with any copy of Arke,
+a portable one too.

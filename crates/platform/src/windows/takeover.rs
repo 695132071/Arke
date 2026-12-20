@@ -550,6 +550,36 @@ fn used_before_text(found: Option<(Option<u32>, Option<u32>)>, exe: Option<&str>
     }
 }
 
+/// The log line of a File Explorer launcher the early path leaves because it runs above Arke's
+/// integrity level (Arke can't end it then). `levels` are the launcher's and Arke's as read (`None`
+/// where one can't be), `parent` the file name of the program that started it and whether that is
+/// the shell, `takes` whether Arke would have taken its window otherwise. A launcher above Arke's
+/// level comes from a program running as administrator, or from a shell that does; which one tells
+/// a report whether anything but File Explorer's own window was lost.
+fn launcher_above_text(
+    levels: (Option<u32>, Option<u32>),
+    parent: Option<(&str, bool)>,
+    takes: bool,
+) -> String {
+    let level = match levels {
+        (Some(theirs), Some(ours)) => {
+            format!("launcher above Arke's integrity level ({theirs:#x}, Arke {ours:#x})")
+        }
+        _ => "launcher of an integrity level Arke can't read, counted as above".to_owned(),
+    };
+    let parent = match parent {
+        Some((name, true)) => format!("started by {name} (the shell)"),
+        Some((name, false)) => format!("started by {name}"),
+        None => "started by a program Arke can't name".to_owned(),
+    };
+    let what = if takes {
+        "Arke would have taken its folder"
+    } else {
+        "a place Arke leaves to File Explorer anyway"
+    };
+    format!("{level}, {parent}; {what}, leaving it")
+}
+
 /// The window in use before `opened` came up: the foreground window while `opened` isn't it yet,
 /// otherwise the next one the user can see below it.
 fn used_before(opened: HWND) -> Option<HWND> {
@@ -1455,20 +1485,38 @@ impl Early {
             log::info!("takeover: early: Shift held, leaving explorer.exe {args}");
             return None;
         }
-        if leaves_to_explorer(integrity_level(*process.0), self.ours) {
-            log::info!("takeover: early: launcher above Arke's integrity level, leaving it");
+        let launched = takeover::launch_target(&launch, on_disk);
+        let takes = launched.as_ref().is_some_and(|launched| {
+            takeover::watcher_takes(&launched.target)
+                && takeover::allowed_by_test_root(&launched.target, self.test_root.as_deref())
+        });
+        // Checked once what the launcher opens is known, in the order the watcher decides a
+        // window: Arke leaves Home and This PC to File Explorer at any level, so the line says
+        // whether this launcher was one Arke would have taken, and what started it.
+        let level = integrity_level(*process.0);
+        if leaves_to_explorer(level, self.ours) {
+            let parent = parent_pid(process).and_then(|parent| {
+                let name = super::inuse::exe_name(parent)?;
+                Some((name, shell_pid() == Some(parent)))
+            });
+            log::info!(
+                "takeover: early: {}",
+                launcher_above_text(
+                    (level, self.ours),
+                    parent.as_ref().map(|(name, shell)| (name.as_str(), *shell)),
+                    takes,
+                )
+            );
             return None;
         }
-        let Some(launched) = takeover::launch_target(&launch, on_disk) else {
+        let Some(launched) = launched else {
             log::debug!("takeover: early: leaving explorer.exe {args} (not a folder Arke takes)");
             return None;
         };
-        let target = &launched.target;
-        if !takeover::watcher_takes(target)
-            || !takeover::allowed_by_test_root(target, self.test_root.as_deref())
-        {
+        if !takes {
             return None;
         }
+        let target = &launched.target;
         // Before the parent check, so Arke's own launcher uses the mark up.
         if self.given_back.take(target) {
             log::info!("takeover: early: Arke gave {target:?} back to File Explorer, leaving it");
@@ -2491,6 +2539,29 @@ mod tests {
         assert_eq!(
             used_before_text(None, None),
             "no program in use before found"
+        );
+    }
+
+    /// A launcher above Arke's level is logged with what started it, the shell or another program,
+    /// and whether Arke would have taken its window at all: one of Home or This PC is left to File
+    /// Explorer at any level, so it isn't why File Explorer opened.
+    #[test]
+    fn a_launcher_above_arkes_level_says_what_started_it() {
+        let (medium, high) = (Some(0x2000), Some(0x3000));
+        assert_eq!(
+            launcher_above_text((high, medium), Some(("Tool.exe", false)), true),
+            "launcher above Arke's integrity level (0x3000, Arke 0x2000), started by Tool.exe; \
+             Arke would have taken its folder, leaving it"
+        );
+        assert_eq!(
+            launcher_above_text((high, medium), Some(("explorer.exe", true)), false),
+            "launcher above Arke's integrity level (0x3000, Arke 0x2000), started by explorer.exe \
+             (the shell); a place Arke leaves to File Explorer anyway, leaving it"
+        );
+        assert_eq!(
+            launcher_above_text((None, medium), None, true),
+            "launcher of an integrity level Arke can't read, counted as above, started by a \
+             program Arke can't name; Arke would have taken its folder, leaving it"
         );
     }
 }
