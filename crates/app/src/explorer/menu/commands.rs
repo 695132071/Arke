@@ -381,7 +381,7 @@ impl Explorer {
                     });
                 }
             }
-            C::Side(_) => Self::run_side_row(command, cx),
+            C::Side(..) => Self::run_side_row(command, cx),
             // Disabled rows like "Loading..."; never executed.
             C::DropCancel | C::MoreOptions | C::PinPending(_) | C::Recalled(_) => {}
             C::Shell(_) | C::ShellPart { .. } if shares => {

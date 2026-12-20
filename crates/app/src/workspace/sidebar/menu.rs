@@ -75,6 +75,27 @@ pub(super) const fn list_command(action: &SidebarAction) -> Option<MenuCommand> 
     })
 }
 
+/// The entry of Settings › Context menu (`menu_layout::ENTRIES`) of a row only a place's menu has:
+/// each is moved and turned off on its own, as every row of the list's menus. A row that is
+/// either of two (add or remove, move to the list or to the tiles) is one entry, as in the list.
+/// `None`: a row of the window's own menus, which that page doesn't arrange.
+pub(super) const fn place_entry(action: &SidebarAction) -> Option<&'static str> {
+    use SidebarAction as A;
+    Some(match action {
+        A::MoveToList(_) | A::MoveToTiles(_) => "move_place",
+        A::RenamePlace(_) | A::RenameFavorite(_) => "rename_place",
+        A::HidePlace(_) => "hide_place",
+        A::DisconnectDrive(_) => "disconnect",
+        A::EjectDrive(_) => "eject",
+        A::FormatDrive(_) => "format",
+        A::DiskCleanup(_) => "cleanup",
+        A::ForgetShare(_) | A::ForgetRemote(_) => "forget",
+        A::RequireSecure(_) => "secure",
+        A::RemoveRecent(_) => "remove_recent",
+        _ => return None,
+    })
+}
+
 /// The folder, drive or file a menu is of, and whether it is a folder: the one its "Copy path"
 /// copies, which the menu of every place has and no other menu. `None`: one of the window's small
 /// menus.

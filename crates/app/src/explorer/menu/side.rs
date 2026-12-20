@@ -221,7 +221,7 @@ impl Explorer {
         // A menu's icons go by command, which a row of the window's own has none of.
         for entry in &mut menu.entries {
             if let MenuEntry::Item(item) = entry
-                && let MenuCommand::Side(ix) = item.command
+                && let MenuCommand::Side(ix, _) = item.command
             {
                 item.glyph = icons.get(ix).copied().flatten();
             }

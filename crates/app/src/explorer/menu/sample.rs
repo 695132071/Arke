@@ -657,15 +657,20 @@ fn side() -> Vec<MenuEntry> {
         item(t!("menu.open_in_split"), None, C::OpenInSplit),
         MenuEntry::Separator,
         item(pin_label(false), None, C::TogglePin),
-        item(t!("sidebar.move_to_list"), None, C::Side(0)),
+        // The window's own rows, each an entry of its own (`sidebar/menu.rs`, `place_entry`), in the
+        // groups a place's menu has them: the favorites' rows, then a drive's or a network
+        // place's, which the layout this menu starts from must have apart, as built.
+        side_row(t!("sidebar.move_to_list"), "move_place"),
+        side_row(t!("menu.rename"), "rename_place"),
+        side_row(t!("sidebar.hide_place"), "hide_place"),
         MenuEntry::Separator,
-        // A network share's menu has this in a group of its own, between its own rows and the
-        // drive's: without it here the layout this menu starts from put it with "Add to
-        // favorites", and a share's menu drew differently from as built.
+        side_row(t!("sidebar.disconnect_drive"), "disconnect"),
+        side_row(t!("sidebar.eject"), "eject"),
+        side_row(t!("menu.format_drive"), "format"),
+        side_row(t!("menu.disk_cleanup"), "cleanup"),
         item(t!("sidebar.search_network"), None, C::ToggleSearchNetwork),
-        item(t!("sidebar.eject"), None, C::Side(1)),
-        item(t!("menu.format_drive"), None, C::Side(2)),
-        item(t!("menu.disk_cleanup"), None, C::Side(3)),
+        side_row(t!("sidebar.forget_share"), "forget"),
+        side_row(t!("sidebar.require_secure"), "secure"),
         MenuEntry::Separator,
         item(
             lab("terminal", t!("menu.open_terminal")),
@@ -677,6 +682,7 @@ fn side() -> Vec<MenuEntry> {
             None,
             C::RevealInExplorer,
         ),
+        item(t!("menu.paste"), None, C::Paste),
         item(lab("copy_path", t!("menu.copy_path")), None, C::CopyPath),
         item(
             lab("props", t!("menu.properties")),
@@ -684,7 +690,15 @@ fn side() -> Vec<MenuEntry> {
             C::Properties,
         ),
         more_options(),
+        MenuEntry::Separator,
+        side_row(t!("menu.remove_recent"), "remove_recent"),
     ]
+}
+
+/// A row only a place's menu has, as the entry `key` (`MenuCommand::Side`). Which row of the
+/// menu it is doesn't matter here: Settings doesn't run it.
+fn side_row(label: Cow<'static, str>, key: &'static str) -> MenuEntry {
+    item(label, None, MenuCommand::Side(0, Some(key)))
 }
 
 #[cfg(test)]
@@ -767,29 +781,68 @@ mod tests {
         }
     }
 
-    /// A row with no entry of its own moves with the row before it, and so can't be dragged or
-    /// turned off alone (#2240: "Add to whole-PC search" was one by mistake). Only these commands
-    /// are meant to be such rows; a new command in a menu needs a key in `pref_key` or a place
-    /// here.
+    /// Every row of every menu is an entry of its own: a row that goes with the one before it
+    /// can't be dragged or turned off alone (#2240). A new command in a menu needs a key in
+    /// `pref_key` (and `menu_layout::ENTRIES`).
     #[test]
-    fn only_rows_meant_to_follow_have_no_entry() {
-        use super::MenuCommand as C;
+    fn no_row_goes_with_the_one_before_it() {
         for kind in MenuKind::ALL {
             for row in kind.built() {
-                let MenuEntry::Item(item) = &row else {
-                    continue;
-                };
-                if order_slot(&row) == Slot::Follow {
-                    assert!(
-                        matches!(
-                            item.command,
-                            C::OpenAsFolder | C::OpenInSplit | C::Paste | C::Undo | C::Side(_)
-                        ),
-                        "{kind:?}: {:?} has no entry of its own",
-                        item.label
-                    );
-                }
+                assert_ne!(
+                    order_slot(&row),
+                    Slot::Follow,
+                    "{kind:?}: {:?} has no entry of its own",
+                    match &row {
+                        MenuEntry::Item(item) => item.label.to_string(),
+                        _ => String::new(),
+                    }
+                );
             }
+        }
+    }
+
+    /// Each row that went with another is moved and turned off alone: dragged, the layout moves
+    /// only its entry; turned off, only its row goes.
+    #[test]
+    fn rows_that_followed_another_are_moved_and_hidden_alone() {
+        let hidden = |kind, key: &str| {
+            let settings = Settings {
+                menu_hidden: vec![key.into()],
+                ..Settings::default()
+            };
+            owners(kind, &settings)
+        };
+        let all = |kind| owners(kind, &Settings::default());
+        for (kind, key, beside) in [
+            (MenuKind::File, "open_as_folder", "open"),
+            (MenuKind::Folder, "open_split", "new_window"),
+            (MenuKind::Folder, "paste", "new_window"),
+            (MenuKind::Background, "paste", "new"),
+            (MenuKind::Background, "undo", "paste"),
+            (MenuKind::Side, "hide_place", "pin"),
+            (MenuKind::Side, "forget", "search_network"),
+            (MenuKind::Side, "remove_recent", "more_options"),
+        ] {
+            let entry = Some(Owner::Entry(key));
+            let next = Some(Owner::Entry(beside));
+            assert!(all(kind).contains(&entry), "{kind:?} has {key}");
+            let rows = hidden(kind, key);
+            assert!(!rows.contains(&entry), "{kind:?}: {key} goes alone");
+            assert!(rows.contains(&next), "{kind:?}: {beside} stays");
+            // Dragged to the top: only its entry is first, and the rows beside it are as before.
+            let mut layout: Vec<String> = crate::menu_layout::DEFAULT
+                .iter()
+                .filter(|t| **t != key)
+                .map(ToString::to_string)
+                .collect();
+            layout.insert(0, key.to_owned());
+            let settings = Settings {
+                menu_layout: layout,
+                ..Settings::default()
+            };
+            let rows = owners(kind, &settings);
+            assert_eq!(rows.first(), Some(&entry), "{kind:?}: {key} moved alone");
+            assert!(rows.contains(&next), "{kind:?}: {beside} stays");
         }
     }
 
