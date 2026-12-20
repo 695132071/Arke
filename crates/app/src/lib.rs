@@ -675,6 +675,8 @@ fn app_main(mut args: Args) {
             });
             update_quiet::mark_resident(resident, background);
             cx.on_app_quit(|cx| {
+                // Before the update goes in, which uses up why Arke quits.
+                platform::takeover::give_back_on_quit(update_quiet::quit_reason(), cx);
                 update_quiet::on_quit(cx);
                 platform::sys::before_quit();
                 // The process ends right after: the last lines (why it quit) go in the file first.

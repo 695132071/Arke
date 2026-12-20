@@ -104,6 +104,23 @@ pub fn home() -> PathBuf {
     std::env::var_os(var).map_or_else(|| PathBuf::from(root), PathBuf::from)
 }
 
+/// This program's exe, for starting it again or naming it to the system: where it is now, when it
+/// was renamed or moved on its drive while it runs (Windows, `windows/own_exe.rs`), else the path
+/// it was started from. Elsewhere the system follows the move itself.
+///
+/// # Errors
+/// As `std::env::current_exe`.
+pub fn own_exe() -> std::io::Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        crate::windows::own_exe::path()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::current_exe()
+    }
+}
+
 /// The folder next to `arke.exe` that holds everything in portable mode.
 pub const PORTABLE_DATA_DIR: &str = "data";
 

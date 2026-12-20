@@ -48,6 +48,14 @@ administrator). Declined, only those programs keep using File Explorer.
 put back exactly when you turn the setting off or run `arke --restore-explorer`. Turning it off or
 removing Arke asks to remove the COM class again.
 
+**A copy you didn't install** (an exe run from where you downloaded or copied it, not the
+installer's, winget's or Scoop's) puts the same values back each time it quits, without turning the
+setting off: while it isn't running, folders open in File Explorer, so moving or deleting the exe
+never leaves folders that don't open. The next time it starts, it registers again. An update that
+restarts it keeps the registration. While Arke runs, renaming its exe or moving it to another folder
+of the same drive is followed: the registration names the new place at once. Programs running as
+administrator need the approval again for that place ("Fix" under the setting).
+
 Arke also keeps watching for new File Explorer windows for the cases the registration can't reach,
 such as `explorer.exe /select,...`. On PCs where Windows sends Win+E straight to File Explorer without
 asking the registration (a change Windows has been rolling out since late 2026), Arke takes Win+E with
@@ -55,7 +63,8 @@ a keyboard hook while it runs in the background: it only reacts to E while a Win
 never records what you type. When File Explorer opens at Home or This PC anyway, the log gets one line
 saying how long ago a key and a Windows key reached the hook, and whether Shift, Ctrl or Alt was held
 with a Win+E; when the program in front ran as administrator (Windows passes none of its keys to
-the hook then), also that program's file name. Where no hook runs, the line says instead what Arke
+the hook then), also that program's file name. When a program running as administrator asks File
+Explorer for a window, which Arke can't take from it, the log names that program. Where no hook runs, the line says instead what Arke
 read to decide that Windows doesn't send Win+E straight to File Explorer. Each Win+E Arke takes gets
 a line too: how long the hook took, and whether another program's keyboard hook kept the key or sent
 it again. The same Windows change sends the taskbar's File Explorer icon straight to File Explorer,
@@ -110,6 +119,8 @@ From a terminal or a script: `arke --uninstall`, with `--keep-settings`, `--quie
 the administrator prompt) or `--dry-run` (only lists what it would remove). Installed with Scoop?
 `arke --uninstall` leaves the exe to it; remove it with `scoop uninstall arke`.
 
-Removing Arke by hand instead? Turn "Open folders in Arke" off (or run `arke --restore-explorer`)
-**before** deleting the exe, so folders keep opening in File Explorer. Already deleted it and folders
-don't open? Run `arke --restore-explorer` with any copy of Arke, a portable one too.
+Removing an installed Arke by hand instead? Turn "Open folders in Arke" off (or run
+`arke --restore-explorer`) **before** deleting the exe, so folders keep opening in File Explorer:
+Windows starts the exe from where it was registered and doesn't fall back to File Explorer when it is
+gone. Already deleted it and folders don't open? Run `arke --restore-explorer` with any copy of Arke,
+a portable one too.

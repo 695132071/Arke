@@ -1782,6 +1782,11 @@ const NOT_DRAWN: &[(&str, &str)] = &[
          not from this",
     ),
     (
+        "platform/windows/folder_handler.rs Wishes",
+        "where the folder handler's thread takes a moved exe and the give-back on quit; never \
+         drawn",
+    ),
+    (
         "low_memory.rs Subscribers",
         "who is told when memory runs short; never drawn",
     ),

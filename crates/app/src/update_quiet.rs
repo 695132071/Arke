@@ -573,6 +573,17 @@ pub(crate) fn note_quit(reason: QuitReason) {
     QUIT_REASON.store(reason as u8, Ordering::Relaxed);
 }
 
+/// Why Arke is quitting, as noted ([`note_quit`]); `None` when nothing was (Windows ending the
+/// session, a quit that didn't say). Read before [`on_quit`], which uses it up.
+pub(crate) fn quit_reason() -> Option<QuitReason> {
+    match QUIT_REASON.load(Ordering::Relaxed) {
+        1 => Some(QuitReason::User),
+        2 => Some(QuitReason::Update),
+        3 => Some(QuitReason::Other),
+        _ => None,
+    }
+}
+
 /// The download to put in place when Arke quits.
 fn to_apply(cx: &App) -> Option<PathBuf> {
     let ready = cx.try_global::<Quiet>().and_then(|q| q.ready.clone());
