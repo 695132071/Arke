@@ -375,6 +375,37 @@ impl WindowsWindowInner {
         }))
     }
 
+    /// Arke: lets go of what ties the window to other parts of the system, while the window still
+    /// exists (`WM_DESTROY`, after the app's close handlers): its accessibility adapter (a screen
+    /// reader asking from then on gets Windows' default answer), Direct Manipulation (stopped,
+    /// its handler removed, deactivated for the window) and the renderer's composition and swap
+    /// chains. Upstream let them all go only as the window's state was dropped, in the task that
+    /// destroys the window (`WindowsWindow::drop`), when it was already gone; closing Arke's last
+    /// window then froze it now and then (#1409), in that task, and the log couldn't say in what.
+    /// Each is a named step (`close_steps.rs`); what is left goes with the state.
+    pub(crate) fn release_window_resources(&self, steps: &mut CloseSteps) {
+        steps.run(&crate::ui_activity::CLOSE_ACCESSIBILITY, || {
+            // Borrowed only while a screen reader's request is answered, never across this message;
+            // left to the drop if it were.
+            let adapter = self
+                .state
+                .a11y
+                .try_borrow_mut()
+                .ok()
+                .and_then(|mut a11y| a11y.take());
+            drop(adapter);
+        });
+        steps.run(&crate::ui_activity::CLOSE_DIRECT_MANIPULATION, || {
+            self.state.direct_manipulation.release()
+        });
+        steps.run(&crate::ui_activity::CLOSE_RENDERER, || {
+            // Borrowed only while a frame draws, which a destroyed window doesn't.
+            if let Ok(mut renderer) = self.state.renderer.try_borrow_mut() {
+                renderer.release_window_resources();
+            }
+        });
+    }
+
     fn toggle_fullscreen(self: &Rc<Self>) {
         let this = self.clone();
         self.executor
@@ -861,11 +892,21 @@ impl Drop for WindowsWindow {
             .spawn(async move {
                 this.dialog_owner.when_idle().await;
                 let handle = this.hwnd;
-                if !unsafe { IsWindow(Some(handle)) }.as_bool() {
-                    return;
+                if unsafe { IsWindow(Some(handle)) }.as_bool() {
+                    // Arke (#1409): named for the stall log, as are the steps of `WM_DESTROY`,
+                    // which revokes the drop target and lets the window's resources go
+                    // (`handle_destroy_msg`). The messages it sends mark the thread idle as they
+                    // return.
+                    let _step =
+                        crate::ui_activity::event(&crate::ui_activity::CLOSE_DESTROY_WINDOW);
+                    unsafe { DestroyWindow(handle).log_err() };
                 }
-                // Arke: `WM_DESTROY` revokes the drop target (`handle_destroy_msg`).
-                unsafe { DestroyWindow(handle).log_err() };
+                // Arke (#1409): the window's state is usually let go here, its last reference.
+                // A window closed from its title bar was destroyed before this task ran; this
+                // used to be where all of it went, after the window was gone (now in
+                // `WM_DESTROY`, see `release_window_resources`).
+                let _step = crate::ui_activity::event(&crate::ui_activity::CLOSE_REST);
+                drop(this);
             })
             .detach();
     }
