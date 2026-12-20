@@ -415,20 +415,11 @@ fn is_plain_folder(
         || settings.remote_places.iter().any(|p| is_it(&p.url)))
 }
 
-/// Whether the favorite `path` is a folder on this PC's disks that is no longer there. One stat as
-/// its menu opens. Never for a place that may be slow to answer (a server, a share, a drive from
-/// the network, an archive, a phone): those keep their whole menu.
-fn folder_is_gone(path: &Path, places: &[Place], fs: &dyn arke_core::fs::Fs) -> bool {
-    let slow = arke_core::site::off_disk(path)
-        || in_archive(path)
-        || path.to_string_lossy().starts_with(r"\\")
-        || places.iter().any(|p| {
-            matches!(p.kind, PlaceKind::Drive { remote: true, .. }) && path.starts_with(&p.path)
-        });
-    !slow
-        && fs
-            .stat(path)
-            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+/// Whether the favorite `path` is the location the pane failed to open (its error page says
+/// "not found" and the like). That is known from the pane's own background listing, so nothing
+/// here touches the disk; a favorite not opened since it broke keeps its whole menu.
+fn folder_is_gone(path: &Path, failed: Option<&crate::explorer::FailedNav>) -> bool {
+    failed.is_some_and(|failed| arke_core::path::same(&failed.path, path))
 }
 
 /// The rows of a favorite's menu that still make sense with its folder gone: taking it off the
@@ -806,7 +797,7 @@ impl Workspace {
         }
         // A favorite whose folder is gone (renamed or deleted elsewhere) keeps the rows that don't
         // need the folder, so it can still be taken off the list.
-        if favorite && folder_is_gone(path, places, view.services.fs.as_ref()) {
+        if favorite && folder_is_gone(path, view.failed.as_ref()) {
             items.retain(|(_, action)| works_without_folder(action));
         }
         items
@@ -1771,35 +1762,16 @@ mod tests {
         assert!(!device(deletes_only));
     }
 
-    /// A favorite is gone only when its disk folder says "not found": not one that is there, and
-    /// not a place that may be slow to answer, which is never asked.
+    /// A favorite is gone when it is the location the pane failed to open, and only then.
     #[test]
-    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
-    fn a_favorite_is_gone_when_its_folder_is_not_found() {
-        use arke_core::entry::{Entry, EntryKind};
-        let fs = arke_core::fake::FakeFs::new();
-        let folder = |name: &str| Entry::new(name, EntryKind::Dir, 0, None, 0);
-        fs.insert_dir(r"C:\w", vec![folder("here")]);
-        let mapped = Place {
-            label: String::new(),
-            path: r"Z:\".into(),
-            kind: PlaceKind::Drive {
-                remote: true,
-                space: None,
-            },
+    fn a_favorite_is_gone_when_the_pane_failed_to_open_it() {
+        let failed = crate::explorer::FailedNav {
+            path: PathBuf::from("renamed"),
+            reason: "not found".into(),
         };
-        let places = [mapped];
-        let gone = |path: &str| folder_is_gone(Path::new(path), &places, fs.as_ref());
-        assert!(!gone(r"C:\w\here"));
-        assert!(gone(r"C:\w\renamed"));
-        for slow in [
-            r"\\nas\docs\team",
-            r"Z:\renamed",
-            "sftp://me@box/srv",
-            "archive://D:/old/pack.zip!/photos",
-        ] {
-            assert!(!gone(slow), "{slow}");
-        }
+        assert!(folder_is_gone(Path::new("renamed"), Some(&failed)));
+        assert!(!folder_is_gone(Path::new("here"), Some(&failed)));
+        assert!(!folder_is_gone(Path::new("renamed"), None));
     }
 
     /// With its folder gone a favorite keeps taking itself off the list, moving and renaming, and
