@@ -38,6 +38,9 @@ struct State<K> {
     shutdown: bool,
 }
 
+/// What a loader runs for each item: the item, and what tells whether it is still wanted.
+type Work<K> = Box<dyn Fn(&K, &dyn Fn() -> bool) + Send + Sync>;
+
 struct Shared<K> {
     state: Mutex<State<K>>,
     ready: Condvar,
@@ -45,7 +48,7 @@ struct Shared<K> {
     max_workers: usize,
     idle_exit: Duration,
     /// The item, and what tells whether it is still wanted.
-    work: Box<dyn Fn(&K, &dyn Fn() -> bool) + Send + Sync>,
+    work: Work<K>,
 }
 
 impl<K: Eq + Hash> Shared<K> {
@@ -99,12 +102,7 @@ where
         Self::build(name, threads, IDLE_EXIT, Box::new(work))
     }
 
-    fn build(
-        name: &str,
-        threads: usize,
-        idle_exit: Duration,
-        work: Box<dyn Fn(&K, &dyn Fn() -> bool) + Send + Sync>,
-    ) -> Self {
+    fn build(name: &str, threads: usize, idle_exit: Duration, work: Work<K>) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 queue: VecDeque::new(),

@@ -62,8 +62,8 @@ fn read_rest_of(
     if len > max_len {
         return Err(io::Error::other(t!("io.too_large").into_owned()));
     }
-    let len =
-        usize::try_from(len).map_err(|_| io::Error::other(t!("io.too_large").into_owned()))?;
+    let len = usize::try_from(len)
+        .map_err(|_too_big| io::Error::other(t!("io.too_large").into_owned()))?;
     let mut bytes = head;
     file.seek(SeekFrom::Start(bytes.len() as u64))?;
     bytes.reserve_exact(len.saturating_sub(bytes.len()));
@@ -93,7 +93,6 @@ fn read_rest_of(
 /// Fills `buf` from `file` as far as the file goes: as many read calls as the system needs (one
 /// for a whole piece, almost always), fewer bytes only at the end of the file.
 fn read_full(file: &mut dyn ReadSeek, buf: &mut [u8]) -> io::Result<usize> {
-    use io::Read as _;
     let mut filled = 0;
     while filled < buf.len() {
         match file.read(&mut buf[filled..]) {
