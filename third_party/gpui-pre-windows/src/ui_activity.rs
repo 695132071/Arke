@@ -1,7 +1,8 @@
 //! Arke: what the UI thread is busy with, for the app to notice when it stops answering.
 //!
 //! The UI thread marks each piece of work as it starts it (a window message, a key press
-//! translated in the message loop, a foreground task, OLE calling a window's drop target) and
+//! translated in the message loop, a foreground task, OLE calling a window's drop target, a step
+//! of closing a window) and
 //! marks itself idle as the work returns; [`ui_activity`] reads the mark from any other thread.
 //! Arke polls it from a background thread and logs work that kept the thread for longer than half
 //! a second (`crates/app/src/ui_stall.rs`).
@@ -51,7 +52,7 @@ pub enum UiWork {
     /// A foreground task, by where it was spawned.
     Task(&'static Location<'static>),
     /// Something else Windows calls the UI thread for, such as OLE asking a window's drop target
-    /// about a drag from another program.
+    /// about a drag from another program, or a step of closing a window.
     Event(&'static str),
 }
 
@@ -61,6 +62,17 @@ pub(crate) static DRAG_ENTER: &str = "OLE DragEnter";
 pub(crate) static DRAG_OVER: &str = "OLE DragOver";
 pub(crate) static DRAG_LEAVE: &str = "OLE DragLeave";
 pub(crate) static DROP: &str = "OLE Drop";
+
+/// The steps of closing a window (`close_steps.rs`), for [`event`]: each is its own work, so the
+/// stall log names the one that never returns (#1409).
+pub(crate) static CLOSE_DROP_TARGET: &str = "window close: drop target";
+pub(crate) static CLOSE_OWNER: &str = "window close: owner enabled again";
+pub(crate) static CLOSE_HANDLERS: &str = "window close: the app's close handlers";
+pub(crate) static CLOSE_ACCESSIBILITY: &str = "window close: accessibility";
+pub(crate) static CLOSE_DIRECT_MANIPULATION: &str = "window close: Direct Manipulation";
+pub(crate) static CLOSE_RENDERER: &str = "window close: renderer";
+pub(crate) static CLOSE_DESTROY_WINDOW: &str = "window close: DestroyWindow";
+pub(crate) static CLOSE_REST: &str = "window close: the rest of its state";
 
 /// The UI thread's mark as read at one moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

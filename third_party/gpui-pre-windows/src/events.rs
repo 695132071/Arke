@@ -387,25 +387,29 @@ impl WindowsWindowInner {
     }
 
     fn handle_destroy_msg(&self, handle: HWND) -> Option<isize> {
+        // Arke: each step is named for the stall log and timed (`close_steps.rs`, #1409).
+        let mut steps = CloseSteps::default();
         // Arke: the registered drop target holds this window's state, renderer and GPU memory
         // included, and OLE lets go of it only if told while the window still exists. A window
         // closed from its title bar was gone by the time upstream told it (when the app drops
         // the window), so each one kept some 90 MB of GPU memory for as long as the app ran.
         // Popups take no drops (see `WindowsWindow::new`).
         if !self.popup {
-            unsafe { windows::Win32::System::Ole::RevokeDragDrop(handle) }.log_err();
+            steps.run(&crate::ui_activity::CLOSE_DROP_TARGET, || {
+                unsafe { windows::Win32::System::Ole::RevokeDragDrop(handle) }.log_err()
+            });
         }
         let callback = { self.state.callbacks.close.take() };
         // Re-enable parent window if this was a modal dialog
         if let Some(parent_hwnd) = self.parent_hwnd {
-            unsafe {
+            steps.run(&crate::ui_activity::CLOSE_OWNER, || unsafe {
                 let _ = EnableWindow(parent_hwnd, true);
                 let _ = SetForegroundWindow(parent_hwnd);
-            }
+            });
         }
 
         if let Some(callback) = callback {
-            callback();
+            steps.run(&crate::ui_activity::CLOSE_HANDLERS, callback);
         }
         unsafe {
             PostMessageW(
@@ -415,6 +419,14 @@ impl WindowsWindowInner {
                 LPARAM(handle.0 as isize),
             )
             .log_err();
+        }
+        // Arke: accessibility, Direct Manipulation and the renderer let go of the window while it
+        // still exists (#1409).
+        self.release_window_resources(&mut steps);
+        if self.popup {
+            log::debug!("popup closed in {}", steps.summary());
+        } else {
+            log::info!("window closed in {}", steps.summary());
         }
         Some(0)
     }
