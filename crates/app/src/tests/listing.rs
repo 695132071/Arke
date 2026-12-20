@@ -1788,7 +1788,7 @@ fn disk_with_renamed_folder(attributes: u32, value: &str) -> Arc<FakeFs> {
 /// What the tab and the path bar call the folder `view` shows, and the path it is on.
 fn tab_and_path_bar_name(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> (String, String) {
     view.update(cx, |v, _| {
-        let path = v.current_path().map(Path::to_path_buf).unwrap_or_default();
+        let path = v.current_path().map_or_default(Path::to_path_buf);
         (v.folder_title().to_string(), v.path_label(&path))
     })
 }
@@ -1833,7 +1833,7 @@ fn an_unmarked_folder_keeps_its_own_name(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     let listed = view.update(cx, |v, _| {
-        let entries = v.model.as_ref().map(|m| m.entries.clone());
+        let entries = v.model.as_ref().map(|m| Arc::clone(&m.entries));
         entries.map_or_default(|e| {
             e.iter()
                 .map(|e| v.shown_name_of(e).to_string())
