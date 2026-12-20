@@ -763,6 +763,48 @@ mod tests {
         }
     }
 
+    /// A row with no entry of its own moves with the row before it, and so can't be dragged or
+    /// turned off alone (#2240: "Add to whole-PC search" was one by mistake). Only these commands
+    /// are meant to be such rows; a new command in a menu needs a key in `pref_key` or a place
+    /// here.
+    #[test]
+    fn only_rows_meant_to_follow_have_no_entry() {
+        use super::MenuCommand as C;
+        for kind in MenuKind::ALL {
+            for row in kind.built() {
+                let MenuEntry::Item(item) = &row else {
+                    continue;
+                };
+                if order_slot(&row) == Slot::Follow {
+                    assert!(
+                        matches!(
+                            item.command,
+                            C::OpenAsFolder | C::OpenInSplit | C::Paste | C::Undo | C::Side(_)
+                        ),
+                        "{kind:?}: {:?} has no entry of its own",
+                        item.label
+                    );
+                }
+            }
+        }
+    }
+
+    /// #2240: in a folder's menu "Add to favorites" and "Add to whole-PC search" are two rows
+    /// with two owners, and each can be turned off without the other.
+    #[test]
+    fn the_search_row_is_not_the_favorites_row() {
+        let rows = owners(MenuKind::Folder, &Settings::default());
+        assert!(rows.contains(&Some(Owner::Entry("pin"))));
+        assert!(rows.contains(&Some(Owner::Entry("search_network"))));
+        let settings = Settings {
+            menu_hidden: vec!["search_network".into()],
+            ..Settings::default()
+        };
+        let rows = owners(MenuKind::Folder, &settings);
+        assert!(rows.contains(&Some(Owner::Entry("pin"))));
+        assert!(!rows.contains(&Some(Owner::Entry("search_network"))));
+    }
+
     /// Entries turned off are not in the menus Settings shows; pinned commands are, above "More
     /// options" while the layout doesn't place them.
     #[test]
