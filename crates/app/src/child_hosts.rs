@@ -77,6 +77,25 @@ pub(crate) fn prewarm_shell_host() {
         });
 }
 
+/// The menu process follows the user being away while Arke waits with no window, like the GPU
+/// devices (`shell_host/away.rs`): Arke needs no window until one is asked for.
+#[cfg(windows)]
+pub(crate) fn menu_host_no_window_needed() {
+    shell_host::no_window_needed();
+}
+
+/// A window is asked for or opens: the menu process is needed again.
+#[cfg(windows)]
+pub(crate) fn menu_host_window_wanted() {
+    shell_host::window_wanted();
+}
+
+/// The user went away (`Some`, why) or came back (`None`). Any thread; never waits.
+#[cfg(windows)]
+pub(crate) fn menu_host_user_presence(away: Option<&'static str>) {
+    shell_host::user_presence(away);
+}
+
 /// Whether the kinds of items right-clicked last may be kept for the next start, when the menu
 /// process warms up with them.
 #[cfg(windows)]
@@ -105,6 +124,18 @@ pub(crate) fn run_phone_host() -> bool {
 /// There is no menu host here to start early.
 #[cfg(not(windows))]
 pub(crate) fn prewarm_shell_host() {}
+
+/// There is no menu host here to let go.
+#[cfg(not(windows))]
+pub(crate) const fn menu_host_no_window_needed() {}
+
+/// There is no menu host here to start again.
+#[cfg(not(windows))]
+pub(crate) const fn menu_host_window_wanted() {}
+
+/// There is no menu host here to follow the user.
+#[cfg(not(windows))]
+pub(crate) const fn menu_host_user_presence(_: Option<&'static str>) {}
 
 /// There is no menu host here to warm up.
 #[cfg(not(windows))]

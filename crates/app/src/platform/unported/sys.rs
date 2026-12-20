@@ -588,6 +588,9 @@ pub(crate) fn before_background() {}
 /// Letting the GPU devices go with no window needed: the renderer here keeps them.
 pub(crate) fn release_gpu() {}
 
+/// Telling the app as the user goes away or comes back: not told apart here.
+pub(crate) fn on_user_presence(_callback: impl Fn(Option<&'static str>) + Send + Sync + 'static) {}
+
 /// Making the GPU devices again ahead of a window: nothing was let go here.
 pub(crate) fn prepare_gpu() {}
 

@@ -36,6 +36,11 @@
 //!   isn't set up), so a host kept for days would collect hundreds. The spare takes over when the
 //!   next menu opens; the old one stays a minute for menus it still holds.
 //!
+//! - With no window open and nothing needing one, while the user is away (the session locked, the
+//!   display off, the computer asleep: the detector the GPU devices follow), the standby host, the
+//!   spare and the retired host are ended, and started again ahead as the user comes back or a
+//!   window is asked for (`away.rs`, #2157).
+//!
 //! - Single extensions (`platform/src/windows/menu_parts.rs`) are found and read as soon as they
 //!   are asked for, each on a thread of its own, and answer as each one is ready, even while a
 //!   whole menu is still being read.
@@ -69,7 +74,13 @@ use crate::shell::WindowRef;
 use crate::shell::{AssocApp, ShellError, ShellMenu, ShellMenuEntry};
 
 mod again;
+mod away;
 mod learned;
+
+// The hosts follow the user being away while Arke waits with no window (see `away.rs`).
+#[cfg(test)]
+pub(crate) use away::steps_for_test as away_steps_for_test;
+pub(crate) use away::{no_window_needed, user_presence, window_wanted};
 
 use learned::{StandIn, Warmer};
 
@@ -1591,7 +1602,7 @@ fn recycle_if_due() {
 
 /// Starts a spare in the background, [`SPARE_AFTER`] from now, unless one is there or on its way.
 fn ensure_spare() {
-    if NEXT.lock().is_some() || SPARE_STARTING.swap(true, Ordering::AcqRel) {
+    if away::closed() || NEXT.lock().is_some() || SPARE_STARTING.swap(true, Ordering::AcqRel) {
         return;
     }
     let started = std::thread::Builder::new()
@@ -1599,7 +1610,13 @@ fn ensure_spare() {
         .spawn(|| {
             std::thread::sleep(SPARE_AFTER);
             match spawn_host(true) {
-                Ok(host) => {
+                Ok(mut host) => {
+                    // The user went away while it started: it ends with the others.
+                    if away::closed() {
+                        host.kill();
+                        SPARE_STARTING.store(false, Ordering::Release);
+                        return;
+                    }
                     let mut next = NEXT.lock();
                     if next.is_none() {
                         *next = Some(host);
@@ -1860,7 +1877,8 @@ fn learn_slow_submenus(known: &mut Vec<String>, timing: &ReadTiming) -> Vec<Stri
 /// Starts the standby host, which warms up with what was learned of this PC's menus, also before
 /// Arke was started. Call from a background thread.
 pub(crate) fn prewarm() {
-    if !isolated() {
+    // Not while the user is away with no window: it starts again as they come back.
+    if !isolated() || away::closed() {
         return;
     }
     learned::load();
@@ -1898,6 +1916,7 @@ fn query_host(
     extended: bool,
     retry: bool,
 ) -> Result<ShellMenu, ShellError> {
+    away::asked();
     recycle_if_due();
     hand_over_if_busy();
     let asked = Instant::now();

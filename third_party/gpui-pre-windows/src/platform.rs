@@ -1709,8 +1709,12 @@ impl WindowsPlatformInner {
             (None, Some(why)) => {
                 GpuWanted::set_away(Some(why));
                 self.release_gpu_if_idle();
+                tell_presence(Some(why));
             }
-            (Some(_), None) => GpuWanted::user_back(),
+            (Some(_), None) => {
+                GpuWanted::user_back();
+                tell_presence(None);
+            }
             // Still away, for another reason now.
             (Some(_), Some(why)) => GpuWanted::set_away(Some(why)),
             (None, None) => {}
@@ -2457,6 +2461,28 @@ impl GpuWanted {
 pub fn release_gpu_when_idle() {
     GPU_WANTED.lock().idle = true;
     GpuWanted::post_release_check();
+}
+
+type PresenceCallback = std::sync::Arc<dyn Fn(Option<&'static str>) + Send + Sync>;
+
+static PRESENCE_CALLBACK: parking_lot::Mutex<Option<PresenceCallback>> =
+    parking_lot::Mutex::new(None);
+
+/// Arke: the app is told, by the one detector the GPU release follows (`Presence`), as the user
+/// goes away (`Some`, why: the session locked, the display off, the system going to sleep) and as
+/// they come back (`None`), so what else the app keeps for a user who is there can follow it. Runs
+/// on the platform's thread, so it must not wait for anything: hand work to a thread of its own.
+/// The platform watches this only once the app asked for the GPU to be let go
+/// ([`release_gpu_when_idle`]); one callback, a later one replaces it. Any thread.
+pub fn on_user_presence(callback: impl Fn(Option<&'static str>) + Send + Sync + 'static) {
+    *PRESENCE_CALLBACK.lock() = Some(std::sync::Arc::new(callback));
+}
+
+fn tell_presence(away: Option<&'static str>) {
+    let callback = PRESENCE_CALLBACK.lock().clone();
+    if let Some(callback) = callback {
+        callback(away);
+    }
 }
 
 /// Arke: a window is about to be asked for. If the DirectX devices were let go
