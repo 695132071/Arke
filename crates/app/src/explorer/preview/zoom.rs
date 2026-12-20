@@ -67,6 +67,28 @@ pub(super) const ZOOM_SIDE: u32 = 4096;
 pub(super) const ZOOM_STEP: f32 = 1.2;
 /// Largest zoom (relative to actual size)
 pub(super) const ZOOM_MAX: f32 = 16.;
+/// A touchpad pinch that reaches the window as Ctrl+wheel sends many small deltas, each a fraction
+/// of a notch, which at the notch's own rate zoomed about 1 % in a whole gesture (#1921). Deltas
+/// under a notch count this many times over; a notch and more keep [`ZOOM_STEP`].
+const PRECISE_GAIN: f32 = 3.;
+
+/// Zoom notches (positive = in) of a vertical wheel delta, `line` being one line of it: three lines
+/// are one notch, the Windows default for a mouse wheel. Smaller (touchpad) deltas weigh more so
+/// a pinch zooms at the pace of the fingers.
+pub(super) fn wheel_notches(delta_y: Pixels, line: Pixels) -> f32 {
+    let notches = delta_y / (line * 3.);
+    if notches.abs() < 1. {
+        notches * PRECISE_GAIN
+    } else {
+        notches
+    }
+}
+
+/// Zoom notches of a touchpad pinch event that changed the scale by `delta` (0.2 is 20 %): the
+/// size follows the fingers exactly, as [`ZOOM_STEP`] to the power of the notches.
+pub(super) fn pinch_notches(delta: f32) -> f32 {
+    (1. + delta).max(0.05).ln() / ZOOM_STEP.ln()
+}
 
 /// Fit-to-window rect of the image within the image area (centered, aspect kept).
 pub(super) fn fit_rect(view: Bounds<Pixels>, width: u32, height: u32) -> Bounds<Pixels> {
@@ -529,6 +551,27 @@ mod zoom_tests {
         assert_eq!(p, point(px(0.), crate::theme::scaled_px(50.)));
         let p = clamp_pan(point(px(-900.), px(0.)), content, view.size);
         assert_eq!(p.x, px(-600.));
+    }
+
+    /// A mouse notch zooms one step as before; the small deltas of a touchpad pinch count for more,
+    /// in either direction, and a pinch event zooms by exactly its scale change.
+    #[test]
+    fn a_pinch_zooms_in_proportion() {
+        let line = px(20.);
+        let notch = wheel_notches(line * 3., line);
+        assert!((notch - 1.).abs() < 1e-6);
+        assert!((wheel_notches(-line * 3., line) + 1.).abs() < 1e-6);
+        assert!((wheel_notches(line * 6., line) - 2.).abs() < 1e-6);
+        let small = wheel_notches(line * 0.3, line);
+        assert!((small - 0.1 * PRECISE_GAIN).abs() < 1e-6, "{small}");
+        assert!(wheel_notches(-line * 0.3, line) < 0.);
+        // A pinch of +20 % is the ZOOM_STEP; the opposite spread undoes it.
+        let step = pinch_notches(ZOOM_STEP - 1.);
+        assert!((step - 1.).abs() < 1e-5, "{step}");
+        let out = pinch_notches(1. / ZOOM_STEP - 1.);
+        assert!((out + 1.).abs() < 1e-5, "{out}");
+        assert!((ZOOM_STEP.powf(pinch_notches(0.5)) - 1.5).abs() < 1e-5);
+        assert_eq!(pinch_notches(0.), 0.);
     }
 
     /// Fit mode shrinks large images but leaves small ones at actual size, centered.

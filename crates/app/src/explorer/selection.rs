@@ -1009,7 +1009,7 @@ impl Explorer {
             self.open_row_in_tab(ix, m.shift, cx);
         }
         if let Some(base) = marquee_base {
-            self.start_row_marquee(ix, event.position, base);
+            self.start_row_marquee(ix, event.position, base, m.control);
         }
         cx.notify();
     }
@@ -1156,6 +1156,13 @@ impl Explorer {
             {
                 return;
             }
+            // Resting on one of several selected hits keeps them, so they can be dragged (#1949).
+            if self.search_pick.picked
+                && self.search_pick.selection.len() > 1
+                && self.search_pick.selection.contains(name)
+            {
+                return;
+            }
             self.search_select_only(ix);
             self.press.on_release = None;
             cx.notify();
@@ -1166,6 +1173,11 @@ impl Explorer {
             return;
         }
         if self.selection.len() == 1 && self.selection.contains(name) && self.cursor == Some(ix) {
+            return;
+        }
+        // Resting on one of several selected items keeps them, so the user can press on it and
+        // drag them all (#1949).
+        if self.selection.len() > 1 && self.selection.contains(name) {
             return;
         }
         self.selection.select_only(&view, ix);

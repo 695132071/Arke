@@ -260,7 +260,83 @@ pub(crate) struct Batch {
     sync_roots: std::collections::HashMap<PathBuf, bool>,
     /// Items left to the engine as the sync client's, logged once at the end.
     cloud: usize,
+    /// Where the time went, logged once at the end.
+    steps: Steps,
 }
+
+/// A step of one item that took longer than this is counted as slow ([`Steps`]).
+const SLOW_STEP: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// Where a batch's time went, step by step, for one line in the log when it ends: what an item
+/// costs is the file system's and the antivirus's, and this says which step a slow delete waited
+/// on (20,000 files once took 26 s where the same calls on their own took 8).
+#[derive(Default)]
+struct Steps {
+    /// Items moved.
+    items: u32,
+    /// Per [`Step`]: the time, and how many took longer than [`SLOW_STEP`].
+    spent: [(std::time::Duration, u32); Step::COUNT],
+}
+
+/// The steps of one item in [`Steps`].
+#[derive(Clone, Copy)]
+enum Step {
+    /// Its size, and whether a sync client's ([`measure`]).
+    Measure,
+    /// Free `$I` and `$R` names ([`free_names`]).
+    Names,
+    /// Creating its `$I` record.
+    Create,
+    /// Writing the record.
+    Write,
+    /// Closing it.
+    Close,
+    /// Checking it is there whole.
+    Check,
+    /// Renaming it into the bin.
+    Rename,
+    /// Counting it in the bin's total ([`Drive::add`]).
+    Count,
+}
+
+impl Step {
+    const COUNT: usize = 8;
+    const NAMES: [&str; Self::COUNT] = [
+        "measure", "names", "create", "write", "close", "check", "rename", "count",
+    ];
+}
+
+impl Steps {
+    /// `step` took from `since` until now; returns now, where the next step starts.
+    fn lap(&mut self, step: Step, since: std::time::Instant) -> std::time::Instant {
+        let now = std::time::Instant::now();
+        let took = now - since;
+        let (spent, slow) = &mut self.spent[step as usize];
+        *spent += took;
+        if took > SLOW_STEP {
+            *slow += 1;
+        }
+        now
+    }
+
+    /// The log line: each step's total and its slow ones.
+    fn line(&self) -> String {
+        let steps: Vec<String> = Step::NAMES
+            .iter()
+            .zip(&self.spent)
+            .map(|(name, (spent, slow))| format!("{name} {spent:.1?} ({slow} slow)"))
+            .collect();
+        format!(
+            "fast recycle: {} items: {} (slow: over {SLOW_STEP:?})",
+            self.items,
+            steps.join(", ")
+        )
+    }
+}
+
+/// The last batch's [`Steps::line`], for the timing tests.
+#[cfg(any(test, feature = "test-support"))]
+static LAST_STEPS: parking_lot::Mutex<String> = parking_lot::Mutex::new(String::new());
 
 struct Drive {
     bin: PathBuf,
@@ -276,6 +352,9 @@ struct Drive {
     unconfirmed: Option<u64>,
     /// `$I` names of the items this batch moved here: never deleted to make room.
     mine: HashSet<String>,
+    /// `$I` names this batch wrote or began to, which the bin's watcher leaves alone until the
+    /// batch ends ([`crate::windows::bin_usage::Tracker::writing`]).
+    writing: Vec<String>,
     /// Bytes this batch moved here.
     mine_bytes: u64,
     /// Bytes the engine will bring here for the same delete ([`Batch::left_to_engine`]).
@@ -330,9 +409,10 @@ impl Batch {
             declined(|| format!("{}: the drive isn't taken (Drive::check)", path.display()));
             return Outcome::UNMEASURED;
         };
-        let Some((is_dir, size)) =
-            measure(&mut self.sync_roots, &mut self.cloud, path, read, &stop)
-        else {
+        let started = std::time::Instant::now();
+        let measured = measure(&mut self.sync_roots, &mut self.cloud, path, read, &stop);
+        self.steps.lap(Step::Measure, started);
+        let Some((is_dir, size)) = measured else {
             return Outcome::UNMEASURED;
         };
         let measured = Outcome::Engine { size: Some(size) };
@@ -348,7 +428,8 @@ impl Batch {
             // Windows would delete it permanently: Arke asks instead.
             Room::TooBig => return Outcome::TooBig,
         }
-        let Some(placed) = place(path, &drive.bin, size) else {
+        let Some(placed) = place(path, &drive.bin, size, &mut drive.writing, &mut self.steps)
+        else {
             declined(|| format!("{}: left to the engine by place()", path.display()));
             return measured;
         };
@@ -400,7 +481,10 @@ impl Batch {
                 }
             }
         }
+        let started = std::time::Instant::now();
         drive.add(&placed, size);
+        self.steps.lap(Step::Count, started);
+        self.steps.items += 1;
         self.moved.push((path.to_path_buf(), is_dir));
         #[cfg(any(test, feature = "test-support"))]
         TAKEN.fetch_add(1, Ordering::Relaxed);
@@ -429,6 +513,14 @@ impl Batch {
         for drive in self.drives.values().flatten() {
             drive.evicted.log(&drive.bin, now);
         }
+        if self.steps.items > 0 {
+            let line = self.steps.line();
+            log::info!("{line}");
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                *LAST_STEPS.lock() = line;
+            }
+        }
         if self.moved.is_empty() {
             return;
         }
@@ -440,6 +532,13 @@ impl Batch {
             .map(|d| d.bin.as_path())
             .collect();
         notify(&self.moved, &bins);
+    }
+}
+
+/// However the batch ends, the bin's watcher looks at what it wrote again.
+impl Drop for Drive {
+    fn drop(&mut self) {
+        tracker().settled(&self.bin, &self.writing);
     }
 }
 
@@ -484,6 +583,7 @@ impl Drive {
             used,
             unconfirmed,
             mine: HashSet::new(),
+            writing: Vec::new(),
             mine_bytes: 0,
             engine_bytes: 0,
             evictor: None,
@@ -682,12 +782,26 @@ struct Placed {
 
 /// Writes the `$I` record of `path` (`size` bytes) and renames it into `bin`. `None` when nothing
 /// moved; no record is left behind then.
-fn place(path: &Path, bin: &Path, size: u64) -> Option<Placed> {
+fn place(
+    path: &Path,
+    bin: &Path,
+    size: u64,
+    writing: &mut Vec<String>,
+    steps: &mut Steps,
+) -> Option<Placed> {
+    let started = std::time::Instant::now();
     let ext = bin_extension(path);
-    let Some((info, item)) = free_names(bin, &ext) else {
+    let names = free_names(bin, &ext);
+    let started = steps.lap(Step::Names, started);
+    let Some((info, item)) = names else {
         declined(|| format!("{}: no free name in the bin", path.display()));
         return None;
     };
+    // The bin's watcher leaves it alone while it is written ([`Tracker::writing`]).
+    if let Some(name) = info.file_name().and_then(|n| n.to_str()) {
+        tracker().writing(bin, name);
+        writing.push(name.to_owned());
+    }
     let deleted = now_filetime();
     let record = encode(VERSION, size, deleted, &arke_core::path::unverbatim(path));
     // The whole record must be in place before anything moves: after it is closed (when
@@ -695,14 +809,24 @@ fn place(path: &Path, bin: &Path, size: u64) -> Option<Placed> {
     // is read: reading it back opened it again right after it was written, which real-time
     // antivirus scans before letting the read through (with Defender two thirds of each
     // item), and it only read the cache anyway.
-    let written = fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&info)
-        .and_then(|mut f| f.write_all(&record));
+        .open(&info);
+    let started = steps.lap(Step::Create, started);
+    let written = file.and_then(|mut f| {
+        let wrote = f.write_all(&record);
+        steps.lap(Step::Write, started);
+        let closing = std::time::Instant::now();
+        drop(f);
+        steps.lap(Step::Close, closing);
+        wrote
+    });
+    let started = std::time::Instant::now();
     let in_place = fs::symlink_metadata(&info)
         .ok()
         .filter(|m| m.len() == record.len() as u64);
+    let started = steps.lap(Step::Check, started);
     let (Ok(()), Some(meta)) = (&written, &in_place) else {
         declined(|| {
             format!(
@@ -714,10 +838,12 @@ fn place(path: &Path, bin: &Path, size: u64) -> Option<Placed> {
         let _ = fs::remove_file(&info);
         return None;
     };
-    if let Err(err) = move_no_replace(
+    let moved = move_no_replace(
         &arke_core::path::verbatim(path),
         &arke_core::path::verbatim(&item),
-    ) {
+    );
+    steps.lap(Step::Rename, started);
+    if let Err(err) = moved {
         declined(|| format!("{}: rename failed: {err}", path.display()));
         log::info!(
             "fast recycle: {} stays with the engine: {err}",
@@ -3342,6 +3468,7 @@ mod tests {
         eprintln!(
             "fast recycle of {FILES} loose files: {took:?}, {queries} bin queries, {result:?}"
         );
+        eprintln!("{}", LAST_STEPS.lock());
         let binned = recycled_from(&sb.0);
         eprintln!("{} in the bin; purging them", binned.len());
         purge(&binned);

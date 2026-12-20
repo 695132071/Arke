@@ -118,27 +118,51 @@ pub(super) fn as_remote(error: TakeError) -> RemoteError {
 /// too, and holds the unpacking while that is paused.
 pub(super) struct Meter<'a> {
     to: &'a OpProgress,
-    last: Mutex<ExtractProgress>,
+    /// What was last reported, and when a file was last finished (or the first report came), for
+    /// the time per file in the operation's summary line.
+    last: Mutex<(ExtractProgress, Option<std::time::Instant>)>,
 }
 
 impl<'a> Meter<'a> {
     pub(super) fn new(to: &'a OpProgress) -> Self {
-        to.work_in_bytes.store(true, Ordering::Relaxed);
+        // Counts bytes from here on, on top of any total the operation has already.
+        to.grow_work_total(0, true);
+        to.log.ran("archive");
         Self {
             to,
-            last: Mutex::new(ExtractProgress::default()),
+            last: Mutex::new((ExtractProgress::default(), None)),
         }
     }
 
     pub(super) fn report(&self, now: ExtractProgress) {
-        let before = std::mem::replace(&mut *self.last.lock(), now);
+        let before = {
+            let mut last = self.last.lock();
+            let before = std::mem::replace(&mut last.0, now);
+            // Several threads may finish files between two reports, and the archive is read
+            // before the first: the time per file is the time between files finished (the first
+            // report starts the clock), shared by those that finished together.
+            let finished = now.files.saturating_sub(before.files);
+            if finished > 0 || last.1.is_none() {
+                let at = std::time::Instant::now();
+                let from = last.1.replace(at);
+                if let Some(from) = from.filter(|_| finished > 0) {
+                    let each = at.saturating_duration_since(from)
+                        / u32::try_from(finished).unwrap_or(u32::MAX);
+                    for _ in 0..finished {
+                        self.to.log.files.record(each);
+                    }
+                }
+            }
+            drop(last);
+            before
+        };
         let add = |to: &AtomicU64, now: u64, before: u64| {
             to.fetch_add(now.saturating_sub(before), Ordering::Relaxed);
         };
         let to = self.to;
-        add(&to.work_total, now.total, before.total);
+        to.grow_work_total(now.total.saturating_sub(before.total), true);
         add(&to.bytes_total, now.total, before.total);
-        add(&to.work_done, now.done, before.done);
+        to.add_work_done(now.done.saturating_sub(before.done));
         add(&to.bytes, now.done, before.done);
         add(&to.done, now.files, before.files);
         to.wait_if_paused();
@@ -343,5 +367,31 @@ impl RemoteShell {
             }
         }
         result.map(|()| out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The summary line gets the time per file and the path that ran: one record per file
+    /// finished, also when several finish between two reports.
+    #[test]
+    fn the_meter_records_the_time_per_file_for_the_summary() {
+        let progress = OpProgress::default();
+        let meter = Meter::new(&progress);
+        let at = |files, done| ExtractProgress {
+            done,
+            total: 100,
+            files,
+        };
+        meter.report(at(0, 0));
+        meter.report(at(0, 10));
+        assert_eq!(progress.log.files.count(), 0, "bytes alone are no file");
+        meter.report(at(1, 20));
+        meter.report(at(4, 80));
+        assert_eq!(progress.log.files.count(), 4);
+        assert_eq!(progress.log.paths(), ["archive"]);
+        assert_eq!(progress.done.load(Ordering::Relaxed), 4);
     }
 }

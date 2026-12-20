@@ -55,7 +55,7 @@ pub(crate) use arke_platform::windows::{
     menu_parts, net, open_together, open_with, openinfolder, optical, packaged, pdf, picker,
     process, program_drop, quick_access, recycle, redirection_guard, registry, shell_drop,
     shell_new, shell_notify, takeover, taskbar_progress, text, to_explorer, tray, viewsite,
-    virtual_drop,
+    virtual_desktop, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
@@ -66,6 +66,8 @@ use crate::shell::{
     RegionalPart, Shell, ShellError,
 };
 
+const DRIVE_UNKNOWN: u32 = 0;
+const DRIVE_NO_ROOT_DIR: u32 = 1;
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const DRIVE_REMOTE: u32 = 4;
@@ -501,6 +503,15 @@ pub(crate) fn clipboard_thread() -> virtual_drop::ComThread {
     virtual_drop::ComThread::ole()
 }
 
+/// While the guard lives, Cancel of `progress` interrupts the call this thread makes into the
+/// program that copied the clipboard's files, and the log says when it keeps the paste waiting
+/// ([`virtual_drop::CancelsCalls`], #1705). On a [`clipboard_thread`]; dropped there.
+pub(crate) fn cancel_source_calls(
+    progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> virtual_drop::CancelsCalls {
+    virtual_drop::CancelsCalls::on(progress)
+}
+
 /// Asks the program that put files on the clipboard for them, until the result drops
 /// ([`virtual_drop::ask_for_files`]). On a [`clipboard_thread`].
 pub(crate) fn ask_for_clipboard_files() -> Option<virtual_drop::AskedFiles> {
@@ -623,6 +634,14 @@ pub(crate) fn before_quit() {
     fileops::render_clipboard_on_quit();
     // Remote items (virtual files) can't be read without Arke, so they are taken off instead.
     remote_clip::clear_on_quit();
+}
+
+/// What Windows needs once Arke's last window closes and it waits in the background: clipboard
+/// formats Arke promised and nobody asked for yet are made and put there now, so programs reading
+/// the clipboard meanwhile don't wait for a process in the background (#1888). Doesn't wait;
+/// nothing to do if Arke put no files on the clipboard.
+pub(crate) fn before_background() {
+    fileops::render_clipboard_in_background();
 }
 
 /// Re-reads the Windows settings the widgets follow: "Animation effects" and "Always show
@@ -1129,7 +1148,9 @@ impl Shell for WinShell {
                     volume_label(&root_w).unwrap_or_else(|| t!("drive.local").into_owned()),
                     false,
                 ),
-                DRIVE_REMOTE => (
+                // A remembered mapped drive that isn't connected has no root (listed by
+                // `listed_drives`, any provider); named from the stored mapping, like a connected one.
+                DRIVE_REMOTE | DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR => (
                     // Like File Explorer: custom label or "share (\\server)"; no network access
                     crate::platform::windows::net::mapped_drive_label(letter)
                         .unwrap_or_else(|| t!("drive.network").into_owned()),
@@ -1334,9 +1355,10 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "open_many must not run on the UI thread"
         );
-        // Files that open with the same program, in one folder, go to it in one call (#747). What
-        // starts by itself (programs, scripts, shortcuts), and paths past `MAX_PATH` (which
-        // `open` shortens), open one by one as before.
+        // Files that open with the same program go to it in one call (#747), from whichever
+        // folders they are in (search results, #1979). What starts by itself (programs, scripts,
+        // shortcuts), and paths past `MAX_PATH` (which `open` shortens), open one by one as
+        // before.
         let groups = crate::shell::open_groups(paths, |path| {
             if crate::shell::runs_itself(path) || path.as_os_str().len() >= 240 {
                 return None;
@@ -1351,25 +1373,23 @@ impl Shell for WinShell {
                 }
                 continue;
             }
-            match open_together::open_together(&group) {
-                Ok(()) => {
-                    for path in group.iter().filter(|p| records_as_recent(p)) {
-                        // As in `open`: File Explorer lists the files it opens in Recent items.
-                        let file = wide(path.as_os_str());
-                        // SAFETY: file is a NUL-terminated wide path that lives past the call.
-                        unsafe {
-                            SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(file.as_ptr().cast()));
-                        }
-                    }
+            if open_group(&group) {
+                continue;
+            }
+            // Files from several folders that couldn't go together: each folder's files in one
+            // call, as before #1979, so they never fare worse than they did.
+            let folders = crate::shell::open_groups(&group, |p| p.parent().map(Path::to_path_buf));
+            // One folder: that is what was just tried.
+            let several = folders.len() > 1;
+            for part in folders {
+                if several && part.len() > 1 && open_group(&part) {
+                    continue;
                 }
-                Err(error) => {
-                    // No default verb for all of them (or the Shell refused): one by one, as
-                    // before, so each gets its own error or "Open with" prompt.
-                    log::debug!("open together failed, opening one by one: {error:?}");
-                    for path in &group {
-                        if let Err(error) = self.open(path, sort) {
-                            failed.push((path.clone(), error));
-                        }
+                // No default verb for all of them (or the Shell refused): one by one, as
+                // before, so each gets its own error or "Open with" prompt.
+                for path in &part {
+                    if let Err(error) = self.open(path, sort) {
+                        failed.push((path.clone(), error));
                     }
                 }
             }
@@ -3545,6 +3565,23 @@ fn previous_version_class(path: &Path) -> Option<Vec<u16>> {
 /// copies (remote downloads), whose entries would go dead once the cache is pruned.
 fn records_as_recent(path: &Path) -> bool {
     !is_lnk(path) && !in_arke_temp(path, &std::env::temp_dir()) && !path.is_dir()
+}
+
+/// Hands `files` to their program in one call (`open_together`) and, when it went, lists them in
+/// Recent items as `open` does. False, with nothing started, when they couldn't go together.
+fn open_group(files: &[PathBuf]) -> bool {
+    if let Err(error) = open_together::open_together(files) {
+        log::debug!("could not open {} files together: {error:?}", files.len());
+        return false;
+    }
+    log::info!("opened {} files together", files.len());
+    for path in files.iter().filter(|p| records_as_recent(p)) {
+        // As in `open`: File Explorer lists the files it opens in Recent items.
+        let file = wide(path.as_os_str());
+        // SAFETY: file is a NUL-terminated wide path that lives past the call.
+        unsafe { SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(file.as_ptr().cast())) };
+    }
+    true
 }
 
 /// Whether `path` is under Arke's folders in `temp`: `Arke` (holds the remote cache, see

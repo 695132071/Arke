@@ -32,6 +32,16 @@ impl Explorer {
             .or_else(|| self.failed.as_ref().map(|f| f.path.as_path()))
     }
 
+    /// This pane shows where the folder shortcut `shortcut` leads, having gone through it.
+    pub(crate) fn reached_through(&self, shortcut: &Path) -> bool {
+        let Some(here) = self.display_path() else {
+            return false;
+        };
+        self.shortcut_origins
+            .iter()
+            .any(|(from, to)| same_folder(from, shortcut) && same_folder(to, here))
+    }
+
     pub(crate) fn current_path(&self) -> Option<&Path> {
         self.model.as_ref().map(|m| m.path.as_path())
     }
@@ -70,14 +80,30 @@ impl Explorer {
     }
 
     /// The folder's name for its tab: the folder name (`C:\` for drive roots, the share name for
-    /// `\server\share`), or the name given to a mapped drive or network place.
+    /// `\server\share`), the name given to a mapped drive or network place, or a known folder's
+    /// own name wherever it was moved to (#1820).
     pub(crate) fn folder_title(&self) -> SharedString {
         match self.display_path() {
-            Some(p) => crate::place_names::shown_name(&self.display.place_names, p)
+            Some(p) => self
+                .place_name(p)
                 .unwrap_or_else(|| tab_title_for(p))
                 .into(),
             None => "Arke".into(),
         }
+    }
+
+    /// The name a place has of its own: one given to a mapped drive or network place, or a
+    /// known folder's (Desktop, Downloads...), where the user keeps it. Every place that names a
+    /// folder (tab, window title, path bar, columns) asks here (#1820).
+    pub(crate) fn place_name(&self, path: &Path) -> Option<String> {
+        crate::place_names::shown_name(&self.display.place_names, path)
+            .or_else(|| self.known.name_of(path).map(str::to_owned))
+    }
+
+    /// What a folder is called: [`Self::place_name`], else as [`crate::place_names::folder_name`].
+    pub(crate) fn path_label(&self, path: &Path) -> String {
+        self.place_name(path)
+            .unwrap_or_else(|| crate::place_names::folder_name(path))
     }
 
     /// Sends a navigation request and returns immediately. The switch happens when the first result
@@ -107,6 +133,12 @@ impl Explorer {
         // Remote URLs and places in archives in one spelling (`Path::join` adds backslashes), so
         // history and the sidebar compare them right.
         let path = arke_core::site::canonical(path);
+        // A saved search (`*.search-ms`) has no folder to list: the shell runs it, whatever opened
+        // it (a row, the path bar, a favorite).
+        if kind != NavKind::Refresh && arke_core::path::is_saved_search(&path) {
+            self.open_file_elsewhere(path, cx);
+            return;
+        }
         // A pinned tab keeps its folder (QTTabBar's locked tabs): somewhere else opens beside it.
         if kind != NavKind::Refresh && self.locked_elsewhere(&path) {
             cx.emit(ExplorerEvent::LockedNav { path, select });
@@ -254,6 +286,7 @@ impl Explorer {
             self.close_quick_look(cx);
         }
         self.probe_disc(&path, cx);
+        self.watch_held_up(generation, path.clone(), cx);
         self.pending = Some(PendingNav {
             generation,
             path,

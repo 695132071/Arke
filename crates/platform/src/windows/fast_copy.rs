@@ -30,6 +30,12 @@
 //! - Everything taken fits in the free space of the destination drive, counting a cluster for
 //!   every file and folder; otherwise the engine asks, as it does today.
 //!
+//! What the engine fails on for a path past `MAX_PATH` is the exception to the drive rules (#1905):
+//! it can't copy those at all, so after it ran, `perform.rs` hands each such failure to
+//! [`copy_too_long`], which copies it here to any drive, one file at a time as the engine would, by
+//! the same steps below, so attributes, times and the rest come out as in any other copy made here.
+//! Nothing is looked at beforehand, so a copy with no long path costs nothing more.
+//!
 //! How it copies, with `min(8, cores)` threads:
 //!
 //! 1. Folders are made level by level with `CreateDirectoryExW`, with the source folder as the
@@ -269,6 +275,49 @@ fn copy_watched(
         out.rest = everything();
         return out;
     };
+    copy_to(sources, dest, progress, (target, volumes), local, false, io)
+}
+
+/// Copies `sources`, items the Windows engine failed on because their path is past `MAX_PATH`
+/// (#1905), into the folder `dest`, here: to any local drive or share, a hard disk or a file system
+/// without streams too, one file at a time like the engine. What it can't take (a link in the
+/// tree, a name that is taken) is left in [`Copied::rest`]. Nothing is listed or looked at unless
+/// the engine failed first. Background thread.
+pub(crate) fn copy_too_long(sources: &[PathBuf], dest: &Path, progress: &OpProgress) -> Copied {
+    let io = IoThreads::default();
+    crate::windows::stuck_io::watch(&progress.cancel, &io, || {
+        let _entered = io.enter();
+        match Target::find_long(dest) {
+            Some(target) => copy_to(
+                sources,
+                dest,
+                progress,
+                (target, Volumes::new(false)),
+                true,
+                true,
+                &io,
+            ),
+            None => Copied {
+                rest: sources.iter().cloned().enumerate().collect(),
+                ..Copied::default()
+            },
+        }
+    })
+}
+
+/// [`copy_watched`] once the destination `target` is known (with the `volumes` looked up so far).
+/// `one_at_a_time`: a single thread, for a drive that doesn't take parallel writes.
+fn copy_to(
+    sources: &[PathBuf],
+    dest: &Path,
+    progress: &OpProgress,
+    (target, volumes): (Target, Volumes),
+    local: bool,
+    one_at_a_time: bool,
+    io: &IoThreads,
+) -> Copied {
+    let mut out = Copied::default();
+    let everything = || sources.iter().cloned().enumerate().collect::<Vec<_>>();
     let mut admit = Admit {
         volumes,
         local,
@@ -319,7 +368,12 @@ fn copy_watched(
     }
     let started = std::time::Instant::now();
     let network = on_share(dest) || sources.iter().any(|source| on_share(source));
-    let (mut failed, denied) = plan.run(progress, threads_for(network, threads()), sources, io);
+    let count = if one_at_a_time {
+        1
+    } else {
+        threads_for(network, threads())
+    };
+    let (mut failed, denied) = plan.run(progress, count, sources, io);
     failed.extend(plan.linux.iter().map(|path| linux_special_failure(path)));
     progress.log.ran("fast copy");
     log::info!(
@@ -482,6 +536,19 @@ struct Target {
 
 impl Target {
     fn find(dest: &Path, volumes: &mut Volumes) -> Option<Self> {
+        Self::find_with(dest, volumes, true)
+    }
+
+    /// The destination for what the engine can't copy at all, paths past `MAX_PATH` (#1905): any
+    /// local drive or share, a hard disk, and a file system that keeps no alternate data streams
+    /// too (a file's streams are left behind there, as the engine leaves them once it was told to
+    /// go on).
+    fn find_long(dest: &Path) -> Option<Self> {
+        Self::find_with(dest, &mut Volumes::new(false), false)
+    }
+
+    /// `streams`: the destination must keep alternate data streams.
+    fn find_with(dest: &Path, volumes: &mut Volumes, streams: bool) -> Option<Self> {
         let real = if local_letter(dest) {
             real_path(dest)?
         } else if on_share(dest) {
@@ -493,7 +560,7 @@ impl Target {
             return None;
         }
         let volume = volumes.usable(&real)?;
-        if volume.flags & FILE_NAMED_STREAMS == 0 {
+        if streams && volume.flags & FILE_NAMED_STREAMS == 0 {
             return None;
         }
         let root = HSTRING::from(volume.root.as_os_str());
@@ -948,6 +1015,15 @@ struct Plan {
     linux: Vec<PathBuf>,
 }
 
+/// How much a [`Plan`] held at some point.
+struct Mark {
+    items: usize,
+    folders: usize,
+    files: usize,
+    bytes: u64,
+    linux: usize,
+}
+
 /// How listing an item ended.
 enum Walk {
     Taken,
@@ -974,13 +1050,9 @@ impl Plan {
             self.linux.push(real);
             return Walk::Taken;
         }
-        let (items, folders, files, bytes, linux) = (
-            self.items.len(),
-            self.folders.len(),
-            self.files.len(),
-            self.bytes,
-            self.linux.len(),
-        );
+        let mark = self.mark();
+        let items = mark.items;
+        let folders = mark.folders;
         let copy = target.real.join(&entry.name);
         self.items.push(Item {
             index,
@@ -1012,13 +1084,29 @@ impl Plan {
             Walk::Taken
         };
         if !matches!(walked, Walk::Taken) {
-            self.items.truncate(items);
-            self.folders.truncate(folders);
-            self.files.truncate(files);
-            self.bytes = bytes;
-            self.linux.truncate(linux);
+            self.rewind(&mark);
         }
         walked
+    }
+
+    /// How much is in the plan now, to go back to ([`Self::rewind`]).
+    fn mark(&self) -> Mark {
+        Mark {
+            items: self.items.len(),
+            folders: self.folders.len(),
+            files: self.files.len(),
+            bytes: self.bytes,
+            linux: self.linux.len(),
+        }
+    }
+
+    /// Takes out what was added since `mark`.
+    fn rewind(&mut self, mark: &Mark) {
+        self.items.truncate(mark.items);
+        self.folders.truncate(mark.folders);
+        self.files.truncate(mark.files);
+        self.bytes = mark.bytes;
+        self.linux.truncate(mark.linux);
     }
 
     /// Lists the tree under the folder `root`, adding its folders and files (and, `wsl`, its
@@ -1166,9 +1254,11 @@ impl Plan {
             full: AtomicBool::new(false),
             refused: Refused::default(),
         };
-        progress.work_done.store(0, Ordering::Relaxed);
-        progress.work_in_bytes.store(true, Ordering::Relaxed);
-        progress.work_total.store(self.work(), Ordering::Relaxed);
+        progress.set_work(crate::types::Work {
+            done: 0,
+            total: self.work(),
+            in_bytes: true,
+        });
         for level in self.levels() {
             parallel(&level, threads, io, |&at| self.make_folder(at, &state));
         }
@@ -1294,10 +1384,7 @@ impl Plan {
             Err(_) if state.cancelled() => {}
             Err(error) => {
                 state.fail(file.item, file.folder, &src, &error);
-                state
-                    .progress
-                    .work_done
-                    .fetch_add(ITEM_WORK + left, Ordering::Relaxed);
+                state.progress.add_work_done(ITEM_WORK + left);
             }
         }
     }
@@ -1338,7 +1425,7 @@ impl State<'_> {
     /// A file or folder is done, worth `work`.
     fn finished(&self, work: u64) {
         self.progress.done.fetch_add(1, Ordering::Relaxed);
-        self.progress.work_done.fetch_add(work, Ordering::Relaxed);
+        self.progress.add_work_done(work);
     }
 
     /// `path` (a source, `\\?\`, see [`Fail`]) failed. A full drive stops the rest.
@@ -1758,10 +1845,7 @@ unsafe extern "system" fn on_chunk(
         let now = total.min(chunks.size).max(chunks.sent.get());
         let added = now - chunks.sent.replace(now);
         chunks.progress.bytes.fetch_add(added, Ordering::Relaxed);
-        chunks
-            .progress
-            .work_done
-            .fetch_add(added, Ordering::Relaxed);
+        chunks.progress.add_work_done(added);
     }
     COPYFILE2_PROGRESS_CONTINUE
 }
@@ -2100,6 +2184,49 @@ mod tests {
         assert_eq!(plan.files.len(), 1, "a plain file from WSL is copied");
     }
 
+    /// #1905: an item the engine failed on for a path past `MAX_PATH` is copied here to any
+    /// drive: its files and folders with their contents and times. One whose name is taken is
+    /// left alone.
+    #[test]
+    fn items_the_engine_failed_on_for_a_long_path_are_copied_here() {
+        let sb = Scratch::new("long");
+        let top_name = "a".repeat(arke_core::path::NAME_MAX);
+        let inner = "b".repeat(100);
+        let top = sb.src(&top_name);
+        let deep = top.join(&inner);
+        fs::create_dir_all(arke_core::path::verbatim(&deep)).unwrap();
+        let file = deep.join("x.txt");
+        fs::write(arke_core::path::verbatim(&file), b"deep").unwrap();
+        assert!(arke_core::path::over_max_path(&file));
+        let old = SystemTime::UNIX_EPOCH + Duration::from_hours(416_666);
+        set_written(&arke_core::path::verbatim(&file), old);
+        let taken = sb.file("taken.txt", b"mine");
+        fs::write(sb.dst("taken.txt"), b"there already").unwrap();
+        let sources = [top, taken.clone()];
+        let dest = sb.dst("");
+
+        let progress = OpProgress::default();
+        let copied = copy_too_long(&sources, &dest, &progress);
+        assert_eq!(copied.rest, [(1, taken)], "a taken name is left alone");
+        assert!(
+            copied.failed.is_empty() && copied.denied.is_empty(),
+            "{:?}",
+            copied.failed
+        );
+        assert_eq!(copied.made.len(), 1);
+        assert_eq!(copied.made[0].0, 0);
+        let copy = sb.dst(&top_name).join(&inner).join("x.txt");
+        let copy = arke_core::path::verbatim(&copy);
+        assert_eq!(fs::read(&copy).unwrap(), b"deep");
+        assert_eq!(fs::metadata(&copy).unwrap().modified().unwrap(), old);
+        assert_eq!(fs::read(sb.dst("taken.txt")).unwrap(), b"there already");
+        assert_eq!(
+            progress.done.load(Ordering::Relaxed),
+            3,
+            "two folders and a file"
+        );
+    }
+
     #[test]
     fn with_fast_copy_off_local_items_go_to_the_engine() {
         let sb = Scratch::new("off");
@@ -2193,10 +2320,7 @@ mod tests {
             2 * UNBUFFERED_FILE,
             "counted once"
         );
-        assert_eq!(
-            progress.work_done.load(Ordering::Relaxed),
-            progress.work_total.load(Ordering::Relaxed)
-        );
+        assert!(progress.work().is_complete());
         assert!(dest.join("a.txt.refused").exists(), "a flag was asked for");
         assert!(
             !dest.join("b.txt.refused").exists(),
@@ -2285,10 +2409,7 @@ mod tests {
             222,
             "files and folders"
         );
-        assert_eq!(
-            progress.work_done.load(Ordering::Relaxed),
-            progress.work_total.load(Ordering::Relaxed)
-        );
+        assert!(progress.work().is_complete());
         assert_eq!(progress.bytes_total.load(Ordering::Relaxed), bytes);
     }
 

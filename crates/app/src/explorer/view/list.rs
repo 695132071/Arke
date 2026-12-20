@@ -298,7 +298,7 @@ impl Explorer {
             };
         }
         self.display_path()
-            .map_or_default(crate::place_names::folder_name)
+            .map_or_default(|path| self.path_label(path))
     }
 
     fn row_shell(
@@ -647,7 +647,7 @@ impl Explorer {
             .filter(|_| self.media_is_local(&dir, cx));
         // Known folders (Desktop, Downloads...) show their own icon instead (#915). Those found by
         // their desktop.ini are marked folders, which show none anyway.
-        let known = folder_px.map(|_| KnownHere::new(&dir, &self.places));
+        let known = folder_px.map(|_| KnownHere::new(&dir, &self.known));
         // System icons come at the size they are drawn at, so they map 1:1 onto screen pixels.
         let icon_px = crate::media::icon_source_px(
             f32::from(if thumbnails {
@@ -826,7 +826,7 @@ impl Explorer {
         let Some(dir) = dir else {
             return Vec::new();
         };
-        let here = KnownHere::new(dir, &self.places);
+        let here = KnownHere::new(dir, &self.known);
         let media = self.media.read(cx);
         let by_ini = media.knows_folders();
         if here.is_empty() && !by_ini {
@@ -844,7 +844,12 @@ impl Explorer {
                 if !(by_ini && marked) {
                     return None;
                 }
-                media.known_folder(&dir.join(&*entry.name))
+                let path = dir.join(&*entry.name);
+                // The place a known folder left is an ordinary folder, whatever it says (#1820).
+                if self.known.is_vacated(&path) {
+                    return None;
+                }
+                media.known_folder(&path)
             })
             .collect()
     }

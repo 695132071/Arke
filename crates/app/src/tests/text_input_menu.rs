@@ -628,7 +628,13 @@ fn the_search_box_holding_a_query_takes_clicks_like_a_text_box(cx: &mut TestAppC
     cx.simulate_mouse_down(start, MouseButton::Right, Modifiers::none());
     cx.simulate_mouse_up(start, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
-    assert!(focused(cx));
+    // The screen reader `focused` reads through hears the box's edit menu, on its first row
+    // (#1842); the box keeps the keys.
+    let read = super::screen::Screen::read(cx)
+        .focused()
+        .map(|n| n.role().to_owned());
+    assert_eq!(read.as_deref(), Some("MenuItem"));
+    assert!(input.read_with(cx, |i, _| i.menu_rows().is_some()));
     assert!(menu_labels(&view, cx).is_none(), "not the list's menu");
     assert_eq!(input.read_with(cx, |i, _| i.selection()), 0..0);
     click_item(E::SelectAll, cx);

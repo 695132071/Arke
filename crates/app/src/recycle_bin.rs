@@ -110,9 +110,29 @@ actions!(
 const CONTEXT: &str = "RecycleBin";
 /// The key context of the error message while the keyboard is on its Close (#795).
 const TOAST_CONTEXT: &str = "RecycleToast";
-/// Hide the original location column below this window width
-fn from_column_from() -> gpui::Pixels {
-    crate::theme::scaled_px(980.)
+/// The narrowest the Name column is left when the other columns are shown (#1948).
+fn name_min() -> gpui::Pixels {
+    crate::theme::scaled_px(200.)
+}
+
+/// What a list row needs besides the Name column: the margins and padding, the icon and the
+/// columns after Name with their gaps. `skip` is a column counted as empty (the one being sized),
+/// and the original location column counts only when `show_from`.
+fn rows_fixed(show_from: bool, skip: Option<crate::prefs::Col>) -> gpui::Pixels {
+    use crate::prefs::Col;
+    let width = |col: Col, w: gpui::Pixels| if skip == Some(col) { px(0.) } else { w };
+    let gap = theme::s_12();
+    let mut fixed = theme::s_8() * 2.
+        + theme::s_12() * 2.
+        + theme::icon()
+        + gap
+        + gap * 2.
+        + width(Col::Modified, crate::prefs::modified_width())
+        + width(Col::Size, crate::prefs::size_width());
+    if show_from {
+        fixed += gap + width(Col::Location, crate::prefs::width(Col::Location));
+    }
+    fixed
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
@@ -585,7 +605,9 @@ impl RecycleBin {
             if !this.only_asks {
                 // What it said last ("Restored 1 item") may be undone now.
                 this.notice = None;
-                this.refresh(cx);
+                // Not `refresh`: a listing still running began before the change and would
+                // miss it (or never end), so it is replaced.
+                this.reload(cx);
             }
         });
         let media = crate::media::MediaStore::existing(cx);
@@ -710,10 +732,11 @@ impl RecycleBin {
         self.wheel -= whole;
         // A wheel never sends anywhere near i32's range.
         let steps = whole.clamp(-16., 16.) as i32;
-        match icon_zoom(self.view, self.icons, steps) {
+        // The bin has no List view: the order skips it.
+        match icon_zoom(self.view, self.icons, steps, false) {
             Some(ZoomTarget::Icons(size)) => self.show_view(ViewMode::Icons, Some(size), cx),
             Some(ZoomTarget::Details) => self.show_view(ViewMode::Details, None, cx),
-            Some(ZoomTarget::Photos(_)) | None => {}
+            Some(ZoomTarget::List | ZoomTarget::Photos(_)) | None => {}
         }
         true
     }
@@ -1389,8 +1412,14 @@ impl RecycleBin {
         let bounds = Rc::clone(&self.list_bounds);
         let active = self.marquee.is_some();
         let this = cx.entity();
+        let measured = this.clone();
         let capture = canvas(
-            move |b, _, _| bounds.set(b),
+            move |b, _, cx| {
+                // The columns that fit depend on the width, so a new width draws the page again.
+                if bounds.replace(b).size.width != b.size.width {
+                    measured.update(cx, |_, cx| cx.notify());
+                }
+            },
             move |_, (), window, _| {
                 if !active {
                     return;
@@ -1824,7 +1853,9 @@ impl RecycleBin {
         self.sync_menu_keys(window, cx);
         self.sync_ask_keys(window, cx);
         self.sync_failure_keys(window, cx);
-        let wide = window.viewport_size().width >= from_column_from();
+        // The original location column shows while the list leaves Name its minimum beside it,
+        // however wide the window is: a sidebar or a dragged column takes room too (#1948).
+        let wide = self.list_width(window) >= name_min() + rows_fixed(true, None);
         if self.view == ViewMode::Icons {
             self.lay_out_grid(window);
         }
@@ -1860,13 +1891,17 @@ impl RecycleBin {
     /// The Icons view's grid across the list as it was laid out last (before the first layout,
     /// across the window), as a folder's grid is laid out.
     fn lay_out_grid(&mut self, window: &Window) {
+        self.grid = grid_columns(self.list_width(window), self.icons.tile().w);
+    }
+
+    /// The list's width as it was laid out last (before the first layout, the window's).
+    fn list_width(&self, window: &Window) -> Pixels {
         let laid = self.list_bounds.get().size.width;
-        let width = if laid > px(0.) {
+        if laid > px(0.) {
             laid
         } else {
             window.viewport_size().width
-        };
-        self.grid = grid_columns(width, self.icons.tile().w);
+        }
     }
 
     /// What shows under the header: the rows or tiles, or why there are none.
@@ -2376,7 +2411,8 @@ impl RecycleBin {
                     .child(self.column_resize_handle(resize, cx))
                     .into_any_element()
             }
-            None => cell.flex_1().min_w_0().into_any_element(),
+            // A narrow Name cuts its label; it never draws over the next header.
+            None => cell.flex_1().min_w_0().overflow_hidden().into_any_element(),
         }
     }
 
@@ -2418,11 +2454,18 @@ impl RecycleBin {
             crate::prefs::save_widths(cx);
         }))
         // The column's right edge stays put, its left edge follows the pointer.
-        .on_drag(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+        .on_drag(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
             if let Some((c, from, start)) = this.col_drag
                 && c == col
             {
-                crate::prefs::set_width(col, Some(start + from - e.position.x), cx);
+                // Name keeps its minimum: the column grows only into the room the others leave.
+                let list = this.list_width(window);
+                let show_from = col == crate::prefs::Col::Location
+                    || list >= name_min() + rows_fixed(true, None);
+                let room = list - name_min() - rows_fixed(show_from, Some(col));
+                let wanted = start + from - e.position.x;
+                let width = if wanted > start { wanted.min(room.max(start)) } else { wanted };
+                crate::prefs::set_width(col, Some(width), cx);
                 cx.notify();
             }
         }))

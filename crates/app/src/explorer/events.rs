@@ -50,7 +50,7 @@ impl Explorer {
                         *space = known;
                     }
                 }
-                self.places = places.into();
+                self.set_places(places.into());
                 self.refresh_network_space();
                 self.refresh_locked_drives();
                 self.folder_view_on_places(cx);
@@ -134,12 +134,18 @@ impl Explorer {
                 path,
                 folder,
             } => self.archive_opens(generation, path, folder, cx),
-            AppEvent::ShortcutTarget { target, token } => {
+            AppEvent::ShortcutTarget {
+                from,
+                target,
+                token,
+            } => {
                 // Not when another folder was opened while a slow server answered.
                 if self.retry_token == token {
                     if !self.shortcut_targets.contains(&target) {
                         self.shortcut_targets.push(target.clone());
                     }
+                    self.shortcut_origins.retain(|(f, _)| *f != from);
+                    self.shortcut_origins.push((from, target.clone()));
                     self.navigate(target, NavKind::New, cx);
                 }
             }
@@ -848,7 +854,11 @@ impl Explorer {
         let token = self.retry_token;
         spawn_thread("folder-shortcut", move || {
             if let Some((target, _)) = shell.shortcut_target(&lnk) {
-                let _ = tx.send(AppEvent::ShortcutTarget { target, token });
+                let _ = tx.send(AppEvent::ShortcutTarget {
+                    from: path,
+                    target,
+                    token,
+                });
             } else if let Err(error) = shell.open(&lnk, None) {
                 let _ = tx.send(AppEvent::OpenFailed { path: lnk, error });
             }

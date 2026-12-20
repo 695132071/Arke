@@ -34,6 +34,10 @@ the window already open. Arke then never sees a new window to take the folder fr
 stays in File Explorer. Without File Explorer windows open, or without the add-on, folders open in
 Arke ([#1974](https://github.com/Koimsurai/Arke/issues/1974)).
 
+The two features work against each other, so use one of them: turn off the add-on's option that
+opens new windows as tabs (or uninstall the add-on), or turn off **Open folders in Arke** and keep
+the add-on.
+
 ### This PC or Win+E opens my user folder, not the drives
 
 Both open what **Settings › Tabs and windows › New windows open to** says. Pick Home there to see your
@@ -82,7 +86,8 @@ the phone shows only some folders, or none, until it is unlocked.
 ### On Linux, Settings › About still shows the old version after an upgrade
 
 Arke keeps running in the background after its windows close, so the old version stays in memory
-until it quits. Run `arke --quit` and open Arke again.
+until it quits. Within the hour Arke notices the new program and offers "Restart" in Settings ›
+About; or run `arke --quit` and open Arke again.
 
 ### Where is the log if Arke won't start?
 

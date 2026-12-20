@@ -55,8 +55,7 @@ use windows::Win32::System::Com::{
     TYMED, TYMED_HGLOBAL, TYMED_ISTREAM,
 };
 use windows::Win32::System::DataExchange::{
-    GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber,
-    RegisterClipboardFormatW,
+    GetClipboardOwner, GetClipboardSequenceNumber, RegisterClipboardFormatW,
 };
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::{CF_HDROP, OleInitialize, OleSetClipboard};
@@ -68,6 +67,7 @@ use windows::core::{AgileReference, BOOL, HRESULT, PCWSTR, PWSTR, Ref, implement
 
 use super::fileops::{DROPEFFECT_COPY, DROPEFFECT_MOVE, DragOutcome, Global};
 use super::remote_drop::{Copies, Offer, Paths};
+use super::virtual_drop::format_name;
 use crate::remote_shell::{Listing, Origin, RemoteItems, VirtualItem};
 use crate::shell::{DragImage, ShellError};
 
@@ -128,20 +128,6 @@ impl Formats {
             None
         }
     }
-}
-
-/// A clipboard format's name, for debug lines.
-fn format_name(format: u16) -> String {
-    let mut name = [0u16; 128];
-    // SAFETY: the buffer is valid for its whole length.
-    let len = unsafe { GetClipboardFormatNameW(u32::from(format), &mut name) };
-    usize::try_from(len)
-        .ok()
-        .filter(|&n| n > 0 && n <= name.len())
-        .map_or_else(
-            || format!("format {format}"),
-            |n| String::from_utf16_lossy(&name[..n]),
-        )
 }
 
 const fn format_of(format: u16, tymed: TYMED) -> FORMATETC {
@@ -1473,10 +1459,7 @@ mod tests {
             else {
                 panic!("a start and an end");
             };
-            assert_eq!(
-                progress.work_done.load(Ordering::Relaxed),
-                progress.work_total.load(Ordering::Relaxed)
-            );
+            assert!(progress.work().is_complete());
             // Programs ask more than once.
             assert_eq!(paths_on(&data).unwrap(), paths);
             assert!(heard.is_empty(), "downloaded once");

@@ -409,7 +409,18 @@ fn on_device_change(wparam: WPARAM, lparam: LPARAM) {
             };
             if let (Some(event), Some(letter)) = (event, watcher.letter_of(notice.dbch_hdevnotify))
             {
+                let was_gone = watcher
+                    .volumes
+                    .get(&letter)
+                    .is_some_and(|volume| volume.state == VolState::Gone);
                 watcher.apply(letter, event);
+                // The device told our handle it is gone, which a drive a program provides (a virtual
+                // disc drive) may do without the broadcast about its letter, and its letter goes a
+                // moment later: the drives are looked at then, as after a dismount, and a repeat of
+                // what was told already is no new change (#2111).
+                if event == DevEvent::Removed && !was_gone {
+                    let _ = watcher.events.send(DriveEvent::Dismounted);
+                }
             }
         }
     });

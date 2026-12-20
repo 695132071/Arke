@@ -105,6 +105,41 @@ fn the_space_card_shows_where_the_space_goes(cx: &mut TestAppContext) {
     );
 }
 
+/// #1843: Tab reaches the space card (the bar with its legend, read as the whole split) and each
+/// of the biggest folders, which a screen reader reads as "name, size".
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_space_card_is_reached_with_the_keyboard(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![dir("media"), dir("src")]);
+    fs.insert_dir(r"C:\w\media", vec![file("a.mp4", 9000)]);
+    fs.insert_dir(r"C:\w\src", vec![file("a.rs", 300)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = props(cx, &fs, &shell, &[(r"C:\w", true)]);
+    ready(cx, &view);
+    wait_for(cx, &view, "the count", |v| !v.is_counting_for_test());
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        let on = read(cx)
+            .focused()
+            .map_or_else(String::new, |n| n.label().to_owned());
+        seen.push(on);
+    }
+    let heading = rust_i18n::t!("props.space").into_owned();
+    assert!(
+        seen.iter()
+            .any(|l| l.starts_with(&heading) && l.contains("Video") && l.contains("Code")),
+        "the split: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|l| l.starts_with("media, ")),
+        "the biggest folder: {seen:?}"
+    );
+    assert!(seen.iter().any(|l| l.starts_with("src, ")), "{seen:?}");
+}
+
 /// A single file has no space card; several items have one, listing the folders picked.
 #[gpui::test]
 fn only_folders_and_several_items_get_a_space_card(cx: &mut TestAppContext) {

@@ -238,16 +238,13 @@ impl Job {
     /// Progress (0-1); `None` until Windows starts reporting. Covers partial progress within one
     /// large file.
     pub(crate) fn fraction(&self) -> Option<f32> {
-        let total = self.progress.work_total.load(Ordering::Relaxed);
-        let so_far = self.progress.work_done.load(Ordering::Relaxed);
-        (total > 0 && so_far > 0).then(|| so_far.min(total) as f32 / total as f32)
+        self.progress.work().fraction()
     }
 
     /// All of the work is handed over, and Windows isn't done with it yet: writing out its cache to
     /// a slow drive, or an antivirus reading the new file (#1058).
     fn finishing(&self) -> bool {
-        let total = self.progress.work_total.load(Ordering::Relaxed);
-        self.running() && total > 0 && self.progress.work_done.load(Ordering::Relaxed) >= total
+        self.running() && self.progress.work().is_complete()
     }
 
     /// Progress in whole percent; 100 only says that it is over, which a running job isn't.
@@ -393,12 +390,12 @@ impl Job {
     /// How much of how much is done: "5.6 GB / 15 GB" while bytes are counted, "3 / 10" for
     /// items; `None` before a total is known.
     fn amount_text(&self) -> Option<String> {
-        let total = self.progress.work_total.load(Ordering::Relaxed);
-        if total == 0 {
+        let work = self.progress.work();
+        if work.total == 0 {
             return None;
         }
-        let done = self.progress.work_done.load(Ordering::Relaxed).min(total);
-        Some(if self.progress.work_in_bytes.load(Ordering::Relaxed) {
+        let (done, total) = (work.done_clamped(), work.total);
+        Some(if work.in_bytes {
             format!(
                 "{} / {}",
                 arke_core::format::format_size(done),
@@ -491,7 +488,8 @@ impl Job {
                     let percent = Self::percent(f);
                     return self.pace(t!("ops.state_percent", percent = percent).into_owned());
                 }
-                let total = self.progress.work_total.load(Ordering::Relaxed);
+                let work = self.progress.work();
+                let total = work.total;
                 // Bytes coming with no total known before (a virtual machine's tools bringing
                 // files over, #678): how much has come, and how fast.
                 let received = self.progress.bytes.load(Ordering::Relaxed);
@@ -502,7 +500,7 @@ impl Job {
                 // The copy engine counted the items but reports nothing until one finishes (a big
                 // folder going to the Recycle Bin is a single item): say how many. A total of
                 // bytes isn't a count (a file dragged out of a zip, before any arrived).
-                if total == 0 || self.progress.work_in_bytes.load(Ordering::Relaxed) {
+                if total == 0 || work.in_bytes {
                     t!("ops.state_preparing").into_owned()
                 } else {
                     tn!(
@@ -777,9 +775,9 @@ impl OpCenter {
         for job in self.jobs.iter().filter(|job| job.running()) {
             running = true;
             waiting |= job.asks_admin() || job.paused();
-            let all = job.progress.work_total.load(Ordering::Relaxed);
-            total += all;
-            done += job.progress.work_done.load(Ordering::Relaxed).min(all);
+            let work = job.progress.work();
+            total += work.total;
+            done += work.done_clamped();
         }
         if !running {
             return TaskbarProgress::Off;
@@ -913,6 +911,11 @@ impl OpCenter {
                 .is_some_and(|a| a.phase == AdminPhase::Approving)
             {
                 job.admin = None;
+            }
+            // However the producer counted, an operation that ended well is all done: a producer
+            // that under-reports can't leave its bar short.
+            if matches!(result, Ok(OpOutcome::Done)) {
+                job.progress.finish_work();
             }
             job.state = match result {
                 Ok(OpOutcome::Done) => JobState::Done {
@@ -1194,6 +1197,7 @@ impl OpCenter {
             // The progress writer and its tab are both gone (tab closed), so nobody will report a
             // result: treat it as finished.
             if Arc::strong_count(&job.progress) == 1 {
+                job.progress.finish_work();
                 job.state = JobState::Done {
                     took: job.started.elapsed(),
                 };
@@ -1415,7 +1419,7 @@ mod tests {
             samples: VecDeque::new(),
         };
         assert_eq!(job.detail(), t!("ops.state_preparing"));
-        progress.work_total.store(20_022, Ordering::Relaxed);
+        progress.set_work_total(20_022, false);
         assert_eq!(job.detail(), tn!("ops.state_preparing_items", 20_022));
         // Too big for the Recycle Bin, and deleted for good once Windows had asked (#1132).
         let recycled = t!("ops.recycle_one", name = "big");
@@ -1452,21 +1456,20 @@ mod tests {
             paused_at: None,
             samples: VecDeque::new(),
         };
-        progress.work_in_bytes.store(true, Ordering::Relaxed);
-        progress.work_total.store(1_572_864_000, Ordering::Relaxed);
+        progress.set_work_total(1_572_864_000, true);
         assert_eq!(job.detail(), t!("ops.state_preparing"));
-        progress.work_done.store(786_432_000, Ordering::Relaxed);
+        progress.add_work_done(786_432_000);
         assert!(
             job.detail()
                 .starts_with(&*t!("ops.state_percent", percent = 50))
         );
         // #1058: never "100%" while it runs, however close.
-        progress.work_done.store(1_572_863_999, Ordering::Relaxed);
+        progress.add_work_done(1_572_863_999 - 786_432_000);
         assert!(
             job.detail()
                 .starts_with(&*t!("ops.state_percent", percent = 99))
         );
-        progress.work_done.store(1_572_864_000, Ordering::Relaxed);
+        progress.add_work_done(1);
         assert_eq!(job.detail(), t!("ops.state_finishing"));
     }
 
@@ -1531,8 +1534,11 @@ mod tests {
         assert_eq!(job.detail(), done);
 
         // Half done in 20 seconds, 136 MB in the last 2.
-        progress.work_total.store(1000, Ordering::Relaxed);
-        progress.work_done.store(500, Ordering::Relaxed);
+        progress.set_work(arke_platform::types::Work {
+            done: 500,
+            total: 1000,
+            in_bytes: false,
+        });
         job.samples
             .push_back((now.checked_sub(Duration::from_secs(2)).unwrap(), 100, 0));
         job.samples.push_back((now, 226, 136_000_000));
@@ -1743,8 +1749,11 @@ mod tests {
             paused_at: None,
             samples: VecDeque::new(),
         });
-        progress.work_total.store(100, Ordering::Relaxed);
-        progress.work_done.store(50, Ordering::Relaxed);
+        progress.set_work(arke_platform::types::Work {
+            done: 50,
+            total: 100,
+            in_bytes: false,
+        });
         center.tick();
         let before = center.jobs[0].remaining().unwrap();
         assert!(
@@ -1796,8 +1805,11 @@ mod tests {
         let mut news = crate::op_news::OpNews::default();
         // Whether a line came `secs` after the start with `done` percent, and which.
         let at = |news: &mut crate::op_news::OpNews, job: &Job, secs: u64, done: u64| {
-            progress.work_total.store(100, Ordering::Relaxed);
-            progress.work_done.store(done, Ordering::Relaxed);
+            progress.set_work(arke_platform::types::Work {
+                done,
+                total: 100,
+                in_bytes: false,
+            });
             let before = news.line().map(|(turn, _)| turn);
             // Lines are dated now, so they stay fresh for this test.
             news.progress(std::slice::from_ref(job), start + Duration::from_secs(secs));
@@ -1866,8 +1878,11 @@ mod tests {
             paused_at: None,
             samples: VecDeque::new(),
         });
-        progress.work_total.store(100, Ordering::Relaxed);
-        progress.work_done.store(50, Ordering::Relaxed);
+        progress.set_work(arke_platform::types::Work {
+            done: 50,
+            total: 100,
+            in_bytes: false,
+        });
         center.tick();
         let before = center.jobs[0].remaining().unwrap();
         assert!(
@@ -1986,11 +2001,11 @@ mod tests {
         center.jobs.push(job(3, JobState::Running));
         assert_eq!(center.taskbar_progress(), TaskbarProgress::Indeterminate);
         let (a, b) = (&center.jobs[1].progress, &center.jobs[2].progress);
-        a.work_total.store(100, Ordering::Relaxed);
-        b.work_total.store(300, Ordering::Relaxed);
-        a.work_done.store(100, Ordering::Relaxed);
+        a.set_work_total(100, false);
+        b.set_work_total(300, false);
+        a.add_work_done(100);
         assert_eq!(center.taskbar_progress(), TaskbarProgress::Percent(25));
-        b.work_done.store(300, Ordering::Relaxed);
+        b.add_work_done(300);
         assert_eq!(center.taskbar_progress(), TaskbarProgress::Percent(99));
         center.jobs[1].state = JobState::Cancelled;
         center.jobs[2].state = JobState::Cancelled;

@@ -448,7 +448,7 @@ fn skipped_build_folders_count_from_the_listing_and_follow_changes() {
         wait("checkpoint with the changes", || {
             svc.checkpoint_is_current()
         });
-        assert!(dir.join("index.checkpoint").exists());
+        assert!(dir.join("index.delta").exists());
     }
     // Closed, the journal wraps: the next start resumes from the checkpoint, which says
     // target changed after the build (its walk wasn't kept).

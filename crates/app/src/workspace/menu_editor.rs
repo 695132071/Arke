@@ -13,30 +13,37 @@
 //!   program's item too, and a line taken away; over it, the entries that can't be turned off
 //!   are said to be always shown. Dragged back, a hidden one is shown again: an entry or a pinned
 //!   command where it is let go, another program's item among the others, where it was.
-//! - From the keyboard every row is a Tab stop: Shift+Alt with the arrows, Home or End moves it
-//!   (#836), Delete puts it into the box (or, in the box, back), Ctrl+Z takes the last change back.
-//!   Screen readers are told what happened.
+//! - From the keyboard the menu and the box are a list each, and each list is one Tab stop
+//!   (#2013): Up, Down, Home, End, Page Up and Page Down go from row to row, Alt with Up or Down,
+//!   Home or End moves the row (Shift+Alt too, as in the other lists that are reordered, #836),
+//!   Space or Delete puts it into the box (or, in the box, back), Ctrl+Z takes the last change
+//!   back. Screen readers are told what happened.
 //! - Every change is saved at once, as every setting is; Esc goes back to the Context menu page.
+//!
+//! The page is the settings page's title with Reset at its right, and under it one card: a bar
+//! with which menu is shown and "Add separator", and the menu, raised as menus are, with the
+//! tray of hidden entries beside it.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, FocusHandle, KeyBinding, RenderImage,
-    SharedString, Stateful, WeakEntity, Window, actions, div, img, prelude::*, px, svg,
+    Role, SharedString, Stateful, WeakEntity, Window, actions, div, img, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
 use super::settings_panel::{SettingsPanel, Ui, choice_with};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::components::{Button, ButtonVariant};
 use crate::explorer::{
     Cues, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_room,
     menu_built_layout, menu_sample, widest_menu,
 };
 use crate::key_reorder::{KeyMove, MoveEarlier, MoveFirst, MoveLast, MoveLater};
-use crate::keynav::KeyStop as _;
 use crate::menu_layout::{self, BUTTONS, CORE, Token};
 use crate::settings::{Settings, SettingsStore};
 use crate::theme::{self, UiFont as _};
@@ -49,8 +56,8 @@ const PAGE_CONTEXT: &str = "MenuEditor";
 actions!(
     menu_editor,
     [
-        /// Delete on a row of the menu: into the box of hidden entries; on a row of the box: back
-        /// into the menu.
+        /// Space or Delete on a row of the menu: into the box of hidden entries; on a row of the
+        /// box: back into the menu.
         HideOrShow,
         /// Ctrl+Z on the page: the last change taken back.
         UndoMenuChange
@@ -58,8 +65,16 @@ actions!(
 );
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    let row = Some(ROW_CONTEXT);
     cx.bind_keys([
-        KeyBinding::new("delete", HideOrShow, Some(ROW_CONTEXT)),
+        KeyBinding::new("delete", HideOrShow, row),
+        KeyBinding::new("space", HideOrShow, row),
+        // Alt with the arrows as well as Shift+Alt (#2013): the row's own keys, deeper than the
+        // page's Alt+Up, which goes up a folder elsewhere.
+        KeyBinding::new("alt-up", MoveEarlier, row),
+        KeyBinding::new("alt-down", MoveLater, row),
+        KeyBinding::new("alt-home", MoveFirst, row),
+        KeyBinding::new("alt-end", MoveLast, row),
         KeyBinding::new("ctrl-z", UndoMenuChange, Some(PAGE_CONTEXT)),
     ]);
     crate::key_reorder::bind_keys(cx, ROW_CONTEXT, crate::key_reorder::Layout::Column);
@@ -83,8 +98,14 @@ pub(in crate::workspace) struct Editor {
     /// The ones a row drawn this time has: several rows may move as one ("Open" and "Open as
     /// folder"), and the keyboard can only be on one of them.
     taken: RefCell<HashSet<String>>,
+    /// The row of the menu the keyboard was last on ([`owner_key`]): the menu's one Tab stop.
+    menu_stop: RefCell<Option<String>>,
+    /// The same for the box of hidden entries.
+    hidden_stop: RefCell<Option<String>>,
     /// What screen readers were told of the last change.
     said: Option<String>,
+    /// Counts the changes, so the same words told twice in a row are read twice.
+    turn: usize,
     /// The page's own focus, which the keys of the page are on until a row has them.
     pub(in crate::workspace) page: FocusHandle,
 }
@@ -99,10 +120,109 @@ impl Editor {
             undo: Vec::new(),
             focus: RefCell::default(),
             taken: RefCell::default(),
+            menu_stop: RefCell::default(),
+            hidden_stop: RefCell::default(),
             said: None,
+            turn: 0,
             page: cx.focus_handle(),
         }
     }
+}
+
+/// A list's rows for the keyboard (#2013): one focus per thing that moves, top to bottom, the
+/// list one Tab stop that the arrows go along, as every list of rows in Settings is
+/// (`keynav::list_stop`).
+struct Roving {
+    stops: Rc<[FocusHandle]>,
+    /// Whether each stop is a row rather than a line: where the keyboard goes when the row it was
+    /// on leaves the list, as two lines that come to meet are drawn as one.
+    rows: Rc<[bool]>,
+    /// Each stop's [`owner_key`].
+    keys: Vec<String>,
+}
+
+impl Roving {
+    /// The list of `owners`; `last`: the row of it the keyboard was last on.
+    fn new(
+        editor: &Editor,
+        last: &RefCell<Option<String>>,
+        owners: &[MenuOwner],
+        window: &Window,
+        cx: &mut App,
+    ) -> Self {
+        let mut keys: Vec<String> = Vec::with_capacity(owners.len());
+        let mut rows: Vec<bool> = Vec::with_capacity(owners.len());
+        for owner in owners {
+            let key = owner_key(owner);
+            if !keys.contains(&key) {
+                keys.push(key);
+                rows.push(!matches!(owner, MenuOwner::Line(_)));
+            }
+        }
+        let mut handles: Vec<FocusHandle> = {
+            let mut known = editor.focus.borrow_mut();
+            keys.iter()
+                .map(|key| {
+                    known
+                        .entry(key.clone())
+                        .or_insert_with(|| cx.focus_handle().tab_index(0))
+                        .clone()
+                })
+                .collect()
+        };
+        let mut last = last.borrow_mut();
+        crate::keynav::list_stop(&keys, &mut handles, &mut last, window, cx);
+        Self {
+            stops: handles.into(),
+            rows: rows.into(),
+            keys,
+        }
+    }
+
+    /// The keyboard of the row moving `owner`. `None` when a row drawn before it this time moves
+    /// the same and has it: one drawn row per focus, as the keyboard (and a screen reader) can
+    /// only be on one.
+    fn of(&self, editor: &Editor, owner: &MenuOwner) -> Option<RowKeys> {
+        let key = owner_key(owner);
+        let at = self.keys.iter().position(|k| *k == key)?;
+        editor.taken.borrow_mut().insert(key).then(|| RowKeys {
+            stops: Rc::clone(&self.stops),
+            rows: Rc::clone(&self.rows),
+            at,
+        })
+    }
+}
+
+/// The keyboard of one row: its list's rows and its place among them.
+struct RowKeys {
+    stops: Rc<[FocusHandle]>,
+    rows: Rc<[bool]>,
+    at: usize,
+}
+
+impl RowKeys {
+    /// Where the keyboard goes when the row leaves the list (into the box, or back): the next
+    /// row, else the one before; a line only when no row is left. `None` when the list has
+    /// nothing else: the keyboard then goes with the row, whose focus it keeps.
+    fn after_leaving(&self) -> Option<FocusHandle> {
+        let at = self.at;
+        let others = || (at + 1..self.stops.len()).chain((0..at).rev());
+        others()
+            .find(|ix| self.rows.get(*ix).copied().unwrap_or(false))
+            .or_else(|| others().next())
+            .and_then(|ix| self.stops.get(ix).cloned())
+    }
+}
+
+/// The things the menu `shown` moves, top to bottom, each once.
+fn menu_owners(shown: &[Shown]) -> Vec<MenuOwner> {
+    let mut owners: Vec<MenuOwner> = Vec::new();
+    for owner in rows_of(shown).into_iter().filter_map(owner_of) {
+        if !owners.contains(&owner) {
+            owners.push(owner);
+        }
+    }
+    owners
 }
 
 /// Where a dragged row would land.
@@ -147,6 +267,12 @@ impl DraggedRow {
     /// program, which is where Windows has it.
     fn goes_home(&self) -> bool {
         self.hidden && matches!(self.owner, MenuOwner::Item(_))
+    }
+
+    /// Whether it is one of the icon row's buttons (in the row or a row of the menu now): the
+    /// only thing the icon row takes.
+    fn is_button(&self) -> bool {
+        !self.hidden && matches!(&self.owner, MenuOwner::Entry(key) if BUTTONS.contains(key))
     }
 }
 
@@ -203,9 +329,9 @@ fn menu_w() -> gpui::Pixels {
     crate::theme::scaled_px(280.)
 }
 
-/// A row's height, as in the menu.
+/// A row's height, as a menu's row is.
 fn row_h() -> gpui::Pixels {
-    theme::h_ctl_sm() + theme::s_4()
+    theme::h_ctl_md()
 }
 
 /// The menu settings as one change makes them: the whole layout, the hidden entries and the
@@ -592,6 +718,7 @@ fn edit(
             editor.dragging = None;
             editor.over_box = false;
             editor.said = said;
+            editor.turn = editor.turn.wrapping_add(1);
         }
         cx.notify();
     });
@@ -645,12 +772,25 @@ fn over_box(weak: &WeakEntity<SettingsPanel>, over: bool, cx: &mut App) {
     });
 }
 
-/// The page: the way back and its title, the one line of help, which menu, the menu with the box
-/// beside it, and the buttons.
+/// What a drag going on now looks like on the page.
+#[derive(Clone, Copy)]
+struct Drag<'a> {
+    /// Where the row would land.
+    target: Option<Target>,
+    /// What is lifted: its place is left empty.
+    lifted: Option<&'a MenuOwner>,
+    /// A drag is going on: no row lights up under the pointer, no grip shows.
+    on: bool,
+}
+
+/// The page: the settings page's title row, the way back in it and Reset at its right; under it
+/// one card, the stage: a bar with which menu is shown and "Add separator" over the menu, raised
+/// as menus are, and the tray of hidden entries beside it.
 pub(super) fn draw(
     editor: &Editor,
     s: &Settings,
     ui: &Ui,
+    window: &Window,
     cx: &mut Context<SettingsPanel>,
 ) -> Vec<AnyElement> {
     let weak = cx.entity().downgrade();
@@ -658,11 +798,65 @@ pub(super) fn draw(
     let shown = menu_sample(editor.kind, s);
     let dragging = cx.has_active_drag();
     let lifted = editor.dragging.as_ref().filter(|_| dragging);
-    let target = editor
-        .target
-        .filter(|_| lifted.is_some_and(|row| !row.goes_home()));
-    let lifted = lifted.map(|row| &row.owner);
-    let title = title_row(cx);
+    // The icon row only shows where a button lands: any other row isn't taken there, so nothing
+    // lights up beside the icons for it (#2013).
+    let target = editor.target.filter(|target| {
+        lifted.is_some_and(|row| match target {
+            Target::Row(_) => !row.goes_home(),
+            Target::Icon(_) => row.is_button(),
+        })
+    });
+    let drag = Drag {
+        target,
+        lifted: lifted.map(|row| &row.owner),
+        on: dragging,
+    };
+    let hidden: Vec<(String, DraggedRow)> = s
+        .menu_hidden
+        .iter()
+        .filter_map(|key| hidden_row(s, key).map(|row| (key.clone(), row)))
+        .collect();
+    let hidden_owners: Vec<MenuOwner> = hidden.iter().map(|(_, row)| row.owner.clone()).collect();
+    let menu_keys = Roving::new(editor, &editor.menu_stop, &menu_owners(&shown), window, cx);
+    let hidden_keys = Roving::new(editor, &editor.hidden_stop, &hidden_owners, window, cx);
+    let title = title_row(s, &weak, cx);
+    let menu = menu_panel(editor, &shown, drag, &menu_keys, &weak, cx);
+    let tray = hidden_tray(editor, &hidden, drag, &hidden_keys, &weak, cx);
+    let stage = div()
+        .p(theme::s_24())
+        .flex()
+        .flex_wrap()
+        .justify_center()
+        .items_stretch()
+        .gap(theme::s_32())
+        .child(menu)
+        .child(tray);
+    let card = div()
+        .flex()
+        .flex_col()
+        .rounded(theme::r_8())
+        .bg(theme::card())
+        .border_1()
+        .border_color(theme::line())
+        .child(kind_bar(editor, ui, &weak))
+        .child(stage);
+    let said = editor.said.clone();
+    let page = div()
+        .id("menu-editor")
+        .debug_selector(|| "menu-editor".to_owned())
+        .key_context(PAGE_CONTEXT)
+        .track_focus(&editor.page)
+        .a11y(Role::Group, t!("menuorder.title"))
+        .a11y_announce_each(editor.turn, move || said)
+        .on_action(move |_: &UndoMenuChange, _, cx| undo(&weak, cx))
+        .child(card)
+        .into_any_element();
+    vec![title, page]
+}
+
+/// The bar over the stage: which kind of menu is shown, and "Add separator", which puts a line
+/// into it.
+fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyElement {
     let options: Vec<(MenuKind, std::borrow::Cow<'static, str>)> = MenuKind::ALL
         .iter()
         .map(|kind| (*kind, kind.sentence()))
@@ -678,52 +872,66 @@ pub(super) fn draw(
             });
         }
     };
-    let kind = div().w(crate::theme::scaled_px(280.)).child(choice_with(
-        "menu-order-kind",
-        &options,
-        editor.kind,
-        pick,
-        None,
-        ui,
-    ));
-    let menu = menu_panel(editor, &shown, (target, lifted), &weak, cx);
-    let hidden = hidden_box(editor, s, &weak, cx);
-    let buttons = footer(&weak);
-    let said = editor.said.clone();
-    let page = div()
-        .id("menu-editor")
-        .debug_selector(|| "menu-editor".to_owned())
-        .key_context(PAGE_CONTEXT)
-        .track_focus(&editor.page)
-        .a11y(gpui::Role::Group, t!("menuorder.title"))
-        .a11y_announce(move || said)
-        .on_action(move |_: &UndoMenuChange, _, cx| undo(&weak, cx))
+    let kind = choice_with("menu-order-kind", &options, editor.kind, pick, None, ui);
+    let add = {
+        let weak = weak.clone();
+        Button::new(
+            "menu-editor-add-line",
+            t!("menuorder.add_line").into_owned(),
+        )
+        .variant(ButtonVariant::Quiet)
+        .icon(Icon::Plus)
+        .key_stop()
+        .on_click(move |_: &ClickEvent, _, cx: &mut App| {
+            edit(&weak, cx, |s, kind| {
+                add_line(s, kind);
+                None
+            });
+        })
+    };
+    let a11y = crate::a11y::active();
+    div()
+        .px(theme::s_16())
+        .py(theme::s_8())
         .flex()
-        .flex_col()
+        .items_center()
+        .justify_between()
         .gap(theme::s_16())
-        .child(
-            div()
-                .text_size(theme::fs_12())
-                .text_color(theme::text_subtle())
-                .child(t!("menuorder.hint").into_owned()),
-        )
-        .child(kind)
-        .child(
-            div()
-                .pt(theme::s_8())
-                .flex()
-                .items_start()
-                .gap(theme::s_32())
-                .child(menu)
-                .child(hidden),
-        )
-        .child(buttons)
-        .into_any_element();
-    vec![title, page]
+        .border_b_1()
+        .border_color(theme::line())
+        // The dropdown is read as "Menu", its value the kind shown.
+        .when(a11y, |d| {
+            d.child(crate::a11y::label_scope(t!("menuorder.kind").into_owned().into()))
+        })
+        .child(div().min_w_0().child(kind))
+        .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
+        .child(add)
+        .into_any_element()
 }
 
-/// The page's title: the way back to Context menu, and its own name.
-fn title_row(cx: &mut Context<SettingsPanel>) -> AnyElement {
+/// The page's title: the way back to Context menu, its own name, and Reset at the right, where
+/// the other settings pages have theirs.
+fn title_row(
+    s: &Settings,
+    weak: &WeakEntity<SettingsPanel>,
+    cx: &mut Context<SettingsPanel>,
+) -> AnyElement {
+    let changed = !(s.menu_layout.is_empty() && s.menu_hidden.is_empty());
+    let reset = {
+        let weak = weak.clone();
+        Button::new("menu-editor-reset", t!("menupref.reset").into_owned())
+            .variant(ButtonVariant::Quiet)
+            .icon(Icon::Restore)
+            .key_stop()
+            .disabled(!changed)
+            .on_click(move |_: &ClickEvent, _, cx: &mut App| {
+                edit(&weak, cx, |s, _| {
+                    s.menu_layout.clear();
+                    s.menu_hidden.clear();
+                    None
+                });
+            })
+    };
     let back = div()
         .id("menu-editor-back")
         .debug_selector(|| "menu-editor-back".to_owned())
@@ -735,8 +943,8 @@ fn title_row(cx: &mut Context<SettingsPanel>) -> AnyElement {
         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
             this.close_menu_editor(window, cx);
         }));
-    div()
-        .pb(theme::s_4())
+    let path = div()
+        .min_w_0()
         .flex()
         .items_center()
         .gap(theme::s_8())
@@ -753,19 +961,31 @@ fn title_row(cx: &mut Context<SettingsPanel>) -> AnyElement {
             div()
                 .id("settings-page-title")
                 .debug_selector(|| "settings-page-title".to_owned())
-                .a11y(gpui::Role::Heading, t!("menuorder.title"))
+                .a11y(Role::Heading, t!("menuorder.title"))
                 .aria_level(1)
                 .min_w_0()
+                .truncate()
                 .child(t!("menuorder.title").into_owned()),
-        )
+        );
+    // As the other pages' title rows (`settings_panel::render_content`).
+    div()
+        .pb(theme::s_4())
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::s_16())
+        .child(path)
+        .child(reset)
         .into_any_element()
 }
 
-/// The menu as a right click shows it, every row draggable.
+/// The menu as a right click shows it, every row draggable; for the keyboard and screen readers a
+/// list named by the kind of menu shown.
 fn menu_panel(
     editor: &Editor,
     shown: &[Shown],
-    (target, lifted): (Option<Target>, Option<&MenuOwner>),
+    drag: Drag<'_>,
+    keys: &Roving,
     weak: &WeakEntity<SettingsPanel>,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
@@ -780,9 +1000,9 @@ fn menu_panel(
     let count = rows.len();
     let mut children: Vec<AnyElement> = Vec::with_capacity(count + 4);
     if !icons.is_empty() {
-        children.push(icon_row(icons, target, lifted, weak));
+        children.push(icon_row(icons, drag, weak));
     }
-    let target = match target {
+    let target = match drag.target {
         Some(Target::Row(at)) => Some(Target::Row(landing(&rows, at))),
         other => other,
     };
@@ -790,10 +1010,11 @@ fn menu_panel(
         if target == Some(Target::Row(ix)) {
             children.push(drop_line());
         }
-        let away = lifted.is_some() && owner_of(row).as_ref() == lifted;
+        let away = drag.lifted.is_some() && owner_of(row).as_ref() == drag.lifted;
+        let look = (away, drag.on);
         children.push(match row {
-            Shown::Row(row) => shown_row(editor, ix, row, away, weak, cx),
-            Shown::Line(owner) => line_row(editor, ix, owner.as_ref(), away, weak, cx),
+            Shown::Row(row) => shown_row(editor, (ix, row), look, keys, weak, cx),
+            Shown::Line(owner) => line_row(editor, (ix, owner.as_ref()), look, keys, weak),
             Shown::Icons(_) => continue,
         });
     }
@@ -805,13 +1026,18 @@ fn menu_panel(
     div()
         .id("menu-editor-menu")
         .debug_selector(|| "menu-editor-menu".to_owned())
-        .a11y(gpui::Role::List, t!("menuorder.title"))
+        .a11y(Role::List, editor.kind.sentence())
+        .when(crate::a11y::active(), |d| {
+            d.aria_description(t!("menuorder.keys"))
+        })
         .flex_none()
+        // Its own height, however tall the tray beside it grows.
+        .self_start()
         // Wider where the icon row's labels need it, as the menu is; with the place after the last
         // button (`icon_row`).
         .min_w(menu_w())
         .max_w(widest_menu() + theme::s_8() + theme::s_2())
-        .py(theme::s_4())
+        .py(theme::menu_inset())
         .flex()
         .flex_col()
         .rounded(theme::r_12())
@@ -848,22 +1074,23 @@ fn menu_panel(
         .into_any_element()
 }
 
-/// Where a dragged row lands: a line across the menu, taking no room.
+/// Where a dragged row lands: the insertion mark every reordered list has, across the menu
+/// between two rows, taking no room.
 fn drop_line() -> AnyElement {
     div()
         .debug_selector(|| "menu-editor-drop-line".to_owned())
         .relative()
         .h(px(0.))
-        .child(
-            div()
-                .absolute()
-                .left(theme::s_8())
-                .right(theme::s_8())
-                .top(px(-1.))
-                .h(px(2.))
-                .rounded(theme::r_4())
-                .bg(theme::signal()),
-        )
+        .child(crate::reorder::insertion_mark(false, false))
+        .into_any_element()
+}
+
+/// Where a dragged button lands in the icon row: the same mark, upright in the gap before the
+/// cell it is drawn in (#2013: no longer a bar along the cell's edge, which read as a changed
+/// setting's mark beside the icons).
+fn icon_insertion() -> AnyElement {
+    crate::reorder::insertion_mark(true, true)
+        .debug_selector(|| "menu-editor-drop-caret".to_owned())
         .into_any_element()
 }
 
@@ -895,17 +1122,18 @@ fn mark(glyph: Option<Icon>, image: Option<Arc<RenderImage>>) -> AnyElement {
         .into_any_element()
 }
 
-/// The row's keyboard: a Tab stop of its own, moved by Shift+Alt with the arrows, Home or End,
-/// into the box (or out of it) with Delete, after which the keyboard is on the page (`page`), as
-/// the row went. `focus` is its focus ([`focus_of`]; without one, `el` as it is), `hidden` whether
-/// it is in the box.
+/// The row's keyboard (#2013): a row of its list, which is one Tab stop that the arrows go along
+/// (`keynav::list_row`); moved by Alt or Shift+Alt with the arrows, Home or End; into the box (or
+/// out of it) with Space or Delete, after which the keyboard goes on to the next row of the list
+/// it was in. `keys`: where it is in its list (without them, `el` as it is), `hidden` whether it
+/// is in the box. Screen readers read it as an item of the list, its place in it told.
 fn keyed(
     el: Stateful<gpui::Div>,
     owner: &MenuOwner,
-    (focus, hidden, page): (Option<&FocusHandle>, bool, &FocusHandle),
+    (keys, hidden): (Option<RowKeys>, bool),
     weak: &WeakEntity<SettingsPanel>,
 ) -> Stateful<gpui::Div> {
-    let Some(focus) = focus else {
+    let Some(keys) = keys else {
         return el;
     };
     let mover = |to: KeyMove| {
@@ -929,13 +1157,14 @@ fn keyed(
         mover(KeyMove::Last),
     );
     let toggle = {
-        let (weak, owner, page) = (weak.clone(), owner.clone(), page.clone());
+        let (weak, owner, next) = (weak.clone(), owner.clone(), keys.after_leaving());
         move |_: &HideOrShow, window: &mut Window, cx: &mut App| {
-            window.focus(&page, cx);
             let owner = owner.clone();
-            edit(&weak, cx, move |s, kind| {
+            let mut went = false;
+            edit(&weak, cx, |s, kind| {
                 if hidden {
                     show_hidden(s, &owner);
+                    went = true;
                     return Some(t!("menuorder.shown").into_owned());
                 }
                 let row = DraggedRow {
@@ -945,12 +1174,20 @@ fn keyed(
                     image: None,
                     hidden,
                 };
+                went = row.hideable();
                 Some(hide(s, kind, &row))
             });
+            // What can't be turned off stays, and the keyboard with it.
+            if went && let Some(next) = &next {
+                crate::keynav::focus(next, window, cx);
+            }
         }
     };
-    el.track_focus(focus)
-        .key_stop()
+    let (at, count) = (keys.at, keys.stops.len());
+    // Drawn as the menu it arranges: the row the keyboard is on is lit as in a menu.
+    crate::keynav::list_row(el, keys.stops, at, crate::keynav::RowFocus::Menu)
+        .aria_position_in_set(at + 1)
+        .aria_size_of_set(count)
         .key_context(ROW_CONTEXT)
         .on_action(toggle)
         .on_action(move |_: &MoveEarlier, _, cx| earlier(cx))
@@ -959,38 +1196,24 @@ fn keyed(
         .on_action(move |_: &MoveLast, _, cx| last(cx))
 }
 
-/// The focus of the row moving `owner`: the one it had, or a new Tab stop. `None` when a row drawn
-/// before it this time moves the same and has it: one drawn row per focus, as the keyboard (and a
-/// screen reader) can only be on one.
-fn focus_of(editor: &Editor, owner: &MenuOwner, cx: &mut App) -> Option<FocusHandle> {
-    let key = owner_key(owner);
-    if !editor.taken.borrow_mut().insert(key.clone()) {
-        return None;
-    }
-    let mut handles = editor.focus.borrow_mut();
-    let handle = handles
-        .entry(key)
-        .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true));
-    Some(handle.clone())
-}
-
 /// Row `ix` of the menu: drawn as the menu draws it; dragged by the whole row. The first of the
 /// rows that move as one has the keyboard, and the name for tests.
 fn shown_row(
     editor: &Editor,
-    ix: usize,
-    row: &ShownRow,
-    away: bool,
+    (ix, row): (usize, &ShownRow),
+    look: (bool, bool),
+    keys: &Roving,
     weak: &WeakEntity<SettingsPanel>,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
+    let (away, dragging) = look;
     let group = SharedString::from(format!("menu-editor-row-{ix}"));
     let owner = row.owner.as_ref();
-    let focus = owner.and_then(|owner| focus_of(editor, owner, cx));
+    let row_keys = owner.and_then(|owner| keys.of(editor, owner));
     let name = owner
-        .filter(|_| focus.is_some())
+        .filter(|_| row_keys.is_some())
         .map_or_else(|| format!("row {ix}"), owner_key);
-    let tail = div()
+    let tail = emptied(div(), away)
         .flex_none()
         .flex()
         .items_center()
@@ -1012,30 +1235,21 @@ fn shown_row(
     let el = div()
         .id(("menu-editor-row", ix))
         .debug_selector(move || format!("menu-editor {name}"))
-        .a11y(gpui::Role::ListItem, row.label.clone())
+        .a11y(Role::ListItem, row.label.clone())
         .group(group.clone())
         .relative()
         .h(row_h())
-        .mx(theme::s_4())
+        .mx(theme::menu_inset())
         .px(theme::s_8())
         .flex()
         .items_center()
         .gap(theme::s_8())
         .rounded(theme::r_8())
         .when(!row.enabled, |d| d.text_color(theme::text_disabled()))
-        .when(away, |d| d.opacity(0.35))
-        .child(mark(row.glyph, row.image.clone()))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(crate::explorer::access_text(
-                    row.label.clone(),
-                    row.access,
-                    Cues::opened(false, false),
-                )),
-        );
+        .child(emptied(div().flex_none(), away).child(mark(row.glyph, row.image.clone())))
+        .child(emptied(div(), away).flex_1().min_w_0().truncate().child(
+            crate::explorer::access_text(row.label.clone(), row.access, Cues::opened(false, false)),
+        ));
     let Some(owner) = owner else {
         return el.child(tail).into_any_element();
     };
@@ -1046,35 +1260,44 @@ fn shown_row(
         image: row.image.clone(),
         hidden: false,
     };
-    let tail = tail.group_hover(group.clone(), gpui::Styled::invisible);
-    let el = draggable(el.child(tail), group, drag, Some(Target::Row(ix)), weak);
-    keyed(el, owner, (focus.as_ref(), false, &editor.page), weak).into_any_element()
+    // Under the pointer the grip takes the place of the key and the arrow; not while a drag goes
+    // on.
+    let tail = tail.when(!dragging, |d| {
+        d.group_hover(group.clone(), gpui::Styled::invisible)
+    });
+    let el = draggable(
+        el.child(tail),
+        group,
+        drag,
+        Some(Target::Row(ix)),
+        dragging,
+        weak,
+    );
+    keyed(el, owner, (row_keys, false), weak).into_any_element()
 }
 
 /// A line of the menu, which moves and goes as a row does.
 fn line_row(
     editor: &Editor,
-    ix: usize,
-    owner: Option<&MenuOwner>,
-    away: bool,
+    (ix, owner): (usize, Option<&MenuOwner>),
+    (away, dragging): (bool, bool),
+    keys: &Roving,
     weak: &WeakEntity<SettingsPanel>,
-    cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
     let group = SharedString::from(format!("menu-editor-line-{ix}"));
-    let line = div().flex_1().h(px(1.)).bg(theme::line());
+    let line = emptied(div(), away).flex_1().h(px(1.)).bg(theme::line());
     let el = div()
         .id(("menu-editor-line", ix))
         .debug_selector(move || format!("menu-editor line-row {ix}"))
-        .a11y(gpui::Role::ListItem, t!("menuorder.line"))
+        .a11y(Role::ListItem, t!("menuorder.line"))
         .group(group.clone())
         .relative()
-        .mx(theme::s_4())
+        .mx(theme::menu_inset())
         .px(theme::s_4())
         .py(theme::s_4())
         .flex()
         .items_center()
         .rounded(theme::r_8())
-        .when(away, |d| d.opacity(0.35))
         .child(line);
     let Some(owner) = owner.cloned() else {
         return el.into_any_element();
@@ -1086,45 +1309,57 @@ fn line_row(
         image: None,
         hidden: false,
     };
-    let focus = focus_of(editor, &owner, cx);
-    let el = draggable(el, group, drag, Some(Target::Row(ix)), weak);
-    keyed(el, &owner, (focus.as_ref(), false, &editor.page), weak).into_any_element()
+    let row_keys = keys.of(editor, &owner);
+    let el = draggable(el, group, drag, Some(Target::Row(ix)), dragging, weak);
+    keyed(el, &owner, (row_keys, false), weak).into_any_element()
+}
+
+/// What is in a row, left out while the row is lifted: its place stays, empty.
+fn emptied<E: gpui::Styled>(el: E, away: bool) -> E {
+    if away { el.invisible() } else { el }
 }
 
 /// `el`, the row at `place` of the menu (`None`: in the box), dragged as `drag`: the whole row is
-/// the handle. Under the pointer it takes the menu's tint, the hand and a grip at its far end;
-/// dragged over, it says whether the row lands above or below it.
+/// the handle, with the hand every list that is reordered by dragging has (`reorder::draggable`).
+/// Its place is left empty while it is lifted, as there, but the row itself stays (the callers
+/// hide what is in it, [`emptied`]): it still says where the row lands while the pointer is over
+/// its own place. Under the pointer it takes the menu's tint and a grip at its far end, but not
+/// while a drag goes on (`dragging`); dragged over, it says whether the row lands above or below.
 fn draggable(
     el: Stateful<gpui::Div>,
     group: SharedString,
     drag: DraggedRow,
     place: Option<Target>,
+    dragging: bool,
     weak: &WeakEntity<SettingsPanel>,
 ) -> Stateful<gpui::Div> {
     let start = weak.clone();
     let over = weak.clone();
-    el.cursor(gpui::CursorStyle::OpenHand)
-        .hover(|style| style.bg(theme::wash()))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .right(theme::s_4())
-                .flex()
-                .items_center()
-                .invisible()
-                .group_hover(group, gpui::Styled::visible)
-                .child(grip(theme::text_subtle())),
-        )
+    crate::reorder::draggable(el, false)
+        .when(!dragging, |d| {
+            d.hover(|style| style.bg(theme::wash())).child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right(theme::s_4())
+                    .flex()
+                    .items_center()
+                    .invisible()
+                    .group_hover(group, gpui::Styled::visible)
+                    .child(grip(theme::text_subtle())),
+            )
+        })
         .on_drag(drag, move |row, grabbed, _, cx| {
-            let _ = start.update(cx, |panel, _| {
+            let _ = start.update(cx, |panel, cx| {
                 if let Some(editor) = panel.menu_editor.as_mut() {
                     editor.dragging = Some(row.clone());
                     // Not where the last one was let go outside.
                     editor.target = None;
                     editor.over_box = false;
                 }
+                // The page drawn for the drag: no tint under the pointer, the place left empty.
+                cx.notify();
             });
             let row = row.clone();
             cx.new(|_| Lifted { row, grabbed })
@@ -1139,6 +1374,11 @@ fn draggable(
             let below = e.event.position.y > e.bounds.center().y;
             let target = match place {
                 Target::Row(ix) => Target::Row(ix + usize::from(below)),
+                // Only a button lands in the icon row: over it anything else lands nowhere.
+                Target::Icon(_) if !e.drag(cx).is_button() => {
+                    aim(&over, None, cx);
+                    return;
+                }
                 Target::Icon(ix) => Target::Icon(ix),
             };
             aim(&over, Some(target), cx);
@@ -1146,24 +1386,20 @@ fn draggable(
 }
 
 /// The icon row on top, as the menu opening down from the pointer has it, its line under it. Its
-/// buttons are dragged as the rows are, into the rows and back.
-fn icon_row(
-    icons: &[ShownButton],
-    target: Option<Target>,
-    lifted: Option<&MenuOwner>,
-    weak: &WeakEntity<SettingsPanel>,
-) -> AnyElement {
+/// buttons are dragged as the rows are, into the rows and back; where a button lands is the
+/// insertion mark every reordered row of tiles has, upright in the gap before it.
+fn icon_row(icons: &[ShownButton], drag: Drag<'_>, weak: &WeakEntity<SettingsPanel>) -> AnyElement {
     let count = icons.len();
     let letters: usize = icons.iter().map(|b| b.label.chars().count()).sum();
     let cells = icons.iter().enumerate().map(|(ix, button)| {
         let away = button
             .key
-            .is_some_and(|k| lifted == Some(&MenuOwner::Entry(k)));
-        let lit = target == Some(Target::Icon(ix));
+            .is_some_and(|k| drag.lifted == Some(&MenuOwner::Entry(k)));
+        let lit = drag.target == Some(Target::Icon(ix));
         let cell = div()
             .id(("menu-editor-icon", ix))
             .debug_selector(move || format!("menu-editor icon {ix}"))
-            .a11y(gpui::Role::ListItem, button.label.clone())
+            .a11y(Role::ListItem, button.label.clone())
             .relative()
             .flex_1()
             .px(action_room())
@@ -1175,25 +1411,27 @@ fn icon_row(
             .rounded(theme::r_8())
             .text_size(theme::fs_12())
             .text_color(theme::text_muted())
-            .when(away, |d| d.opacity(0.35))
-            .when(lit, |d| d.border_l_2().border_color(theme::signal()))
+            .when(lit, |d| d.child(icon_insertion()))
             .children(button.glyph.map(|glyph| {
-                svg()
+                emptied(svg(), away)
                     .path(glyph.path())
                     .size(theme::icon())
                     .text_color(theme::text())
             }))
-            .child(action_label(
-                button.label.clone().into_any_element(),
-                &button.label,
-                letters,
-                count,
+            .child(emptied(
+                action_label(
+                    button.label.clone().into_any_element(),
+                    &button.label,
+                    letters,
+                    count,
+                ),
+                away,
             ));
         let Some(key) = button.key else {
             return cell.into_any_element();
         };
         let group = SharedString::from(format!("menu-editor-icon-{ix}"));
-        let drag = DraggedRow {
+        let dragged = DraggedRow {
             owner: MenuOwner::Entry(key),
             label: button.label.clone(),
             glyph: button.glyph,
@@ -1203,8 +1441,9 @@ fn icon_row(
         draggable(
             cell.group(group.clone()),
             group,
-            drag,
+            dragged,
             Some(Target::Icon(ix)),
+            drag.on,
             weak,
         )
         .into_any_element()
@@ -1213,18 +1452,20 @@ fn icon_row(
         let weak = weak.clone();
         div()
             .id("menu-editor-icon-end")
+            .relative()
             .w(theme::s_8())
-            .when(target == Some(Target::Icon(count)), |d| {
-                d.border_l_2().border_color(theme::signal())
+            .when(drag.target == Some(Target::Icon(count)), |d| {
+                d.child(icon_insertion())
             })
             .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
                 if e.bounds.contains(&e.event.position) {
-                    aim(&weak, Some(Target::Icon(count)), cx);
+                    let to = e.drag(cx).is_button().then_some(Target::Icon(count));
+                    aim(&weak, to, cx);
                 }
             })
     };
     div()
-        .mx(theme::s_4())
+        .mx(theme::menu_inset())
         .mb(theme::s_4())
         .pb(theme::s_4())
         .pl(action_room())
@@ -1237,54 +1478,74 @@ fn icon_row(
         .into_any_element()
 }
 
-/// The box beside the menu: the entries turned off, each dragged back to show it again.
-fn hidden_box(
+/// The tray beside the menu: the entries turned off, each dragged back (or Space) to show it
+/// again. As wide as the menu and as tall, sunk into the card where the menu is raised over it;
+/// its name at its top, as a panel's part is labelled. Empty, it shows the hidden mark alone.
+fn hidden_tray(
     editor: &Editor,
-    s: &Settings,
+    hidden: &[(String, DraggedRow)],
+    drag: Drag<'_>,
+    keys: &Roving,
     weak: &WeakEntity<SettingsPanel>,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
-    let rows: Vec<AnyElement> = s
-        .menu_hidden
+    let rows: Vec<AnyElement> = hidden
         .iter()
-        .filter_map(|key| hidden_row(s, key).map(|drag| (key.clone(), drag)))
         .enumerate()
-        .map(|(ix, (key, drag))| {
-            let group = SharedString::from(format!("menu-editor-hidden-{ix}"));
-            let (owner, label) = (drag.owner.clone(), drag.label.clone());
-            let el = div()
-                .id(("menu-editor-hidden", ix))
-                .debug_selector(move || format!("menu-editor hidden {key}"))
-                .a11y(gpui::Role::ListItem, label.clone())
-                .group(group.clone())
-                .relative()
-                .h(row_h())
-                .mx(theme::s_4())
-                .px(theme::s_8())
-                .flex()
-                .items_center()
-                .gap(theme::s_8())
-                .rounded(theme::r_8())
-                .text_color(theme::text_muted())
-                .child(mark(drag.glyph, drag.image.clone()))
-                .child(div().flex_1().min_w_0().truncate().child(label));
-            let focus = focus_of(editor, &owner, cx);
-            let el = draggable(el, group, drag, None, weak);
-            keyed(el, &owner, (focus.as_ref(), true, &editor.page), weak).into_any_element()
-        })
+        .map(|(ix, (key, row))| hidden_item(editor, (ix, key.as_str(), row), drag, keys, weak))
         .collect();
+    let count = rows.len();
     let refused = cx.has_active_drag()
         && editor.over_box
         && (editor.dragging.as_ref()).is_some_and(DraggedRow::always_shown);
+    let heading = div()
+        .px(theme::s_12())
+        .pt(theme::s_8())
+        .pb(theme::s_4())
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::s_8())
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .map(theme::type_panel_label)
+                .child(t!("menuorder.hidden").into_owned()),
+        )
+        .when(count > 0, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .map(theme::type_caption)
+                    .child(arke_core::format::format_count(count)),
+            )
+        });
+    let empty = div()
+        .flex_1()
+        .min_h(theme::scaled_px(96.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            svg()
+                .path(Icon::EyeOff.path())
+                .size(theme::icon_empty())
+                .text_color(theme::text_subtle()),
+        );
     let (weak, over) = (weak.clone(), weak.clone());
     div()
         .id("menu-editor-hidden")
         .debug_selector(|| "menu-editor-hidden".to_owned())
-        .a11y(gpui::Role::List, t!("menuorder.hidden"))
+        .a11y(Role::List, t!("menuorder.hidden"))
+        .when(crate::a11y::active(), |d| {
+            d.aria_description(t!("menuorder.keys"))
+        })
         .flex_none()
-        .w(crate::theme::scaled_px(240.))
-        .min_h(crate::theme::scaled_px(160.))
-        .py(theme::s_8())
+        .w(menu_w())
+        .min_h(theme::scaled_px(160.))
+        .self_stretch()
+        .py(theme::menu_inset())
         .flex()
         .flex_col()
         .rounded(theme::r_12())
@@ -1292,30 +1553,26 @@ fn hidden_box(
         .border_color(theme::line())
         .ui_font()
         .text_size(theme::fs_14())
-        .child(
-            div()
-                .px(theme::s_16())
-                .pb(theme::s_8())
-                .text_size(theme::fs_12())
-                .text_color(theme::text_subtle())
-                .child(t!("menuorder.hidden").into_owned()),
-        )
+        .child(heading)
         .children(rows)
         // Why it isn't taken, under what is in the box.
         .when(refused, |d| {
             d.child(
                 div()
                     .debug_selector(|| "menu-editor-refused".to_owned())
-                    .px(theme::s_16())
+                    .px(theme::s_12())
                     .pt(theme::s_4())
-                    .text_size(theme::fs_12())
-                    .text_color(theme::text_muted())
+                    .map(theme::type_detail)
                     .child(t!("menuorder.always_shown").into_owned()),
             )
         })
+        .when(count == 0, |d| d.child(empty))
+        // A place a drag is over (`theme::signal_wash`), when it takes what is dragged.
         .drag_over::<DraggedRow>(|style, row, _, _| {
             if row.hideable() {
-                style.bg(theme::wash()).border_color(theme::signal())
+                style
+                    .bg(theme::signal_wash())
+                    .border_color(theme::signal_line())
             } else {
                 style
             }
@@ -1363,39 +1620,43 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
     })
 }
 
-/// "Add separator" and "Reset" under the menu.
-fn footer(weak: &WeakEntity<SettingsPanel>) -> AnyElement {
-    let add = {
-        let weak = weak.clone();
-        let label = t!("menuorder.add_line").into_owned();
-        crate::components::Button::new("menu-editor-add-line", label)
-            .into_div()
-            .on_click(move |_: &ClickEvent, _, cx: &mut App| {
-                edit(&weak, cx, |s, kind| {
-                    add_line(s, kind);
-                    None
-                });
-            })
-    };
-    let reset = {
-        let weak = weak.clone();
-        crate::components::Button::new("menu-editor-reset", t!("menupref.reset").into_owned())
-            .into_div()
-            .on_click(move |_: &ClickEvent, _, cx: &mut App| {
-                edit(&weak, cx, |s, _| {
-                    s.menu_layout.clear();
-                    s.menu_hidden.clear();
-                    None
-                });
-            })
-    };
-    div()
-        .pt(theme::s_8())
+/// Row `ix` of the tray: the hidden entry `key`, drawn as a menu row in the muted text, dragged
+/// back or shown again with Space.
+fn hidden_item(
+    editor: &Editor,
+    (ix, key, row): (usize, &str, &DraggedRow),
+    drag: Drag<'_>,
+    keys: &Roving,
+    weak: &WeakEntity<SettingsPanel>,
+) -> AnyElement {
+    let group = SharedString::from(format!("menu-editor-hidden-{ix}"));
+    let away = drag.lifted == Some(&row.owner);
+    let selector = format!("menu-editor hidden {key}");
+    let el = div()
+        .id(("menu-editor-hidden", ix))
+        .debug_selector(move || selector)
+        .a11y(Role::ListItem, row.label.clone())
+        .group(group.clone())
+        .relative()
+        .h(row_h())
+        .mx(theme::menu_inset())
+        .px(theme::s_8())
         .flex()
+        .items_center()
         .gap(theme::s_8())
-        .child(add)
-        .child(reset)
-        .into_any_element()
+        .rounded(theme::r_8())
+        .text_color(theme::text_muted())
+        .child(emptied(div().flex_none(), away).child(mark(row.glyph, row.image.clone())))
+        .child(
+            emptied(div(), away)
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(row.label.clone()),
+        );
+    let row_keys = keys.of(editor, &row.owner);
+    let el = draggable(el, group, row.clone(), None, drag.on, weak);
+    keyed(el, &row.owner, (row_keys, true), weak).into_any_element()
 }
 
 #[cfg(test)]

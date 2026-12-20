@@ -766,6 +766,8 @@ impl Explorer {
         };
         let path = self.path_bar.slot.get();
         if path <= px(0.) {
+            self.path_bar.set_ahead(None);
+            self.row_slots.drawn.set(None);
             let needs = if self.pane.split { 600. } else { 720. };
             let room = if selecting && self.measured.paper_width < theme::scaled_px(needs) {
                 0.
@@ -779,6 +781,28 @@ impl Explorer {
         let room = path + info + tools;
         let share = self.path_bar_share();
         let layout = fold::row_layout(room, share, &parts);
+        // What the path bar gets in this frame: the measured slot moved by what the info and the
+        // tools take now against what they took when it was measured. The measured width alone
+        // is a frame late whenever the info changes (going up selects the folder left), and
+        // the levels of a long path folded for the old width in that frame (#2129). A squeezed
+        // row isn't predicted: its slot is the pane's own minimum.
+        let ahead = if layout.squeezed {
+            self.row_slots.drawn.set(None);
+            None
+        } else {
+            let (info_w, tools_w) = parts.widths(&layout);
+            let now = info_w.ceil() + tools_w.ceil();
+            // What is left of the room the three shared last frame, as measured, once the info
+            // and the tools take what they take now. Not moved by an estimate of what they took
+            // before: that one's rounding and what the estimate leaves out moved the levels a
+            // step at some widths. Not predicted after a squeezed frame, whose slot wasn't the
+            // room's remainder.
+            self.row_slots
+                .drawn
+                .replace(Some(now))
+                .map(|_| px((room - now).max(0.)))
+        };
+        self.path_bar.set_ahead(ahead);
         // Once per change: the row draws on every hover.
         let seen = (path, info, tools, share, layout);
         if log::log_enabled!(target: "arke::fold", log::Level::Debug)
@@ -1033,7 +1057,11 @@ impl Explorer {
             }
         }
         if self.pending.is_some() {
-            parts.push(t!("info.loading").into_owned());
+            // A folder slow to open says why instead, when its place knows (`held_up.rs`).
+            parts.push(
+                self.held_up_text()
+                    .unwrap_or_else(|| t!("info.loading").into_owned()),
+            );
         }
         parts
     }

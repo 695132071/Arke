@@ -15,7 +15,7 @@
 //! still is (an operation that failed or was cancelled) and its owner rescans; a folder that went
 //! elsewhere is followed by its owner, which watches it at its new place.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Component, Path, Prefix};
 use std::sync::{Arc, LazyLock, Weak};
@@ -218,13 +218,21 @@ impl Registry {
         if keys.is_empty() {
             return;
         }
-        let mut held = self.held.lock();
+        // Each of `keys` takes one entry out, as many times as it is there; counted first, so a
+        // hold of 20,000 files ends in one pass rather than in a search per file (seconds).
+        let mut taking: HashMap<&str, usize> = HashMap::with_capacity(keys.len());
         for key in keys {
-            if let Some(ix) = held.iter().position(|k| k == key) {
-                held.swap_remove(ix);
-            }
+            *taking.entry(key.as_str()).or_default() += 1;
         }
-        drop(held);
+        self.held
+            .lock()
+            .retain(|k| match taking.get_mut(k.as_str()) {
+                Some(left) if *left > 0 => {
+                    *left -= 1;
+                    false
+                }
+                _ => true,
+            });
         for slot in self.inside(keys) {
             // A folder that is gone (moved, deleted) isn't watched there: its owner follows it.
             if let Err(err) = self.reopen(&slot) {
@@ -349,6 +357,8 @@ pub fn volume_key(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -536,6 +546,32 @@ mod tests {
         assert!(!held(Path::new(r"C:\Projects")));
         drop(hold);
         assert!(!held(Path::new(r"C:\Projects\FolderA")));
+    }
+
+    /// An operation on 20,000 files holds each of them: its hold ends at once, and takes out only
+    /// its own entries, so another hold of one of the same files lasts. Ending one once searched
+    /// the list for each file, seconds at the end of such an operation.
+    #[cfg(windows)]
+    #[test]
+    fn a_hold_of_20000_files_ends_at_once_and_leaves_the_others() {
+        let registry = Registry::default();
+        let files: Vec<PathBuf> = (0..20_000)
+            .map(|i| PathBuf::from(format!(r"C:\w\note {i:05}.txt")))
+            .collect();
+        let other = registry.hold([files[7].as_path()]);
+        let hold = registry.hold(files.iter().map(PathBuf::as_path));
+        let started = std::time::Instant::now();
+        drop(hold);
+        let took = started.elapsed();
+        assert!(
+            registry.is_held(&crate::path::key(&files[7])),
+            "the other hold lasts"
+        );
+        assert!(!registry.is_held(&crate::path::key(&files[8])));
+        assert_eq!(registry.held.lock().len(), 1);
+        drop(other);
+        assert!(registry.held.lock().is_empty());
+        assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
     }
 
     /// A watch whose folder went away with the operation stays closed: its owner follows the

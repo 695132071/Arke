@@ -61,6 +61,9 @@ pub(crate) struct DirectXRenderer {
     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
     /// meaning we lost all the allocated gpu textures and scene resources.
     skip_draws: bool,
+    /// Arke: the window was destroyed and its swap chains and composition let go
+    /// (`release_window_resources`); nothing draws again.
+    released: bool,
 }
 
 /// Direct3D objects
@@ -278,7 +281,36 @@ impl DirectXRenderer {
             height: 1,
             pending_size: None,
             skip_draws: false,
+            released: false,
         })
+    }
+
+    /// Arke: lets go of what ties this renderer to its window (the composition target and visuals,
+    /// the swap chains, the textures other processes share, the back buffer the shared device
+    /// context may still have bound) while the window still exists: called from `WM_DESTROY`
+    /// (`release_window_resources`). Upstream let them go only as the window's state was dropped,
+    /// in a task after the window was gone (#1409). The device, the atlas and the pipelines go with
+    /// the renderer. Nothing draws after this, and a second call does nothing.
+    pub(crate) fn release_window_resources(&mut self) {
+        if std::mem::replace(&mut self.released, true) {
+            return;
+        }
+        self.pending_size = None;
+        self.drop_surface();
+    }
+
+    /// Arke: drops what this renderer draws to, for a lost device (`handle_device_lost_impl`) and a
+    /// destroyed window (`release_window_resources`): the back buffer unbound from the device
+    /// context the windows share (every frame binds its own target in `pre_draw`, so no other
+    /// window loses anything), the swap chain and its views, the composition target and visuals
+    /// (and the Windows 10 top border's swap chain), and the textures other processes share.
+    fn drop_surface(&mut self) {
+        if let Some(devices) = &self.devices {
+            unsafe { devices.device_context.OMSetRenderTargets(None, None) };
+        }
+        self.resources.take();
+        self.direct_composition.take();
+        self.shared_textures = SharedTextures::default();
     }
 
     pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
@@ -364,6 +396,10 @@ impl DirectXRenderer {
     }
 
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
+        // Arke: a window that is gone gets nothing new to draw with (`release_window_resources`).
+        if self.released {
+            return Ok(());
+        }
         let disable_direct_composition = self.direct_composition.is_none();
 
         unsafe {
@@ -374,9 +410,10 @@ impl DirectXRenderer {
                     .log_err();
             }
 
-            self.resources.take();
+            // Arke: the shared textures were opened on the lost device; the next frame that draws
+            // them opens them again.
+            self.drop_surface();
             if let Some(devices) = &self.devices {
-                devices.device_context.OMSetRenderTargets(None, None);
                 devices.device_context.ClearState();
                 devices.device_context.Flush();
                 #[cfg(debug_assertions)]
@@ -384,10 +421,6 @@ impl DirectXRenderer {
                     .context("Failed to report live objects after device lost")
                     .log_err();
             }
-
-            self.direct_composition.take();
-            // Arke: opened on the lost device; the next frame that draws them opens them again.
-            self.shared_textures = SharedTextures::default();
             self.devices.take();
         }
 
@@ -446,6 +479,10 @@ impl DirectXRenderer {
         // zed#63821
         top_border_height: u32,
     ) -> Result<()> {
+        // Arke: the window is gone (`release_window_resources`).
+        if self.released {
+            return Ok(());
+        }
         if self.skip_draws {
             // skip drawing this frame, we just recovered from a device lost event
             // and so likely do not have the textures anymore that are required for drawing
@@ -762,6 +799,12 @@ impl DirectXRenderer {
 
     /// Arke: gives the swap chain the size `resize` last noted, if any. Called before each frame.
     pub(crate) fn apply_pending_resize(&mut self) -> Result<()> {
+        // Arke: a window that is gone has no swap chain to resize; failing here would invalidate
+        // the devices of every other window.
+        if self.released {
+            self.pending_size = None;
+            return Ok(());
+        }
         match self.pending_size.take() {
             Some(new_size) => self.resize_buffers(new_size),
             None => Ok(()),
@@ -2744,6 +2787,51 @@ mod tests {
             ..opaque
         };
         assert!(!is_opaque_rectangle(&gradient));
+    }
+
+    /// Arke (#1409): a window's renderer lets go of its composition and swap chains as the window
+    /// is destroyed. Asked to resize or draw after that, it does nothing, and fails in no way that
+    /// would invalidate the devices every other window draws with.
+    #[test]
+    fn a_released_renderer_neither_resizes_nor_draws() -> Result<()> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
+        };
+        let devices = DirectXDevices::new()?;
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                windows::core::w!("STATIC"),
+                None,
+                WS_OVERLAPPED,
+                0,
+                0,
+                64,
+                64,
+                None,
+                None,
+                None,
+                None,
+            )
+        }?;
+        // A session without composition can't make the renderer at all: nothing to test there.
+        let Ok(mut renderer) = DirectXRenderer::new(hwnd, &devices, false) else {
+            unsafe { DestroyWindow(hwnd) }?;
+            return Ok(());
+        };
+        renderer.release_window_resources();
+        assert!(renderer.resources.is_none());
+        assert!(renderer.direct_composition.is_none());
+
+        renderer.resize(size(DevicePixels(32), DevicePixels(32)));
+        renderer.apply_pending_resize()?;
+        assert_eq!((renderer.width, renderer.height), (1, 1), "nothing resized");
+        renderer.draw(&Scene::default(), WindowBackgroundAppearance::Opaque, 0)?;
+        // Once is enough; the window's own drop comes later and finds nothing left to do.
+        renderer.release_window_resources();
+        unsafe { DestroyWindow(hwnd) }?;
+        drop(renderer);
+        Ok(())
     }
 
     #[test]

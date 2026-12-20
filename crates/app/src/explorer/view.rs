@@ -165,6 +165,9 @@ pub(super) struct RowSlots {
     rest: super::path_bar::SlotWidth,
     /// What the row's layout was last logged with (`arke::fold` at debug level, #528).
     logged: Cell<Option<FoldLogged>>,
+    /// What the info and the tools were worked out to take in the frame the slots were last
+    /// measured in (none when the row was squeezed): what the path bar's room is moved by.
+    drawn: Cell<Option<f32>>,
 }
 
 impl RowSlots {
@@ -174,6 +177,7 @@ impl RowSlots {
             tools: super::path_bar::SlotWidth::default(),
             rest: super::path_bar::SlotWidth::default(),
             logged: Cell::new(None),
+            drawn: Cell::new(None),
         }
     }
 }
@@ -506,6 +510,7 @@ impl Explorer {
             // A split tab's preview pane is drawn once for the tab, not by each side.
             wants_preview: self.display.preview_pane && (!self.pane.split || self.columns_active()),
             preview_user: crate::prefs::preview_width(),
+            preview_room: crate::prefs::preview_room(),
             parent_w: Self::parent_column_width(),
             current_w: crate::prefs::view_column_width(crate::prefs::ViewColumn::Current),
             location_w: crate::prefs::width(crate::prefs::Col::Location),

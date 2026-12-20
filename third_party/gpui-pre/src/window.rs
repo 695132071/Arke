@@ -4014,12 +4014,14 @@ impl Window {
         // paint_range indices remain valid for reuse_paint on the next frame.
         // Search backwards to find the last Some entry, since reuse_paint may
         // have copied None slots from the previous frame. (Fixes #50456)
-        let focused_text_input = if let Some(mut input_handler) = self
+        let painted = self
             .next_frame
             .input_handlers
             .iter_mut()
             .rev()
-            .find_map(|h| h.take())
+            .find_map(|h| h.take());
+        let focused_text_input = if let Some(mut input_handler) =
+            painted.or_else(|| self.take_unpainted_focused_input_handler())
         {
             let accepts_text_input = input_handler.accepts_text_input(self, cx);
             self.platform_window.set_input_handler(input_handler);
@@ -6067,6 +6069,26 @@ impl Window {
                 PlatformInputHandler::new(cx, Box::new(input_handler)).with_focus(focus_handle.id),
             ));
         }
+    }
+
+    /// Arke: the input handler of the field that still has the focus but registered none on the
+    /// frame just drawn, because the field wasn't painted on it. With no handler for a frame,
+    /// Windows turned the input method off, which committed what it was composing as the letters
+    /// typed, and on again with the next frame; where that happened as each key was composed, a
+    /// box took only Latin letters (D#2075). The handler is kept only while the focus is the
+    /// field's; focus anywhere else drops it, as before.
+    fn take_unpainted_focused_input_handler(&mut self) -> Option<PlatformInputHandler> {
+        let focus = self.focus?;
+        self.rendered_frame
+            .input_handlers
+            .iter_mut()
+            .rev()
+            .find(|handler| {
+                handler
+                    .as_ref()
+                    .is_some_and(|handler| handler.focus_id() == Some(focus))
+            })?
+            .take()
     }
 
     /// Notifies native text services that the focused component's text changed.

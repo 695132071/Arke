@@ -82,6 +82,8 @@ const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x4_0000;
 const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
 /// Cloud file pinned with "Always keep on this device".
 const FILE_ATTRIBUTE_PINNED: u32 = 0x8_0000;
+/// Cloud file set to "Free up space" (kept online-only).
+const FILE_ATTRIBUTE_UNPINNED: u32 = 0x10_0000;
 /// Has a reparse point. Cloud Files placeholders are reparse points with a cloud tag, so a plain
 /// file without one inside a sync root hasn't been taken over by the sync client yet.
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
@@ -326,6 +328,18 @@ impl Entry {
     /// Cloud file pinned with "Always keep on this device" (attributes only).
     pub const fn is_cloud_pinned(&self) -> bool {
         self.attributes & FILE_ATTRIBUTE_PINNED != 0
+    }
+
+    /// The attribute bits the cloud state shown after the name comes from: online-only (recall
+    /// and offline bits), pinned and unpinned. Two entries of one item that differ here draw a
+    /// different mark.
+    pub const fn cloud_attributes(&self) -> u32 {
+        self.attributes
+            & (FILE_ATTRIBUTE_OFFLINE
+                | FILE_ATTRIBUTE_RECALL_ON_OPEN
+                | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+                | FILE_ATTRIBUTE_PINNED
+                | FILE_ATTRIBUTE_UNPINNED)
     }
 
     /// Whether this item might have a sync state worth reading per item: a local Cloud Files
@@ -727,6 +741,21 @@ mod tests {
             local.cloud_status(true, Some(CloudSync::NotSynced)),
             Some(CloudStatus::NotSynced)
         );
+    }
+
+    /// Only the bits the mark comes from: pinning an item changes them, writing to it doesn't.
+    #[test]
+    fn cloud_attributes_are_the_bits_the_mark_comes_from() {
+        let attrs = |bits| Entry::new("a.txt", EntryKind::File, 1, None, bits);
+        let local = attrs(FILE_ATTRIBUTE_REPARSE_POINT);
+        let pinned = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_PINNED);
+        let freed = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_UNPINNED);
+        assert_ne!(local.cloud_attributes(), pinned.cloud_attributes());
+        assert_ne!(pinned.cloud_attributes(), freed.cloud_attributes());
+        let archived = attrs(FILE_ATTRIBUTE_REPARSE_POINT | 0x20);
+        assert_eq!(local.cloud_attributes(), archived.cloud_attributes());
+        let online = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS);
+        assert_ne!(local.cloud_attributes(), online.cloud_attributes());
     }
 
     #[test]

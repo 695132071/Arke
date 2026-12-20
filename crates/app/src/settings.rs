@@ -1045,6 +1045,9 @@ pub(crate) struct Settings {
     pub(crate) search_skipped_drives: Vec<PathBuf>,
     /// Folders global search does not index. The folder itself is still found, its contents are not.
     pub(crate) search_excluded: Vec<PathBuf>,
+    /// The default exclusions the user added back to global search, by their ids
+    /// ([`arke_core::index::DefaultRule::id`]).
+    pub(crate) search_defaults_added_back: Vec<String>,
     /// Recently opened network shares (`\\server\share`), newest first (sidebar Network section).
     pub(crate) net_places: Vec<PathBuf>,
     /// Shares the user took out of the Network list: opening one no longer puts it back.
@@ -1228,6 +1231,10 @@ pub(crate) struct Settings {
     pub(crate) column_widths: ColumnWidths,
     /// Width the preview pane was dragged to, app-wide (`None`: follows the window).
     pub(crate) preview_width: Option<u16>,
+    /// The width of the pane's room (what the list and the preview share) when the preview was
+    /// dragged to `preview_width`: the width is kept as a share of it as the window changes.
+    /// `None` with a width saved before this existed: the width is taken as it is.
+    pub(crate) preview_room: Option<u16>,
     /// Share of the preview pane's height the dragged preview content takes above its details, in
     /// thousandths (`None`: automatic, from the content's shape).
     pub(crate) preview_split: Option<u16>,
@@ -1397,6 +1404,7 @@ impl Default for Settings {
             search_network_excluded: Vec::new(),
             search_skipped_drives: Vec::new(),
             search_excluded: Vec::new(),
+            search_defaults_added_back: Vec::new(),
             search_skip_build_dirs: false,
             search_history: true,
             remember_folders: true,
@@ -1473,6 +1481,7 @@ impl Default for Settings {
             show_created: false,
             column_widths: ColumnWidths::default(),
             preview_width: None,
+            preview_room: None,
             preview_split: None,
             preview_info_hidden: false,
             look_width: None,
@@ -2731,15 +2740,32 @@ impl Settings {
         }
     }
 
+    /// Whether auto mode adds `path` to global search: it is a network drive in `drives` or a recent
+    /// share, and not on a WebDAV server (`unc` says where a mapped drive points). Walking one of
+    /// those whole gets the connection throttled and dropped (#1592); the user can still add it by
+    /// hand. The one place that decides what auto mode covers.
+    pub(crate) fn auto_covers(
+        &self,
+        path: &Path,
+        drives: &[PathBuf],
+        unc: impl Fn(&Path) -> Option<PathBuf>,
+    ) -> bool {
+        self.search_network_auto
+            && (drives.iter().chain(&self.net_places).any(|p| p == path))
+            && !arke_core::net::is_webdav_location(path, unc)
+    }
+
     /// Network locations global search actually indexes: user-added ones plus, when auto is on, network
-    /// drives `drives` and recent shares, minus exclusions.
-    pub(crate) fn searched_network(&self, drives: &[PathBuf]) -> Vec<PathBuf> {
+    /// drives `drives` and recent shares (see [`Self::auto_covers`]), minus exclusions.
+    pub(crate) fn searched_network(
+        &self,
+        drives: &[PathBuf],
+        unc: impl Fn(&Path) -> Option<PathBuf>,
+    ) -> Vec<PathBuf> {
         let mut out = self.search_network.clone();
-        if self.search_network_auto {
-            for p in drives.iter().chain(&self.net_places) {
-                if !out.contains(p) {
-                    out.push(p.clone());
-                }
+        for p in drives.iter().chain(&self.net_places) {
+            if !out.contains(p) && self.auto_covers(p, drives, &unc) {
+                out.push(p.clone());
             }
         }
         out.retain(|p| !self.search_network_excluded.contains(p));
@@ -2914,11 +2940,38 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(
-            s.searched_network(&[p(r"X:\"), p(r"Y:\")]),
+            s.searched_network(&[p(r"X:\"), p(r"Y:\")], |_| None),
             [p(r"\\nas\manual"), p(r"X:\"), p(r"Y:\")]
         );
         s.search_network_auto = false;
-        assert_eq!(s.searched_network(&[p(r"X:\")]), [p(r"\\nas\manual")]);
+        assert_eq!(
+            s.searched_network(&[p(r"X:\")], |_| None),
+            [p(r"\\nas\manual")]
+        );
+    }
+
+    /// Auto mode leaves WebDAV locations out (mapped drives and recent shares alike), while one the
+    /// user added by hand is indexed as before (#1592).
+    #[test]
+    fn auto_mode_skips_webdav_locations() {
+        let p = PathBuf::from;
+        let dav_drive = p(r"W:\");
+        let unc = |path: &Path| {
+            (path == Path::new(r"W:\")).then(|| p(r"\\corp.sharepoint.com@SSL\DavWWWRoot\docs"))
+        };
+        let s = Settings {
+            search_network: vec![p(r"\\h@SSL\DavWWWRoot\mine")],
+            net_places: vec![p(r"\\nas\recent"), p(r"\\h@SSL\DavWWWRoot\recent")],
+            ..Settings::default()
+        };
+        let drives = [p(r"X:\"), dav_drive.clone()];
+        assert_eq!(
+            s.searched_network(&drives, unc),
+            [p(r"\\h@SSL\DavWWWRoot\mine"), p(r"X:\"), p(r"\\nas\recent")]
+        );
+        assert!(!s.auto_covers(&dav_drive, &drives, unc));
+        assert!(s.auto_covers(Path::new(r"X:\"), &drives, unc));
+        assert!(!s.auto_covers(Path::new(r"\\h@SSL\DavWWWRoot\recent"), &drives, unc));
     }
 
     /// A UTF-8 BOM from Notepad or PowerShell still loads instead of falling back to defaults,

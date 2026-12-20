@@ -224,6 +224,12 @@ pub(crate) fn windows_front_to_back() -> Vec<isize> {
 /// Brings `window` to the foreground: left to the system here.
 pub(crate) fn bring_to_front(_window: WindowRef, _also: Option<u32>) {}
 
+/// Whether each of `windows` is on the virtual desktop in use: none are told apart here, so all
+/// are.
+pub(crate) fn on_current_desktop(windows: &[WindowRef]) -> Vec<bool> {
+    vec![true; windows.len()]
+}
+
 /// Whether the window in front is one of Arke's: GPUI's active window says it here.
 pub(crate) const fn owns_foreground() -> bool {
     true
@@ -464,6 +470,14 @@ pub(crate) fn clipboard_thread() -> ThreadSetup {
     ThreadSetup
 }
 
+/// Lets Cancel interrupt the calls into the program that copied the clipboard's files: none are
+/// made here.
+pub(crate) fn cancel_source_calls(
+    _progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> ThreadSetup {
+    ThreadSetup
+}
+
 /// Asks the program that put files on the clipboard for them: not asked here.
 pub(crate) fn ask_for_clipboard_files() -> Option<ThreadSetup> {
     None
@@ -540,6 +554,10 @@ pub(crate) fn cloud_files_available() -> bool {
 
 /// What the system needs before Arke's process ends: nothing here.
 pub(crate) fn before_quit() {}
+
+/// What the system needs once Arke's last window closes and it waits in the background: nothing
+/// here.
+pub(crate) fn before_background() {}
 
 /// Sums the Recycle Bin ahead of the first delete: no fast Recycle Bin here.
 pub(crate) fn warm_up_recycle_bin() {}
@@ -671,6 +689,12 @@ pub(crate) fn set_background_priority(_background: bool) {}
 #[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
 pub(crate) fn set_thread_background_priority() -> Result<(), impl std::fmt::Display> {
     Err::<(), _>(PlatformError::Unsupported)
+}
+
+/// The program that replaced the running one on disk while it ran: not told here.
+#[cfg(not(target_os = "linux"))] // Ported: `linux/sys.rs`.
+pub(crate) const fn replaced_program() -> Option<PathBuf> {
+    None
 }
 
 /// Waits for the process `pid` to end: not told here, so it returns at once.

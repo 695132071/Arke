@@ -49,17 +49,23 @@ impl Explorer {
             self.localized.names.clear();
             return;
         }
+        // The known folders here (Desktop, Downloads...), wherever the user put them, have the
+        // name the sidebar gives them whether or not they have a `desktop.ini` (#1820).
+        let known: HashMap<Arc<str>, Arc<str>> = self.known.names_in(&at.0).into_iter().collect();
+        // A folder that was a known folder's default place and is not any more is an ordinary one,
+        // even with the `desktop.ini` Windows left in it.
         let candidates: Vec<Arc<str>> = model
             .entries
             .iter()
             .filter(|e| e.is_dir_like() && crate::localized::may_have_name(e.attributes))
+            .filter(|e| !self.known.is_vacated(&at.0.join(&*e.name)))
             .map(|e| Arc::clone(&e.name))
             .collect();
         // A refresh of the same folder: the names it had stay on meanwhile.
         self.put_localized_names(cx);
         if candidates.is_empty() {
-            if !self.localized.names.is_empty() {
-                self.localized.names.clear();
+            if self.localized.names != known {
+                self.localized.names = known;
                 self.put_localized_names(cx);
             }
             return;
@@ -68,14 +74,12 @@ impl Explorer {
         let dir = at.0.clone();
         let fs = Arc::clone(&self.services.fs);
         super::spawn_thread("localized-names", move || {
-            let found: HashMap<Arc<str>, Arc<str>> = candidates
-                .into_iter()
-                .filter_map(|name| {
-                    crate::localized::read(&*fs, &dir.join(&*name))
-                        .filter(|shown| *shown != *name)
-                        .map(|shown| (name, Arc::from(shown)))
-                })
-                .collect();
+            let mut found = known;
+            found.extend(candidates.into_iter().filter_map(|name| {
+                crate::localized::read(&*fs, &dir.join(&*name))
+                    .filter(|shown| *shown != *name)
+                    .map(|shown| (name, Arc::from(shown)))
+            }));
             let _ = tx.send(found);
         });
         cx.spawn(async move |this, cx| {
@@ -90,6 +94,18 @@ impl Explorer {
             });
         })
         .detach();
+    }
+
+    /// Takes the sidebar's places, and the map of known folders made from them (#1820): the names
+    /// of the listing are read again, since a folder may have become one.
+    pub(crate) fn set_places(&mut self, places: Arc<[crate::shell::Place]>) {
+        let known = crate::known_places::KnownMap::of(&places);
+        // Places load again for a drive that came or went: that changes no name.
+        if *self.known != known {
+            self.known = Arc::new(known);
+            self.localized.at = None;
+        }
+        self.places = places;
     }
 
     /// Puts the names read onto the listing's entries (and takes them off folders that lost

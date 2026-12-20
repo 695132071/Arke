@@ -1623,3 +1623,90 @@ fn bin_rows_ask_for_their_icons_like_a_file_list(cx: &mut TestAppContext) {
         "once, and never for .txt"
     );
 }
+
+/// A narrow window (or a wide sidebar) never draws the Original location column over Name: the
+/// column gives way while Name would be left too narrow, and where it shows, the two sit side by
+/// side (#1948).
+#[gpui::test]
+fn the_bins_columns_never_overlap_in_a_narrow_window(cx: &mut TestAppContext) {
+    use gpui::px;
+    let shell = Arc::new(FakeShell::default());
+    *shell.recycled.lock() = vec![crate::shell::RecycledItem {
+        now: r"C:\$Recycle.Bin\S-1\$R000001".to_owned(),
+        name: "a-rather-long-file-name.txt".to_owned(),
+        from: PathBuf::from(r"C:\o\a\deep\folder"),
+        deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(1)),
+        size: 1,
+        is_dir: false,
+    }];
+    let (_page, cx) = open_bin_page(cx, &shell);
+    let mut shown_somewhere = false;
+    for width in [1600., 1100., 1000., 900., 760., 600., 420.] {
+        cx.simulate_resize(gpui::size(px(width), px(900.)));
+        wait_screen(cx, "the Name header", |cx| {
+            cx.update(|window, _| window.refresh());
+            cx.debug_bounds("recycle-header-Name").is_some()
+        });
+        // The list's width is measured while drawing, and the columns follow in the next frame.
+        for _ in 0..3 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+        let name = cx.debug_bounds("recycle-header-Name").expect("Name header");
+        let deleted = cx
+            .debug_bounds("recycle-header-Deleted")
+            .expect("Deleted header");
+        assert!(
+            name.right() <= deleted.left() + px(0.5),
+            "{width}: {name:?}"
+        );
+        if let Some(from) = cx.debug_bounds("recycle-header-From") {
+            shown_somewhere = true;
+            assert!(
+                name.right() <= from.left() + px(0.5),
+                "{width}: Name {name:?} under Original location {from:?}"
+            );
+            assert!(
+                name.size.width >= px(100.),
+                "{width}: Name squeezed to {name:?}"
+            );
+            assert!(from.right() <= deleted.left() + px(0.5), "{width}");
+        }
+    }
+    assert!(
+        shown_somewhere,
+        "Original location shows when there is room"
+    );
+}
+
+/// #1881: a file recycled while the Recycle Bin page is open shows up in it, also when a listing
+/// is still running (it began before the delete and would miss the item).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_file_recycled_while_the_bin_is_open_appears_in_it(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    view.update(cx, |v, cx| {
+        v.select_in_folder(Path::new(r"C:\o"), vec![Arc::from("a.txt")], cx);
+    });
+    read_bin(cx);
+    open_recycle(cx);
+    wait_screen(cx, "the empty bin is listed", |cx| bin_rows(cx).is_empty());
+
+    // The fake bin gets the file as the real one would, then the delete runs in the folder's tab.
+    *shell.recycled.lock() = vec![crate::shell::RecycledItem {
+        now: r"C:\$Recycle.Bin\S-1\$Ra.txt".to_owned(),
+        name: "a.txt".to_owned(),
+        from: PathBuf::from(r"C:\o"),
+        deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(1000)),
+        size: 1,
+        is_dir: false,
+    }];
+    // The bin page has the focus: delete in the folder's tab as its toolbar button would.
+    view.update_in(cx, |v, window, cx| v.delete_files(&DeleteFiles, window, cx));
+    wait_screen(cx, "the bin shows the file", |cx| bin_rows(cx) == ["a.txt"]);
+}

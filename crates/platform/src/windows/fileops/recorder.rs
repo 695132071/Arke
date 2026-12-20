@@ -471,11 +471,12 @@ impl IFileOperationProgressSink_Impl for Recorder_Impl {
     }
     fn UpdateProgress(&self, total: u32, so_far: u32) -> windows::core::Result<()> {
         if let Some(p) = &self.progress {
-            use std::sync::atomic::Ordering;
             // Windows' own units, shown as a count while nothing is done.
-            p.work_in_bytes.store(false, Ordering::Relaxed);
-            p.work_total.store(u64::from(total), Ordering::Relaxed);
-            p.work_done.store(u64::from(so_far), Ordering::Relaxed);
+            p.set_work(crate::types::Work {
+                done: u64::from(so_far),
+                total: u64::from(total),
+                in_bytes: false,
+            });
             // The engine reports on the thread doing the work: paused, it waits here, in the
             // middle of an item too.
             p.wait_if_paused();

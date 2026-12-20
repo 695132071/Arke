@@ -30,6 +30,7 @@ pub mod lazy_clipboard;
 pub(crate) mod clipboard;
 mod drag;
 mod engine;
+mod long_retry;
 mod perform;
 #[expect(
     clippy::ref_as_ptr,
@@ -45,8 +46,8 @@ mod undo;
 
 pub use clipboard::{
     Global, clear_clipboard_if, clipboard_data, clipboard_files, clipboard_has_data,
-    clipboard_has_files, clipboard_seq, hdrop_bytes, render_clipboard_on_quit, set_clipboard_files,
-    set_clipboard_text,
+    clipboard_has_files, clipboard_seq, hdrop_bytes, render_clipboard_in_background,
+    render_clipboard_on_quit, set_clipboard_files, set_clipboard_text,
 };
 pub use drag::{
     DragOutcome, DragWatch, Over, drag_object_out, drag_object_out_watched, drag_out,

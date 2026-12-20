@@ -100,7 +100,8 @@ settings! {
         external_preview external_preview_switch global_search search_skip_build_dirs
         search_history remember_folders remember_commands home_recent_files search_network
         search_network_auto search_network_excluded
-        search_skipped_drives search_excluded net_places net_places_removed remote_places
+        search_skipped_drives search_excluded search_defaults_added_back net_places
+        net_places_removed remote_places
         insecure_http dav_redirects place_names favorite_names favorite_files hidden_places sidebar_collapsed
         sidebar_peek sidebar_follow
         layout_tip_seen font background_image background_opacity ui_scale sidebar_width
@@ -110,7 +111,7 @@ settings! {
         warn_extension_change queue_same_drive verify_copies external_copy double_click_up
         folder_sizes hide_dotfiles show_protected single_click point_to_select show_checkboxes
         status_chip group_rows group_folders_own details_tree full_dates show_modified show_created column_widths
-        preview_width preview_split preview_info_hidden look_width look_height video_volume
+        preview_width preview_room preview_split preview_info_hidden look_width look_height video_volume
         video_muted column_view_widths
         show_type show_size show_extension show_attributes show_link_target show_dimensions
         show_length column_order decimal_sizes kb_sizes tray_icon menu_hidden menu_order menu_layout

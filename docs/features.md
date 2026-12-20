@@ -8,7 +8,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 
 ## Browse
 
-- Details, List, icons (any size up to 256 px, Ctrl+mouse wheel), columns and Photos views; the
+- Details, List, icons (any size up to 256 px; Ctrl+mouse wheel or a pinch zooms through Details, List, then the icon sizes), columns and Photos views; the
   size icons and pictures open at in folders without one of their own is a slider beside the
   default view in Settings › Browsing. In
   Details, folders can expand in place, and you can sort by several columns, reorder columns and
@@ -48,7 +48,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Dates follow Windows' regional format, and the Size column can show every size in KB, like
   File Explorer.
 - Tabs you can pin, name or save as workspaces, in the sidebar, on top or in the title bar. A tab
-  shows its folder's own icon, as the favorites do.
+  shows its folder's own icon, as the favorites do. Desktop, Downloads and the other user folders
+  keep their names and icons in the list, path bar and tabs wherever they were moved to.
   Middle-click or Ctrl+click a folder in the sidebar, on Home or in the address bar to open it in a
   new tab (Ctrl+double-click in the file list); Ctrl+middle-click opens it and switches to it.
   The menu of several selected folders opens each in a tab or a window of its own, up to 8.
@@ -75,7 +76,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   it, and what would (a new window or tab, Win+E) opens the user folder.
 - Spring-loaded folders, and a shelf for collecting files from different folders.
 - One window by default: folders from other apps, Win+E and starting Arke again add a tab to the
-  window you used last. Turn off "Single window" in Settings for a window each.
+  window you used last. Turn off "Single window" in Settings for a window each. Only a window on the
+  virtual desktop you are on is used: with none there, a new window opens on it.
 - With "New windows open to: Last tabs", the windows open when you quit Arke (or Windows shuts
   down) come back with their tabs, in their order on the taskbar and stacked as they were. A window
   you close while others stay open isn't kept.
@@ -96,7 +98,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   or its edge dragged most of the way in; the column's edge drags it open again), which can open
   over the content when you rest the pointer at the window's left edge (off by default). Its
   sections collapse with a click on their heading, and the folder tree follows the folder you're
-  in (also when it is a favorite, which stays the marked row). The Recycle Bin and the Shelf are sections of their own, and network drives show how full
+  in (also when it is a favorite, which stays the marked row, or on a mapped drive under
+  Network). The Recycle Bin and the Shelf are sections of their own, and network drives show how full
   they are like local ones. Any drive, the user folder, a cloud folder or a WSL distribution can be
   hidden on its own from its menu. A favorite removed by mistake comes back with Undo, and the
   Favorites heading's menu adds back Desktop, Downloads and Windows' other folders, wherever they
@@ -132,6 +135,12 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - As you type, in this folder, its subfolders or the whole computer: the names with the words as
   typed, which are marked in them, then similar ones on request, with filters for type, size and
   date ([search syntax](search.md)).
+- Whole-computer search leaves out by default the temporary files, caches and browser profiles
+  under AppData and ProgramData and Windows' own stores (each can be added back in Settings);
+  excluding a folder or adding one back changes the index without rebuilding it. Renaming or
+  moving a folder, however large, shows in its results at once, without reading the folder again.
+  Network drives are added automatically, except WebDAV ones (a SharePoint library), which only
+  join when you add them by hand.
 - Search inside files, including PDF and Office documents, in a folder and its subfolders.
 - Files and folders you open often come first in whole-computer results. What Arke remembers (what
   you open, the folders you visit, the commands you run) has a switch each in Settings, and Home's
@@ -145,7 +154,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   hand-off to another copy program
   such as TeraCopy (experimental). Many small files between local SSDs are copied several at a time,
   much faster than one by one; to and from Windows network shares too, four at a time, asking the
-  network to compress files that aren't compressed already (text, code, disk images).
+  network to compress files that aren't compressed already (text, code, disk images). Folders with
+  paths longer than 260 characters, which the Windows engine can't copy, are copied by Arke itself
+  to any drive.
 - Big folders go to the Recycle Bin at once on local drives, since Windows doesn't check every file
   first. Restore works as usual, and anything Arke can't vouch for (network drives, OneDrive, files
   in use, policies) is left to Windows. It can be turned off in Settings. Loose files take a few
@@ -172,7 +183,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Network shares that fail fast when a server is offline and show the last known contents;
   `\\server` lists its shares. SFTP, WebDAV and FTP locations (experimental; plain http and FTP
   only after you allow the unencrypted connection for that location; FTP is plain FTP, passive
-  mode, with names in UTF-8 or GBK, no FTPS yet). An address typed with its password
+  mode, with names in UTF-8 or GBK, no FTPS yet; servers that need no sign-in and servers that
+  answer oddly about an item that is not there are read by the standard replies). An address typed with its password
   (`ftp://user:password@host`) signs in with it for the session, as File Explorer does, without
   the password showing anywhere. Mapped drives and network places can get names of their own,
   kept in Arke only.
@@ -192,7 +204,10 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   them, open files, copy and move to and from them, and rename, delete (for good, after asking) and
   make folders on them, as far as each device allows. What a device can't do (an iPhone or camera
   that is read-only, a locked card) isn't offered, and a copy that doesn't fit is refused before it
-  starts. A file cut off partway is removed from the device, or named when it can't be.
+  starts. A file cut off partway is removed from the device, or named when it can't be. When
+  Windows stops to read a whole device again (minutes on a full phone), the status bar says so
+  instead of failing after a minute; the tab can go elsewhere meanwhile, and quitting Arke never
+  leaves the device stuck until it is plugged in again.
 - A BitLocker drive that is locked has an Unlock button where its contents would be, which shows
   Windows' own dialog and opens the drive once it is unlocked.
 - A drive Windows can't read (an unformatted or damaged stick) is listed like File Explorer lists
@@ -241,7 +256,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   empty space's, several items', in an archive, on a server or phone, a search result's, the
   sidebar's) as a right click shows it: drag its rows into one order shared by all of them, Cut,
   Copy, Rename and Delete out of the icon row or back, pinned commands of other programs among
-  Arke's own, add or remove separators, and drag what you don't use into Hidden items. The menus of
+  Arke's own, add or remove separators, and drag what you don't use into Hidden items. From the
+  keyboard the menu and Hidden items are one Tab stop each: the arrows go from row to row, Alt (or
+  Shift+Alt) with Up or Down moves the row, and Space hides it or shows it again. The menus of
   tabs, the title bar, the sidebar's headings, the Recycle Bin page and the path bar keep their own
   order.
 - Optionally (experimental) open folders in Arke instead of File Explorer (folders opened from other
@@ -255,7 +272,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   ([integration](integration.md)).
 - Updates download quietly in the background and install the next time Arke restarts, never while
   files are being copied and never over a metered connection. One that can't be installed leaves the
-  version you have in place.
+  version you have in place, also when a security program takes the new version away.
 - Quiet when idle: nothing on screen changing means nothing redrawn, minimized included. Folder sizes,
   indexing and the search service run at low priority in Windows' efficiency mode, and with only the
   tray icon left Arke frees its caches.

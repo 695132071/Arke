@@ -184,6 +184,15 @@ impl WriteFailure {
     }
 }
 
+/// A file about to be written to a device ([`Portable::write`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewFile {
+    /// Its size in bytes.
+    pub len: u64,
+    /// When the original last changed, which the copy keeps; `None`: it is dated now.
+    pub modified: Option<SystemTime>,
+}
+
 /// What Arke needs from the devices: the WPD backend, or a fake one in tests.
 ///
 /// The changes come with defaults that refuse ([`RemoteError::ReadOnly`]), for devices reached in
@@ -226,18 +235,19 @@ pub trait Portable: Send + Sync {
     }
 
     /// Writes the `len` bytes of `reader` as the new file `path`, reporting to `sink`; returns
-    /// the size the device has for it afterwards. [`RemoteError::Exists`] when the name is taken,
-    /// before anything is written. A failure after the file was begun may leave part of it on
-    /// the device ([`WriteFailure::begun`]): the caller removes it.
+    /// the size the device has for it afterwards. It is dated `modified`, the original's last
+    /// change, when known; else now. [`RemoteError::Exists`] when the name is taken, before
+    /// anything is written. A failure after the file was begun may leave part of it on the
+    /// device ([`WriteFailure::begun`]): the caller removes it.
     fn write(
         &self,
         device: &str,
         path: &str,
         reader: &mut dyn Read,
-        len: u64,
+        file: NewFile,
         sink: &dyn TransferSink,
     ) -> Result<u64, WriteFailure> {
-        let _ = (device, path, reader, len, sink);
+        let _ = (device, path, reader, file, sink);
         Err(WriteFailure::before(RemoteError::ReadOnly))
     }
 
@@ -258,6 +268,78 @@ pub trait Portable: Send + Sync {
     fn move_into(&self, device: &str, path: &str, folder: &str) -> RemoteResult<()> {
         let _ = (device, path, folder);
         Err(RemoteError::ReadOnly)
+    }
+
+    /// Whether a request to the device has had no answer for [`STALL_AFTER`]: Windows' driver is
+    /// reading everything on the device again and answers nothing else meanwhile, for minutes on
+    /// a full phone. Memory only: for the UI thread.
+    fn stalled(&self, device: &str) -> bool {
+        let _ = device;
+        false
+    }
+
+    /// The user gave up on what was asked of the device while it was stalled (left its folder):
+    /// what is waiting for it in Windows' driver is withdrawn where that can be done without
+    /// cutting short a transfer or another change. Returns at once.
+    fn give_up(&self, device: &str) {
+        let _ = device;
+    }
+}
+
+/// How long a device may be silent on one request before it counts as stalled
+/// ([`Portable::stalled`]): a phone answers one in some tens of milliseconds.
+pub const STALL_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What a request asks of a device: only looking, or a change or transfer that must not be cut
+/// short by another one being given up on ([`Portable::give_up`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Errand {
+    /// A listing, an item, a thumbnail, what a storage allows.
+    Look,
+    /// A file read or written, or anything changed.
+    Work,
+}
+
+/// The requests waiting on each device and what each is for, by request number: whether giving
+/// up on some of them may withdraw what is waiting in the driver ([`Self::all_looks`]).
+#[derive(Default)]
+pub struct Waiting {
+    by_device: HashMap<String, HashMap<u64, Errand>>,
+}
+
+impl Waiting {
+    /// Request `id` is waiting on `device`.
+    pub fn add(&mut self, device: &str, id: u64, errand: Errand) {
+        self.by_device
+            .entry(device.to_owned())
+            .or_default()
+            .insert(id, errand);
+    }
+
+    /// Request `id` is answered (or was never sent).
+    pub fn remove(&mut self, id: u64) {
+        self.by_device.retain(|_, waiting| {
+            waiting.remove(&id);
+            !waiting.is_empty()
+        });
+    }
+
+    /// Whether anything is waiting on `device`, and all of it only looks: then nothing is cut
+    /// short when the device's requests are withdrawn.
+    pub fn all_looks(&self, device: &str) -> bool {
+        self.by_device
+            .get(device)
+            .is_some_and(|waiting| waiting.values().all(|e| *e == Errand::Look))
+    }
+
+    /// The devices something is waiting on.
+    pub fn devices(&self) -> Vec<String> {
+        self.by_device.keys().cloned().collect()
+    }
+
+    /// Whether nothing is waiting on any device.
+    pub fn is_empty(&self) -> bool {
+        self.by_device.is_empty()
     }
 }
 
@@ -507,6 +589,28 @@ mod tests {
             ..every
         };
         assert!(!Access::of(StorageAccess::ReadWrite, no_folders, None).create);
+    }
+
+    /// Giving up on a stalled device withdraws its requests only while all of them only look: a
+    /// listing left behind never cuts short a copy waiting on the same device.
+    #[test]
+    fn only_looks_are_withdrawn() {
+        let mut waiting = Waiting::default();
+        assert!(!waiting.all_looks("phone"), "nothing waits");
+        waiting.add("phone", 1, Errand::Look);
+        waiting.add("phone", 2, Errand::Look);
+        waiting.add("reader", 3, Errand::Work);
+        assert!(waiting.all_looks("phone"));
+        assert!(!waiting.all_looks("reader"));
+        waiting.add("phone", 4, Errand::Work);
+        assert!(!waiting.all_looks("phone"), "a copy waits too");
+        waiting.remove(4);
+        assert!(waiting.all_looks("phone"));
+        waiting.remove(3);
+        assert_eq!(waiting.devices(), ["phone"]);
+        waiting.remove(1);
+        waiting.remove(2);
+        assert!(waiting.is_empty());
     }
 
     #[test]

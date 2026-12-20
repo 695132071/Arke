@@ -725,8 +725,9 @@ fn taskbar_icon_note_is_absent_without_direct_launch(cx: &mut TestAppContext) {
     assert_eq!(icon_note_shown(cx, false), (false, false));
 }
 
-/// Settings › About › Show settings file shows the file in Arke, selected, and leaves
-/// File Explorer alone (someone who opens folders in Arke expects Arke there too).
+/// Settings › About › Show settings file shows the file in Arke, selected, in a tab of its own
+/// (as every other "show in Arke" does, #2045) and leaves File Explorer alone (someone who opens
+/// folders in Arke expects Arke there too).
 #[gpui::test]
 fn the_settings_file_is_shown_in_arke(cx: &mut TestAppContext) {
     let path = crate::settings::default_path().expect("APPDATA is set");
@@ -746,15 +747,28 @@ fn the_settings_file_is_shown_in_arke(cx: &mut TestAppContext) {
     let button = cx
         .debug_bounds("reveal-settings")
         .expect("the settings file card should be drawn");
+    let tabs_before = ws.update(cx, |ws, cx| tab_paths(ws, cx));
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     cx.run_until_parked();
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     let folder = dir.to_str().expect("UTF-8 path").to_owned();
     wait_until(cx, &view, "the settings folder", loaded(&folder));
     assert_eq!(view.update(cx, |v, _| selected_names(v)), ["settings.json"]);
+    let tabs = ws.update(cx, |ws, cx| tab_paths(ws, cx));
+    assert_eq!(tabs.len(), tabs_before.len() + 1, "a new tab: {tabs:?}");
+    assert_eq!(
+        tabs[..tabs_before.len()],
+        tabs_before[..],
+        "the tabs there were stay as they were"
+    );
+    assert_eq!(
+        tabs.last().and_then(Option::as_deref),
+        Some(dir.as_path()),
+        "the folder is the new, last tab"
+    );
     assert!(
-        cx.debug_bounds("reveal-settings").is_none(),
-        "Settings closes"
+        ws.update(cx, |ws, _| ws.settings_panel_for_test().is_some()),
+        "Settings stays open in its tab"
     );
     assert!(
         shell.revealed.lock().is_empty(),

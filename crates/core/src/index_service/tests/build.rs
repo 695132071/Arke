@@ -222,14 +222,15 @@ fn excluded_folders_are_not_indexed_and_invalidate_the_cache() {
         wait("new file", || !found(&svc, "new-report").is_empty());
         assert_eq!(found(&svc, "new-report"), [r"C:\Work\new-report.md"]);
     }
-    // Removing the exclusion invalidates the save; found after the rebuild.
+    // Removing the exclusion while closed: the folder is listed again (by a rebuild, or without
+    // one when the checkpoint says which exclusions the index followed).
     let svc = IndexService::start(fs, excluded(&[]), || {});
     wait("rebuild", || found(&svc, "level-report").len() == 1);
     drop(svc);
 }
 
-/// Leaving a folder out while the index is in use: it keeps answering until the one without the
-/// folder is built, the busiest folders are still known, and the folder can come back.
+/// Leaving a folder out while the index is in use takes what is inside it out of the index there
+/// is, without a rebuild, and the folder can come back the same way.
 #[test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn exclusions_change_while_the_index_answers() {
@@ -252,21 +253,25 @@ fn exclusions_change_while_the_index_answers() {
     assert_eq!(found(&svc, "report").len(), 2);
     let built = svc.rebuilds();
 
+    // Not even a build allowed: leaving a folder out needs none.
     allowed.store(false, Ordering::Relaxed);
     svc.set_excluded(vec![PathBuf::from(r"C:\Games")]);
-    wait("the rebuild is put off", || svc.status().waiting);
-    assert_eq!(found(&svc, "report").len(), 2, "the old index answers");
-    allowed.store(true, Ordering::Relaxed);
     wait("left out", || {
         found(&svc, "report") == [r"C:\Work\q3-report.docx"]
     });
-    assert_eq!(svc.rebuilds(), built + 1);
-    wait("settled", || ready(&svc));
+    assert_eq!(
+        found(&svc, "games"),
+        [r"C:\Games"],
+        "the folder itself stays"
+    );
+    assert_eq!(svc.rebuilds(), built, "no rebuild");
     svc.set_excluded(vec![PathBuf::from(r"c:\games\")]);
-    assert_eq!(svc.rebuilds(), built + 1, "the same folder: nothing to do");
+    assert_eq!(svc.rebuilds(), built, "the same folder: nothing to do");
 
+    // Added back: listed again, no rebuild either.
     svc.set_excluded(Vec::new());
     wait("back again", || found(&svc, "report").len() == 2);
+    assert_eq!(svc.rebuilds(), built);
 }
 
 #[test]
@@ -275,7 +280,7 @@ fn exclusion_rules_compare_paths_loosely() {
     let rules = BuildRules {
         skip_build_dirs: false,
         excluded: vec![PathBuf::from(r"D:\Media\"), PathBuf::from(r"E:\")],
-        max_items: None,
+        ..BuildRules::default()
     };
     assert!(rules.is_inside_excluded(Path::new(r"d:\media\a.mp4")));
     assert!(!rules.is_inside_excluded(Path::new(r"D:\Media")));
@@ -285,7 +290,7 @@ fn exclusion_rules_compare_paths_loosely() {
     let same = BuildRules {
         skip_build_dirs: true,
         excluded: vec![PathBuf::from(r"e:\"), PathBuf::from(r"d:\media")],
-        max_items: None,
+        ..BuildRules::default()
     };
     assert_eq!(rules.fingerprint(), same.fingerprint());
     assert_ne!(rules.fingerprint(), 0);
@@ -435,8 +440,8 @@ fn rebuilds_say_why() {
         wait("first build", || ready(&svc));
         assert_eq!(svc.last_rebuild(), Some(Rebuild::NoIndex));
 
-        // Changes trickle in until the overlay holds more than OVERLAY_MAX records: merged,
-        // not walked again.
+        // Changes trickle in until the delta holds more than OVERLAY_MAX records: merged, not
+        // walked again.
         let walked = fs.read_dir_calls();
         for i in 0..=OVERLAY_MAX {
             let name = format!("note-{i}.txt");
@@ -452,11 +457,11 @@ fn rebuilds_say_why() {
         wait("merged", || svc.merges() == 1 && ready(&svc));
         assert_eq!(fs.read_dir_calls(), walked, "no rewalk");
         assert_eq!(svc.last_rebuild(), Some(Rebuild::NoIndex));
-        assert_eq!(svc.shared.overlay.lock().len(), 0);
+        assert_eq!(svc.shared.delta.read().as_ref().map(|d| d.len()), Some(0));
         assert_eq!(found(&svc, "note-20.txt"), [r"C:\Users\me\note-20.txt"]);
 
-        // More than OVERLAY_MAX at once: rebuilt.
-        let burst: Vec<PathBuf> = (0..=OVERLAY_MAX)
+        // More than BURST_MAX at once: rebuilt.
+        let burst: Vec<PathBuf> = (0..=BURST_MAX)
             .map(|i| {
                 let name = format!("burst-{i}.txt");
                 fs.add_file(me, &name, 1);
@@ -465,7 +470,7 @@ fn rebuilds_say_why() {
             .collect();
         fs.emit(Path::new(r"C:\"), &WatchEvent::Changed(burst));
         wait("burst rebuild", || {
-            svc.last_rebuild() == Some(Rebuild::TooManyChanges(OVERLAY_MAX + 1))
+            svc.last_rebuild() == Some(Rebuild::TooManyChanges(BURST_MAX + 1))
         });
         wait("rebuilt", || {
             ready(&svc) && found(&svc, "burst-3.txt").contains(&r"C:\Users\me\burst-3.txt".into())
@@ -474,15 +479,34 @@ fn rebuilds_say_why() {
         wait("asked", || svc.last_rebuild() == Some(Rebuild::Requested));
         wait("rebuilt", || ready(&svc));
     }
-    // Saved with build folders indexed; now they are skipped: the save doesn't fit.
-    let svc = IndexService::start(
-        Arc::clone(&fs) as Arc<dyn Fs>,
-        IndexOptions {
-            skip_build_dirs: true,
-            ..opts(Some(cache))
-        },
-        || {},
+    // Saved with build folders indexed; now they are skipped: brought in line, no rebuild.
+    let skipping = |skip_build_dirs| {
+        IndexService::start(
+            Arc::clone(&fs) as Arc<dyn Fs>,
+            IndexOptions {
+                skip_build_dirs,
+                // Fresh enough to be used as it is.
+                refresh_after: Duration::from_hours(24),
+                ..opts(Some(cache.clone()))
+            },
+            || {},
+        )
+    };
+    fs.insert_dir(
+        me.join("node_modules"),
+        vec![Entry::new("left-pad.js", EntryKind::File, 1, None, 0)],
     );
+    let svc = skipping(true);
+    wait("loaded", || ready(&svc));
+    assert_eq!(svc.last_rebuild(), None);
+    svc.rebuild();
+    wait("rebuilt skipping them", || {
+        svc.last_rebuild() == Some(Rebuild::Requested) && ready(&svc)
+    });
+    drop(svc);
+    // Saved with build folders skipped; now they are gone into: listed again, unless how much
+    // they hold isn't known, as for a walk, which doesn't count what it skips: rebuilt then.
+    let svc = skipping(false);
     wait("settings rebuild", || ready(&svc));
     assert_eq!(svc.last_rebuild(), Some(Rebuild::SettingsChanged));
     drop(svc);

@@ -110,10 +110,32 @@ fn body(
                     |_, _, cx| open_url(update::REPOSITORY_URL, cx),
                 ))
         });
+        // The package manager upgraded Arke while this one kept running: restart into it, as for
+        // an update downloaded in the background (`update::landed_while_resident`, #1920).
+        let landed = match state {
+            UpdateState::Ready(release, exe) => {
+                let exe = exe.clone();
+                Some(status_line(
+                    Icon::Check,
+                    theme::signal(),
+                    t!("update.ready", version = release.version).into_owned(),
+                    Some(button(
+                        "update-restart",
+                        t!("update.restart"),
+                        true,
+                        move |_, _, cx| {
+                            update::restart(&exe, cx);
+                        },
+                    )),
+                ))
+            }
+            _ => None,
+        };
         return div()
             .flex()
             .flex_col()
             .gap(theme::s_12())
+            .children(landed)
             .child(status_line(
                 Icon::Info,
                 theme::text_muted(),

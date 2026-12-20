@@ -178,9 +178,14 @@ pub(crate) struct SettingsPanel {
     /// Redraws the Search page now and then while it is open, so the index status follows the
     /// index (`search_page::index_status`). Dropped when another category is shown.
     index_watch: Option<gpui::Task<()>>,
-    /// The busiest folders as the Search page lists them, until another category is shown
-    /// (`search_page::keep_in_place`).
+    /// The busiest folders as the Search page lists them: what was there when the page was
+    /// shown, until "Show the latest" or another category (the list doesn't move while it is
+    /// looked at).
     hot_shown: RefCell<Vec<(std::path::PathBuf, u32)>>,
+    /// The busiest folders ticked to be excluded together.
+    hot_checked: RefCell<Vec<std::path::PathBuf>>,
+    /// The Search page lists the default exclusions (they are folded away otherwise).
+    defaults_open: std::cell::Cell<bool>,
     /// The Search page's box that finds a folder to leave out.
     exclude_box: exclude_box::ExcludeBox,
     /// Settings import path input; the last export/import result is in `backup`.
@@ -681,18 +686,20 @@ impl Workspace {
         }
     }
 
-    /// Closes Settings and shows `path`, selected, in the active tab (not in File Explorer:
-    /// someone who opens folders in Arke expects Arke here too).
+    /// Shows `path`, selected, in Arke (not in File Explorer: someone who opens folders in Arke
+    /// expects Arke here too). It goes through the same call as every other "show in Arke": a tab
+    /// already showing the folder comes forward, else a new tab opens, and Settings stays where it
+    /// is (#2045).
     fn reveal_in_tab(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        let Some((folder, name)) = arke_core::path::folder_and_name(path) else {
             return;
         };
-        self.close_settings(&CloseSettings, window, cx);
-        let name = Arc::from(name.to_string_lossy().as_ref());
-        let dir = dir.to_path_buf();
-        self.active_view().clone().update(cx, |v, cx| {
-            v.navigate_selecting(dir, arke_core::NavKind::New, Some(name), cx);
-        });
+        self.open_external(
+            arke_core::takeover::Target::Folder(folder),
+            vec![Arc::from(name)],
+            window,
+            cx,
+        );
     }
 
     /// Whether the active tab is showing Settings.
@@ -910,6 +917,8 @@ impl SettingsPanel {
             category: 0,
             index_watch: None,
             hot_shown: RefCell::default(),
+            hot_checked: RefCell::default(),
+            defaults_open: std::cell::Cell::new(false),
             exclude_box: exclude_box::ExcludeBox::new(window, cx),
             import_input,
             app_input,
@@ -1155,6 +1164,7 @@ impl SettingsPanel {
         if !on_search {
             self.index_watch = None;
             self.hot_shown.borrow_mut().clear();
+            self.hot_checked.borrow_mut().clear();
             return;
         }
         if self.index_watch.is_some() {
@@ -1437,7 +1447,7 @@ impl SettingsPanel {
             if let Some(editor) = &self.menu_editor
                 && def.id == registry::PageId::ContextMenu
             {
-                return super::menu_editor::draw(editor, s, &ui, cx);
+                return super::menu_editor::draw(editor, s, &ui, window, cx);
             }
             search::page(selected);
             let cards = registry::draw_page(def.id, &page, cx);

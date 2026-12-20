@@ -1,8 +1,9 @@
 //! Settings › Context menu: the names of Arke's own menu entries, as the menu names them (the
 //! box of hidden entries of `menu_editor.rs` shows them), and the extra "Open with" programs.
 //!
-//! The rows of the "Open with" programs are Tab stops (#836): Delete removes the row the keyboard
-//! is on, as its Remove button does, and the keyboard goes on to the next row.
+//! The rows of the "Open with" programs are a list, one Tab stop that the arrows go along (#2013):
+//! Delete removes the row the keyboard is on, as its Remove button does, and the keyboard goes on
+//! to the next row (#836).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,7 +18,6 @@ use rust_i18n::t;
 use super::settings_panel::{Browse, SettingsEvent, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::keynav::KeyStop as _;
 use crate::settings::{Settings, SettingsStore};
 use crate::text_input::TextInput;
 use crate::theme;
@@ -63,35 +63,43 @@ fn program_keys(s: &Settings) -> Vec<String> {
 }
 
 /// The keyboard on the programs' rows (#836), kept by the Settings page: each row's focus by its
-/// key, so the keyboard goes on to the next row after Delete.
+/// key, so the keyboard goes on to the next row after Delete, and the row the keyboard was last
+/// on: the rows are one Tab stop, the arrows go along them, as every list of rows in Settings
+/// (`keynav::list_stop`).
 #[derive(Clone, Default)]
 pub(in crate::workspace) struct RowKeys {
     focus: Rc<RefCell<HashMap<String, FocusHandle>>>,
+    last: Rc<RefCell<Option<String>>>,
 }
 
 impl RowKeys {
-    /// The focus of each row drawn now (its `keys`): the one it had, or a new Tab stop. Rows no
+    /// The focus of each row drawn now (its `keys`), the one Tab stops at among them. Rows no
     /// longer drawn let theirs go.
-    fn handles(&self, keys: &[String], cx: &mut App) -> Vec<FocusHandle> {
-        let mut focus = self.focus.borrow_mut();
-        focus.retain(|key, _| keys.contains(key));
-        keys.iter()
-            .map(|key| {
-                focus
-                    .entry(key.clone())
-                    .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
-                    .clone()
-            })
-            .collect()
+    fn handles(&self, keys: &[String], window: &Window, cx: &mut App) -> Rc<[FocusHandle]> {
+        let mut handles: Vec<FocusHandle> = {
+            let mut focus = self.focus.borrow_mut();
+            focus.retain(|key, _| keys.contains(key));
+            keys.iter()
+                .map(|key| {
+                    focus
+                        .entry(key.clone())
+                        .or_insert_with(|| cx.focus_handle().tab_index(0))
+                        .clone()
+                })
+                .collect()
+        };
+        let mut last = self.last.borrow_mut();
+        crate::keynav::list_stop(keys, &mut handles, &mut last, window, cx);
+        handles.into()
     }
 }
 
-/// `row` as a row the keyboard stops on (see the module docs), read by screen readers as an item
-/// named `name`. `page`: where the keyboard goes when the last row is removed.
+/// `row`, row `at` of the programs' list whose rows' focus are `stops`, read by screen readers as
+/// an item named `name`. `page`: where the keyboard goes when the last row is removed.
 fn keyed_row(
     row: gpui::Stateful<gpui::Div>,
     (key, name): (&str, SharedString),
-    focus: &FocusHandle,
+    (stops, at): (&Rc<[FocusHandle]>, usize),
     (rows, page): (&RowKeys, &FocusHandle),
 ) -> gpui::Stateful<gpui::Div> {
     let remove = {
@@ -100,9 +108,8 @@ fn keyed_row(
             remove_row(&key, (&rows, &page), window, cx);
         }
     };
-    row.a11y(gpui::Role::ListItem, name)
-        .track_focus(focus)
-        .key_stop()
+    let row = row.a11y(gpui::Role::ListItem, name);
+    crate::keynav::list_row(row, Rc::clone(stops), at, crate::keynav::RowFocus::Ring)
         .key_context(ROW_CONTEXT)
         .on_action(remove)
 }
@@ -244,10 +251,10 @@ fn open_with_card(
     window: &Window,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
-    let mut rows: Vec<AnyElement> = Vec::new();
+    let mut programs: Vec<AnyElement> = Vec::new();
     let names = program_keys(s);
-    let focus = keys.0.handles(&names, cx);
-    for (ix, ((exe, key), focus)) in s.open_with_extra.iter().zip(&names).zip(focus).enumerate() {
+    let stops = keys.0.handles(&names, window, cx);
+    for (ix, (exe, key)) in s.open_with_extra.iter().zip(&names).enumerate() {
         let remove = exe.clone();
         let button =
             crate::components::Button::new(EXTRA_IDS[ix], t!("openwith.remove").into_owned())
@@ -268,11 +275,25 @@ fn open_with_card(
                     move || format!("openwith-row {key}")
                 }),
             (key.as_str(), name.clone().into()),
-            &focus,
+            (&stops, ix),
             keys,
         );
+        programs.push(
+            el.when(ix > 0, |d| d.border_t_1().border_color(theme::line()))
+                .child(app_row(name, Some(key.clone()), button))
+                .into_any_element(),
+        );
+    }
+    // The programs are one list for screen readers, as for the keyboard.
+    let mut rows: Vec<AnyElement> = Vec::new();
+    if !programs.is_empty() {
         rows.push(
-            el.child(app_row(name, Some(key.clone()), button))
+            div()
+                .id("openwith-list")
+                .a11y(gpui::Role::List, t!("openwith.title"))
+                .flex()
+                .flex_col()
+                .children(programs)
                 .into_any_element(),
         );
     }

@@ -88,7 +88,7 @@ impl TransferSink for Sink<'_> {
     }
     fn add_bytes(&self, n: u64) {
         self.0.bytes.fetch_add(n, Ordering::Relaxed);
-        self.0.work_done.fetch_add(n, Ordering::Relaxed);
+        self.0.add_work_done(n);
     }
 }
 
@@ -97,9 +97,8 @@ impl Sink<'_> {
         self.0.done.fetch_add(1, Ordering::Relaxed);
     }
     fn add_total(&self, bytes: u64) {
-        self.0.work_in_bytes.store(true, Ordering::Relaxed);
         self.0.bytes_total.fetch_add(bytes, Ordering::Relaxed);
-        self.0.work_total.fetch_add(bytes, Ordering::Relaxed);
+        self.0.grow_work_total(bytes, true);
     }
 }
 

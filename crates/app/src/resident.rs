@@ -5,7 +5,10 @@
 //!   The disk cache stays, so the next window gets its thumbnails back without decoding again.
 //! - Lowers the process's memory priority, so Windows trims its pages first under pressure, and
 //!   turns on EcoQoS (power throttling), so what still runs (index updates) uses efficiency
-//!   cores at low clocks.
+//!   cores at low clocks. The threads other programs wait on (the clipboard's owner, the Win+E
+//!   hook) opt out.
+//! - Makes the clipboard formats it promised and no program asked for yet, so the clipboard no
+//!   longer depends on it (#1888).
 //!
 //! It doesn't force the working set out (`EmptyWorkingSet`): that only pages it out, and the next
 //! window would page it back in. The GPU device stays too: making it again costs 0.2–0.6 s, and
@@ -40,6 +43,8 @@ pub(crate) fn enter(cx: &mut App) {
     }
     crate::media::MediaStore::release_all(cx);
     crate::platform::sys::set_background_priority(true);
+    // What Arke put on the clipboard stops depending on it (#1888).
+    crate::platform::sys::before_background();
     log::info!("no window open: freed caches, lowered memory priority, EcoQoS on");
 }
 

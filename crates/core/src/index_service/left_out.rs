@@ -307,6 +307,6 @@ impl IndexService {
 
 /// The roots the saved index was built without, a path per line (`index.bin` -> `index.left`); no
 /// file when it has them all.
-fn left_out_path(cache: &Path) -> PathBuf {
+pub(super) fn left_out_path(cache: &Path) -> PathBuf {
     cache.with_extension("left")
 }

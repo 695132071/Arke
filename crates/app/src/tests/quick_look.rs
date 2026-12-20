@@ -777,3 +777,62 @@ fn pinch_over_the_other_side_leaves_its_list_alone(cx: &mut TestAppContext) {
         "the other side's list was sized behind Quick Look"
     );
 }
+
+/// Quick Look on the item `keys` reaches in a folder of `names` (small text files).
+fn look_in<'a>(
+    cx: &'a mut TestAppContext,
+    names: &[&str],
+    keys: &str,
+) -> (Entity<Explorer>, &'a mut VisualTestContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\q", names.iter().map(|n| file(n, 4)).collect());
+    for name in names {
+        fs.set_content(Path::new(r"C:\q").join(name), b"text".to_vec());
+    }
+    // Deletes take the files out of the fake drive, as Windows would.
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, fs, shell, r"C:\q");
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    cx.simulate_keystrokes(keys);
+    wait_until_app(cx, &view, "previewed", previewed);
+    cx.run_until_parked();
+    (view, cx)
+}
+
+/// Delete in Quick Look always goes on to the next item: the one after the deleted one, the one
+/// before it when it was the last, and it closes only when nothing is left.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn delete_in_quick_look_moves_to_the_next_item(cx: &mut TestAppContext) {
+    let (view, cx) = look_in(cx, &["a.txt", "b.txt", "c.txt"], "down down space");
+    assert_eq!(view.update(cx, |v, _| selected_names(v)), ["b.txt"]);
+    cx.simulate_keystrokes("delete");
+    wait_until(cx, &view, "c is selected", |v| {
+        selected_names(v) == ["c.txt"]
+    });
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| v.quick_look.open), "stays open");
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn delete_of_the_last_item_in_quick_look_shows_the_previous_one(cx: &mut TestAppContext) {
+    let (view, cx) = look_in(cx, &["a.txt", "b.txt", "c.txt"], "down down down space");
+    assert_eq!(view.update(cx, |v, _| selected_names(v)), ["c.txt"]);
+    cx.simulate_keystrokes("delete");
+    wait_until(cx, &view, "b is selected", |v| {
+        selected_names(v) == ["b.txt"]
+    });
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| v.quick_look.open), "stays open");
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn delete_of_the_only_item_closes_quick_look(cx: &mut TestAppContext) {
+    let (view, cx) = look_in(cx, &["a.txt"], "down space");
+    cx.simulate_keystrokes("delete");
+    wait_until(cx, &view, "Quick Look closed", |v| !v.quick_look.open);
+}

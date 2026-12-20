@@ -119,6 +119,48 @@ fn resting_on_an_item_selects_it_in_single_click_mode(cx: &mut TestAppContext) {
     single_click(false, cx);
 }
 
+/// #1949: resting the pointer on one of several selected items keeps all of them, so they can be
+/// dragged together; resting on an unselected item still selects only it.
+#[gpui::test]
+fn resting_on_a_selected_item_keeps_the_selection(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\o",
+        vec![
+            file("a.txt", 1),
+            file("b.txt", 1),
+            file("c.txt", 1),
+            file("d.txt", 1),
+        ],
+    );
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\o");
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    cx.run_until_parked();
+    single_click(true, cx);
+    let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
+    let over = |n: f32| point(bounds.left() + px(60.), bounds.top() + row * (n + 0.5));
+    let rest = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+    };
+    let selected = |cx: &mut VisualTestContext| view.update(cx, |v, _| selected_names(v));
+
+    view.update(cx, |v, cx| {
+        v.selection
+            .select_names(["a.txt".into(), "b.txt".into(), "c.txt".into()]);
+        cx.notify();
+    });
+    cx.simulate_mouse_move(over(1.), None, Modifiers::none());
+    rest(cx);
+    assert_eq!(selected(cx), ["a.txt", "b.txt", "c.txt"]);
+
+    // An unselected item still takes the selection.
+    cx.simulate_mouse_move(over(3.), None, Modifiers::none());
+    rest(cx);
+    assert_eq!(selected(cx), ["d.txt"]);
+    single_click(false, cx);
+}
+
 /// #935: while an item's menu is open, resting the pointer on another item leaves the selection
 /// alone, so the menu acts on what was right-clicked; and the pointer having rested on an item
 /// right before the right click doesn't narrow several selected items to it.

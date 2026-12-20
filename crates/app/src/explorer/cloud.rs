@@ -571,6 +571,44 @@ impl Explorer {
         }
     }
 
+    /// Stats `names` (items of the current folder) on a background thread; those whose cloud
+    /// attributes differ from the list's go in as a delta, so their mark follows. A few items at a
+    /// time (the ones that just finished moving), and nothing changes in the list for the rest.
+    fn refresh_cloud_items(&self, names: Vec<Arc<str>>) {
+        let (Some(model), Some(dir)) = (self.model.as_ref(), self.cloud.dir.clone()) else {
+            return;
+        };
+        let (generation, entries) = (model.generation, Arc::clone(&model.entries));
+        let (fs, show_hidden, tx) = (
+            Arc::clone(&self.services.fs),
+            self.display.show_hidden,
+            self.events_tx.clone(),
+        );
+        spawn_thread("cloud-stat-again", move || {
+            let known: HashMap<&str, &Entry> = entries.iter().map(|e| (&*e.name, e)).collect();
+            let upserts: Vec<Entry> = names
+                .iter()
+                .filter_map(|name| fs.stat(&dir.join(&**name)).ok())
+                .filter(|now| !now.concealed(show_hidden))
+                .filter(|now| {
+                    known.get(&*now.name).is_some_and(|old| {
+                        old.kind == now.kind && old.cloud_attributes() != now.cloud_attributes()
+                    })
+                })
+                .collect();
+            if !upserts.is_empty() {
+                let delta = arke_core::Delta {
+                    upserts,
+                    removed: Vec::new(),
+                };
+                let _ = tx.send(AppEvent::Io(arke_core::IoEvent::Delta {
+                    generation,
+                    delta,
+                }));
+            }
+        });
+    }
+
     /// Starts reading the upload state of `items` (of the current folder) unless a read is
     /// running, in which case they follow it.
     fn read_cloud_items(&mut self, items: Vec<Item>, again: bool) {
@@ -608,7 +646,22 @@ impl Explorer {
         if self.cloud.dir.as_deref() != Some(dir) {
             return;
         }
+        let was_pending: Vec<Arc<str>> = checked
+            .iter()
+            .filter(|(name, _)| self.cloud.reads.pending.contains_key(name))
+            .map(|(name, _)| Arc::clone(name))
+            .collect();
         let next = self.cloud.reads.finished(checked, found);
+        // An item that was moving and no longer is (a download from "Always keep on this device"
+        // done): its attributes changed as it finished, perhaps without a watcher event, and the
+        // list still has the old ones.
+        let done: Vec<Arc<str>> = was_pending
+            .into_iter()
+            .filter(|name| !self.cloud.reads.pending.contains_key(name))
+            .collect();
+        if !done.is_empty() {
+            self.refresh_cloud_items(done);
+        }
         let states = with_read(&self.cloud.scanned, &self.cloud.reads);
         if self.cloud.states != states {
             self.cloud.states = states;
@@ -721,7 +774,24 @@ impl Explorer {
                         .filter(|e| !e.concealed(show_hidden)),
                 )
             });
+            // Items already shown whose pinned or online-only attributes changed: the watcher
+            // doesn't always say (the sync client sets them through the cloud driver), and nothing
+            // else does, so the mark would stay as it was (a file set to "Always keep on this
+            // device" kept its old one). Their new entries go in as a delta, with no relisting.
+            let updated = listed
+                .as_ref()
+                .map_or_default(|listed| cloud_attribute_changes(&entries, listed, show_hidden));
             let changed = listed.is_some_and(|listed| items_changed(&entries, listed, show_hidden));
+            if !changed && !updated.is_empty() {
+                let delta = arke_core::Delta {
+                    upserts: updated,
+                    removed: Vec::new(),
+                };
+                let _ = tx.send(AppEvent::Io(arke_core::IoEvent::Delta {
+                    generation,
+                    delta,
+                }));
+            }
             let _ = tx.send(AppEvent::CloudRechecked {
                 dir,
                 generation,
@@ -855,6 +925,31 @@ fn items_changed(
         seen += 1;
     }
     changed || seen != known.len()
+}
+
+/// The entries of `listed` for items in `shown` whose cloud attributes ([`Entry::cloud_attributes`])
+/// differ from the shown ones: pinned, freed or downloaded since the list was made. Items that
+/// came, went or changed kind are [`items_changed`]'s. Empty when the listing failed part way.
+fn cloud_attribute_changes(
+    shown: &[Entry],
+    listed: &[io::Result<Entry>],
+    show_hidden: bool,
+) -> Vec<Entry> {
+    if listed.iter().any(Result::is_err) {
+        return Vec::new();
+    }
+    let known: HashMap<&str, &Entry> = shown.iter().map(|e| (&*e.name, e)).collect();
+    listed
+        .iter()
+        .flatten()
+        .filter(|e| !e.concealed(show_hidden))
+        .filter(|e| {
+            known.get(&*e.name).is_some_and(|old| {
+                old.kind == e.kind && old.cloud_attributes() != e.cloud_attributes()
+            })
+        })
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -1182,11 +1277,47 @@ mod tests {
         assert!(!items_changed(&[], now, false));
     }
 
-    /// Size and attribute changes of items already shown reach the list through the watcher.
+    /// Size changes of items already shown reach the list through the watcher; so do other
+    /// attribute changes. Items that came or went are not what [`items_changed`] says here.
     #[test]
     fn changes_to_shown_items_are_left_to_the_watcher() {
         let shown = [file("a.txt", 0)];
         let now = [Entry::new("a.txt", EntryKind::File, 99, None, ONLINE_ONLY)];
         assert!(!items_changed(&shown, listed(&now), false));
+    }
+
+    /// An item set to "Always keep on this device" (or freed, or downloaded) after the list was
+    /// made: its new entry is found by the recheck, and only the cloud attributes count.
+    #[test]
+    fn a_pinned_item_is_found_by_its_attributes() {
+        const PINNED: u32 = 0x8_0000;
+        let shown = [
+            file("a.txt", 0),
+            file("b.txt", ONLINE_ONLY),
+            file("c.txt", 0),
+        ];
+        let now = [
+            // Pinned.
+            Entry::new("a.txt", EntryKind::File, 1, None, PINNED),
+            // Downloaded.
+            file("b.txt", 0),
+            // Written to, same marks.
+            Entry::new("c.txt", EntryKind::File, 500, None, 0x20),
+        ];
+        let found = cloud_attribute_changes(&shown, &listed(&now), false);
+        let names: Vec<&str> = found.iter().map(|e| &*e.name).collect();
+        assert_eq!(names, ["a.txt", "b.txt"]);
+        assert!(found[0].is_cloud_pinned());
+        // Nothing differs: nothing found; a listing that failed part way says nothing; an item
+        // that came or changed kind is another check's.
+        assert!(cloud_attribute_changes(&shown, &listed(&shown), false).is_empty());
+        let mut failed = listed(&now);
+        failed.push(Err(io::Error::other("network")));
+        assert!(cloud_attribute_changes(&shown, &failed, false).is_empty());
+        let new = [
+            file("new.txt", PINNED),
+            Entry::new("a.txt", EntryKind::Dir, 0, None, PINNED),
+        ];
+        assert!(cloud_attribute_changes(&shown, &listed(&new), false).is_empty());
     }
 }

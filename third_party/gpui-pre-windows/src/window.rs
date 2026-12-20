@@ -63,6 +63,8 @@ pub struct WindowsWindowState {
     pub(crate) frames: Arc<WindowFrames>,
     pub input_handler: Cell<Option<PlatformInputHandler>>,
     pub ime_enabled: Cell<bool>,
+    /// Arke: the text field whose input handler the window last had (see `update_ime_enabled`).
+    pub ime_field: Cell<Option<FocusId>>,
     pub pending_surrogate: Cell<Option<u16>>,
     pub last_reported_modifiers: Cell<Option<Modifiers>>,
     pub last_reported_capslock: Cell<Option<Capslock>>,
@@ -145,6 +147,16 @@ pub(crate) struct WindowsWindowInner {
     /// Arke: the part of this popup that takes the mouse, in client pixels; elsewhere it goes to
     /// the window below (see `set_popup_hit_area`). `None`: all of it.
     pub(crate) hit_area: Cell<Option<RECT>>,
+    /// Arke (#1868): the inputs of the resize borders were logged (`note_resize_inputs`).
+    pub(crate) resize_inputs_noted: Cell<bool>,
+    /// Arke (#1868): whether a press on a resize border started the resize loop was logged
+    /// (`handle_resize_press`).
+    pub(crate) resize_press_noted: Cell<bool>,
+    /// Arke (#1868): `WM_ENTERSIZEMOVE` arrived since the last press on a resize border.
+    pub(crate) size_move_entered: Cell<bool>,
+    /// Arke (#1868): the result (`HRESULT`, 0 for success) of the last
+    /// `DwmExtendFrameIntoClientArea` (`update_frame_margins`); `None` before any.
+    pub(crate) frame_margins_result: Cell<Option<i32>>,
 }
 
 impl WindowsWindowState {
@@ -213,6 +225,7 @@ impl WindowsWindowState {
             frames: Arc::new(WindowFrames::new(vsync_wake)),
             input_handler: Cell::new(input_handler),
             ime_enabled: Cell::new(true),
+            ime_field: Cell::new(None),
             pending_surrogate: Cell::new(pending_surrogate),
             last_reported_modifiers: Cell::new(last_reported_modifiers),
             last_reported_capslock: Cell::new(last_reported_capslock),
@@ -355,7 +368,42 @@ impl WindowsWindowInner {
             own_system_menu: context.own_system_menu,
             mouse_passthrough: Cell::new(false),
             hit_area: Cell::new(None),
+            resize_inputs_noted: Cell::new(false),
+            resize_press_noted: Cell::new(false),
+            size_move_entered: Cell::new(false),
+            frame_margins_result: Cell::new(None),
         }))
+    }
+
+    /// Arke: lets go of what ties the window to other parts of the system, while the window still
+    /// exists (`WM_DESTROY`, after the app's close handlers): its accessibility adapter (a screen
+    /// reader asking from then on gets Windows' default answer), Direct Manipulation (stopped,
+    /// its handler removed, deactivated for the window) and the renderer's composition and swap
+    /// chains. Upstream let them all go only as the window's state was dropped, in the task that
+    /// destroys the window (`WindowsWindow::drop`), when it was already gone; closing Arke's last
+    /// window then froze it now and then (#1409), in that task, and the log couldn't say in what.
+    /// Each is a named step (`close_steps.rs`); what is left goes with the state.
+    pub(crate) fn release_window_resources(&self, steps: &mut CloseSteps) {
+        steps.run(&crate::ui_activity::CLOSE_ACCESSIBILITY, || {
+            // Borrowed only while a screen reader's request is answered, never across this message;
+            // left to the drop if it were.
+            let adapter = self
+                .state
+                .a11y
+                .try_borrow_mut()
+                .ok()
+                .and_then(|mut a11y| a11y.take());
+            drop(adapter);
+        });
+        steps.run(&crate::ui_activity::CLOSE_DIRECT_MANIPULATION, || {
+            self.state.direct_manipulation.release()
+        });
+        steps.run(&crate::ui_activity::CLOSE_RENDERER, || {
+            // Borrowed only while a frame draws, which a destroyed window doesn't.
+            if let Ok(mut renderer) = self.state.renderer.try_borrow_mut() {
+                renderer.release_window_resources();
+            }
+        });
     }
 
     fn toggle_fullscreen(self: &Rc<Self>) {
@@ -844,11 +892,21 @@ impl Drop for WindowsWindow {
             .spawn(async move {
                 this.dialog_owner.when_idle().await;
                 let handle = this.hwnd;
-                if !unsafe { IsWindow(Some(handle)) }.as_bool() {
-                    return;
+                if unsafe { IsWindow(Some(handle)) }.as_bool() {
+                    // Arke (#1409): named for the stall log, as are the steps of `WM_DESTROY`,
+                    // which revokes the drop target and lets the window's resources go
+                    // (`handle_destroy_msg`). The messages it sends mark the thread idle as they
+                    // return.
+                    let _step =
+                        crate::ui_activity::event(&crate::ui_activity::CLOSE_DESTROY_WINDOW);
+                    unsafe { DestroyWindow(handle).log_err() };
                 }
-                // Arke: `WM_DESTROY` revokes the drop target (`handle_destroy_msg`).
-                unsafe { DestroyWindow(handle).log_err() };
+                // Arke (#1409): the window's state is usually let go here, its last reference.
+                // A window closed from its title bar was destroyed before this task ran; this
+                // used to be where all of it went, after the window was gone (now in
+                // `WM_DESTROY`, see `release_window_resources`).
+                let _step = crate::ui_activity::event(&crate::ui_activity::CLOSE_REST);
+                drop(this);
             })
             .detach();
     }
@@ -1380,12 +1438,8 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn update_ime_position(&self, bounds: Bounds<Pixels>) {
-        let scale_factor = self.state.scale_factor.get();
-        let caret_position = POINT {
-            x: (bounds.origin.x.as_f32() * scale_factor) as i32,
-            y: (bounds.origin.y.as_f32() * scale_factor) as i32
-                + ((bounds.size.height.as_f32() * scale_factor) as i32 / 2),
-        };
+        // Arke: the same point as at the start of a composition (`events.rs`).
+        let caret_position = crate::events::ime_caret_point(bounds, self.state.scale_factor.get());
 
         self.0.update_ime_position(self.0.hwnd, caret_position);
     }

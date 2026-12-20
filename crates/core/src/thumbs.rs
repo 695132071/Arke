@@ -813,8 +813,11 @@ mod tests {
         let (photo, peak) = crate::alloc_peak::during(|| decode_photo(&bytes, 512).unwrap());
         assert_eq!((photo.width, photo.height), (3000, 4000), "upright size");
         assert_eq!((photo.image.width, photo.image.height), (384, 512));
+        // Half the full image: a full-size decode holds all of it at least, while the counter,
+        // which counts the whole process, also takes in what the test harness's other threads
+        // allocate meanwhile (8 to 12 MB measured on CI's runners against a quarter, 8.5 MB).
         assert!(
-            peak < full / 4,
+            peak < full / 2,
             "peak {} MB while decoding a {} MB image",
             peak >> 20,
             full >> 20

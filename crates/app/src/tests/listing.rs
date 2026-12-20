@@ -1086,6 +1086,55 @@ fn marquee_selects_rows(cx: &mut TestAppContext) {
     assert!(view.update(cx, |v, _| v.selection.is_empty()));
 }
 
+/// #1950: dragging a box with Ctrl flips what it reaches (Explorer's way): selected items inside
+/// it are unselected, unselected ones selected, and ones it stops reaching go back to how they
+/// were when the drag began.
+#[gpui::test]
+fn a_ctrl_marquee_flips_what_it_reaches(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\m", 6);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    cx.run_until_parked();
+    let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
+    // The items in the order the rows show them.
+    let all: Vec<String> = view.update(cx, |v, _| {
+        v.view()
+            .map_or_default(|view| view.iter().map(|e| e.name.to_string()).collect())
+    });
+    assert_eq!(all.len(), 6, "{all:?}");
+    // The first four rows are selected before the drag.
+    view.update(cx, |v, _| {
+        v.selection
+            .select_names(all[..4].iter().map(|n| Arc::from(n.as_str())));
+    });
+    let x = bounds.left() + px(200.);
+    let at = |rows: f32| point(x, bounds.top() + row * rows);
+    let pick = |ixs: &[usize]| -> Vec<String> { ixs.iter().map(|&i| all[i].clone()).collect() };
+    // From the empty space below the rows up to the middle of the third row: the box reaches
+    // rows 3 and 4 (selected, so they leave the selection) and 5 and 6 (they join it).
+    cx.simulate_mouse_down(at(6.5), MouseButton::Left, Modifiers::control());
+    cx.simulate_mouse_move(at(2.5), Some(MouseButton::Left), Modifiers::control());
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        pick(&[0, 1, 4, 5])
+    );
+    // The box shrinks to rows 5 and 6: rows 3 and 4 are selected again, 5 and 6 flipped.
+    cx.simulate_mouse_move(at(4.5), Some(MouseButton::Left), Modifiers::control());
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        pick(&[0, 1, 2, 3, 4, 5])
+    );
+    // And to rows 4 to 6: row 4 leaves the selection, 5 and 6 join it.
+    cx.simulate_mouse_move(at(3.5), Some(MouseButton::Left), Modifiers::control());
+    cx.simulate_mouse_up(at(3.5), MouseButton::Left, Modifiers::control());
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        pick(&[0, 1, 2, 4, 5])
+    );
+}
+
 /// Details rows end with their last column, like Explorer's: the row (and its selection wash)
 /// covers the columns, and the list right of them is blank background, so a click there clears
 /// the selection and a right-click opens the folder's menu.

@@ -57,6 +57,7 @@ mod focus_back_by_size;
 mod folder_merge;
 mod folder_views;
 mod follow_rename;
+mod held_up;
 mod idle;
 mod integration_api;
 mod item_decoration;
@@ -920,8 +921,11 @@ impl Shell for FakeShell {
         if gate.is_some() {
             // What the copy engine's progress sink reports: its own units, and items as they
             // finish.
-            progress.work_total.store(4, Ordering::Relaxed);
-            progress.work_done.store(1, Ordering::Relaxed);
+            progress.set_work(arke_platform::types::Work {
+                done: 1,
+                total: 4,
+                in_bytes: false,
+            });
             progress.done.store(1, Ordering::Relaxed);
         }
         self.elevated.lock().push(op.clone());
@@ -1276,9 +1280,7 @@ impl Shell for FakeShell {
             !arke_core::fs::is_ui_thread(),
             "recycle_purge called on the UI thread"
         );
-        progress
-            .work_total
-            .store(items.len() as u64, Ordering::Relaxed);
+        progress.set_work_total(items.len() as u64, false);
         let failing = self.fail_delete.lock().clone();
         let gate = self.purge_gate.lock().clone();
         let mut failed = Vec::new();
@@ -1303,7 +1305,7 @@ impl Shell for FakeShell {
                 self.purged.lock().push(item.name.clone());
                 progress.done.fetch_add(1, Ordering::Relaxed);
             }
-            progress.work_done.fetch_add(1, Ordering::Relaxed);
+            progress.add_work_done(1);
         }
         if failed.is_empty() {
             Ok(OpOutcome::Done)
@@ -2851,8 +2853,8 @@ fn purge_job(cx: &mut VisualTestContext) -> Option<(crate::op_center::JobState, 
                 (
                     job.state.clone(),
                     job.done_items(),
-                    job.progress.work_done.load(Ordering::Relaxed),
-                    job.progress.work_total.load(Ordering::Relaxed),
+                    job.progress.work().done,
+                    job.progress.work().total,
                 )
             })
     })

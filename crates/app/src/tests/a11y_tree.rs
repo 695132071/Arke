@@ -2310,6 +2310,40 @@ fn every_menu_stays_open_when_a_modifier_is_tapped(cx: &mut TestAppContext) {
     taps(cx, "path bar");
 }
 
+/// #1842: a text box's edit menu opened with the mouse (a screen reader's click too) is read as
+/// focused on its first usable row, as the keyboard's is, so the arrows and Enter work from there.
+/// Esc closes it and the box has the keys again.
+#[gpui::test]
+fn a_text_box_edit_menu_opened_with_the_mouse_is_read_as_focused(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    cx.simulate_keystrokes("ctrl-l");
+    tree(cx);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    let input = view.update(cx, |v, _| v.path_input_for_test());
+    let at = input
+        .read_with(cx, |input, _| input.point_at(1))
+        .expect("the path box is drawn");
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(input.read_with(cx, |i, _| i.menu_rows().is_some()));
+    let first = focused(&tree(cx));
+    assert_eq!(
+        first.0, "MenuItem",
+        "a row of the edit menu is focused: {first:?}"
+    );
+    cx.simulate_keystrokes("down");
+    let next = focused(&tree(cx));
+    assert_eq!(next.0, "MenuItem", "{next:?}");
+    cx.simulate_keystrokes("escape");
+    assert!(input.read_with(cx, |i, _| i.menu_rows().is_none()));
+    assert_eq!(
+        focused(&tree(cx)).0,
+        "TextInput",
+        "the box has the keys back"
+    );
+}
+
 /// Ctrl+B with the keyboard in the sidebar: the keyboard goes to the folder, not nowhere (#795).
 #[gpui::test]
 fn collapsing_the_sidebar_gives_the_keyboard_to_the_folder(cx: &mut TestAppContext) {

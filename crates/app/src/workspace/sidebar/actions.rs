@@ -13,6 +13,16 @@ use crate::settings::SettingsStore;
 use crate::shell::PlaceKind;
 use crate::workspace::Workspace;
 
+/// What is said once `name` is ejected. A disc drive stays in place with its tray open, so
+/// "safe to remove" (the words for a USB drive) would be wrong (#1997).
+fn eject_done_notice(optical: bool, name: &str) -> String {
+    if optical {
+        t!("eject.disc_done", name = name).into_owned()
+    } else {
+        t!("eject.done", name = name).into_owned()
+    }
+}
+
 impl Workspace {
     /// Does what the sidebar asked.
     pub(in crate::workspace) fn on_sidebar_event(
@@ -187,7 +197,8 @@ impl Workspace {
             }
             SidebarAction::OpenInNewTab(path) => {
                 let at = self.tabs.len();
-                self.open_folder_tab(path, at, true, window, cx);
+                let front = crate::explorer::MENU_NEW_TAB_IN_FRONT;
+                self.open_folder_tab(path, at, front, window, cx);
             }
             SidebarAction::OpenInNewWindow(path) => crate::instance::open_new_window(Some(path)),
             SidebarAction::OpenInSplit(path) => {
@@ -411,7 +422,10 @@ impl Workspace {
         self.leave_drive(&drive, cx);
         let shell = Arc::clone(&self.active_view().read(cx).services.shell);
         let offer_windows = shell.ejects_with_windows();
+        // Asked before the eject: it only reads the drive type, and the disc is gone afterwards.
+        let optical = shell.is_optical(&drive);
         let view = self.active_view().clone();
+        let checker = Arc::clone(&shell);
         let (tx, rx) = flume::bounded(1);
         let target = drive.clone();
         crate::explorer::spawn_thread("eject", move || {
@@ -440,10 +454,13 @@ impl Workspace {
                                 | crate::shell::EjectError::BusyBy { .. }
                         ))
                     );
+                    // Whatever the eject said: the drives are looked at again, so a drive that is
+                    // gone without a notice is not left in the lists (#2111).
+                    crate::drive_check::ejected(&checker, cx);
                     let notice = match result {
                         Ok(true) => {
                             this.reload_all_places(cx);
-                            t!("eject.done", name = name).into_owned()
+                            eject_done_notice(optical, &name)
                         }
                         // Windows' own dialog (or the administrator prompt for a mounted VHD) was
                         // cancelled: nothing happened.
@@ -573,4 +590,19 @@ impl Workspace {
 fn on_drive(path: &Path, drive: &Path) -> bool {
     arke_core::watches::volume_key(path)
         .is_some_and(|v| arke_core::watches::volume_key(drive) == Some(v))
+}
+
+#[cfg(test)]
+mod eject_notice_tests {
+    use super::*;
+
+    #[test]
+    fn a_disc_is_said_ejected_and_a_removable_drive_safe_to_remove() {
+        let disc = eject_done_notice(true, r"D:\");
+        let usb = eject_done_notice(false, r"E:\");
+        assert_eq!(disc, t!("eject.disc_done", name = r"D:\"));
+        assert_eq!(usb, t!("eject.done", name = r"E:\"));
+        assert_ne!(disc, usb);
+        assert!(!disc.contains("safely"));
+    }
 }

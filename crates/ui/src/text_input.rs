@@ -199,6 +199,9 @@ pub struct TextInput {
     /// The most UTF-16 units the text may hold ([`Self::set_max_len`]); typing or pasting past it
     /// keeps what fits, as a Windows edit box does.
     max_len: Option<usize>,
+    /// Where the window was last told an input method's candidate window goes, while the box has
+    /// the keyboard ([`Self::note_ime_caret`]).
+    ime_caret: Option<Bounds<Pixels>>,
 }
 
 /// Steps kept for Undo.
@@ -318,6 +321,7 @@ impl TextInput {
             menu: None,
             activation: None,
             max_len: None,
+            ime_caret: None,
         }
     }
 
@@ -891,7 +895,7 @@ impl TextInput {
             self.set_clicked_side(at, side);
             self.set_clicked_row(at, event.position);
         }
-        self.show_menu(event.position, cx);
+        self.show_menu_for_pointer(event.position, window, cx);
     }
 
     /// Opens the edit menu at `position` (window coordinates), focusing the box. For a box drawn
@@ -904,7 +908,24 @@ impl TextInput {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
+        self.show_menu_for_pointer(position, window, cx);
+    }
+
+    /// [`Self::show_menu`] for a menu opened with the mouse (or a screen reader's click). With a
+    /// screen reader attached the first usable row is chosen at once, as it is when the keyboard
+    /// opens the menu: the menu never takes focus itself, so without a row reported as focused
+    /// the reader says nothing and the arrow keys have nothing it follows (#1842). Sighted mouse
+    /// users see no row lit until they press a key.
+    fn show_menu_for_pointer(
+        &mut self,
+        position: Point<Pixels>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         self.show_menu(position, cx);
+        if window.is_a11y_active() {
+            self.move_in_menu(true, cx);
+        }
     }
 
     fn show_menu(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -1105,6 +1126,98 @@ impl TextInput {
             }
             _ => None,
         };
+    }
+
+    /// Where the text in `range_utf16` is drawn in a box drawn at `bounds`: what an input method
+    /// places its candidate window by. It is read from the text as drawn last, and an input method
+    /// asks between an edit and the frame that draws it (the composition it just changed, the
+    /// selection it just replaced). Text that changed since is answered as far as it is the same,
+    /// which reaches where the composition starts; before, the answer was none until the next
+    /// frame, and the candidate window went to a corner of the screen or didn't show (#2140).
+    fn ime_bounds(
+        &self,
+        range_utf16: &Range<usize>,
+        bounds: Bounds<Pixels>,
+    ) -> Option<Bounds<Pixels>> {
+        let range = self.range_from_utf16(range_utf16);
+        let drawn = self.drawn_text();
+        // Offsets in the drawn text (dots in a password field), kept to the part laid out as it
+        // is now.
+        let at = |laid_out: &str, offset: usize| {
+            self.display_offset(offset)
+                .min(same_prefix_len(laid_out, &drawn))
+        };
+        if let Some(wrapped) = self.last_wrap.as_ref() {
+            // A box that wraps: on the row the range starts on, across it as far as it goes
+            // there. Empty, the caret is where the first row starts, as it is drawn.
+            let side = CaretSide::default();
+            let pinned = self.pinned_row();
+            let from = wrapped.caret_at(at(&wrapped.text, range.start), side, pinned);
+            let to = wrapped.caret_at(at(&wrapped.text, range.end), side, pinned);
+            let (left, right) = if from.y == to.y {
+                (from.x.min(to.x), from.x.max(to.x))
+            } else {
+                (from.x, from.x)
+            };
+            return Some(Bounds::from_corners(
+                point(bounds.left() + left, bounds.top() + from.y),
+                point(
+                    bounds.left() + right,
+                    bounds.top() + from.y + wrapped.line_height,
+                ),
+            ));
+        }
+        // An empty box shows its placeholder, so the laid out text isn't the content: the caret
+        // is at the start. An input method asks before the first character (composition starts),
+        // and without an answer Windows puts its candidate window in a corner of the screen
+        // (#876: the search box, the new tab box).
+        if self.content.is_empty() {
+            let left = bounds.left() - self.scroll_x;
+            return Some(Bounds::from_corners(
+                point(left, bounds.top()),
+                point(left, bounds.bottom()),
+            ));
+        }
+        let last_layout = self.last_layout.as_ref()?;
+        let left = bounds.left() - self.scroll_x;
+        // In right-to-left text the range starts on the right (#868).
+        let side = CaretSide::default();
+        let (from, to) = (
+            caret_x(last_layout, at(&last_layout.text, range.start), side),
+            caret_x(last_layout, at(&last_layout.text, range.end), side),
+        );
+        Some(Bounds::from_corners(
+            point(left + from.min(to), bounds.top()),
+            point(left + from.max(to), bounds.bottom()),
+        ))
+    }
+
+    /// Notes, as the box is drawn, where an input method's candidate window goes now (what the
+    /// window works out from the composition or the caret), and whether that moved since the
+    /// window was last told. Windows is told only when a composition starts otherwise, and some
+    /// input methods read where it goes before that, or follow the caret as the text is composed:
+    /// a box that just took the keyboard (a rename box under the name it renames) had never been
+    /// told, so they went by where the last one was, or by nothing (#2140). Told on the next
+    /// frame (`Window::invalidate_character_coordinates`), only when it moved.
+    fn note_ime_caret(&mut self, focused: bool, bounds: Bounds<Pixels>) -> bool {
+        let caret = if focused {
+            let marked = self
+                .marked_range
+                .as_ref()
+                .map(|range| self.range_to_utf16(range));
+            let selection = UTF16Selection {
+                range: self.range_to_utf16(&self.selected_range),
+                reversed: self.selection_reversed,
+            };
+            gpui::PlatformInputHandler::compute_ime_candidate_bounds(marked, &selection, |range| {
+                self.ime_bounds(&range, bounds)
+            })
+        } else {
+            None
+        };
+        let moved = caret.is_some() && caret != self.ime_caret;
+        self.ime_caret = caret;
+        moved
     }
 
     /// The side the caret is drawn on ([`Self::caret_before_next`]).
@@ -1359,57 +1472,7 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        if let Some(wrapped) = self.last_wrap.as_ref() {
-            // A box that wraps: on the row the range starts on, across it as far as it goes
-            // there. Empty, the caret is where the first row starts, as it is drawn.
-            if !self.content.is_empty() && wrapped.text != self.content {
-                return None;
-            }
-            let range = self.range_from_utf16(&range_utf16);
-            let side = CaretSide::default();
-            let pinned = self.pinned_row();
-            let from = wrapped.caret_at(range.start, side, pinned);
-            let to = wrapped.caret_at(range.end, side, pinned);
-            let (left, right) = if from.y == to.y {
-                (from.x.min(to.x), from.x.max(to.x))
-            } else {
-                (from.x, from.x)
-            };
-            return Some(Bounds::from_corners(
-                point(bounds.left() + left, bounds.top() + from.y),
-                point(
-                    bounds.left() + right,
-                    bounds.top() + from.y + wrapped.line_height,
-                ),
-            ));
-        }
-        // An empty box shows its placeholder, so the laid out text isn't the content: the caret
-        // is at the start. An input method asks before the first character (composition starts),
-        // and without an answer Windows puts its candidate window in a corner of the screen
-        // (#876: the search box, the new tab box).
-        if self.content.is_empty() {
-            let left = bounds.left() - self.scroll_x;
-            return Some(Bounds::from_corners(
-                point(left, bounds.top()),
-                point(left, bounds.bottom()),
-            ));
-        }
-        let last_layout = self.last_layout.as_ref()?;
-        if last_layout.text != self.content {
-            return None;
-        }
-        let range = self.range_from_utf16(&range_utf16);
-        let left = bounds.left() - self.scroll_x;
-        // In right-to-left text the range starts on the right (#868).
-        let side = CaretSide::default();
-        let (from, to) = (
-            caret_x(last_layout, range.start, side),
-            caret_x(last_layout, range.end, side),
-        );
-        Some(Bounds::from_corners(
-            point(left + from.min(to), bounds.top()),
-            point(left + from.max(to), bounds.bottom()),
-        ))
+        self.ime_bounds(&range_utf16, bounds)
     }
 
     fn selection_bounds_for_range(
@@ -1904,6 +1967,16 @@ fn offset_at_x(clusters: &[Cluster], x: Pixels) -> (usize, CaretSide) {
     }
 }
 
+/// How much of `now` is the text `laid_out` starts with (bytes, on a character boundary of both):
+/// the part of text laid out earlier that is still drawn where it was.
+fn same_prefix_len(laid_out: &str, now: &str) -> usize {
+    laid_out
+        .char_indices()
+        .zip(now.chars())
+        .find(|((_, was), is)| was != is)
+        .map_or_else(|| laid_out.len().min(now.len()), |((at, _), _)| at)
+}
+
 /// The text runs of a line drawn with `run`: an IME composition in `marked` is underlined.
 fn text_runs(run: TextRun, marked: Option<&Range<usize>>) -> Vec<TextRun> {
     let Some(marked) = marked else {
@@ -2157,12 +2230,17 @@ impl Element for TextElement {
             }
         });
 
-        self.input.update(cx, |input, _cx| {
+        let focused = focus_handle.is_focused(window);
+        let caret_moved = self.input.update(cx, |input, _cx| {
             input.last_layout = Some(line);
             input.last_wrap = None;
             input.last_bounds = Some(bounds);
             input.scroll_x = scroll_x;
+            input.note_ime_caret(focused, bounds)
         });
+        if caret_moved {
+            window.invalidate_character_coordinates();
+        }
     }
 }
 
@@ -2292,13 +2370,18 @@ impl TextElement {
             }
         });
         let scroll_y = wrapped.scroll_y;
-        self.input.update(cx, |input, _cx| {
+        let focused = focus_handle.is_focused(window);
+        let caret_moved = self.input.update(cx, |input, _cx| {
             input.last_layout = None;
             input.last_wrap = Some(wrapped);
             input.last_bounds = Some(bounds);
             input.scroll_x = Pixels::ZERO;
             input.scroll_y = scroll_y;
+            input.note_ime_caret(focused, bounds)
         });
+        if caret_moved {
+            window.invalidate_character_coordinates();
+        }
     }
 }
 
@@ -2599,6 +2682,21 @@ impl Render for TextInput {
             }));
         }
         let menu = self.render_menu(window, cx);
+        // The menu is drawn in a window of its own, and the box keeps the keys: the row chosen
+        // is told here, in the box's window, as the one that has the focus, so a screen reader
+        // reads it (the row in the menu's window never is, #1842).
+        let chosen = crate::a11y::active()
+            .then(|| self.menu.as_ref().and_then(|menu| menu.highlighted))
+            .flatten()
+            .map(|ix| {
+                gpui::StatefulInteractiveElement::a11y_focus_override(
+                    div()
+                        .id("text-input-menu-focus")
+                        .absolute()
+                        .size(px(1.))
+                        .a11y_menu_item(edit_label(MENU_ROWS[ix]), true, false, false),
+                )
+            });
         let a11y = crate::a11y::active().then(|| self.a11y_text());
         div()
             .id("text-input")
@@ -2652,6 +2750,7 @@ impl Render for TextInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .child(TextElement { input: cx.entity() })
             .children(menu)
+            .children(chosen)
     }
 }
 
@@ -3321,6 +3420,119 @@ mod ime_tests {
                     .bounds_for_range(1..1, bounds, window, cx)
                     .expect("the caret's place");
                 assert!(caret.left() > bounds.left(), "after the character");
+            });
+        });
+    }
+
+    #[test]
+    fn the_same_prefix_stops_at_the_first_change() {
+        assert_eq!(same_prefix_len("report.txt", "report.txt"), 10);
+        assert_eq!(same_prefix_len("report.txt", "zh.txt"), 0);
+        assert_eq!(same_prefix_len("new report", "new zh"), 4);
+        // A longer or shorter text that starts the same.
+        assert_eq!(same_prefix_len("ab", "abc"), 2);
+        assert_eq!(same_prefix_len("abc", "ab"), 2);
+        // On a character boundary of both.
+        assert_eq!(same_prefix_len("文件夹", "文件名"), "文件".len());
+    }
+
+    /// As a rename box opens: the name drawn with its stem selected. An input method's first
+    /// composition replaces the selection, and the input method asks where it is before the box
+    /// is drawn again: it is told where the selection started, not nothing (#2140).
+    #[gpui::test]
+    fn a_box_answers_between_a_composition_and_its_frame(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = cx.add_window_view(|_, cx| {
+            let mut input = TextInput::new("", cx);
+            input.set_text("new report.txt", cx);
+            input.select_range(4..10, cx);
+            input
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let bounds = input.last_bounds.expect("drawn");
+                let selection = input
+                    .bounds_for_range(4..10, bounds, window, cx)
+                    .expect("the selection's place");
+                input.replace_and_mark_text_in_range(None, "zh", None, window, cx);
+                assert_eq!(input.text(), "new zh.txt");
+                // Not drawn yet: the line laid out is the old one.
+                let start = input
+                    .bounds_for_range(4..4, bounds, window, cx)
+                    .expect("where the composition starts");
+                assert_eq!(start.left(), selection.left());
+                // Past what is laid out as it is now: where the change starts.
+                let end = input
+                    .bounds_for_range(6..6, bounds, window, cx)
+                    .expect("an answer");
+                assert_eq!(end.left(), selection.left());
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let bounds = input.last_bounds.expect("drawn");
+                let end = input
+                    .bounds_for_range(6..6, bounds, window, cx)
+                    .expect("the composition's end");
+                let start = input
+                    .bounds_for_range(4..4, bounds, window, cx)
+                    .expect("the composition's start");
+                assert!(
+                    end.left() > start.left(),
+                    "drawn: the composed text has a width"
+                );
+            });
+        });
+    }
+
+    /// A password field is drawn as dots, and is answered from them.
+    #[gpui::test]
+    fn a_password_field_tells_where_its_caret_is(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = cx.add_window_view(|_, cx| {
+            let mut input = TextInput::new("", cx);
+            input.set_masked(true, cx);
+            input.set_text("secret", cx);
+            input
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let bounds = input.last_bounds.expect("drawn");
+                let caret = input
+                    .bounds_for_range(6..6, bounds, window, cx)
+                    .expect("the caret's place");
+                assert!(caret.left() > bounds.left(), "after the dots");
+            });
+        });
+    }
+
+    /// A box that has the keyboard notes where the candidate window goes as it is drawn, so the
+    /// window is told before any composition starts (a rename box just opened, #2140); one
+    /// without the keyboard notes nothing.
+    #[gpui::test]
+    fn a_focused_box_notes_its_caret_for_the_input_method(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = cx.add_window_view(|_, cx| {
+            let mut input = TextInput::new("", cx);
+            input.set_text("name", cx);
+            input
+        });
+        cx.run_until_parked();
+        input.update(cx, |input, _| assert_eq!(input.ime_caret, None));
+        cx.update(|window, cx| {
+            let focus = input.read(cx).focus_handle.clone();
+            window.focus(&focus, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let bounds = input.last_bounds.expect("drawn");
+                let caret = input.ime_caret.expect("noted");
+                // `set_text` leaves the caret at the end.
+                let end = input
+                    .bounds_for_range(4..4, bounds, window, cx)
+                    .expect("the caret's place");
+                assert_eq!(caret.left(), end.left());
             });
         });
     }

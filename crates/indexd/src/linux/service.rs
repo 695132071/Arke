@@ -339,10 +339,10 @@ impl Service {
                     let mounts = self.mounts();
                     gathered.add(changes.into_iter().filter_map(|change| {
                         let inner = volume.marked.inner(&change.path)?;
-                        Some(Change {
-                            path: mounts.visible(&volume.marked, &inner, &ours)?,
-                            moved_in: change.moved_in,
-                        })
+                        Some(Change::at(
+                            mounts.visible(&volume.marked, &inner, &ours)?,
+                            change.moved_in,
+                        ))
                     }));
                 } else {
                     log::warn!("{}: too many changes at once, starting anew", volume.key);
@@ -603,10 +603,7 @@ mod tests {
     use super::*;
 
     fn change(path: &str, moved_in: bool) -> Change {
-        Change {
-            path: PathBuf::from(path),
-            moved_in,
-        }
+        Change::at(path, moved_in)
     }
 
     #[test]

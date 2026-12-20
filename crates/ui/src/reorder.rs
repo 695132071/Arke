@@ -135,6 +135,40 @@ impl<K: Eq + Hash + Clone + 'static> Reorder<K> {
     }
 }
 
+/// Where a dragged item lands, in every list that shows it with a mark rather than with the others
+/// making room (the favorites, Settings > Context menu's order): a short accent bar, rounded at
+/// both ends, beside an item that sits in a row of them (`vertical`) or a line over a row, laid in
+/// the item's `relative` wrapper at its start (`before`) or end. It takes no room, and it is never
+/// a bar along an item's edge, which is what marks a changed setting (#2013).
+pub fn insertion_mark(vertical: bool, before: bool) -> gpui::Div {
+    use gpui::{div, px};
+    let bar = div()
+        .absolute()
+        .rounded(crate::theme::R_FULL)
+        .bg(crate::theme::signal());
+    if vertical {
+        let bar = bar
+            .top(crate::theme::s_4())
+            .bottom(crate::theme::s_4())
+            .w(px(2.));
+        if before {
+            bar.left(px(-3.))
+        } else {
+            bar.right(px(-3.))
+        }
+    } else {
+        let bar = bar
+            .left(crate::theme::s_4())
+            .right(crate::theme::s_4())
+            .h(px(2.));
+        if before {
+            bar.top(px(-2.))
+        } else {
+            bar.bottom(px(-2.))
+        }
+    }
+}
+
 /// Styles an item that drags to reorder: the hand at rest, as on the favorites tiles, and its
 /// place left empty while it is `lifted` (the copy under the pointer stands in for it).
 ///

@@ -194,7 +194,7 @@ fn probe(args: &[String]) -> ExitCode {
         match volume.read(data.id, usn, &mut buf) {
             Ok((next, records)) if next > usn => {
                 count += records.len();
-                paths += changes::to_changes(&records, &mut resolve, &privacy).len();
+                paths += changes::to_changes(&records, &mut resolve, &privacy, true).len();
                 usn = next;
             }
             Ok(_) => break,
@@ -213,8 +213,12 @@ fn probe(args: &[String]) -> ExitCode {
     while Instant::now() < until {
         match volume.read(data.id, usn, &mut buf) {
             Ok((next, records)) if next > usn => {
-                for c in changes::to_changes(&records, &mut resolve, &privacy) {
-                    let mark = if c.moved_in { " (folder moved in)" } else { "" };
+                for c in changes::to_changes(&records, &mut resolve, &privacy, true) {
+                    let mark = match &c.renamed_from {
+                        Some(from) => format!(" (folder moved from {})", from.display()),
+                        None if c.moved_in => " (folder moved in)".to_owned(),
+                        None => String::new(),
+                    };
                     out(&format!("  {}{mark}", c.path.display()));
                 }
                 usn = next;

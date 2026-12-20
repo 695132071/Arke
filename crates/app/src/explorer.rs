@@ -27,7 +27,7 @@ pub(crate) mod ahead;
 mod asked_sizes;
 mod bar_layout;
 mod bin_ask;
-mod checks;
+pub(crate) mod checks;
 mod cloud;
 mod columns;
 mod compare;
@@ -54,6 +54,7 @@ mod frame;
 mod fresh;
 mod get_access;
 pub(crate) mod groups;
+mod held_up;
 mod icons;
 mod late_files;
 mod layout;
@@ -524,8 +525,9 @@ pub(crate) enum AppEvent {
         folder: Option<PathBuf>,
     },
     /// Where the folder shortcut just opened leads; `token` is the pane's `retry_token` when it was
-    /// looked up.
+    /// looked up. `from` is the folder shortcut itself.
     ShortcutTarget {
+        from: PathBuf,
         target: PathBuf,
         token: u64,
     },
@@ -1178,6 +1180,9 @@ pub(crate) struct Explorer {
     /// The sidebar's places, shared: the sidebar, the rail and Home take them on every frame,
     /// before drawing needs `cx` to itself, and a copy of the list would be made each time.
     pub(crate) places: Arc<[Place]>,
+    /// Where the known folders (Desktop, Downloads...) are, made from `places` whenever they
+    /// are set ([`Self::set_places`]): the one map their names and icons come from (#1820).
+    pub(crate) known: Arc<crate::known_places::KnownMap>,
     pub(crate) pane: PaneInfo,
     /// Dual pane folder compare: how this pane's items differ from the other side's, by name.
     /// Dropped on navigation.
@@ -1235,6 +1240,8 @@ pub(crate) struct Explorer {
     /// (#612).
     refresh_flash: refresh_flash::RefreshFlash,
     pub(crate) show_loading: bool,
+    /// What holds up the folder being opened, when its place says (`held_up.rs`).
+    held_up: held_up::HeldUpWatch,
     pub(crate) error: Option<String>,
     /// Failed on first open: the list shows an error page instead of a toast.
     pub(crate) failed: Option<FailedNav>,
@@ -1267,6 +1274,9 @@ pub(crate) struct Explorer {
     /// they look like a folder shortcut themselves: a share whose root holds a `desktop.ini` and
     /// `target.lnk` pointing back at it was opened over and over (#1007).
     shortcut_targets: Vec<PathBuf>,
+    /// The folder shortcuts this pane went through and where they led (shortcut, target), so a
+    /// folder asked for by the shortcut again finds the tab showing its target.
+    shortcut_origins: Vec<(PathBuf, PathBuf)>,
     last_timing: Option<ListTiming>,
     started_at: Instant,
     pub(crate) metrics: Metrics,
@@ -1424,6 +1434,12 @@ pub(crate) use crate::platform::spawn_thread;
 /// Most folders the back and forward buttons' menu lists.
 pub(crate) const HISTORY_MENU_MAX: usize = 15;
 
+/// Whether "Open in new tab" in a menu (the file list's, the sidebar's, Home's) brings the new
+/// tab to the front: no, it opens behind the one in front, as File Explorer's does from its file
+/// list and its navigation pane, and as Ctrl+click and middle click do here (#2092). Ctrl+middle
+/// click is the way to open one in front.
+pub(crate) const MENU_NEW_TAB_IN_FRONT: bool = false;
+
 impl Explorer {
     #[expect(
         clippy::too_many_lines,
@@ -1573,6 +1589,7 @@ impl Explorer {
             ops_list: op_view::OpsList::default(),
             notice: view::toasts::Notice::new(),
             places: Arc::default(),
+            known: Arc::default(),
             pane: PaneInfo::default(),
             compare: None,
             press: Press::default(),
@@ -1597,6 +1614,7 @@ impl Explorer {
             measured: view::Measured::new(),
             refresh_flash: refresh_flash::RefreshFlash::default(),
             show_loading: false,
+            held_up: held_up::HeldUpWatch::default(),
             error: None,
             failed: None,
             blank_disc: None,
@@ -1610,6 +1628,7 @@ impl Explorer {
             showing_cached: false,
             retry_token: 0,
             shortcut_targets: Vec::new(),
+            shortcut_origins: Vec::new(),
             last_timing: None,
             started_at,
             metrics: Metrics {
@@ -1843,6 +1862,7 @@ impl Focusable for Explorer {
 impl Drop for Explorer {
     fn drop(&mut self) {
         self.dir_service.cancel();
+        self.give_up_if_held_up();
         self.search.service.stop();
     }
 }

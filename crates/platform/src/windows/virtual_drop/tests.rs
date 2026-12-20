@@ -215,7 +215,7 @@ impl Gate {
 
 /// What the source saw.
 #[derive(Default)]
-pub(crate) struct Seen {
+pub struct Seen {
     /// Each `FileContents` request: item index and the thread that asked.
     pub(crate) contents: Mutex<Vec<(i32, ThreadId)>>,
     /// `EndOperation` calls: result and effect.
@@ -231,6 +231,8 @@ pub(crate) struct Seen {
     /// Each request for the files a source makes later ([`FakeSource::downloading`]) once the
     /// drop was told it finishes later: the thread that asked.
     pub(crate) listed: Mutex<Vec<ThreadId>>,
+    /// What the drop or paste told the source (`SetData`): the format and the number in it.
+    pub told: Mutex<Vec<(u16, u32)>>,
 }
 
 /// The file a fake source makes only once the drop has returned ([`FakeSource::downloading`]).
@@ -244,6 +246,10 @@ pub(crate) struct MadeLater {
 /// A program's data object offering [`FakeItem`]s as virtual files, as Outlook or a browser
 /// does when its items are dropped or copied.
 #[implement(IDataObject, IDataObjectAsyncCapability)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of a test double"
+)]
 pub struct FakeSource {
     items: Vec<FakeItem>,
     /// ANSI descriptor (`FileGroupDescriptor`) instead of the wide one.
@@ -265,6 +271,9 @@ pub struct FakeSource {
     made_later: Option<MadeLater>,
     /// Says no when asked whether it has the file it lists ([`FakeSource::denying`]).
     denies: bool,
+    /// Its description of the files never comes until the call is cancelled, as with a program
+    /// that fetches them from another computer first (#1705).
+    pub(crate) stuck_describing: bool,
 }
 
 impl FakeSource {
@@ -281,6 +290,7 @@ impl FakeSource {
             bound: None,
             made_later: None,
             denies: false,
+            stuck_describing: false,
         }
     }
 
@@ -326,11 +336,7 @@ impl FakeSource {
             .ok_or_else(|| DV_E_FORMATETC.into())
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by this crate's own tests only")
-    )]
-    pub(crate) fn seen(&self) -> Arc<Seen> {
+    pub fn seen(&self) -> Arc<Seen> {
         Arc::clone(&self.seen)
     }
 
@@ -508,6 +514,14 @@ impl IDataObject_Impl for FakeSource_Impl {
             && format.tymed & TYMED_HGLOBAL.0 as u32 != 0
             && self.describes()
         {
+            if self.stuck_describing {
+                // Until cancelled, as `CoCancelCall` would end a call into another process.
+                let (end, ended) = flume::bounded(1);
+                // SAFETY: plain call.
+                CHOKED.lock().push((unsafe { GetCurrentThreadId() }, end));
+                let _ = ended.recv();
+                return Err(RPC_E_CALL_CANCELED.into());
+            }
             return Ok(global(&self.descriptor()));
         }
         if format.cfFormat == CF_HDROP.0
@@ -588,13 +602,37 @@ impl IDataObject_Impl for FakeSource_Impl {
         E_NOTIMPL
     }
 
+    /// Takes a number in global memory (what a drop or paste reports), and notes it.
+    #[expect(
+        clippy::not_unsafe_ptr_arg_deref,
+        reason = "COM's signature: callers pass a valid FORMATETC and STGMEDIUM"
+    )]
     fn SetData(
         &self,
-        _: *const FORMATETC,
-        _: *const STGMEDIUM,
-        _: BOOL,
+        format: *const FORMATETC,
+        medium: *const STGMEDIUM,
+        release: BOOL,
     ) -> windows::core::Result<()> {
-        Err(E_NOTIMPL.into())
+        // SAFETY: the caller passes a valid FORMATETC.
+        let format = unsafe { &*format };
+        // SAFETY: the caller passes a valid STGMEDIUM.
+        let given = unsafe { &*medium };
+        if given.tymed != TYMED_HGLOBAL.0 as u32 {
+            return Err(E_NOTIMPL.into());
+        }
+        // SAFETY: the medium holds an HGLOBAL, as its tymed says.
+        let global = unsafe { given.u.hGlobal };
+        // SAFETY: that HGLOBAL is alive for the call.
+        let bytes = unsafe { super::global_bytes(global, Some(4)) }.unwrap_or_default();
+        let number = bytes
+            .get(..4)
+            .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        self.seen.told.lock().push((format.cfFormat, number));
+        if release.as_bool() {
+            // SAFETY: the medium is this object's to free once taken, and is used no more.
+            unsafe { windows::Win32::System::Ole::ReleaseStgMedium(medium.cast_mut()) };
+        }
+        Ok(())
     }
 
     /// A source that makes its file later, or denies having it, lists its formats, that file
@@ -1023,11 +1061,11 @@ fn large_streams_are_copied_in_chunks() {
     assert!(seen.largest_read.load(Ordering::Relaxed) <= CHUNK);
     assert!(seen.reads.load(Ordering::Relaxed) >= 6);
     assert!(
-        progress.work_in_bytes.load(Ordering::Relaxed),
+        progress.work().in_bytes,
         "the sizes are known: progress counts bytes"
     );
-    assert_eq!(progress.work_total.load(Ordering::Relaxed), len);
-    assert_eq!(progress.work_done.load(Ordering::Relaxed), len);
+    assert_eq!(progress.work().total, len);
+    assert_eq!(progress.work().done, len);
 }
 
 /// Cancel stops mid-stream: the half-written file is removed and nothing after it is written.
@@ -1075,7 +1113,7 @@ fn a_source_that_answers_slowly_is_never_asked_for_more_than_it_gives() {
     );
     assert_eq!(seen.largest_read.load(Ordering::Relaxed), FIRST_CHUNK);
     assert!(keeper.entered.is_empty(), "no read was too big");
-    assert_eq!(progress.work_done.load(Ordering::Relaxed), len);
+    assert_eq!(progress.work().done, len);
 }
 
 /// A source whose read never comes back: Cancel still ends the copy at once and removes the
@@ -1445,7 +1483,7 @@ fn a_pasted_source_bound_to_its_thread_is_read_on_it() {
         "only the check was made on another thread"
     );
     assert_eq!(*seen.ended.lock(), [(S_OK, DROPEFFECT_COPY.0)]);
-    assert_eq!(progress.work_done.load(Ordering::Relaxed), 4 + len);
+    assert_eq!(progress.work().done, 4 + len);
 }
 
 /// The same for a source that hands its streams over while the clipboard is read: they only
@@ -1675,4 +1713,72 @@ fn cancel_leaves_a_download_that_never_ends() {
     assert!(std::fs::read_dir(&stage).unwrap().next().is_none());
     // The browser answers at last, and the thread left waiting on it ends.
     std::mem::drop(keeper.opener);
+}
+
+/// #1705: once the items landed, the source is told they were copied, as File Explorer tells it:
+/// both effects it reads, as a copy, never a move (which could delete its originals). Nothing is
+/// said before.
+#[test]
+fn the_source_is_told_its_files_were_copied() {
+    let _com = ComThread::init();
+    let source = FakeSource::new(vec![FakeItem::memory("a.txt", b"a")]);
+    let seen = source.seen();
+    let mut drop = VirtualDrop::take(&source.data()).unwrap();
+    let feedback = drop.feedback().expect("the data object to tell");
+    assert!(drop.feedback().is_none(), "taken once");
+    let (stage, _guard) = scratch("told");
+    let out = extract_on_worker(drop, &stage, &Arc::new(OpProgress::default()));
+    assert!(out.failed.is_none(), "{:?}", out.failed);
+    assert!(seen.told.lock().is_empty(), "nothing said by the writing");
+    feedback.copied();
+    let copy = DROPEFFECT_COPY.0;
+    assert_eq!(
+        *seen.told.lock(),
+        [
+            (registered(windows::core::w!("Performed DropEffect")), copy),
+            (
+                registered(windows::core::w!("Logical Performed DropEffect")),
+                copy
+            ),
+        ]
+    );
+}
+
+/// #1705: a source that keeps a paste waiting while it describes its files (fetching them from
+/// another computer first) lets go once Cancel is pressed: the call is cancelled, and nothing is
+/// taken. Without Cancel the paste waits, as File Explorer's does.
+#[test]
+fn cancel_ends_a_wait_for_a_source_describing_its_files() {
+    let progress = Arc::new(OpProgress::default());
+    let (done, finished) = flume::bounded(1);
+    let worker = {
+        let progress = Arc::clone(&progress);
+        std::thread::spawn(move || {
+            let _com = ComThread::init();
+            let mut source = FakeSource::new(vec![FakeItem::memory("a.txt", b"a")]);
+            source.stuck_describing = true;
+            let data = source.data();
+            let taken = {
+                let _calls = super::CancelsCalls::on(&progress);
+                VirtualDrop::take(&data)
+            };
+            let _ = done.send(taken.is_err());
+        })
+    };
+    assert!(
+        finished.recv_timeout(Duration::from_millis(300)).is_err(),
+        "waits for the source until Cancel"
+    );
+    let cancelled = Instant::now();
+    progress.cancel.store(true, Ordering::Relaxed);
+    let refused = finished
+        .recv_timeout(NEVER)
+        .expect("Cancel ends the wait for the source");
+    assert!(refused, "nothing taken from a cancelled description");
+    assert!(
+        cancelled.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        cancelled.elapsed()
+    );
+    worker.join().unwrap();
 }

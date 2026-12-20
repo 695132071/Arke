@@ -424,7 +424,7 @@ impl Explorer {
             .filter(|rel| !rel.as_os_str().is_empty());
         Some(below.map_or_else(
             || {
-                if let Some(name) = crate::place_names::shown_name(&self.display.place_names, dir) {
+                if let Some(name) = self.place_name(dir) {
                     return name;
                 }
                 arke_core::path::shown_name(dir)
@@ -973,9 +973,10 @@ impl Explorer {
         self.panel.strip_open = false;
     }
 
-    /// The name of the folder this pane shows (a drive's full path).
+    /// The name of the folder this pane shows ([`Self::path_label`]: a drive's full path, a known
+    /// folder's own name wherever it was moved).
     pub(super) fn folder_label(&self) -> Option<String> {
-        self.display_path().map(crate::place_names::folder_name)
+        self.display_path().map(|path| self.path_label(path))
     }
 
     /// The search box's placeholder for the scope in use, always starting with the same verb:

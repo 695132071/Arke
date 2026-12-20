@@ -83,9 +83,11 @@ fn archive_workers(shell: &dyn crate::shell::Shell, archive: &Path, folder: &Pat
 /// Writes background compress/extract progress (items, bytes) into the progress center entry.
 fn report(ops: &crate::shell::OpProgress, p: ExtractProgress) {
     ops.done.store(p.files, Ordering::Relaxed);
-    ops.work_in_bytes.store(true, Ordering::Relaxed);
-    ops.work_done.store(p.done, Ordering::Relaxed);
-    ops.work_total.store(p.total, Ordering::Relaxed);
+    ops.set_work(arke_platform::types::Work {
+        done: p.done,
+        total: p.total,
+        in_bytes: true,
+    });
 }
 
 /// The archive is fine but compressed in a way Arke has no reader for.

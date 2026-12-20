@@ -23,6 +23,9 @@ use crate::workspace::{DraggedTab, TooltipBelowExt as _, Workspace};
 const STACK_EDGES: Pixels = px(8.);
 /// The strip under the stacked tabs with the arrow that lists them all.
 const STACK_ARROW: Pixels = px(16.);
+/// How many tabs the list keeps room for when the tabs lead the sidebar and the line under them
+/// wasn't dragged.
+const TABS_LEAD_ROWS: usize = 5;
 
 impl Sidebar {
     /// The active tab is scrolled into view in the vertical tab list each time it changes (opened,
@@ -310,6 +313,14 @@ impl Workspace {
             1 => theme::h_row_side() + theme::s_2(),
             _ => Self::tab_stack_height(),
         }
+    }
+
+    /// Height the tab list keeps with the tabs first in the sidebar and its line not dragged: up
+    /// to [`TABS_LEAD_ROWS`] tabs, so the sections below them don't squeeze the list to three
+    /// rows (#1866).
+    pub(super) fn tab_lead_min_height(tabs: usize) -> Pixels {
+        let rows = (theme::h_row_side() + theme::s_2()) * tabs.min(TABS_LEAD_ROWS) as f32;
+        Self::tab_list_min_height(tabs).max(rows)
     }
 
     /// The tab stack's height: the card, the edges under it and the strip with the arrow.

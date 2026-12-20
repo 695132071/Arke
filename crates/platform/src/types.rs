@@ -790,13 +790,14 @@ pub struct OpProgress {
     pub cancel: std::sync::atomic::AtomicBool,
     /// Items completed.
     pub done: std::sync::atomic::AtomicU64,
-    /// Work reported by Windows (done/total); total is 0 while still counting.
-    pub work_done: std::sync::atomic::AtomicU64,
+    /// Work done of the bar's total. Private: every producer goes through the `work` methods and
+    /// every reader through [`Self::work`], so no operation counts or ends its own way.
+    work_done: std::sync::atomic::AtomicU64,
     /// Work to do in all, in the same unit as `work_done`; 0 while still counting.
-    pub work_total: std::sync::atomic::AtomicU64,
+    work_total: std::sync::atomic::AtomicU64,
     /// `work_done` and `work_total` count bytes (or work weighted by bytes), not items: until
     /// some is done, the total is no count of items to show.
-    pub work_in_bytes: std::sync::atomic::AtomicBool,
+    work_in_bytes: std::sync::atomic::AtomicBool,
     /// Bytes of files finished copying or moving across volumes, for speed. Same-volume moves are renames and do not count.
     pub bytes: std::sync::atomic::AtomicU64,
     /// Total size to copy, computed in the background at start (0 if unknown or too many to count).
@@ -838,7 +839,105 @@ pub struct OpProgress {
     cancelled_at: std::sync::OnceLock<std::time::Instant>,
 }
 
+/// What the progress bar shows, read at one moment: how much of how much is done, and in which
+/// unit. The one place that turns the counters into a fraction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    /// Work done so far (may run past `total` while a producer under-counts).
+    pub done: u64,
+    /// Work to do in all; 0 while still counting.
+    pub total: u64,
+    /// `done` and `total` count bytes, not items.
+    pub in_bytes: bool,
+}
+
+impl Work {
+    /// `done`, never more than `total`.
+    pub fn done_clamped(&self) -> u64 {
+        self.done.min(self.total)
+    }
+
+    /// How far it got, 0 to 1; `None` until a total is known and some of it is done.
+    pub fn fraction(&self) -> Option<f32> {
+        (self.total > 0 && self.done > 0).then(|| self.done_clamped() as f32 / self.total as f32)
+    }
+
+    /// All of the work is done (a total is known and reached).
+    pub fn is_complete(&self) -> bool {
+        self.total > 0 && self.done >= self.total
+    }
+}
+
 impl OpProgress {
+    /// What the bar shows now; the one way to read the work counters.
+    pub fn work(&self) -> Work {
+        use std::sync::atomic::Ordering;
+        Work {
+            done: self.work_done.load(Ordering::Relaxed),
+            total: self.work_total.load(Ordering::Relaxed),
+            in_bytes: self.work_in_bytes.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Starts the bar over: nothing done, no total yet, counting items.
+    pub fn reset_work(&self) {
+        self.set_work(Work::default());
+    }
+
+    /// Sets all three at once, for a producer that reports absolute numbers (a recorder of the
+    /// system's own progress, a restored snapshot).
+    pub fn set_work(&self, work: Work) {
+        use std::sync::atomic::Ordering;
+        self.work_in_bytes.store(work.in_bytes, Ordering::Relaxed);
+        self.work_total.store(work.total, Ordering::Relaxed);
+        self.work_done.store(work.done, Ordering::Relaxed);
+    }
+
+    /// Declares the unit and sets the total (items, or bytes when `in_bytes`).
+    pub fn set_work_total(&self, total: u64, in_bytes: bool) {
+        use std::sync::atomic::Ordering;
+        self.work_in_bytes.store(in_bytes, Ordering::Relaxed);
+        self.work_total.store(total, Ordering::Relaxed);
+    }
+
+    /// Adds `more` to the total, for a total that is found as the work goes (folders listed as
+    /// they are reached).
+    pub fn grow_work_total(&self, more: u64, in_bytes: bool) {
+        use std::sync::atomic::Ordering;
+        self.work_in_bytes.store(in_bytes, Ordering::Relaxed);
+        self.work_total.fetch_add(more, Ordering::Relaxed);
+    }
+
+    /// `n` more of the work is done.
+    pub fn add_work_done(&self, n: u64) {
+        self.work_done
+            .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Everything but `outstanding` of the total counts as done. For work counted by items whose
+    /// parts could not all be counted (already gone, failed): once the item is dealt with, only the
+    /// items still to come are outstanding. Never takes work back.
+    pub fn settle_work(&self, outstanding: u64) {
+        use std::sync::atomic::Ordering;
+        let total = self.work_total.load(Ordering::Relaxed);
+        self.work_done
+            .fetch_max(total.saturating_sub(outstanding), Ordering::Relaxed);
+    }
+
+    /// The operation is over: all of the work counts as done, whatever the producer reported (one
+    /// that under-counted must not leave the bar short). With no total known, the work done is the
+    /// total, and at least one, so it reads as complete.
+    pub fn finish_work(&self) {
+        use std::sync::atomic::Ordering;
+        let total = self
+            .work_total
+            .load(Ordering::Relaxed)
+            .max(self.work_done.load(Ordering::Relaxed))
+            .max(1);
+        self.work_total.store(total, Ordering::Relaxed);
+        self.work_done.store(total, Ordering::Relaxed);
+    }
+
     /// When the operation was cancelled through [`Self::request_cancel`], if it was.
     pub fn cancelled_at(&self) -> Option<std::time::Instant> {
         self.cancelled_at.get().copied()
@@ -1236,6 +1335,86 @@ pub struct PickRequest {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// Nothing is a fraction until a total is known and some of it is done.
+    #[test]
+    fn work_has_no_fraction_before_it_has_a_total_and_progress() {
+        let progress = OpProgress::default();
+        assert_eq!(progress.work(), Work::default());
+        assert_eq!(progress.work().fraction(), None);
+        progress.set_work_total(4, false);
+        assert_eq!(progress.work().fraction(), None);
+        progress.add_work_done(1);
+        assert_eq!(progress.work().fraction(), Some(0.25));
+        assert!(!progress.work().in_bytes);
+        progress.set_work_total(100, true);
+        assert!(progress.work().in_bytes);
+        progress.reset_work();
+        assert_eq!(progress.work(), Work::default());
+    }
+
+    /// A total found as the work goes only grows, and the fraction never passes 1, also while a
+    /// producer reports more done than the total says.
+    #[test]
+    fn work_totals_grow_and_the_fraction_stays_within_one() {
+        let progress = OpProgress::default();
+        progress.set_work_total(2, false);
+        progress.grow_work_total(8, false);
+        assert_eq!(progress.work().total, 10);
+        let mut last = 0.;
+        for _ in 0..10 {
+            progress.add_work_done(1);
+            let fraction = progress.work().fraction().unwrap();
+            assert!(
+                fraction >= last && fraction <= 1.,
+                "{fraction} after {last}"
+            );
+            last = fraction;
+        }
+        assert!(progress.work().is_complete());
+        progress.add_work_done(5);
+        assert_eq!(progress.work().fraction(), Some(1.));
+        assert_eq!(progress.work().done_clamped(), 10);
+    }
+
+    /// Work counted by items, whose parts could not all be counted, settles to the items still to
+    /// come, and never takes work back.
+    #[test]
+    fn settling_leaves_only_the_items_to_come() {
+        let progress = OpProgress::default();
+        progress.set_work_total(3, false);
+        progress.settle_work(2);
+        assert_eq!(progress.work().done, 1);
+        progress.add_work_done(1);
+        progress.settle_work(2);
+        assert_eq!(progress.work().done, 2, "work done stays done");
+        progress.settle_work(0);
+        assert_eq!(progress.work().done, 3);
+    }
+
+    /// Finishing counts all of the work as done: a short count is made whole, and an operation that
+    /// never reported reads as complete.
+    #[test]
+    fn finishing_completes_the_work_however_it_was_counted() {
+        let short = OpProgress::default();
+        short.set_work_total(10, true);
+        short.add_work_done(3);
+        short.finish_work();
+        let work = short.work();
+        assert_eq!((work.done, work.total, work.in_bytes), (10, 10, true));
+
+        let over = OpProgress::default();
+        over.set_work_total(2, false);
+        over.add_work_done(5);
+        over.finish_work();
+        assert_eq!(over.work().total, 5, "never less than what was done");
+        assert!(over.work().is_complete());
+
+        let silent = OpProgress::default();
+        silent.finish_work();
+        assert!(silent.work().is_complete());
+        assert_eq!(silent.work().fraction(), Some(1.));
+    }
 
     /// A paused operation's thread sleeps where it looks at the pause until it is resumed, and a
     /// cancel wakes it too; not paused, it goes straight on.

@@ -123,7 +123,7 @@ impl Explorer {
                 {
                     cx.emit(ExplorerEvent::OpenInNewTab {
                         path,
-                        activate: true,
+                        activate: crate::explorer::MENU_NEW_TAB_IN_FRONT,
                     });
                 }
             }

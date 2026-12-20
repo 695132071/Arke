@@ -21,6 +21,9 @@ use crate::assets::Icon;
 use crate::settings::Settings;
 use crate::theme;
 
+/// What a button does to the settings when clicked.
+type ChangeSettings = Box<dyn Fn(&mut Settings)>;
+
 pub(super) fn global_search(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
         Icon::Search,
@@ -87,9 +90,10 @@ pub(super) fn index_status(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
     let roots = service
         .as_ref()
         .map_or_default(|service| service.root_status());
-    let hot = service
-        .as_ref()
-        .map_or_default(|service| service.hot_folders(HOT_FOLDER_THRESHOLD, HOT_FOLDERS_MAX));
+    // Each drive's busiest, without those a default exclusion covers.
+    let hot = service.as_ref().map_or_default(|service| {
+        service.hot_folders_per_root(HOT_FOLDER_THRESHOLD, HOT_FOLDERS_MAX)
+    });
     let now = SystemTime::now();
     let last = roots.iter().filter_map(|r| r.changed_at).max();
     let mut rows = vec![card(
@@ -107,29 +111,48 @@ pub(super) fn index_status(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
         ));
     }
     let mut shown = p.panel.hot_shown.borrow_mut();
-    keep_in_place(&mut shown, hot);
+    let newer = keep_shown(&mut shown, &hot);
     let hot = hot_entries(shown.clone(), &p.s.search_excluded);
     drop(shown);
-    if !hot.is_empty() {
-        rows.push(hot_heading());
-        for (ix, entry) in hot.into_iter().enumerate() {
-            rows.push(hot_row(ix, entry));
+    if hot.is_empty() {
+        return lines(rows);
+    }
+    rows.push(hot_heading(newer, cx));
+    let (open, excluded): (Vec<HotEntry>, Vec<HotEntry>) =
+        hot.into_iter().partition(|entry| !entry.excluded);
+    let checked = p.panel.hot_checked.borrow().clone();
+    let picked: Vec<PathBuf> = open
+        .iter()
+        .filter(|entry| checked.contains(&entry.folder))
+        .map(|entry| entry.folder.clone())
+        .collect();
+    for (ix, entry) in open.into_iter().enumerate() {
+        let on = checked.contains(&entry.folder);
+        rows.push(hot_row(ix, entry, on, cx));
+    }
+    if !picked.is_empty() {
+        rows.push(exclude_picked(picked, cx));
+    }
+    // The ones excluded since, apart, each with its way back.
+    if !excluded.is_empty() {
+        rows.push(sub_heading(t!("settings.search_network_excluded")));
+        for (ix, entry) in excluded.into_iter().enumerate() {
+            rows.push(hot_excluded_row(ix, entry));
         }
     }
     lines(rows)
 }
 
-/// Brings the busiest folders `shown` up to date with those `now`. While the page is open a row
-/// keeps its place, whatever its count does, so the button under the pointer stays the same
-/// folder's; folders that got busy since come after it, as far as there is room.
-fn keep_in_place(shown: &mut Vec<(PathBuf, u32)>, now: Vec<(PathBuf, u32)>) {
-    for (folder, changes) in now {
-        if let Some(row) = shown.iter_mut().find(|(f, _)| *f == folder) {
-            row.1 = changes;
-        } else if shown.len() < HOT_FOLDERS_MAX {
-            shown.push((folder, changes));
-        }
+/// The busiest folders as the page shows them (`shown`) and as they are `now`. The list stays as
+/// it was first shown while the page is open, so rows don't move under the pointer or the
+/// checkboxes; only an empty one takes what there is now. Whether `now` lists other folders (or
+/// in another order): the page offers to show those.
+fn keep_shown(shown: &mut Vec<(PathBuf, u32)>, now: &[(PathBuf, u32)]) -> bool {
+    if shown.is_empty() {
+        shown.extend_from_slice(now);
+        return false;
     }
+    !shown.iter().map(|(f, _)| f).eq(now.iter().map(|(f, _)| f))
 }
 
 /// The first line: built or not, how many items, and when the index last changed.
@@ -211,8 +234,25 @@ fn hot_entries(hot: Vec<(PathBuf, u32)>, excluded: &[PathBuf]) -> Vec<HotEntry> 
         .collect()
 }
 
-/// Over the busiest folders: what the list is, and what leaving one out does.
-fn hot_heading() -> AnyElement {
+/// Over the busiest folders: what the list is, what leaving one out does, and (`newer`) that the
+/// counts moved on since it was shown, with a way to show them.
+fn hot_heading(newer: bool, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let refresh = newer.then(|| {
+        div()
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .child(row_desc(t!("settings.index_hot_newer")))
+            .child(text_button(
+                "index-hot-refresh",
+                t!("settings.index_hot_refresh"),
+                cx.listener(|this: &mut SettingsPanel, _: &ClickEvent, _, cx| {
+                    this.hot_shown.borrow_mut().clear();
+                    this.hot_checked.borrow_mut().clear();
+                    cx.notify();
+                }),
+            ))
+    });
     div()
         .px(theme::s_16())
         .pt(theme::s_12())
@@ -230,45 +270,116 @@ fn hot_heading() -> AnyElement {
             "settings.index_hot_desc",
             count = HOT_FOLDER_THRESHOLD.to_string()
         )))
+        .children(refresh)
         .into_any_element()
 }
 
-/// A busy folder with its changes and the button that leaves it out of the search (or puts it
-/// back).
-fn hot_row(ix: usize, entry: HotEntry) -> AnyElement {
+/// A smaller heading inside a list (the busiest folders excluded since).
+fn sub_heading(text: Cow<'static, str>) -> AnyElement {
+    div()
+        .px(theme::s_16())
+        .pt(theme::s_12())
+        .pb(theme::s_4())
+        .text_size(theme::fs_12())
+        .font_weight(theme::FW_STRONG)
+        .text_color(theme::text_muted())
+        .child(SharedString::from(text.into_owned()))
+        .into_any_element()
+}
+
+/// A busy folder: a box to pick it with others, its changes, and the button that leaves it out
+/// of the search.
+fn hot_row(ix: usize, entry: HotEntry, on: bool, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    use crate::a11y::A11yExt as _;
+    use crate::explorer::checks::{Check, check_box};
     let HotEntry {
-        folder,
-        changes,
-        excluded,
+        folder, changes, ..
     } = entry;
     let target = folder.clone();
-    if excluded {
-        return network_row(
-            ("index-hot-readd", ix),
-            Icon::Folder,
-            &folder,
-            Some(t!("settings.search_network_excluded").into_owned()),
-            true,
-            t!("settings.search_network_readd").into_owned(),
-            move |st| {
-                st.search_excluded
-                    .retain(|p| !arke_core::path::same(p, &target));
-            },
+    let picked = folder.clone();
+    let check = div()
+        .id(("index-hot-check", ix))
+        .a11y(gpui::Role::CheckBox, t!("a11y.select_item"))
+        .aria_toggled(crate::a11y::toggled(on))
+        .flex_none()
+        .cursor_pointer()
+        .child(check_box(if on { Check::On } else { Check::Off }, true))
+        .on_click(
+            cx.listener(move |this: &mut SettingsPanel, _: &ClickEvent, _, cx| {
+                let mut checked = this.hot_checked.borrow_mut();
+                if let Some(at) = checked.iter().position(|f| *f == picked) {
+                    checked.remove(at);
+                } else {
+                    checked.push(picked.clone());
+                }
+                drop(checked);
+                cx.notify();
+            }),
         );
-    }
     let count = tn!(
         "settings.index_hot_changes",
         usize::try_from(changes).unwrap_or(usize::MAX)
     )
     .into_owned();
+    div()
+        .flex()
+        .items_center()
+        .pl(theme::s_16())
+        .child(check)
+        .child(div().flex_1().child(network_row(
+            ("index-hot-exclude", ix),
+            Icon::Folder,
+            &folder,
+            Some(count),
+            false,
+            t!("settings.index_hot_exclude").into_owned(),
+            move |st| exclude(st, &target),
+        )))
+        .into_any_element()
+}
+
+/// The button that excludes the folders ticked in the busiest list, all at once.
+fn exclude_picked(picked: Vec<PathBuf>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let label = t!(
+        "settings.index_hot_exclude_checked",
+        count = picked.len().to_string()
+    );
+    div()
+        .px(theme::s_16())
+        .py(theme::s_8())
+        .flex()
+        .justify_end()
+        .child(text_button(
+            "index-hot-exclude-checked",
+            label,
+            cx.listener(move |this: &mut SettingsPanel, _: &ClickEvent, _, cx| {
+                this.hot_checked.borrow_mut().clear();
+                let picked = picked.clone();
+                set(cx, move |st| {
+                    for folder in &picked {
+                        exclude(st, folder);
+                    }
+                });
+                cx.notify();
+            }),
+        ))
+        .into_any_element()
+}
+
+/// A busy folder excluded since the list was shown, with its way back.
+fn hot_excluded_row(ix: usize, entry: HotEntry) -> AnyElement {
+    let target = entry.folder.clone();
     network_row(
-        ("index-hot-exclude", ix),
+        ("index-hot-readd", ix),
         Icon::Folder,
-        &folder,
-        Some(count),
-        false,
-        t!("settings.index_hot_exclude").into_owned(),
-        move |st| exclude(st, &target),
+        &entry.folder,
+        Some(t!("settings.search_network_excluded").into_owned()),
+        true,
+        t!("settings.search_network_readd").into_owned(),
+        move |st| {
+            st.search_excluded
+                .retain(|p| !arke_core::path::same(p, &target));
+        },
     )
 }
 
@@ -307,7 +418,107 @@ pub(super) fn drives(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElemen
         )
     }));
     rows.extend(excluded_rows(p.s));
+    rows.extend(default_rows(p, cx));
     lines(rows)
+}
+
+/// "System default exclusions (N)", folded away until asked for: then each rule, with what it
+/// leaves out and a way to add it back (or exclude it again). Only where there are any (Windows,
+/// with its system folders known).
+fn default_rows(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Vec<AnyElement> {
+    let rules = arke_core::index::DefaultExclusions::all(&crate::global_search::known_folders());
+    if rules.is_empty() {
+        return Vec::new();
+    }
+    let open = p.panel.defaults_open.get();
+    let toggle = text_button(
+        "search-defaults-toggle",
+        if open {
+            t!("settings.search_defaults_hide")
+        } else {
+            t!("settings.search_defaults_show")
+        },
+        cx.listener(move |this: &mut SettingsPanel, _: &ClickEvent, _, cx| {
+            this.defaults_open.set(!open);
+            cx.notify();
+        }),
+    );
+    let mut rows = vec![card(
+        Icon::Folder,
+        t!("settings.search_defaults", count = rules.len().to_string()),
+        Some(t!("settings.search_defaults_desc")),
+        toggle,
+    )];
+    if !open {
+        return rows;
+    }
+    let sep = t!("ops.separator");
+    for (ix, rule) in rules.into_iter().enumerate() {
+        let added_back =
+            p.s.search_defaults_added_back
+                .iter()
+                .any(|id| id == rule.id);
+        let places = rule
+            .places
+            .iter()
+            .map(|place| place.display().to_string())
+            .collect::<Vec<_>>()
+            .join(sep.as_ref());
+        // A rule by name: the names, then where.
+        let desc = if rule.names.is_empty() {
+            places
+        } else {
+            format!("{}{sep}{places}", rule.names.join(", "))
+        };
+        let id = rule.id;
+        let (action, apply): (String, ChangeSettings) = if added_back {
+            (
+                t!("settings.index_hot_exclude").into_owned(),
+                Box::new(move |st: &mut Settings| {
+                    st.search_defaults_added_back.retain(|other| other != id);
+                }),
+            )
+        } else {
+            (
+                t!("settings.search_network_readd").into_owned(),
+                Box::new(move |st: &mut Settings| {
+                    if !st
+                        .search_defaults_added_back
+                        .iter()
+                        .any(|other| other == id)
+                    {
+                        st.search_defaults_added_back.push(id.to_owned());
+                    }
+                }),
+            )
+        };
+        rows.push(network_row(
+            ("search-default-rule", ix),
+            Icon::Folder,
+            std::path::Path::new(default_rule_name(id).as_ref()),
+            Some(desc),
+            added_back,
+            action,
+            move |st| apply(st),
+        ));
+    }
+    rows
+}
+
+/// What a default exclusion rule is called, by its id ([`arke_core::index::DefaultRule::id`]).
+fn default_rule_name(id: &str) -> Cow<'static, str> {
+    match id {
+        "temp" => t!("settings.search_default_temp"),
+        "cache" => t!("settings.search_default_cache"),
+        "browser" => t!("settings.search_default_browser"),
+        "prefetch" => t!("settings.search_default_prefetch"),
+        "updates" => t!("settings.search_default_updates"),
+        "appcompat" => t!("settings.search_default_appcompat"),
+        "winsxs" => t!("settings.search_default_winsxs"),
+        "containers" => t!("settings.search_default_containers"),
+        "arke" => t!("settings.search_default_arke"),
+        other => Cow::Owned(other.to_owned()),
+    }
 }
 
 pub(super) fn network_auto(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
@@ -488,7 +699,7 @@ const LARGE_NETWORK_INDEX: usize = 1_000_000;
 fn network_search_rows(s: &crate::settings::Settings, cx: &App) -> Vec<AnyElement> {
     let global = crate::global_search::GlobalSearch::global(cx);
     let drives = crate::platform::sys::network_drive_roots();
-    let searched = s.searched_network(&drives);
+    let searched = s.searched_network(&drives, crate::global_search::network_target);
     let state_of = |root: &PathBuf| -> Option<String> {
         let g = global.as_ref()?.read(cx);
         let n = g.net.iter().find(|n| n.root == *root)?;
@@ -752,16 +963,32 @@ mod tests {
         );
     }
 
+    /// The list doesn't move while it is looked at: what came since is only offered.
     #[test]
-    fn busy_folders_keep_their_place_while_shown() {
+    fn busy_folders_stay_as_shown_until_asked() {
         let mut shown = Vec::new();
-        super::keep_in_place(&mut shown, vec![(p(r"C:\a"), 900), (p(r"C:\b"), 500)]);
-        // `b` overtook, `c` is new, and `a` (left out of the search) isn't counted anymore.
-        super::keep_in_place(&mut shown, vec![(p(r"C:\c"), 990), (p(r"C:\b"), 950)]);
-        assert_eq!(
-            shown,
-            [(p(r"C:\a"), 900), (p(r"C:\b"), 950), (p(r"C:\c"), 990)]
+        let first = vec![(p(r"C:\a"), 900), (p(r"C:\b"), 500)];
+        assert!(
+            !super::keep_shown(&mut shown, &first),
+            "the first look takes them"
         );
+        assert_eq!(shown, first);
+        // Only the counts moved: nothing to offer.
+        assert!(!super::keep_shown(
+            &mut shown,
+            &[(p(r"C:\a"), 950), (p(r"C:\b"), 600)]
+        ));
+        // `b` overtook and `c` is new: offered, not shown.
+        assert!(super::keep_shown(
+            &mut shown,
+            &[(p(r"C:\c"), 990), (p(r"C:\b"), 950)]
+        ));
+        assert_eq!(shown, first);
+        // Asked for: the list starts over with what there is.
+        shown.clear();
+        let latest = [(p(r"C:\c"), 990), (p(r"C:\b"), 950)];
+        assert!(!super::keep_shown(&mut shown, &latest));
+        assert_eq!(shown, latest);
     }
 
     #[test]

@@ -16,15 +16,16 @@ use crate::theme;
 
 /// Checkbox state.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Check {
+pub(crate) enum Check {
     Off,
     /// Header select-all: partially selected
     Some,
     On,
 }
 
-/// Draw one checkbox. With `visible` false it keeps its space but stays hidden until hover.
-fn check_box(state: Check, visible: bool) -> gpui::Div {
+/// Draw one checkbox. With `visible` false it keeps its space but stays hidden until hover. Also
+/// the boxes of lists elsewhere that pick several items (Settings' busiest folders).
+pub(crate) fn check_box(state: Check, visible: bool) -> gpui::Div {
     let on = state != Check::Off;
     div()
         .size(theme::icon())
