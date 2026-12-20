@@ -147,6 +147,16 @@ pub(crate) struct WindowsWindowInner {
     /// Arke: the part of this popup that takes the mouse, in client pixels; elsewhere it goes to
     /// the window below (see `set_popup_hit_area`). `None`: all of it.
     pub(crate) hit_area: Cell<Option<RECT>>,
+    /// Arke (#1868): the inputs of the resize borders were logged (`note_resize_inputs`).
+    pub(crate) resize_inputs_noted: Cell<bool>,
+    /// Arke (#1868): whether a press on a resize border started the resize loop was logged
+    /// (`handle_resize_press`).
+    pub(crate) resize_press_noted: Cell<bool>,
+    /// Arke (#1868): `WM_ENTERSIZEMOVE` arrived since the last press on a resize border.
+    pub(crate) size_move_entered: Cell<bool>,
+    /// Arke (#1868): the result (`HRESULT`, 0 for success) of the last
+    /// `DwmExtendFrameIntoClientArea` (`update_frame_margins`); `None` before any.
+    pub(crate) frame_margins_result: Cell<Option<i32>>,
 }
 
 impl WindowsWindowState {
@@ -358,6 +368,10 @@ impl WindowsWindowInner {
             own_system_menu: context.own_system_menu,
             mouse_passthrough: Cell::new(false),
             hit_area: Cell::new(None),
+            resize_inputs_noted: Cell::new(false),
+            resize_press_noted: Cell::new(false),
+            size_move_entered: Cell::new(false),
+            frame_margins_result: Cell::new(None),
         }))
     }
 

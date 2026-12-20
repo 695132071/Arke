@@ -29,12 +29,9 @@ const WINDOWS_11_BUILD_NUMBER: u32 = 22000;
 /// The two draw the window border differently, which matters for windows that
 /// hide the system title bar: see [`WindowsWindowInner::top_border_height`].
 pub(crate) fn is_windows_10() -> bool {
-    static IS_WINDOWS_10: OnceLock<bool> = OnceLock::new();
-    *IS_WINDOWS_10.get_or_init(|| {
-        let mut version = unsafe { std::mem::zeroed() };
-        let status = unsafe { RtlGetVersion(&mut version) };
-        status.is_ok() && version.dwBuildNumber < WINDOWS_11_BUILD_NUMBER
-    })
+    // Arke: from the build read once for the whole crate; 0 is a build that couldn't be read.
+    let build = windows_build_number();
+    build != 0 && build < WINDOWS_11_BUILD_NUMBER
 }
 
 /// Colour of the border Windows 10 draws around an *inactive* window, in
@@ -228,7 +225,7 @@ fn dark_mode_attribute(build: u32) -> Option<DWMWINDOWATTRIBUTE> {
 }
 
 /// Arke: the Windows build number, read once. 0 when it can't be read.
-fn windows_build_number() -> u32 {
+pub(crate) fn windows_build_number() -> u32 {
     static BUILD: OnceLock<u32> = OnceLock::new();
     *BUILD.get_or_init(|| {
         let mut version = unsafe { std::mem::zeroed() };
