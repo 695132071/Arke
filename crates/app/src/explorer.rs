@@ -649,6 +649,10 @@ pub(crate) enum AppEvent {
     },
     /// The shell hints that the items of this folder changed (`explorer/cloud.rs`).
     CloudFolderHint(PathBuf),
+    /// A command changed whether these items are kept on the device ("Always keep on this device",
+    /// "Free up space"): the ones in the folder shown are read again, as the sync client may change
+    /// their attributes without any notice reaching the watcher (`explorer/cloud.rs`).
+    CloudPinned(Vec<PathBuf>),
     /// What the sync client says of the items `checked` of `dir` (the flag: a folder) beyond their
     /// attributes: still uploading, or holding something online-only (#619, `explorer/cloud.rs`).
     CloudItems {

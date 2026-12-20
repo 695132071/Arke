@@ -220,6 +220,8 @@ impl Explorer {
                         )
                         .into_owned())));
                     }
+                    // Done or not, some may have changed: their marks are read again.
+                    let _ = tx.send(AppEvent::CloudPinned(paths));
                 });
             }
             C::OpenTerminal => self.open_terminal(&targets),
@@ -387,11 +389,13 @@ impl Explorer {
             }
             C::Shell(id) => {
                 if let Some(session) = menu.shell_session {
-                    self.invoke_shell_menu(session, id, others, menu.position, window);
+                    let at = (targets.as_slice(), menu.position);
+                    self.invoke_shell_menu(session, id, others, at, window);
                 }
             }
             C::ShellPart { session, id } => {
-                self.invoke_shell_menu(session, id, others, menu.position, window);
+                let at = (targets.as_slice(), menu.position);
+                self.invoke_shell_menu(session, id, others, at, window);
             }
             C::TogglePin => self.toggle_favorite(&targets, cx),
         }
