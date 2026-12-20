@@ -801,15 +801,19 @@ impl Explorer {
     }
 
     /// Runs a Windows menu item on a background STA thread; some commands open windows. Then
-    /// releases the menu's `others`.
+    /// releases the menu's `others`. `at`: the items the menu was of, and where it opened. Any
+    /// command may be "Always keep on this device", which Windows runs without telling Arke, so
+    /// the items' cloud marks are read again once it is done.
     pub(super) fn invoke_shell_menu(
         &self,
         session: u64,
         id: u32,
         others: Vec<u64>,
-        position: Point<Pixels>,
+        at: (&[(PathBuf, bool)], Point<Pixels>),
         window: &Window,
     ) {
+        let (targets, position) = at;
+        let items: Vec<PathBuf> = targets.iter().map(|(path, _)| path.clone()).collect();
         let scale = window.scale_factor();
         let client = (
             (f32::from(position.x) * scale).round() as i32,
@@ -830,8 +834,10 @@ impl Explorer {
                 // "Pin to Quick Access" is one of these commands (#1735): read the pins now and
                 // once more a moment later, not only when the window is activated.
                 let _ = tx.send(AppEvent::ShellCommandDone);
+                let _ = tx.send(AppEvent::CloudPinned(items.clone()));
                 std::thread::sleep(crate::quick_access::AFTER_COMMAND_AGAIN);
                 let _ = tx.send(AppEvent::ShellCommandDone);
+                let _ = tx.send(AppEvent::CloudPinned(items));
             }
         });
     }

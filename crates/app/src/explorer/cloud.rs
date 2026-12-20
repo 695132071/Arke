@@ -585,17 +585,11 @@ impl Explorer {
             self.events_tx.clone(),
         );
         spawn_thread("cloud-stat-again", move || {
-            let known: HashMap<&str, &Entry> = entries.iter().map(|e| (&*e.name, e)).collect();
-            let upserts: Vec<Entry> = names
+            let now: Vec<Entry> = names
                 .iter()
                 .filter_map(|name| fs.stat(&dir.join(&**name)).ok())
-                .filter(|now| !now.concealed(show_hidden))
-                .filter(|now| {
-                    known.get(&*now.name).is_some_and(|old| {
-                        old.kind == now.kind && old.cloud_attributes() != now.cloud_attributes()
-                    })
-                })
                 .collect();
+            let upserts = changed_cloud_attributes(&entries, &now, show_hidden);
             if !upserts.is_empty() {
                 let delta = arke_core::Delta {
                     upserts,
@@ -607,6 +601,19 @@ impl Explorer {
                 }));
             }
         });
+    }
+
+    /// Items were pinned or freed by a command (`paths`): those in the folder shown are read
+    /// again, so their mark follows. The sync client sets the pin state in the item's attributes,
+    /// and the watcher does not always hear of it.
+    pub(super) fn cloud_pinned(&self, paths: &[PathBuf]) {
+        let Some(dir) = self.cloud.dir.as_deref().filter(|dir| self.in_cloud(dir)) else {
+            return;
+        };
+        let names = names_in(dir, paths);
+        if !names.is_empty() {
+            self.refresh_cloud_items(names);
+        }
     }
 
     /// Starts reading the upload state of `items` (of the current folder) unless a read is
@@ -927,6 +934,39 @@ fn items_changed(
     changed || seen != known.len()
 }
 
+/// The names of the items of `paths` that are right in `dir`.
+fn names_in(dir: &Path, paths: &[PathBuf]) -> Vec<Arc<str>> {
+    paths
+        .iter()
+        .filter(|p| {
+            p.parent()
+                .is_some_and(|parent| arke_core::path::same(parent, dir))
+        })
+        .filter_map(|p| p.file_name())
+        .map(|name| Arc::from(name.to_string_lossy().as_ref()))
+        .collect()
+}
+
+/// The entries of `now` (items read again) whose cloud attributes ([`Entry::cloud_attributes`])
+/// differ from those of the same item in `shown`, hidden ones left out unless hidden items are
+/// shown.
+fn changed_cloud_attributes<'a>(
+    shown: &[Entry],
+    now: impl IntoIterator<Item = &'a Entry>,
+    show_hidden: bool,
+) -> Vec<Entry> {
+    let known: HashMap<&str, &Entry> = shown.iter().map(|e| (&*e.name, e)).collect();
+    now.into_iter()
+        .filter(|now| !now.concealed(show_hidden))
+        .filter(|now| {
+            known.get(&*now.name).is_some_and(|old| {
+                old.kind == now.kind && old.cloud_attributes() != now.cloud_attributes()
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 /// The entries of `listed` for items in `shown` whose cloud attributes ([`Entry::cloud_attributes`])
 /// differ from the shown ones: pinned, freed or downloaded since the list was made. Items that
 /// came, went or changed kind are [`items_changed`]'s. Empty when the listing failed part way.
@@ -938,23 +978,45 @@ fn cloud_attribute_changes(
     if listed.iter().any(Result::is_err) {
         return Vec::new();
     }
-    let known: HashMap<&str, &Entry> = shown.iter().map(|e| (&*e.name, e)).collect();
-    listed
-        .iter()
-        .flatten()
-        .filter(|e| !e.concealed(show_hidden))
-        .filter(|e| {
-            known.get(&*e.name).is_some_and(|old| {
-                old.kind == e.kind && old.cloud_attributes() != e.cloud_attributes()
-            })
-        })
-        .cloned()
-        .collect()
+    changed_cloud_attributes(shown, listed.iter().flatten(), show_hidden)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// After a pin command only the items of the folder shown are read again, and only those
+    /// whose pinned, freed or online-only bits changed come back.
+    #[test]
+    fn a_pin_refreshes_the_items_whose_cloud_bits_changed() {
+        const PINNED: u32 = 0x8_0000;
+        const UNPINNED: u32 = 0x10_0000;
+        let dir = Path::new("top");
+        let paths = [
+            dir.join("a.txt"),
+            dir.join("b.txt"),
+            dir.join("sub").join("c.txt"),
+            Path::new("elsewhere").join("d.txt"),
+        ];
+        let names = names_in(dir, &paths);
+        assert_eq!(names, [Arc::from("a.txt"), Arc::from("b.txt")]);
+        let shown = [file("a.txt", UNPINNED), file("b.txt", PINNED)];
+        // `a` was pinned (bits differ); `b` is as shown; an item the list doesn't have is ignored.
+        let now = [
+            file("a.txt", PINNED),
+            file("b.txt", PINNED),
+            file("new.txt", PINNED),
+        ];
+        let changed = changed_cloud_attributes(&shown, &now, false);
+        let names: Vec<&str> = changed.iter().map(|e| &*e.name).collect();
+        assert_eq!(names, ["a.txt"]);
+        // Freed up again: the unpinned bit differs from the pinned one shown.
+        let freed = [file("b.txt", UNPINNED)];
+        assert_eq!(changed_cloud_attributes(&shown, &freed, false).len(), 1);
+        // A bit that is no cloud state (hidden) alone changes nothing.
+        let hidden = [file("b.txt", PINNED | HIDDEN)];
+        assert!(changed_cloud_attributes(&shown, &hidden, true).is_empty());
+    }
 
     /// A change the list can take reloads; one it can't runs again.
     #[test]
