@@ -1364,18 +1364,20 @@ fn a_share_is_read_one_picture_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(fs.most_reads_at_once(), 1, "one at a time all along");
 }
 
-/// Over the network a picture above the limit isn't read for a thumbnail, while a video of any size
-/// is asked of Windows, which reads a few places of it (#1606).
+/// Over the network a file of any size gets its thumbnail (#2147): a big picture is read (in
+/// pieces it lets go of once it scrolls away), and a big presentation or video is asked of
+/// Windows, whose providers read what they need of it. No size keeps a file to its icon.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "UNC paths")]
-fn big_files_are_not_read_over_the_network(cx: &mut TestAppContext) {
-    let dir = r"\\nas1606b\pics";
+fn big_files_get_thumbnails_over_the_network(cx: &mut TestAppContext) {
+    let dir = r"\\nas2147\pics";
     let bytes = png_bytes(40, 30);
     let fs = FakeFs::new();
     fs.insert_dir(
         dir,
         vec![
-            file("big.png", 20 << 20),
+            file("big.png", 40 << 20),
+            file("deck.pptx", 80 << 20),
             file("long.mp4", 900 << 20),
             file("small.png", bytes.len() as u64),
         ],
@@ -1388,19 +1390,76 @@ fn big_files_are_not_read_over_the_network(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(dir));
     network_thumbnails_on(cx);
     cx.simulate_keystrokes("ctrl-shift-2");
-    draw_with_clock(cx, "the small picture and the video", |cx| {
-        thumbnails_made(&view, cx) == 1 && !shell.video_thumbs.lock().is_empty()
+    draw_with_clock(cx, "both pictures, the presentation and the video", |cx| {
+        thumbnails_made(&view, cx) == 2 && shell.video_thumbs.lock().len() == 2
     });
-    draw_frames(cx, 30);
+    let mut asked = shell.video_thumbs.lock().clone();
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            Path::new(dir).join("deck.pptx"),
+            Path::new(dir).join("long.mp4")
+        ]
+    );
+    assert_eq!(
+        fs.most_reads_at_once(),
+        1,
+        "still one read of the server at a time"
+    );
+}
+
+/// A thumbnail already in the cache reads nothing over the line, so it doesn't wait for the
+/// server's turn: it shows while another picture there is still being read (#2147).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "UNC paths")]
+fn a_cached_thumbnail_on_a_share_does_not_wait_for_its_turn(cx: &mut TestAppContext) {
+    let dir = r"\\nas2147b\pics";
+    let bytes = png_bytes(40, 30);
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        dir,
+        vec![
+            file("a.png", bytes.len() as u64),
+            file("b.png", bytes.len() as u64),
+        ],
+    );
+    for name in ["a.png", "b.png"] {
+        fs.set_content(Path::new(dir).join(name), bytes.clone());
+    }
+    // The server doesn't answer for the first picture.
+    fs.hang(Path::new(dir).join("a.png"));
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::new(FakeShell::default()), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    network_thumbnails_on(cx);
+    cx.simulate_keystrokes("ctrl-shift-2");
+    // The second one's thumbnail was made before.
+    let px = view.update(cx, |v, _| v.thumbnail_px());
+    let key = arke_core::thumb_cache::ThumbKey {
+        path: Path::new(dir).join("b.png"),
+        modified: None,
+        size: bytes.len() as u64,
+        px,
+    };
+    crate::media::thumb_cache().load(&key, || {
+        Some(arke_core::thumbs::Thumbnail {
+            width: 4,
+            height: 3,
+            rgba: vec![255; 48],
+        })
+    });
+    draw_with_clock(cx, "the kept thumbnail while the first read hangs", |cx| {
+        thumbnails_made(&view, cx) == 1
+    });
     assert_eq!(
         fs.read_paths(),
-        [Path::new(dir).join("small.png")],
-        "the big picture is never read"
+        [Path::new(dir).join("a.png")],
+        "the kept one isn't read"
     );
-    assert_eq!(
-        shell.video_thumbs.lock().as_slice(),
-        [Path::new(dir).join("long.mp4")]
-    );
+    fs.release_all();
+    draw_with_clock(cx, "the first picture once the server answers", |cx| {
+        thumbnails_made(&view, cx) == 2
+    });
 }
 
 /// Nothing is read from a server while Arke copies from or to it: the copy has the line. The

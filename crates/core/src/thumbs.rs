@@ -286,26 +286,32 @@ const MAX_SEGMENTS: usize = 32;
 /// preview its EXIF block carries ([`exif_preview`]); the whole file only when that preview is no
 /// use. Both reads are made in one hold of `turn` when there is one, so reads of a spinning disk
 /// take turns without another file's read coming between a file's two (a seek away and back);
-/// decoding happens after it. `Err` when the file can't be read, `Ok(Err)` when it doesn't
-/// decode. Background thread.
+/// decoding happens after it. The rest after the head is read in growing pieces, and stops with
+/// [`std::io::ErrorKind::Interrupted`] once `keep` says the thumbnail is no longer wanted
+/// ([`crate::fs::read_rest`]): a big photo on a slow network isn't read to the end after its row
+/// scrolled away. `Err` when the file can't be read, `Ok(Err)` when it doesn't decode. Background
+/// thread.
 pub fn picture_thumbnail(
     fs: &dyn crate::Fs,
     path: &std::path::Path,
     max_side: u32,
     turn: Option<&parking_lot::Mutex<()>>,
+    keep: &dyn Fn() -> bool,
 ) -> std::io::Result<Result<Thumbnail, DecodeError>> {
-    let read_whole = || fs.read(path, crate::filetype::MAX_THUMBNAIL_SOURCE);
+    let read_whole = |head: Vec<u8>| {
+        crate::fs::read_rest(fs, path, head, crate::filetype::MAX_THUMBNAIL_SOURCE, keep)
+    };
     // Shorter than asked for: the head is the whole file.
     let is_whole = |head: &[u8]| (head.len() as u64) < PICTURE_HEAD;
     let (head, whole) = {
         let _turn = turn.map(parking_lot::Mutex::lock);
         let head = fs.read_head(path, PICTURE_HEAD)?;
-        let whole = if is_whole(&head) || preview_of(&head, max_side).is_some() {
-            None
+        if is_whole(&head) || preview_of(&head, max_side).is_some() {
+            (head, None)
         } else {
-            Some(read_whole()?)
-        };
-        (head, whole)
+            // The head goes on as the file's start: it isn't read again.
+            (Vec::new(), Some(read_whole(head)?))
+        }
     };
     let bytes = match whole {
         Some(bytes) => bytes,
@@ -317,7 +323,7 @@ pub fn picture_thumbnail(
             }
             // The preview didn't decode after all: the photo itself.
             let _turn = turn.map(parking_lot::Mutex::lock);
-            read_whole()?
+            read_whole(head)?
         }
     };
     Ok(decode_thumbnail(&bytes, max_side))
@@ -1526,14 +1532,15 @@ mod tests {
         let turn = parking_lot::Mutex::new(());
         let big = Path::new(r"C:\shots\big.jpg");
 
-        let t = picture_thumbnail(&fs, big, 128, Some(&turn))
+        let keep = || true;
+        let t = picture_thumbnail(&fs, big, 128, Some(&turn), &keep)
             .unwrap()
             .unwrap();
         assert_eq!((t.width, t.height), (128, 96));
         assert!(first_pixel_is(&t, 0), "the preview");
         assert_eq!(fs.whole.load(Ordering::SeqCst), 0, "the head alone");
 
-        let t = picture_thumbnail(&fs, big, 192, Some(&turn))
+        let t = picture_thumbnail(&fs, big, 192, Some(&turn), &keep)
             .unwrap()
             .unwrap();
         assert_eq!((t.width, t.height), (192, 144));
@@ -1541,7 +1548,9 @@ mod tests {
         assert_eq!(fs.whole.load(Ordering::SeqCst), 1);
 
         let small = Path::new(r"C:\shots\small.png");
-        let t = picture_thumbnail(&fs, small, 96, None).unwrap().unwrap();
+        let t = picture_thumbnail(&fs, small, 96, None, &keep)
+            .unwrap()
+            .unwrap();
         assert_eq!((t.width, t.height), (40, 30));
         assert_eq!(
             fs.whole.load(Ordering::SeqCst),
@@ -1549,7 +1558,17 @@ mod tests {
             "a small file is all in its head"
         );
 
-        assert!(picture_thumbnail(&fs, Path::new(r"C:\shots\gone.jpg"), 96, Some(&turn)).is_err());
+        assert!(
+            picture_thumbnail(&fs, Path::new(r"C:\shots\gone.jpg"), 96, Some(&turn), &keep)
+                .is_err()
+        );
+        assert!(turn.try_lock().is_some(), "the turn is given back");
+
+        // A photo whose thumbnail is no longer wanted by the time its head is read: the read of
+        // the rest stops (`fs::read_rest`), and says so: it isn't a file that can't be read.
+        let gone = || false;
+        let err = picture_thumbnail(&fs, big, 192, Some(&turn), &gone).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
         assert!(turn.try_lock().is_some(), "the turn is given back");
     }
 
