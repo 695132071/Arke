@@ -384,3 +384,33 @@ fn a_pinned_tab_on_top_shows_its_whole_title_while_there_is_room(cx: &mut TestAp
         "and no more than it needs: {title:?} for {wanted:?}"
     );
 }
+
+/// Splitting and unsplitting a tab, at any window width, never moves the tabs off the top: only
+/// a click on a tab layout control writes the layout (#2105).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn splitting_a_tab_never_moves_the_tabs_to_the_sidebar(cx: &mut TestAppContext) {
+    let (ws, cx) = strip_with_tabs(cx, 2, 2, 1400.);
+    let layout = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
+            (s.tab_layout, s.tab_strip_place)
+        })
+    };
+    let before = layout(cx);
+    assert_eq!(before.0, crate::settings::TabLayout::Horizontal);
+    for width in [1400., 700., 420.] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        settle(cx);
+        for _ in 0..3 {
+            let view = ws.update(cx, |ws, _| ws.active_view().clone());
+            view.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+            settle(cx);
+            assert_eq!(layout(cx), before, "split at {width} px wide");
+            let view = ws.update(cx, |ws, _| ws.active_view().clone());
+            view.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+            settle(cx);
+            assert_eq!(layout(cx), before, "unsplit at {width} px wide");
+        }
+    }
+}

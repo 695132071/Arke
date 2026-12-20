@@ -314,12 +314,11 @@ impl Workspace {
                 self.open_command_palette(&super::super::OpenCommandPalette, window, cx);
             }
             SidebarAction::TabsToSide => {
-                SettingsStore::global(cx).update(cx, |s, cx| {
-                    s.update(
-                        |st| st.tab_layout = crate::settings::TabLayout::Vertical,
-                        cx,
-                    );
-                });
+                super::tabs::set_tab_layout(
+                    crate::settings::TabLayout::Vertical,
+                    "the tab menu",
+                    cx,
+                );
             }
             SidebarAction::MapDrive => {
                 // Free drive letters (D to Z), derived from the drives already listed instead of asking the system.

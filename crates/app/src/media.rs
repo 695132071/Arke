@@ -1033,10 +1033,7 @@ fn folder_look(
     dir: &Path,
     px: u32,
 ) -> Option<FolderLook> {
-    if !fs
-        .stat(dir)
-        .is_ok_and(|e| crate::localized::may_have_name(e.attributes))
-    {
+    if !crate::localized::is_marked(fs, dir) {
         return None;
     }
     let (spec, name) = crate::localized::read_look(fs, dir)?;

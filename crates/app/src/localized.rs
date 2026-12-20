@@ -18,6 +18,18 @@ pub(crate) const fn may_have_name(attributes: u32) -> bool {
     attributes & MARKED != 0
 }
 
+/// Whether the folder `dir` has the read-only or system attribute (a folder that doesn't isn't
+/// asked for a `desktop.ini`). Reads the disk: background thread.
+pub(crate) fn is_marked(fs: &dyn arke_core::Fs, dir: &Path) -> bool {
+    fs.stat(dir).is_ok_and(|e| may_have_name(e.attributes))
+}
+
+/// [`read`] for the folder `dir` itself, which Windows reads the `desktop.ini` of only when the
+/// folder is marked ([`is_marked`]). Reads the disk: background thread.
+pub(crate) fn read_marked(fs: &dyn arke_core::Fs, dir: &Path) -> Option<String> {
+    is_marked(fs, dir).then(|| read(fs, dir)).flatten()
+}
+
 /// A `desktop.ini` is a few hundred bytes; anything far larger isn't one Windows wrote.
 const MAX_INI: u64 = 64 * 1024;
 

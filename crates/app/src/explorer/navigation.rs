@@ -115,11 +115,13 @@ impl Explorer {
     }
 
     /// The name a place has of its own: one given to a mapped drive or network place, or a
-    /// known folder's (Desktop, Downloads...), where the user keeps it. Every place that names a
-    /// folder (tab, window title, path bar, columns) asks here (#1820).
+    /// known folder's (Desktop, Downloads...), where the user keeps it, or the name its
+    /// `desktop.ini` gives it, as the list showed it. Every place that names a folder (tab,
+    /// window title, path bar, columns) asks here (#1820, #2125).
     pub(crate) fn place_name(&self, path: &Path) -> Option<String> {
         crate::place_names::shown_name(&self.display.place_names, path)
             .or_else(|| self.known.name_of(path).map(str::to_owned))
+            .or_else(|| self.localized.of(path).map(str::to_owned))
     }
 
     /// What a folder is called: [`Self::place_name`], else as [`crate::place_names::folder_name`].
