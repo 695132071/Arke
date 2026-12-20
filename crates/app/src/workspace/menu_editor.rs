@@ -1880,7 +1880,7 @@ mod tests {
         let rows = rows_of(&shown);
         let extract = MenuOwner::Entry("extract");
         let of_extract: Vec<usize> = (0..rows.len())
-            .filter(|&ix| owner_of(rows[ix]).as_ref() == Some(&extract))
+            .filter(|&ix| super::owner_of(rows[ix]).as_ref() == Some(&extract))
             .collect();
         assert_eq!(of_extract.len(), 2, "Extract to and Extract here");
         let (first, second) = (of_extract[0], of_extract[1]);
