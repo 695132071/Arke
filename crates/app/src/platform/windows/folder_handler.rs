@@ -335,7 +335,7 @@ fn run(mut handler: Handler, rx: &flume::Receiver<Wish>) {
             // writing it anew needs administrator approval, which a move doesn't ask for, and
             // Settings offers "Fix" when it misses this exe.
             let job = machine_class::job_after(last.map(|(on, _)| on), wanted.0)
-                .or((was_moved && wanted.0).then_some(machine_class::Job::Check));
+                .or_else(|| (was_moved && wanted.0).then_some(machine_class::Job::Check));
             if let Some(job) = job
                 && let Some(jobs) = &handler.machine_jobs
             {
