@@ -55,7 +55,7 @@ fn read_rest_of(
     max_len: u64,
     keep: &dyn Fn() -> bool,
 ) -> io::Result<Vec<u8>> {
-    use io::{Read as _, Seek as _, SeekFrom};
+    use io::SeekFrom;
     // Its length as the open file has it (the listing's may be older): what is read, in one
     // allocation, and a file grown too big isn't read.
     let len = file.seek(SeekFrom::End(0))?;

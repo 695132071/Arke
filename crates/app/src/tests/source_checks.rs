@@ -1451,6 +1451,26 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "shell helper process: what open menus were read from; never drawn",
     ),
     (
+        "shell_host/away.rs FOLLOW",
+        "whether the menu hosts are closed while the user is away (#2157); never drawn",
+    ),
+    (
+        "shell_host/away.rs QUEUE",
+        "closing and rebuilding the menu hosts, in order; never drawn",
+    ),
+    (
+        "shell_host/away.rs RUNNING",
+        "whether a thread carries out the queue; never drawn",
+    ),
+    (
+        "shell_host/away.rs REBUILT",
+        "when the hosts were made again, for the first menu's log line; never drawn",
+    ),
+    (
+        "shell_host/away.rs SPARE_WAS",
+        "whether a spare host existed when they were closed; never drawn",
+    ),
+    (
         "shell_host/learned.rs LEARNED",
         "shell helper process: what it warms up with; never drawn",
     ),
@@ -2079,6 +2099,7 @@ const TEST_HOOKS: &[(&str, &str)] = &[
     ),
     ("app/explorer/elevate.rs run_elevated_for_test", INSIDE),
     ("app/resident.rs gpu_release_for_test", INSIDE),
+    ("app/shell_host/away.rs steps_for_test", INSIDE),
     ("app/archive_password.rs appears_for_test", MOTION),
     ("app/explorer/confirm.rs confirm_pressed_for_test", DRAWN),
     ("app/explorer/details.rs header_columns_for_test", DRAWN),
