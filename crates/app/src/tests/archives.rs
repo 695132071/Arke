@@ -837,7 +837,7 @@ fn the_menus_offer_only_what_works(cx: &mut TestAppContext) {
             C::Delete,
             C::NewFolderIn,
             C::NewFileIn,
-            C::Paste,
+            C::PasteInto,
         ],
         &[C::Cut, C::Rename, C::Delete, C::MoveToNewFolder],
         &[C::NewFolder, C::NewTextFile, C::Paste],

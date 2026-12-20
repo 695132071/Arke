@@ -2089,8 +2089,8 @@ mod tests {
         &[
             (
                 K::Folder,
-                "open new_tab - new paste search_folder - archive move_new_folder - panes \
-                 - new_window open_split target pin search_network terminal shelf cloud \
+                "open new_tab - new search_folder - archive move_new_folder - panes \
+                 - new_window open_split paste_into target pin search_network terminal shelf cloud \
                  copy_path relative_path reveal properties - more_options",
             ),
             (
@@ -2099,7 +2099,7 @@ mod tests {
             ),
             (
                 K::Side,
-                "new_tab - paste - new_window open_split pin move_place rename_place hide_place \
+                "new_tab - new_window open_split paste_into pin move_place rename_place hide_place \
                  disconnect eject format cleanup search_network forget secure terminal \
                  copy_path reveal properties - more_options - remove_recent",
             ),

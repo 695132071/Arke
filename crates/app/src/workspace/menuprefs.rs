@@ -219,6 +219,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
     ),
     entry("new_window", Icon::External, &["menu.open_new_window"]),
     entry("open_split", Icon::Split, &["menu.open_in_split"]),
+    entry("paste_into", Icon::Paste, &["menu.paste_into"]),
     entry(
         "target",
         Icon::Folder,
@@ -432,8 +433,10 @@ mod tests {
         for pref in super::MENU_PREFS {
             assert!(!pref.label.is_empty(), "{}", pref.key);
             for key in pref.label {
+                // "Paste into folder" only names the entry: the row reads "Paste", as the empty
+                // space's does, which this name tells apart from it.
                 assert!(
-                    menu.contains(&format!("t!(\"{key}\"")),
+                    *key == "menu.paste_into" || menu.contains(&format!("t!(\"{key}\"")),
                     "{}: the menu has no row named {key}",
                     pref.key
                 );

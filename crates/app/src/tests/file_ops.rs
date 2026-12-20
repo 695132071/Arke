@@ -215,7 +215,7 @@ fn a_folders_menu_pastes_into_that_folder(cx: &mut TestAppContext) {
         menu_labels(&view, cx).unwrap().contains(&paste),
         "the folder offers Paste"
     );
-    run_command(&view, cx, MenuCommand::Paste);
+    run_command(&view, cx, MenuCommand::PasteInto);
     wait_until(cx, &view, "paste done", |v| {
         v.running.count() == 0 && !shell.ops().is_empty()
     });

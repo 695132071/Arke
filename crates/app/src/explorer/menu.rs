@@ -172,7 +172,11 @@ pub(crate) enum MenuCommand {
     ExtractAll,
     Cut,
     Copy,
+    /// The empty space's: into the folder shown, with Undo under it.
     Paste,
+    /// A folder's or a place's menu: into that folder. Its own entry in Settings › Context menu,
+    /// as it is built in another place than the empty space's.
+    PasteInto,
     Rename,
     Delete,
     /// Delete's key with Shift: no Recycle Bin, after asking (Shift+Delete).
@@ -349,7 +353,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::OpenInNewWindow | C::DropShortcut | C::NewShortcut => Icon::External,
         C::Cut | C::DropMove | C::MoveToPeer => Icon::Cut,
         C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer | C::CopyText => Icon::Copy,
-        C::Paste => Icon::Paste,
+        C::Paste | C::PasteInto => Icon::Paste,
         C::Rename | C::EditAddress => Icon::Rename,
         C::Delete | C::DeleteForever | C::ClearHistory | C::DropRecycle | C::DropDelete => {
             Icon::Trash

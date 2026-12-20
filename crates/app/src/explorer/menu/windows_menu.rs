@@ -1135,7 +1135,7 @@ fn covered_verbs(ours: &[MenuEntry]) -> Vec<&'static str> {
             C::OpenInNewTab => &["opennewtab"][..],
             C::Cut => &["cut"][..],
             C::Copy => &["copy"][..],
-            C::Paste => &["paste"][..],
+            C::Paste | C::PasteInto => &["paste"][..],
             C::Refresh => &["refresh"][..],
             C::Rename => &["rename"][..],
             C::Delete => &["delete"][..],

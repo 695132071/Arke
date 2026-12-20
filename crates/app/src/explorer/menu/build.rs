@@ -898,7 +898,7 @@ impl Explorer {
         // Into this folder, when the clipboard has something to paste (a format check only). It
         // has no key of its own on the right: Ctrl+V pastes into the folder shown (#1087).
         if new_in && self.can_paste_here() {
-            entries.push(item(t!("menu.paste"), None, C::Paste));
+            entries.push(item(t!("menu.paste"), None, C::PasteInto));
         }
         // Apps the user added, single selection only: a folder's as rows of their own, a file's
         // in its "Open with" submenu (#821).
@@ -1273,9 +1273,10 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             C::ToggleSearchNetwork => Some("search_network"),
             C::OpenAsFolder => Some("open_as_folder"),
             C::OpenInSplit => Some("open_split"),
-            // One entry for the folder's and the empty space's, which have it in other places
-            // (`menu_layout::add_missing`); Redo is the same row as Undo.
+            // The empty space's and a folder's are two actions built in other places, so two
+            // entries; Redo is the same row as Undo.
             C::Paste => Some("paste"),
+            C::PasteInto => Some("paste_into"),
             C::Undo | C::Redo => Some("undo"),
             // The rows only a place's menu has (`workspace/sidebar/menu.rs`).
             C::Side(_, key) => key,
@@ -1428,6 +1429,7 @@ const fn puts_in(command: &MenuCommand) -> bool {
     matches!(
         command,
         C::Paste
+            | C::PasteInto
             | C::NewFolder
             | C::NewTextFile
             | C::NewFolderIn
@@ -1486,6 +1488,7 @@ const fn not_in_fixed_archive(command: &MenuCommand) -> bool {
             command,
             C::Cut
                 | C::Paste
+                | C::PasteInto
                 | C::Rename
                 | C::Delete
                 | C::DeleteForever

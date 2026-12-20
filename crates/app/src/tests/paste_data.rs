@@ -182,7 +182,7 @@ fn a_folders_menu_pastes_data_into_that_folder(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\p"));
 
     right_click(&view, cx, Some(0));
-    run_command(&view, cx, MenuCommand::Paste);
+    run_command(&view, cx, MenuCommand::PasteInto);
     wait_until(cx, &view, "pasted", |v| {
         v.running.count() == 0 && !shell.ops().is_empty()
     });
