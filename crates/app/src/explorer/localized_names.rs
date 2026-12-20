@@ -4,7 +4,7 @@
 //! entries ([`Entry::shown`]), which then sort, filter and jump by them as File Explorer does.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arke_core::Entry;
@@ -19,6 +19,74 @@ pub(crate) struct LocalizedNames {
     at: Option<(PathBuf, arke_core::Gen)>,
     /// Folder name to the name shown for it.
     names: HashMap<Arc<str>, Arc<str>>,
+    /// The `desktop.ini` names read so far for folders by their place, the listed folder's own
+    /// included, so the tab, the window title and the path bar name a folder as the list that
+    /// showed it did, also after it was entered (#2125). Only folders that have a name of their
+    /// own are here: a handful, looked up by leaf name before any path is made a key.
+    folders: Vec<Named>,
+    /// The folder whose own `desktop.ini` was read last.
+    entered: Option<PathBuf>,
+}
+
+/// A folder named by its `desktop.ini`.
+struct Named {
+    leaf: Arc<str>,
+    /// Its path key ([`arke_core::path::key`]).
+    key: String,
+    shown: Arc<str>,
+}
+
+impl LocalizedNames {
+    /// What reading the `desktop.ini` of the folder `path` gave (`None`: no name of its own, so any
+    /// earlier one is dropped). Whether the names changed.
+    fn remember(&mut self, path: &Path, shown: Option<Arc<str>>) -> bool {
+        let key = arke_core::path::key(path);
+        let at = self.folders.iter().position(|n| n.key == key);
+        match (at, shown) {
+            (Some(i), Some(shown)) => {
+                let changed = self.folders[i].shown != shown;
+                self.folders[i].shown = shown;
+                changed
+            }
+            (Some(i), None) => {
+                self.folders.swap_remove(i);
+                true
+            }
+            (None, Some(shown)) => {
+                let Some(leaf) = path.file_name() else {
+                    return false;
+                };
+                self.folders.push(Named {
+                    leaf: Arc::from(leaf.to_string_lossy().as_ref()),
+                    key,
+                    shown,
+                });
+                true
+            }
+            (None, None) => false,
+        }
+    }
+
+    /// The name the `desktop.ini` of the folder `path` gives it, when it was read.
+    pub(crate) fn of(&self, path: &Path) -> Option<&str> {
+        if self.folders.is_empty() {
+            return None;
+        }
+        let name = path.file_name()?.to_string_lossy();
+        // The name is compared first: almost no path passes it, and only those get a key made.
+        let candidate = |n: &&Named| {
+            n.leaf.eq_ignore_ascii_case(&name)
+                || (!n.leaf.is_ascii() && n.leaf.to_lowercase() == name.to_lowercase())
+        };
+        if !self.folders.iter().any(|n| candidate(&n)) {
+            return None;
+        }
+        let key = arke_core::path::key(path);
+        self.folders
+            .iter()
+            .find(|n| n.key == key)
+            .map(|n| &*n.shown)
+    }
 }
 
 impl Explorer {
@@ -61,9 +129,15 @@ impl Explorer {
             .filter(|e| !self.known.is_vacated(&at.0.join(&*e.name)))
             .map(|e| Arc::clone(&e.name))
             .collect();
+        // The folder itself, once after it is entered (a refresh asks nothing more): its parent
+        // may never have been listed, as when it was typed in or restored with the tabs. A known
+        // folder has its name already.
+        let own = self.localized.entered.as_ref() != Some(&at.0)
+            && self.known.name_of(&at.0).is_none()
+            && !self.known.is_vacated(&at.0);
         // A refresh of the same folder: the names it had stay on meanwhile.
         self.put_localized_names(cx);
-        if candidates.is_empty() {
+        if candidates.is_empty() && !own {
             if self.localized.names != known {
                 self.localized.names = known;
                 self.put_localized_names(cx);
@@ -75,21 +149,48 @@ impl Explorer {
         let fs = Arc::clone(&self.services.fs);
         super::spawn_thread("localized-names", move || {
             let mut found = known;
-            found.extend(candidates.into_iter().filter_map(|name| {
-                crate::localized::read(&*fs, &dir.join(&*name))
+            // Every folder asked and what it gave, a folder with no name of its own included.
+            let mut asked: Vec<(PathBuf, Option<Arc<str>>)> = Vec::new();
+            for name in candidates {
+                let path = dir.join(&*name);
+                let shown: Option<Arc<str>> = crate::localized::read(&*fs, &path)
                     .filter(|shown| *shown != *name)
-                    .map(|shown| (name, Arc::from(shown)))
-            }));
-            let _ = tx.send(found);
+                    .map(Arc::from);
+                if let Some(shown) = &shown {
+                    found.insert(name, Arc::clone(shown));
+                }
+                asked.push((path, shown));
+            }
+            if own {
+                let leaf = dir.file_name().map(|n| n.to_string_lossy().into_owned());
+                let shown = crate::localized::read_marked(&*fs, &dir)
+                    .filter(|shown| leaf.as_deref() != Some(shown.as_str()))
+                    .map(Arc::from);
+                asked.push((dir.clone(), shown));
+            }
+            let _ = tx.send((found, asked));
         });
         cx.spawn(async move |this, cx| {
-            let Ok(found) = rx.recv_async().await else {
+            let Ok((found, asked)) = rx.recv_async().await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                if this.localized.at.as_ref() == Some(&at) && this.localized.names != found {
+                if this.localized.at.as_ref() != Some(&at) {
+                    return;
+                }
+                let mut changed = false;
+                if own {
+                    this.localized.entered = Some(at.0.clone());
+                }
+                for (path, shown) in asked {
+                    changed |= this.localized.remember(&path, shown);
+                }
+                if this.localized.names != found {
                     this.localized.names = found;
                     this.put_localized_names(cx);
+                }
+                if changed {
+                    cx.notify();
                 }
             });
         })
@@ -160,6 +261,7 @@ impl Explorer {
         };
         let (tx, rx) = flume::bounded(1);
         let text = shown.clone();
+        let folder = dir.clone();
         super::spawn_thread("rename-shown", move || {
             let _ = tx.send(crate::localized::write_name(&dir, &text));
         });
@@ -170,6 +272,9 @@ impl Explorer {
             let _ = this.update(cx, |this, cx| {
                 match written {
                     Ok(()) => {
+                        // The tab and path bar of a pane inside it follow the list.
+                        this.localized
+                            .remember(&folder, Some(Arc::from(shown.as_str())));
                         this.localized.names.insert(name, Arc::from(shown));
                         this.put_localized_names(cx);
                     }
@@ -193,5 +298,37 @@ impl Explorer {
             Some(shown) => SharedString::from(shown.to_string()),
             None => super::view::cells::shown_name(entry, self.display.show_extensions),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name read for a folder is found by its place only: another folder of the same name, in
+    /// another place, has none; a folder that no longer gives one loses it.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_name_belongs_to_the_folder_it_was_read_for() {
+        let mut names = LocalizedNames::default();
+        let here = Path::new(r"E:\Disk\Downloads");
+        assert_eq!(names.of(here), None);
+        assert!(names.remember(here, Some(Arc::from("Zu Sortieren"))));
+        assert!(
+            !names.remember(here, Some(Arc::from("Zu Sortieren"))),
+            "no change"
+        );
+        assert_eq!(names.of(here), Some("Zu Sortieren"));
+        assert_eq!(
+            names.of(Path::new(r"e:\disk\DOWNLOADS")),
+            Some("Zu Sortieren")
+        );
+        assert_eq!(names.of(Path::new(r"C:\Users\me\Downloads")), None);
+        assert_eq!(names.of(Path::new(r"E:\Disk")), None);
+        assert!(names.remember(here, Some(Arc::from("Eingang"))));
+        assert_eq!(names.of(here), Some("Eingang"));
+        assert!(names.remember(here, None));
+        assert_eq!(names.of(here), None);
+        assert!(!names.remember(here, None));
     }
 }

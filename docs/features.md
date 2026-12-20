@@ -50,7 +50,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   File Explorer.
 - Tabs you can pin, name or save as workspaces, in the sidebar, on top or in the title bar. A tab
   shows its folder's own icon, as the favorites do. Desktop, Downloads and the other user folders
-  keep their names and icons in the list, path bar and tabs wherever they were moved to.
+  keep their names and icons in the list, path bar and tabs wherever they were moved to. A folder
+  renamed through its desktop.ini (read-only or system folders only, as in File Explorer) has that
+  name in the tab and path bar once it is open, not only in the list.
   Middle-click or Ctrl+click a folder in the sidebar, on Home or in the address bar to open it in a
   new tab (Ctrl+double-click in the file list); Ctrl+middle-click opens it and switches to it. A
   shortcut to a folder opens its target that way too. Folders opened from other programs or the
