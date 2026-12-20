@@ -207,9 +207,11 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   "share on server", signed in with Windows' stored credentials, and still there after a restart.
 - Network shares and mapped drives get thumbnails too (Settings › Browsing, "Thumbnails on network
   locations"; never SFTP, WebDAV, FTP or phones). They are read through a lane of their own: one
-  file at a time from a server and two in all, only what is on screen, not while Arke copies from
-  or to that server, and not pictures above 16 MB (videos of any size are asked of Windows). Program
-  and shortcut icons are not read from a share.
+  file at a time from a server, the rest queued, never every thread that reads pictures, only what
+  is on screen (a big picture's read stops once it scrolls away), not while Arke copies from or to
+  that server, and nothing at all for a thumbnail Arke already keeps. Files of any size get one:
+  camera raw and design files are read only where their preview is, and videos, Office documents
+  and PDFs are asked of Windows. Program and shortcut icons are not read from a share.
 - Files on a server or a phone can be dragged to other programs. Those that read the contents (File
   Explorer, browsers, VS Code) get them straight from there; for the others Arke downloads the files
   (up to 4 GB) as you let go, with progress and Cancel.

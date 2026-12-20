@@ -235,13 +235,6 @@ impl Explorer {
             .current_path()
             .map(Path::to_path_buf)
             .is_some_and(|dir| self.network_unread(&dir, cx));
-        // Over the network a picture too big to be read for a thumbnail shows its type's icon, as
-        // with thumbnails off there (#1606), not an empty tile.
-        let on_network = !unread
-            && self
-                .current_path()
-                .map(Path::to_path_buf)
-                .is_some_and(|dir| self.media_ok(&dir, cx) && !self.media_is_local(&dir, cx));
         let now = Instant::now();
         let moves = self.photos.moves.borrow();
         let mut tiles = shown
@@ -257,7 +250,7 @@ impl Explorer {
                     focused,
                     exact: laid.exact.get(ix).copied().unwrap_or(false),
                     size: (cell.w, cell.h),
-                    unread: unread || (on_network && crate::media::skips_network_thumbnail(entry)),
+                    unread,
                 };
                 let rename = renaming
                     .as_ref()
