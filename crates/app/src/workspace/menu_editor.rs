@@ -2091,7 +2091,7 @@ mod tests {
             ),
             (
                 K::Side,
-                "new_tab - new_window pin - pin terminal copy_path reveal properties \
+                "new_tab - new_window pin search_network terminal copy_path reveal properties \
                  - more_options",
             ),
         ]
@@ -2128,7 +2128,7 @@ mod tests {
             ),
             (
                 K::Side,
-                "new_tab - pin - pin terminal - new_window copy_path reveal properties \
+                "new_tab - pin search_network terminal - new_window copy_path reveal properties \
                  - more_options",
             ),
         ]
@@ -2173,7 +2173,7 @@ mod tests {
             ),
             (
                 K::Side,
-                "new_tab - new_window copy_path reveal terminal - pin - pin properties \
+                "new_tab - new_window copy_path reveal terminal - pin search_network properties \
                  - more_options",
             ),
         ]
@@ -2193,7 +2193,7 @@ mod tests {
             (
                 K::Folder,
                 "open new_tab new_window - new search_folder - archive move_new_folder \
-                 - panes - pin search_network - terminal reveal target shelf cloud \
+                 - panes - pin - search_network - terminal reveal target shelf cloud \
                  copy_path relative_path properties more_options",
             ),
             (
