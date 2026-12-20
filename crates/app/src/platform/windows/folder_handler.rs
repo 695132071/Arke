@@ -1191,7 +1191,7 @@ mod tests {
 
     /// Quitting gives back only what is this exe's: another copy's registration stays.
     #[test]
-    fn quitting_leaves_another_copys_registration() {
+    fn quitting_leaves_the_registration_of_another_copy() {
         let reg = Arc::new(MemoryRegistry::default());
         let backup = Arc::new(MemoryBackup::default());
         folder_handler::apply(

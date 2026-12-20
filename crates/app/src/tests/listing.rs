@@ -1893,8 +1893,8 @@ fn a_folder_opened_directly_without_the_mark_keeps_its_own_name(cx: &mut TestApp
 
 /// #2125: a name written as a resource string (`@shell32.dll,-21798`) is the string Windows
 /// finds there, in the tab as in the list; a plain one is used as it is.
+#[cfg(windows)]
 #[gpui::test]
-#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_resource_string_name_reads_the_same_in_the_tab_and_the_list(cx: &mut TestAppContext) {
     let value = r"@%SystemRoot%\system32\shell32.dll,-21798";
     let wanted = crate::platform::sys::resolve_indirect_string(value);

@@ -689,7 +689,11 @@ fn content_search_on_an_indexed_share_uses_the_index(cx: &mut TestAppContext) {
     wait_until_ticking(cx, &view, "content match from the index", |v| {
         final_hits(v) == [r"team\memo.txt"]
     });
-    assert_eq!(fs.listings_of(team), listed, "the share wasn't walked again");
+    assert_eq!(
+        fs.listings_of(team),
+        listed,
+        "the share wasn't walked again"
+    );
 }
 
 #[gpui::test]
