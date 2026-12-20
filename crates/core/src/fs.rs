@@ -33,9 +33,10 @@ const OPEN_IN_MEMORY_MAX: u64 = 64 * 1024 * 1024;
 /// soon after its row scrolls away, having read at most twice what it had when it was let go,
 /// while a fast line reads big files in big pieces and few round trips (about twenty for a file
 /// a million times the head). No piece size is fixed: the first is the head the caller read
-/// anyway. Each piece is asked of the system in one read, so a share's client splits it into the
-/// requests it sends side by side, as it does a whole file's. Errors without reading when the file
-/// is longer than `max_len` (as [`Fs::read`]). Background thread.
+/// anyway. Each piece is read into room set aside for it, never filled with zeros first, so no
+/// byte of a big file is written twice. For files on the network: a local file is read whole with
+/// [`Fs::read`], in one go. Errors without reading when the file is longer than `max_len` (as
+/// [`Fs::read`]). Background thread.
 pub fn read_rest(
     fs: &dyn Fs,
     path: &Path,
@@ -74,21 +75,11 @@ fn read_rest_of(
             ));
         }
         let start = bytes.len();
-        let end = start + start.max(1).min(len - start);
-        bytes.resize(end, 0);
-        let mut filled = start;
-        while filled < end {
-            match file.read(&mut bytes[filled..end]) {
-                Ok(0) => break,
-                Ok(n) => filled += n,
-                // The system's own interruption: asked again (`keep` is what stops the read).
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e),
-            }
-        }
-        bytes.truncate(filled);
+        let piece = start.max(1).min(len - start);
+        // Into the room reserved above: no zeros written first.
+        let got = io::Read::take(&mut *file, piece as u64).read_to_end(&mut bytes)?;
         // Shorter than it said: it was cut short meanwhile.
-        if filled < end {
+        if got < piece {
             break;
         }
     }

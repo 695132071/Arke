@@ -503,6 +503,8 @@ struct NetLane {
     loaders: [(usize, usize); LANE_LOADERS],
     /// The last folder asked about and its place: wanted keys come folder by folder.
     last: Option<(PathBuf, Option<PathBuf>)>,
+    /// The pictures' thumbnails let through on a network place ([`MediaStore::net_thumbs`]).
+    thumbnails: HashSet<MediaKey>,
 }
 
 impl NetLane {
@@ -528,6 +530,13 @@ impl NetLane {
         self.place(place).0 += 1;
         if let Some(loader) = lane_loader(key.kind) {
             self.loaders[loader].0 += 1;
+        }
+    }
+
+    /// `key`, on a network place, goes to its loader: a picture's thumbnail is then read in pieces.
+    fn let_through(&mut self, key: &MediaKey) {
+        if key.kind == MediaKind::Thumbnail {
+            self.thumbnails.insert(key.clone());
         }
     }
 
@@ -958,6 +967,10 @@ pub(crate) struct MediaStore {
     net_waits: bool,
     /// A look at the lane is on its way ([`NET_POLL`]).
     net_poll: bool,
+    /// The thumbnails the network lane let through as of the last [`Self::apply_wanted`], those
+    /// under way included: their files are on the network, so the thumbnail loader reads them in
+    /// pieces it can let go of ([`arke_core::fs::read_rest`]); every other file is read whole.
+    net_thumbs: Arc<Mutex<HashSet<MediaKey>>>,
     /// Compressed thumbnails were decoded on the UI thread this frame (eviction is due after it).
     decoded_in_frame: bool,
     /// The loaders are told what is wanted at the end of the next frame even if it didn't change
@@ -1178,8 +1191,8 @@ fn folder_pictures(
                 };
             }
             let turn = turns.turn(&path);
-            // Only folders on local disks show their pictures, two each: these reads go to the end.
-            picture_thumbnail(fs, &path, px.max(1), turn.as_deref(), &|| true)
+            // Only folders on local disks show their pictures: read whole, in one go.
+            picture_thumbnail(fs, &path, px.max(1), turn.as_deref(), None)
                 .ok()?
                 .ok()
         });
@@ -1578,9 +1591,11 @@ impl MediaStore {
         let (tx, rx) = flume::unbounded::<MediaEvent>();
         // The app's: folder size walks take the same turns.
         let turns = crate::disk_turns::global(cx);
+        let net_thumbs: Arc<Mutex<HashSet<MediaKey>>> = Arc::default();
         let thumbs = {
             let fs = Arc::clone(&services.fs);
             let turns = Arc::clone(&turns);
+            let net_thumbs = Arc::clone(&net_thumbs);
             let tx = tx.clone();
             // The renderer GPUI draws SVG pictures with, so a thumbnail looks as the file does.
             let svg_renderer = cx.svg_renderer();
@@ -1630,12 +1645,19 @@ impl MediaStore {
                         // otherwise the whole file. Reads of a spinning disk take turns.
                         None => {
                             let turn = turns.turn(&key.path);
+                            // Over the network the rest is read in pieces and let go once it
+                            // scrolled away; a local file is read whole in one go, as ever.
+                            let on_network = {
+                                // Empty unless a network folder is shown: no hashing then.
+                                let net = net_thumbs.lock();
+                                !net.is_empty() && net.contains(key)
+                            };
                             let read = picture_thumbnail(
                                 fs.as_ref(),
                                 &key.path,
                                 key.px.max(1),
                                 turn.as_deref(),
-                                wanted,
+                                on_network.then_some(wanted),
                             );
                             let thumb = match read {
                                 Ok(decoded) => decoded.ok(),
@@ -1840,6 +1862,7 @@ impl MediaStore {
             shortcuts_wanted: false,
             net_waits: false,
             net_poll: false,
+            net_thumbs,
             decoded_in_frame: false,
             resend: false,
             local_disk: HashMap::new(),
@@ -2422,6 +2445,7 @@ impl MediaStore {
         for key in under_way.into_iter().filter(reads_a_file) {
             if let Some(place) = self.network_place(&key.path) {
                 lane.count(&key, &place);
+                lane.let_through(&key);
                 lane.running.insert(key);
             }
         }
@@ -2471,6 +2495,7 @@ impl MediaStore {
             return true;
         }
         if lane.running.contains(key) || thumb_cache().holds(&key.thumb_key()) {
+            lane.let_through(key);
             return false;
         }
         let (used, copying) = *lane.place(&place);
@@ -2479,6 +2504,7 @@ impl MediaStore {
             return true;
         }
         lane.count(key, &place);
+        lane.let_through(key);
         false
     }
 
@@ -2532,6 +2558,8 @@ impl MediaStore {
                 MediaKind::Device => devices.push(key.clone()),
             }
         }
+        // Before the loader hears of them: it reads these in pieces.
+        *self.net_thumbs.lock() = lane.thumbnails;
         // On a disk that seeks, by folder (nearly always one for the whole list).
         let mut seeks_in: Option<(PathBuf, bool)> = None;
         let thumbs = with_previews(thumbs, |preview| {
@@ -3005,6 +3033,18 @@ mod network_lane_tests {
             lane_loader(MediaKind::Thumbnail)
         );
         assert_eq!(lane_loader(MediaKind::FolderPictures), None);
+    }
+
+    /// Only the pictures let through on a network place are read in pieces: the thumbnail loader
+    /// is told which, and reads every other file whole, in one go, as before.
+    #[test]
+    fn only_pictures_on_the_network_are_read_in_pieces() {
+        let mut lane = NetLane::new([3, 1, 2, 1]);
+        let photo = key("a.jpg", MediaKind::Thumbnail);
+        lane.let_through(&photo);
+        lane.let_through(&key("deck.pptx", MediaKind::Video));
+        assert_eq!(lane.thumbnails.len(), 1);
+        assert!(lane.thumbnails.contains(&photo));
     }
 }
 
