@@ -867,6 +867,21 @@ pub(crate) fn switch(
     switch_with(id, on, toggle, (true, false))
 }
 
+/// [`switch`] that is greyed and does nothing while `usable` is false (not a Tab stop, read as
+/// unavailable). `on` is still what was chosen: the choice is kept for when it can be used again.
+pub(crate) fn switch_usable(
+    id: &'static str,
+    on: bool,
+    usable: bool,
+    toggle: impl Fn(&mut Settings) + 'static,
+) -> AnyElement {
+    crate::components::Switch::new(id, on)
+        .disabled(!usable)
+        .key_stop()
+        .on_toggle(move |_, _, cx| set(cx, &toggle))
+        .into_any_element()
+}
+
 /// [`switch`] that Tab doesn't stop at and a click doesn't focus, for a flyout over the folder:
 /// the keys stay with the folder (the view options' tree switch). `claim`: read as focused, the
 /// flyout having the keyboard on it (#322).

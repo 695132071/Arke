@@ -3975,6 +3975,22 @@ settings.keep_running_desc:
   it: Si apre più rapidamente la volta successiva
   pl: Następnym razem otworzy się szybciej
   uk: Наступного разу відкриється швидше
+settings.needs_keep_running:
+  en: "Needs “Keep running after closing windows”"
+  zh-TW: "需要開啟「關閉視窗後繼續在背景執行」"
+  zh-CN: "需要开启“关闭窗口后继续在后台运行”"
+  de: "Benötigt „Nach dem Schließen der Fenster weiterlaufen“"
+  es: "Requiere «Seguir en ejecución al cerrar las ventanas»"
+  pt-BR: "Requer “Continuar em execução após fechar as janelas”"
+  ja: "「ウィンドウを閉じても実行を続ける」が必要です"
+  ru: "Требуется «Продолжать работу после закрытия окон»"
+  fr: "Nécessite « Continuer à s'exécuter après la fermeture des fenêtres »"
+  ko: "“창을 닫아도 계속 실행”을 켜야 합니다"
+  th: "ต้องเปิด “ทำงานต่อหลังจากปิดหน้าต่าง”"
+  vi: "Cần bật “Tiếp tục chạy sau khi đóng cửa sổ”"
+  it: "Richiede “Continua l’esecuzione dopo la chiusura delle finestre”"
+  pl: "Wymaga „Pozostaw uruchomiony po zamknięciu okien”"
+  uk: "Потрібно ввімкнути «Продовжувати працювати після закриття вікон»"
 settings.takeover:
   en: "Open folders in Arke"
   zh-TW: "用 Arke 開啟資料夾"

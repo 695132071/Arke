@@ -1485,14 +1485,15 @@ fn tab_from_the_first_home_card_walks_on(cx: &mut TestAppContext) {
     assert!(went[1..].contains(&start), "and comes back: {went:?}");
 }
 
-/// #34: turning off "Keep running" also stops folders opening in Arke, which its row says while
-/// they do; Win+E, which does nothing then, shows as off. Turned on there, all three are on.
+/// #2233: turning off "Keep running" leaves "Open folders in Arke" and Win+E as they were, greyed
+/// and unclickable with a note of what they need, which its row says before it happens. Turned on
+/// again, both are usable, with the values they had.
 #[gpui::test]
 #[cfg_attr(
     not(windows),
     ignore = "Win+E is Windows' own; other systems don't show its switch"
 )]
-fn win_e_shows_off_while_folders_dont_open_in_arke(cx: &mut TestAppContext) {
+fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let (_ws, cx) = window(cx);
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1400.)));
@@ -1510,6 +1511,7 @@ fn win_e_shows_off_while_folders_dont_open_in_arke(cx: &mut TestAppContext) {
     });
     cx.dispatch_action(crate::workspace::OpenSettings);
     let warning = t!("settings.keep_running_takeover");
+    let needs = t!("settings.needs_keep_running");
     let press = |cx: &mut VisualTestContext, page: &str, id: &'static str| {
         settings_category(cx, page);
         cx.run_until_parked();
@@ -1519,21 +1521,60 @@ fn win_e_shows_off_while_folders_dont_open_in_arke(cx: &mut TestAppContext) {
         cx.run_until_parked();
         said
     };
-    let win_e = |cx: &mut VisualTestContext| {
+    // The integration page's two switches: each one's value and whether it is greyed, and
+    // whether the page says what they need.
+    let integration = |cx: &mut VisualTestContext| {
         settings_category(cx, &t!("settings.page_integration"));
         cx.run_until_parked();
-        named_as(&tree(cx), "Switch", &t!("settings.win_e"))["aria"]["toggled"].clone()
+        let tree = tree(cx);
+        let state = |title: &str| {
+            let node = named_as(&tree, "Switch", title);
+            (
+                node["aria"]["toggled"].clone(),
+                node["aria"]["disabled"] == Value::Bool(true),
+            )
+        };
+        (
+            state(&t!("settings.takeover")),
+            state(&t!("settings.win_e")),
+            tree.to_string().contains(&*needs),
+        )
     };
-    assert_eq!(win_e(cx), Value::String("True".into()));
+    let on = Value::String("True".into());
+    assert_eq!(
+        integration(cx),
+        ((on.clone(), false), (on.clone(), false), false)
+    );
+
     let general = t!("settings.page_general").into_owned();
     assert!(press(cx, &general, "keep-running"), "said before it's off");
     let s = settings(cx);
-    assert!(!s.keep_running && !s.open_folders_in_arke);
-    assert_eq!(win_e(cx), Value::String("False".into()));
-    press(cx, &t!("settings.page_integration"), "win-e");
+    assert!(!s.keep_running);
+    assert!(
+        s.open_folders_in_arke && s.win_e_opens_arke,
+        "their values are not touched"
+    );
+    assert_eq!(
+        integration(cx),
+        ((on.clone(), true), (on.clone(), true), true),
+        "greyed, as chosen, with the note"
+    );
+    // Clicked, nothing changes.
+    for id in ["takeover", "win-e"] {
+        let at = cx.debug_bounds(id).expect(id).center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
     let s = settings(cx);
-    assert!(s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
-    assert_eq!(win_e(cx), Value::String("True".into()));
+    assert!(!s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
+
+    press(cx, &general, "keep-running");
+    assert!(settings(cx).keep_running);
+    assert_eq!(
+        integration(cx),
+        ((on.clone(), false), (on, false), false),
+        "usable again, with the values they had"
+    );
 }
 
 /// The node with role `role` named `name`.
