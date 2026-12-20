@@ -1880,7 +1880,7 @@ mod tests {
         let rows = rows_of(&shown);
         let extract = MenuOwner::Entry("extract");
         let of_extract: Vec<usize> = (0..rows.len())
-            .filter(|&ix| owner_of(rows[ix]).as_ref() == Some(&extract))
+            .filter(|&ix| super::owner_of(rows[ix]).as_ref() == Some(&extract))
             .collect();
         assert_eq!(of_extract.len(), 2, "Extract to and Extract here");
         let (first, second) = (of_extract[0], of_extract[1]);
@@ -2112,33 +2112,36 @@ mod tests {
         &[
             (
                 K::File,
-                "open - extract - set_background - import_settings - pin \
+                "open open_as_folder - extract - set_background - import_settings - pin \
                  - archive move_new_folder - panes - target open_with shelf cloud \
                  copy_path relative_path reveal properties - more_options",
             ),
             (
                 K::Background,
-                "new - view - pin terminal - copy_path reveal properties - more_options",
+                "new paste undo - view - pin terminal - copy_path reveal properties \
+                 - more_options",
             ),
             (
                 K::Archive,
-                "open - pin - archive move_new_folder - panes - open_with shelf \
+                "open open_as_folder - pin - archive move_new_folder - panes - open_with shelf \
                  copy_path relative_path properties",
             ),
             (
                 K::Remote,
-                "open - pin - move_new_folder - panes - target shelf copy_path relative_path",
+                "open open_as_folder - pin - move_new_folder - panes - target shelf \
+                 copy_path relative_path",
             ),
             (
                 K::Search,
-                "open - extract - set_background - import_settings - pin - panes \
+                "open open_as_folder - extract - set_background - import_settings - pin - panes \
                  - target open_with shelf cloud \
                  copy_path relative_path reveal properties - more_options",
             ),
             (
                 K::Side,
-                "new_tab - pin search_network terminal - new_window copy_path reveal properties \
-                 - more_options",
+                "new_tab - pin move_place rename_place hide_place disconnect eject format \
+                 cleanup search_network forget secure terminal - new_window open_split \
+                 paste_into copy_path reveal properties - more_options - remove_recent",
             ),
         ]
     };
@@ -2149,15 +2152,15 @@ mod tests {
         &[
             (
                 K::File,
-                "open - extract - set_background - import_settings - archive move_new_folder \
-                 - panes - target open_with shelf cloud copy_path relative_path reveal \
-                 - pin properties - more_options",
+                "open open_as_folder - extract - set_background - import_settings \
+                 - archive move_new_folder - panes - target open_with shelf cloud \
+                 copy_path relative_path reveal - pin properties - more_options",
             ),
             (
                 K::Folder,
                 "open new_tab - new search_folder - archive move_new_folder - panes \
-                 - new_window target shelf cloud copy_path relative_path reveal terminal \
-                 - pin search_network properties - more_options",
+                 - new_window open_split paste_into target shelf cloud copy_path \
+                 relative_path reveal terminal - pin search_network properties - more_options",
             ),
             (
                 K::Several,
@@ -2167,23 +2170,25 @@ mod tests {
             ),
             (
                 K::Archive,
-                "open - archive move_new_folder - panes - open_with shelf \
+                "open open_as_folder - archive move_new_folder - panes - open_with shelf \
                  copy_path relative_path - pin properties",
             ),
             (
                 K::Remote,
-                "open - move_new_folder - panes - target shelf copy_path relative_path - pin",
+                "open open_as_folder - move_new_folder - panes - target shelf \
+                 copy_path relative_path - pin",
             ),
             (
                 K::Search,
-                "open - extract - set_background - import_settings - panes \
+                "open open_as_folder - extract - set_background - import_settings - panes \
                  - target open_with shelf cloud copy_path relative_path reveal \
                  - pin properties - more_options",
             ),
             (
                 K::Side,
-                "new_tab - new_window copy_path reveal terminal - pin search_network properties \
-                 - more_options",
+                "new_tab - new_window open_split paste_into copy_path reveal terminal \
+                 - pin move_place rename_place hide_place disconnect eject format cleanup \
+                 search_network forget secure properties - more_options - remove_recent",
             ),
         ]
     };
@@ -2195,19 +2200,20 @@ mod tests {
         &[
             (
                 K::File,
-                "open - extract - set_background - import_settings - archive move_new_folder \
-                 - panes - pin - reveal target open_with shelf cloud \
+                "open open_as_folder - extract - set_background - import_settings \
+                 - archive move_new_folder - panes - pin - reveal target open_with shelf cloud \
                  copy_path relative_path properties more_options",
             ),
             (
                 K::Folder,
-                "open new_tab new_window - new search_folder - archive move_new_folder \
-                 - panes - pin - search_network - terminal reveal target shelf cloud \
-                 copy_path relative_path properties more_options",
+                "open new_tab new_window open_split - new search_folder - archive \
+                 move_new_folder - panes - pin - search_network - terminal reveal paste_into \
+                 target shelf cloud copy_path relative_path properties more_options",
             ),
             (
                 K::Background,
-                "new - view - pin - terminal reveal copy_path properties more_options",
+                "new paste undo - view - pin - terminal reveal copy_path properties \
+                 more_options",
             ),
             (
                 K::Several,
@@ -2216,16 +2222,17 @@ mod tests {
             ),
             (
                 K::Archive,
-                "open - archive move_new_folder - panes - pin - open_with shelf \
+                "open open_as_folder - archive move_new_folder - panes - pin - open_with shelf \
                  copy_path relative_path properties",
             ),
             (
                 K::Remote,
-                "open - move_new_folder - panes - pin - target shelf copy_path relative_path",
+                "open open_as_folder - move_new_folder - panes - pin - target shelf \
+                 copy_path relative_path",
             ),
             (
                 K::Search,
-                "open - extract - set_background - import_settings - panes - pin \
+                "open open_as_folder - extract - set_background - import_settings - panes - pin \
                  - reveal target open_with shelf cloud \
                  copy_path relative_path properties more_options",
             ),
