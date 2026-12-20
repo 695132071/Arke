@@ -250,7 +250,15 @@ fn the_delta_finds_what_a_fresh_build_finds() {
         journal_opts(&cache, &journal),
         || {},
     );
-    wait("started again", || ready(&again) && again.status().live);
+    // Live as soon as the journal has said what it holds; what it brings again from the saved
+    // positions is put in a moment later, so wait for the changes themselves too.
+    wait("started again", || {
+        ready(&again)
+            && again.status().live
+            && paths_of(&hits(&again, "live-report")) == [r"C:\music\live\live-report.mp3"]
+            && paths_of(&hits(&again, "report-old")) == [r"C:\archive-old\report-old.doc"]
+            && hits(&again, "notes").is_empty()
+    });
     let differ = compare(&again, &fresh, "started again");
     assert!(
         differ.is_empty(),

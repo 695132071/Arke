@@ -341,7 +341,6 @@ impl Shared {
         if let Some((followed, late)) = rules {
             delta_log::rules(&mut out, followed, &late);
         }
-        delta_log::cursors(&mut out, cursors);
         let (skipped_seq, held) = {
             let skipped = self.skipped.lock();
             for (key, _) in skipped
@@ -370,6 +369,11 @@ impl Shared {
             return None;
         }
         out.append(&mut unsaved.records);
+        // The positions last, after the changes they are past: a log cut short (power lost before
+        // the cache reached the disk, or read while it is being appended to) then keeps the
+        // earlier positions, and the journal brings the changes again; positions ahead of changes
+        // that didn't make it would lose them until the next build.
+        delta_log::cursors(&mut out, cursors);
         Some((out, unsaved.seq, skipped_seq))
     }
 
@@ -387,7 +391,6 @@ impl Shared {
     ) -> Option<(Vec<u8>, u64, u64)> {
         let mut out = delta_log::header(built, roots);
         delta_log::rules(&mut out, followed, &index.late_rules());
-        delta_log::cursors(&mut out, cursors);
         let skipped_seq = {
             let skipped = self.skipped.lock();
             for key in skipped.changed.keys() {
@@ -406,6 +409,8 @@ impl Shared {
         };
         delta_log::dump(&mut out, delta);
         drop(guard);
+        // The positions last, as in `delta_appended`.
+        delta_log::cursors(&mut out, cursors);
         Some((out, seq, skipped_seq))
     }
 
