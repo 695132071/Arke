@@ -84,8 +84,6 @@ pub fn set_moved(path: PathBuf) {
 /// # Errors
 /// As `std::env::current_exe`.
 pub fn path() -> std::io::Result<PathBuf> {
-    if let Some(moved) = MOVED.read().clone() {
-        return Ok(moved);
-    }
-    std::env::current_exe()
+    let moved = MOVED.read().clone();
+    moved.map_or_else(std::env::current_exe, Ok)
 }
