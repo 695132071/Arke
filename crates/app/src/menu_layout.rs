@@ -27,16 +27,31 @@ use std::rc::Rc;
 /// Arke's own entries: each is a row of the menus (or a few rows that go together). No menu as
 /// built has rows of one in two places, which a layout couldn't draw: `extract` is "Extract to"
 /// and "Extract here" (`archive` is "Compress"), `panes` copying and moving to the other pane,
-/// `target` a link's target and a file's location. `search_network` is a folder's "Add to
-/// whole-PC search" (#2240): a row of its own, not one that goes with "Add to favorites".
-pub(crate) const ENTRIES: [&str; 28] = [
+/// `target` a link's target and a file's location. Every other row is an entry of its own, so
+/// each can be moved and turned off alone (#2240): `search_network` is a folder's "Add to
+/// whole-PC search", `paste` and `undo` (Redo too) the rows of the folder's menu and the empty
+/// space's, which have them in other places, and `move_place` to `secure` and `remove_recent` the
+/// rows only a place's menu in the sidebar or on Home has.
+pub(crate) const ENTRIES: [&str; 42] = [
     "open",
+    "open_as_folder",
     "new_tab",
     "new",
+    "paste",
+    "undo",
     "view",
     "search_folder",
     "pin",
+    "move_place",
+    "rename_place",
+    "hide_place",
+    "disconnect",
+    "eject",
+    "format",
+    "cleanup",
     "search_network",
+    "forget",
+    "secure",
     "terminal",
     "extract",
     "archive",
@@ -45,6 +60,7 @@ pub(crate) const ENTRIES: [&str; 28] = [
     "move_new_folder",
     "panes",
     "new_window",
+    "open_split",
     "target",
     "open_with",
     "shelf",
@@ -54,6 +70,7 @@ pub(crate) const ENTRIES: [&str; 28] = [
     "reveal",
     "properties",
     "more_options",
+    "remove_recent",
     "cut",
     "copy",
     "rename",
@@ -91,21 +108,33 @@ pub(crate) fn item_of(hidden: &str) -> Option<&str> {
 /// they fit, in groups as there. It draws none of the others just as built; what a layout lacks is
 /// added by it. Only lines every menu with the rows around them has are in it: the one below the
 /// cloud's rows comes with them (`part_cloud_items`).
-pub(crate) const DEFAULT: [&str; 38] = [
+pub(crate) const DEFAULT: [&str; 53] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
     "icon:delete",
     "open",
+    "open_as_folder",
     "new_tab",
     LINE,
     "new",
+    "paste",
+    "undo",
     "search_folder",
     LINE,
     "view",
     LINE,
     "pin",
+    "move_place",
+    "rename_place",
+    "hide_place",
+    "disconnect",
+    "eject",
+    "format",
+    "cleanup",
     "search_network",
+    "forget",
+    "secure",
     "terminal",
     LINE,
     "extract",
@@ -120,6 +149,7 @@ pub(crate) const DEFAULT: [&str; 38] = [
     "panes",
     LINE,
     "new_window",
+    "open_split",
     "target",
     "open_with",
     "shelf",
@@ -130,6 +160,8 @@ pub(crate) const DEFAULT: [&str; 38] = [
     "properties",
     LINE,
     "more_options",
+    LINE,
+    "remove_recent",
 ];
 
 /// One place of the layout.
@@ -277,16 +309,27 @@ fn place_of(layout: &[Token], key: &str) -> Option<usize> {
 ///
 /// "Add to favorites", the terminal and "Open in new window" are in another place in each menu.
 /// They go where a file's menu has the first, where a folder's has the last, and nothing goes by
-/// them. "Add to whole-PC search" only a folder has: right under "Add to favorites", above the
-/// terminal.
+/// them. The rows only a place's menu has (`move_place` to `secure`, with "Add to whole-PC
+/// search" among them) go one under the other below "Add to favorites", as that menu has them,
+/// and the terminal below them; "Open in split pane" is right under "Open in new window".
 fn add_missing(layout: &mut Vec<Token>) {
     /// Each with the entry it goes beside, and whether below (1) or above it (0). Each goes right
-    /// under its entry, so the one done later is the nearer: the search row after the terminal.
-    const APART: [(&str, &str, usize); 4] = [
+    /// under its entry, so the chain is done in order, the terminal after it.
+    const APART: [(&str, &str, usize); 14] = [
         ("pin", "open_with", 1),
-        ("terminal", "pin", 1),
-        ("search_network", "pin", 1),
+        ("move_place", "pin", 1),
+        ("rename_place", "move_place", 1),
+        ("hide_place", "rename_place", 1),
+        ("disconnect", "hide_place", 1),
+        ("eject", "disconnect", 1),
+        ("format", "eject", 1),
+        ("cleanup", "format", 1),
+        ("search_network", "cleanup", 1),
+        ("forget", "search_network", 1),
+        ("secure", "forget", 1),
+        ("terminal", "secure", 1),
         ("new_window", "target", 0),
+        ("open_split", "new_window", 1),
     ];
     let mut before: Option<&str> = None;
     for group in DEFAULT.split(|text| *text == LINE) {
@@ -753,8 +796,8 @@ mod tests {
     /// The blank space's menu, shortened, as built.
     const BACKGROUND: [Row; 9] = [
         ("New", Some("new")),
-        ("Paste", None),
-        ("Undo", None),
+        ("Paste", Some("paste")),
+        ("Undo", Some("undo")),
         ("—", Some("-")),
         ("View", Some("view")),
         ("Refresh", Some("view")),
@@ -816,31 +859,54 @@ mod tests {
         assert_eq!(tokens[at + 1], Token::Entry("shelf"));
     }
 
-    /// #2240: "Add to whole-PC search" is an entry of its own. A layout saved before it had a
-    /// key has it right under "Add to favorites", wherever that went; moving one of the two
-    /// rows moves only that row.
+    /// The rows that were not entries of their own once (#2240): each went with the row before it.
+    const ONCE_FOLLOWING: [&str; 15] = [
+        "open_as_folder",
+        "open_split",
+        "paste",
+        "undo",
+        "move_place",
+        "rename_place",
+        "hide_place",
+        "disconnect",
+        "eject",
+        "format",
+        "cleanup",
+        "search_network",
+        "forget",
+        "secure",
+        "remove_recent",
+    ];
+
+    /// #2240: every row is an entry of its own. A layout saved before the rows that went with
+    /// another had a key has each right after the entry before it in the default, wherever that
+    /// went; moving one row moves only that row.
     #[test]
-    fn the_search_row_is_its_own_entry() {
+    fn every_row_is_its_own_entry() {
         let before: Vec<&str> = DEFAULT
             .iter()
             .copied()
-            .filter(|t| *t != "search_network")
+            .filter(|t| !ONCE_FOLLOWING.contains(t))
             .collect();
         let tokens = resolve(&texts(&before), &[]);
         let at = |tokens: &[Token], key: &str| tokens.iter().position(|t| t.key() == Some(key));
-        assert_eq!(
-            at(&tokens, "search_network"),
-            at(&tokens, "pin").map(|at| at + 1),
-            "the old order loads with the row at its default place"
-        );
-        // Favorites kept the place it was dragged to; the search row came after it.
+        for key in ONCE_FOLLOWING {
+            let ix = DEFAULT.iter().position(|t| *t == key).unwrap();
+            let above = DEFAULT[..ix].iter().rev().find(|t| **t != LINE).unwrap();
+            assert_eq!(
+                at(&tokens, key),
+                at(&tokens, above).map(|at| at + 1),
+                "{key} loads right after {above}"
+            );
+        }
+        // Favorites kept the place it was dragged to; the rows that went with it came after it.
         let mut moved = before.clone();
         let pin = moved.iter().position(|t| *t == "pin").unwrap();
         moved.remove(pin);
         moved.insert(1, "pin");
         let tokens = resolve(&texts(&moved), &[]);
         assert_eq!(at(&tokens, "pin"), Some(1));
-        assert_eq!(at(&tokens, "search_network"), Some(2));
+        assert_eq!(at(&tokens, "move_place"), Some(2));
         // Only the search row dragged to the top.
         let mut only = DEFAULT.to_vec();
         let net = only.iter().position(|t| *t == "search_network").unwrap();
@@ -888,10 +954,12 @@ mod tests {
         let layout = of_menu(BACKGROUND.iter().map(slot), &texts(&["A"]));
         assert_eq!(
             written(&layout),
-            "icon:cut icon:copy icon:rename icon:delete open new_tab - new search_folder - view \
+            "icon:cut icon:copy icon:rename icon:delete open open_as_folder new_tab \
+             - new paste undo search_folder - view \
              - extract - set_background - import_settings - archive move_new_folder - panes \
-             - new_window target open_with pin search_network terminal shelf cloud \
-             copy_path relative_path reveal properties - pin:A more_options"
+             - new_window open_split target open_with pin move_place rename_place hide_place \
+             disconnect eject format cleanup search_network forget secure terminal shelf cloud \
+             copy_path relative_path reveal properties - pin:A more_options - remove_recent"
         );
         let built: Vec<&str> = BACKGROUND.iter().map(|(label, _)| *label).collect();
         assert_eq!(arranged(&BACKGROUND, &Plan::of(&layout)), built);

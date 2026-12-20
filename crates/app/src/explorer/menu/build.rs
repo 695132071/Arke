@@ -1271,6 +1271,14 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             C::OpenInNewWindow => Some("new_window"),
             C::TogglePin => Some("pin"),
             C::ToggleSearchNetwork => Some("search_network"),
+            C::OpenAsFolder => Some("open_as_folder"),
+            C::OpenInSplit => Some("open_split"),
+            // One entry for the folder's and the empty space's, which have it in other places
+            // (`menu_layout::add_missing`); Redo is the same row as Undo.
+            C::Paste => Some("paste"),
+            C::Undo | C::Redo => Some("undo"),
+            // The rows only a place's menu has (`workspace/sidebar/menu.rs`).
+            C::Side(_, key) => key,
             C::OpenTerminal => Some("terminal"),
             C::ExtractToFolder | C::ExtractHere | C::ExtractAll => Some("extract"),
             C::Compress => Some("archive"),

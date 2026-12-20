@@ -306,8 +306,10 @@ pub(crate) enum MenuCommand {
     /// The preview's text menu: select all of the text.
     SelectAllText,
     /// A row of the window's that the file list's menus have no command for, by its place among
-    /// the rows given (`side.rs`); the window runs it.
-    Side(usize),
+    /// the rows given (`side.rs`); the window runs it. Its entry of Settings › Context menu
+    /// (`menu_layout::ENTRIES`), when it has one of its own: the row is moved and turned off
+    /// by it, as any other (#2240). `None` for the rows of the window's own menus.
+    Side(usize, Option<&'static str>),
 }
 
 /// An app listed under "Open with": one the user added in Settings › Context menu.
