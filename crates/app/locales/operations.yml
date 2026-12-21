@@ -277,6 +277,86 @@ confirm.ext_ok:
   it: Rinomina
   pl: Zmień nazwę
   uk: Перейменувати
+confirm.taken_file_title:
+  en: "Rename file"
+  zh-TW: "重新命名檔案"
+  zh-CN: "重命名文件"
+  de: Datei umbenennen
+  es: Cambiar nombre del archivo
+  pt-BR: Renomear arquivo
+  ja: ファイル名の変更
+  ru: "Переименование файла"
+  fr: "Renommer le fichier"
+  ko: "파일 이름 바꾸기"
+  th: "เปลี่ยนชื่อไฟล์"
+  vi: Đổi tên tệp
+  it: Rinomina file
+  pl: Zmień nazwę pliku
+  uk: Перейменування файлу
+confirm.taken_file_body:
+  en: "Do you want to rename “%{name}” to “%{free}”? There is already a file with the same name in this location."
+  zh-TW: "要將「%{name}」重新命名為「%{free}」嗎？這個位置已經有同名的檔案。"
+  zh-CN: "要将“%{name}”重命名为“%{free}”吗？此位置已有同名文件。"
+  de: Möchten Sie „%{name}“ in „%{free}“ umbenennen? An diesem Ort ist bereits eine Datei mit demselben Namen vorhanden.
+  es: "¿Quiere cambiar el nombre de “%{name}” a “%{free}”? Ya hay un archivo con el mismo nombre en esta ubicación."
+  pt-BR: Deseja renomear “%{name}” para “%{free}”? Já existe um arquivo com o mesmo nome neste local.
+  ja: "「%{name}」の名前を「%{free}」に変更しますか? この場所には同じ名前のファイルが既にあります。"
+  ru: "Переименовать «%{name}» в «%{free}»? В этом расположении уже есть файл с таким именем."
+  fr: "Voulez-vous renommer « %{name} » en « %{free} » ? Il existe déjà un fichier du même nom à cet emplacement."
+  ko: "“%{name}”의 이름을 “%{free}”(으)로 바꾸시겠습니까? 이 위치에 이름이 같은 파일이 이미 있습니다."
+  th: "คุณต้องการเปลี่ยนชื่อ “%{name}” เป็น “%{free}” หรือไม่ มีไฟล์ชื่อเดียวกันอยู่ในตำแหน่งนี้แล้ว"
+  vi: Bạn có muốn đổi tên “%{name}” thành “%{free}” không? Đã có tệp cùng tên ở vị trí này.
+  it: Rinominare “%{name}” in “%{free}”? In questo percorso è già presente un file con lo stesso nome.
+  pl: Czy chcesz zmienić nazwę „%{name}” na „%{free}”? W tej lokalizacji jest już plik o tej samej nazwie.
+  uk: Перейменувати «%{name}» на «%{free}»? У цьому розташуванні вже є файл із таким іменем.
+confirm.taken_folder_title:
+  en: "Merge folders"
+  zh-TW: "合併資料夾"
+  zh-CN: "合并文件夹"
+  de: Ordner zusammenführen
+  es: Combinar carpetas
+  pt-BR: Mesclar pastas
+  ja: フォルダーの統合
+  ru: "Объединение папок"
+  fr: "Fusionner les dossiers"
+  ko: "폴더 병합"
+  th: "รวมโฟลเดอร์"
+  vi: Gộp thư mục
+  it: Unisci cartelle
+  pl: Scal foldery
+  uk: Об’єднання папок
+confirm.taken_folder_body:
+  en: "This destination already contains a folder named “%{name}”. If any files have the same names, you will be asked what to do with them. Do you want to merge the two folders?"
+  zh-TW: "這個目的地已經有名為「%{name}」的資料夾。如果有同名的檔案，會先詢問你要如何處理。要合併這兩個資料夾嗎？"
+  zh-CN: "此目标位置已包含名为“%{name}”的文件夹。如果有同名文件，会先询问你如何处理。要合并这两个文件夹吗？"
+  de: Dieses Ziel enthält bereits einen Ordner mit dem Namen „%{name}“. Bei Dateien mit gleichem Namen werden Sie gefragt, was damit geschehen soll. Möchten Sie die beiden Ordner zusammenführen?
+  es: "Este destino ya contiene una carpeta llamada “%{name}”. Si hay archivos con el mismo nombre, se le preguntará qué hacer con ellos. ¿Quiere combinar las dos carpetas?"
+  pt-BR: Este destino já contém uma pasta chamada “%{name}”. Se houver arquivos com o mesmo nome, você escolherá o que fazer com eles. Deseja mesclar as duas pastas?
+  ja: "この宛先には「%{name}」という名前のフォルダーが既にあります。同じ名前のファイルがある場合は、処理方法を確認します。2 つのフォルダーを統合しますか?"
+  ru: "В этом расположении уже есть папка «%{name}». Если имена файлов совпадут, Arke спросит, что с ними делать. Объединить эти папки?"
+  fr: "Cette destination contient déjà un dossier nommé « %{name} ». Si des fichiers portent le même nom, il vous sera demandé quoi en faire. Voulez-vous fusionner les deux dossiers ?"
+  ko: "이 대상 위치에 이름이 “%{name}”인 폴더가 이미 있습니다. 이름이 같은 파일이 있으면 처리 방법을 묻습니다. 두 폴더를 병합하시겠습니까?"
+  th: "ปลายทางนี้มีโฟลเดอร์ชื่อ “%{name}” อยู่แล้ว หากมีไฟล์ชื่อซ้ำกัน ระบบจะถามว่าต้องการจัดการอย่างไร คุณต้องการรวมสองโฟลเดอร์นี้หรือไม่"
+  vi: Đích này đã có thư mục tên “%{name}”. Nếu có tệp trùng tên, bạn sẽ được hỏi cách xử lý. Bạn có muốn gộp hai thư mục không?
+  it: Questa destinazione contiene già una cartella denominata “%{name}”. Se sono presenti file con lo stesso nome, verrà chiesto cosa farne. Unire le due cartelle?
+  pl: To miejsce docelowe zawiera już folder o nazwie „%{name}”. Jeśli jakieś pliki mają takie same nazwy, pojawi się pytanie, co z nimi zrobić. Czy chcesz scalić oba foldery?
+  uk: Це розташування вже містить папку з іменем «%{name}». Якщо імена файлів збігатимуться, Arke запитає, що з ними робити. Об’єднати ці дві папки?
+confirm.taken_folder_ok:
+  en: "Merge"
+  zh-TW: "合併"
+  zh-CN: "合并"
+  de: Zusammenführen
+  es: Combinar
+  pt-BR: Mesclar
+  ja: 統合
+  ru: "Объединить"
+  fr: "Fusionner"
+  ko: "병합"
+  th: "รวม"
+  vi: Gộp
+  it: Unisci
+  pl: Scal
+  uk: Об’єднати
 error.terminal_failed:
   en: "Couldn't open a terminal: %{error}"
   zh-TW: "無法開啟終端機：%{error}"

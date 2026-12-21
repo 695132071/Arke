@@ -862,7 +862,21 @@ pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
     };
     // Looked up once per source, in a set: in the list, recycling 20,000 files held the UI thread
     // for 8 s when it ended (20,000 × 20,000 path comparisons).
-    let reached_set: HashSet<&Path> = done.iter().map(PathBuf::as_path).collect();
+    let mut reached_set: HashSet<&Path> = done.iter().map(PathBuf::as_path).collect();
+    // A folder merged into one of its name was moved item by item, each into a folder of its own:
+    // the folder moves again as a whole, or its items would all land in the destination itself.
+    if matches!(op, FileOp::Move { .. }) {
+        let mut folders: HashSet<&Path> = HashSet::new();
+        for item in &done {
+            for folder in item.ancestors().skip(1) {
+                if !folders.insert(folder) {
+                    // So are the folders around it.
+                    break;
+                }
+            }
+        }
+        reached_set.extend(folders);
+    }
     let reached = |sources: &[PathBuf]| -> Vec<PathBuf> {
         let kept: Vec<PathBuf> = sources
             .iter()

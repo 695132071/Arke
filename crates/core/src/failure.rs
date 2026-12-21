@@ -154,6 +154,8 @@ pub const fn from_hresult(hr: i32) -> FailReason {
         0x8027_0025 | 0x8027_0026 => FailReason::Offline,
         // COPYENGINE_E_PATH_NOT_FOUND_SRC
         0x8027_0023 => FailReason::Gone,
+        // COPYENGINE_E_ALREADY_EXISTS_NORMAL, _READONLY, _SYSTEM, _FOLDER
+        0x8027_0029..=0x8027_002C => FailReason::NameTaken,
         // COPYENGINE_E_STREAM_LOSS, _EA_LOSS, _PROPERTY_LOSS
         0x8027_002D..=0x8027_002F => FailReason::PropertiesLost,
         _ => FailReason::Other,
@@ -272,6 +274,10 @@ mod tests {
         assert_eq!(hr(0x8027_0023), FailReason::Gone);
         assert_eq!(hr(0x8027_000D), FailReason::TooBigForDrive);
         assert_eq!(hr(0x8007_00DF), FailReason::Other);
+        // Something has the name already: a file, a read-only one, a system one, a folder.
+        for code in 0x8027_0029..=0x8027_002C {
+            assert_eq!(hr(code), FailReason::NameTaken, "{code:#x}");
+        }
         // What the destination can't keep (an exFAT drive): streams, extended attributes,
         // properties.
         assert_eq!(hr(0x8027_002D), FailReason::PropertiesLost);
