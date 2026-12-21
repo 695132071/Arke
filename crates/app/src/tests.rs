@@ -394,6 +394,8 @@ struct FakeShell {
     menu_extended: Mutex<Vec<bool>>,
     /// Packaged apps' commands: class id and the item types their manifest names.
     packaged_types: Mutex<Vec<(String, Vec<String>)>>,
+    /// Class ids of programs that are not on this PC any more (every other class is registered).
+    unregistered: Mutex<Vec<String>>,
     /// Items added at the end of the whole Windows menu.
     extra_menu: Mutex<Vec<crate::shell::ShellMenuEntry>>,
     /// Class ids blocked for File Explorer (`Shell Extensions\Blocked`, #731).
@@ -1592,6 +1594,15 @@ impl Shell for FakeShell {
             .filter(|(c, _)| c.eq_ignore_ascii_case(clsid))
             .flat_map(|(_, t)| t.clone())
             .collect()
+    }
+
+    fn com_class_registered(&self, clsid: &str) -> bool {
+        assert!(!arke_core::fs::is_ui_thread());
+        !self
+            .unregistered
+            .lock()
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(clsid))
     }
 
     fn packaged_commands(&self, kind: &str) -> Vec<String> {

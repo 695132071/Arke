@@ -47,6 +47,14 @@ pub fn item_types(clsid: &str) -> Vec<String> {
     manifest_of(clsid).map_or_default(|xml| manifest_item_types(&xml, clsid))
 }
 
+/// Whether the COM class `clsid` (`{...}`) is registered on this PC: by a package (a packaged
+/// app's command or extension, `PackagedCom\ClassIndex`) or the classic way (a DLL's `CLSID` key).
+/// An uninstalled program takes both away. Two registry keys, read only. Background thread.
+pub fn class_registered(clsid: &str) -> bool {
+    let has = |key: String| !crate::windows::reg_subkeys(HKEY_CLASSES_ROOT, &key).is_empty();
+    has(format!(r"PackagedCom\ClassIndex\{clsid}")) || has(format!(r"CLSID\{clsid}"))
+}
+
 fn manifest_of(clsid: &str) -> Option<String> {
     let index = format!(r"PackagedCom\ClassIndex\{clsid}");
     let packages = crate::windows::reg_subkeys(HKEY_CLASSES_ROOT, &index);

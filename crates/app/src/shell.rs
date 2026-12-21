@@ -1693,6 +1693,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn packaged_item_types(&self, _clsid: &str) -> Vec<String> {
         Vec::new()
     }
+    /// Whether the COM class `clsid` (`{...}`) of a context menu extension or a packaged app's
+    /// command is registered on this PC, which an uninstalled program no longer is. `true` where
+    /// that can't be told: a row is only taken out of the menu on a sure "no". Background thread.
+    fn com_class_registered(&self, _clsid: &str) -> bool {
+        true
+    }
     /// Every packaged app's context menu command (`{...}`) registered for item kind `kind`
     /// (`win_packaged::commands`). Background thread.
     fn packaged_commands(&self, _kind: &str) -> Vec<String> {
