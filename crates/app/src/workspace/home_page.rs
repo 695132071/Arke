@@ -708,12 +708,6 @@ impl Workspace {
         Some(self.home_here()?.view.read(cx).card_drag_for_test(path))
     }
 
-    /// The Home page the active tab shows, to send it what a click there would.
-    #[cfg(test)]
-    pub(crate) fn home_page_for_test(&self) -> Option<Entity<HomePage>> {
-        Some(self.home_here()?.view.clone())
-    }
-
     /// Home page for the content area, or `None` when closed. Beside another folder Home takes
     /// only the side it was opened in, which the panes draw (`render_home_side`, #1031).
     pub(super) fn render_home_page(
