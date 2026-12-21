@@ -93,6 +93,31 @@ struct FolderOpen {
     selection: Mutex<Option<IShellItemArray>>,
     /// The verb is `NEW_WINDOW_VERB`; every folder verb has this one class.
     new_window: AtomicBool,
+    /// What the shell told the object before `Execute`, for the log line: the verb it was made
+    /// for, the modifier keys held (`MK_*`) and the show command. Which verb a plain double click
+    /// on the desktop runs differs between Windows builds, and the verb alone decides whether the
+    /// folder gets a window of its own (#2300).
+    called_as: Mutex<CalledAs>,
+}
+
+/// See [`FolderOpen::called_as`].
+#[derive(Default)]
+struct CalledAs {
+    verb: String,
+    keys: Option<u32>,
+    show: Option<i32>,
+}
+
+impl CalledAs {
+    fn describe(&self) -> String {
+        format!(
+            "verb {:?}, keys {}, show {}",
+            self.verb,
+            self.keys
+                .map_or_else(|| "-".to_owned(), |k| format!("{k:#x}")),
+            self.show.map_or_else(|| "-".to_owned(), |s| s.to_string()),
+        )
+    }
 }
 
 impl IInitializeCommand_Impl for FolderOpen_Impl {
@@ -103,13 +128,15 @@ impl IInitializeCommand_Impl for FolderOpen_Impl {
             let verb = unsafe { verb.to_string() }.unwrap_or_default();
             let new_window = verb.eq_ignore_ascii_case(arke_core::folder_handler::NEW_WINDOW_VERB);
             self.new_window.store(new_window, Ordering::Relaxed);
+            self.called_as.lock().verb = verb;
         }
         Ok(())
     }
 }
 
 impl IExecuteCommand_Impl for FolderOpen_Impl {
-    fn SetKeyState(&self, _: u32) -> windows::core::Result<()> {
+    fn SetKeyState(&self, keys: u32) -> windows::core::Result<()> {
+        self.called_as.lock().keys = Some(keys);
         Ok(())
     }
     fn SetParameters(&self, _: &PCWSTR) -> windows::core::Result<()> {
@@ -118,7 +145,8 @@ impl IExecuteCommand_Impl for FolderOpen_Impl {
     fn SetPosition(&self, _: &POINT) -> windows::core::Result<()> {
         Ok(())
     }
-    fn SetShowWindow(&self, _: i32) -> windows::core::Result<()> {
+    fn SetShowWindow(&self, show: i32) -> windows::core::Result<()> {
+        self.called_as.lock().show = Some(show);
         Ok(())
     }
     fn SetNoShowUI(&self, _: BOOL) -> windows::core::Result<()> {
@@ -135,9 +163,10 @@ impl IExecuteCommand_Impl for FolderOpen_Impl {
         let new_window = self.new_window.load(Ordering::Relaxed);
         let folders = asked(&items, new_window);
         log::info!(
-            "folder COM: execute for {} items{}",
+            "folder COM: execute for {} items{} ({})",
             folders.len(),
-            if new_window { ", in new windows" } else { "" }
+            if new_window { ", in new windows" } else { "" },
+            self.called_as.lock().describe()
         );
         if folders.is_empty() {
             return Err(E_FAIL.into());
@@ -227,6 +256,7 @@ impl IClassFactory_Impl for Factory_Impl {
         let unknown: IUnknown = FolderOpen {
             selection: Mutex::new(None),
             new_window: AtomicBool::new(false),
+            called_as: Mutex::new(CalledAs::default()),
         }
         .into();
         // SAFETY: riid and object come from COM as QueryInterface takes them.
@@ -488,6 +518,7 @@ mod tests {
         let command = ComObject::new(FolderOpen {
             selection: Mutex::new(None),
             new_window: AtomicBool::new(false),
+            called_as: Mutex::new(CalledAs::default()),
         });
         let shell: IInitializeCommand = command.to_interface();
         for (verb, want) in [
@@ -500,6 +531,8 @@ mod tests {
             unsafe { shell.Initialize(verb, None) }.unwrap();
             assert_eq!(command.new_window.load(Ordering::Relaxed), want);
         }
+        // The log line says what the shell asked, to tell a desktop double click from the menu.
+        assert!(command.called_as.lock().describe().contains("explore"));
     }
 
     #[test]
