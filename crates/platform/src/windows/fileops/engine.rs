@@ -12,11 +12,12 @@ use windows::Win32::System::Com::{
     BIND_OPTS, BIND_OPTS3, CLSCTX_ALL, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoGetObject,
     IClassFactory,
 };
+use windows::Win32::System::SystemServices::SFGAO_FOLDER;
 use windows::Win32::UI::Shell::{
-    FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NO_UI, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR,
-    FOF_NOERRORUI, FOF_RENAMEONCOLLISION, FOF_SILENT, FOF_WANTNUKEWARNING, FOFX_RECYCLEONDELETE,
-    FOFX_REQUIREELEVATION, FileOperation, IFileOperation, IFileOperationProgressSink, IShellItem,
-    SHCreateItemFromParsingName,
+    FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NO_CONNECTED_ELEMENTS, FOF_NO_UI, FOF_NOCONFIRMATION,
+    FOF_NOCONFIRMMKDIR, FOF_NOERRORUI, FOF_RENAMEONCOLLISION, FOF_SILENT, FOF_WANTNUKEWARNING,
+    FOFX_RECYCLEONDELETE, FOFX_REQUIREELEVATION, FileOperation, IFileOperation,
+    IFileOperationProgressSink, IShellItem, SHCreateItemFromParsingName,
 };
 use windows::core::{Interface as _, PCWSTR};
 
@@ -501,6 +502,14 @@ fn holds_bad_name(root: &Path) -> bool {
     false
 }
 
+/// Whether the shell item is a folder, as the shell's own attributes say (read from what it
+/// already holds: no look at the disk).
+fn is_folder(item: &IShellItem) -> bool {
+    // SAFETY: a valid interface.
+    unsafe { item.GetAttributes(SFGAO_FOLDER) }
+        .is_ok_and(|attributes| attributes.0 & SFGAO_FOLDER.0 != 0)
+}
+
 /// Why a path to delete couldn't even be handed to the copy engine; `None` when it is already
 /// gone (deleted meanwhile, which counts as done).
 fn unqueued(path: &Path, error: &windows::core::Error) -> Option<ItemFailure> {
@@ -582,8 +591,10 @@ pub(super) fn run(
                 return Ok(OpOutcome::Done);
             }
             let mut folder: Option<(&Path, IShellItem)> = None;
+            let mut has_folder = false;
             for placed in &settled.items {
                 let item = shell_item(&placed.source)?;
+                has_folder = has_folder || is_folder(&item);
                 // Most items go into the same folder as the one before.
                 let known = folder
                     .as_ref()
@@ -612,6 +623,14 @@ pub(super) fn run(
                     // SAFETY: valid interfaces, a null or live wide string; no per-item sink.
                     unsafe { fo.MoveItem(&item, &into, name, None) }
                 }?;
+            }
+            // A saved web page (`a.html` with `a_files`) is copied by the shell as a group: the
+            // folder goes along with the page, before the engine reaches it as an item of its
+            // own, and then its name is taken (#2310). Where a folder is among the items, the
+            // folder's contents are listed one by one, so nothing is left to bring along. A page
+            // alone still takes its folder with it.
+            if has_folder {
+                flags |= FOF_NO_CONNECTED_ELEMENTS;
             }
         }
         FileOp::Delete { paths, recycle } => {
