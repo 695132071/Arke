@@ -20,6 +20,9 @@ pub(super) struct Sums {
     /// Size and CRC-32 of every file. Files are told by these alone: names come out of tar.exe
     /// changed, and a damaged file matches none of them.
     known: HashSet<(u64, u32)>,
+    /// The sizes in `known`: tells a file of a size no file has (cut short or grown) from one with
+    /// only the content different.
+    sizes: HashSet<u64>,
     /// Files in the archive.
     pub(super) files: usize,
     /// Links in the archive, which are never extracted.
@@ -32,6 +35,11 @@ impl Sums {
         self.known.contains(&(size, crc))
     }
 
+    /// Whether the archive has a file of this size, whatever its CRC-32.
+    pub(super) fn has_size(&self, size: u64) -> bool {
+        self.sizes.contains(&size)
+    }
+
     fn add(&mut self, entry: Entry) -> Option<()> {
         match entry {
             Entry::Folder | Entry::Part => {}
@@ -40,6 +48,7 @@ impl Sums {
                 // Nothing to check in an empty file.
                 let crc = crc.or_else(|| (size == 0).then_some(0))?;
                 self.known.insert((size, crc));
+                self.sizes.insert(size);
                 self.files += 1;
             }
         }
