@@ -342,6 +342,8 @@ who use a screen reader every day is very welcome, other screen readers included
 What works, from the keyboard and with a screen reader: the file list, the sidebar, tabs, the path
 bar, the toolbar, search, Settings, menus and the Properties window. F6 and Shift+F6 move between the
 areas. Text on the Welcome page and the lines under Settings' row titles are read as text too.
+"Read status line" in the command palette (no key by default, assignable in Settings › Keyboard
+shortcuts) reads the status line out, also where NVDA+End can't find the window's status bar.
 Some dialogs haven't been checked yet. If something can't be reached or isn't announced, please
 [open an issue](https://github.com/Koimsurai/Arke/issues) and mention your screen reader and its
 version.

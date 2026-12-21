@@ -220,6 +220,15 @@ pub(crate) static COMMANDS: &[Command] = &[
         crate::workspace::OpenSetupGuide
     ),
     command!("edit_layout", WORKSPACE, [], crate::layout::EditLayout),
+    // No key by default (#2206): there is no convention for screen reader commands, and Arke's
+    // defaults stay off the keys screen readers use; it is in the palette and can be given one in
+    // Settings.
+    command!(
+        "read_status_line",
+        WORKSPACE,
+        [],
+        crate::workspace::ReadStatusLine
+    ),
     command!(
         "go_up",
         EXPLORER_PAGES,

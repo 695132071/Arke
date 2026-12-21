@@ -57,6 +57,7 @@ mod shelf_view;
 mod sidebar;
 mod sidebar_edge;
 pub(crate) mod sidebar_keys;
+mod status_read;
 mod tab_rename;
 mod tabdrag;
 mod tabghost;
@@ -127,7 +128,9 @@ actions!(
         /// The welcome page (`workspace/welcome.rs`), again, in a tab of its own.
         OpenSetupGuide,
         /// Shows Home in this tab (#878; no key by default, as in File Explorer).
-        GoHome
+        GoHome,
+        /// Reads the active pane's status line out to a screen reader (#2206; no key by default).
+        ReadStatusLine
     ]
 );
 
@@ -505,6 +508,8 @@ pub(crate) struct Workspace {
     look_seen: u32,
     /// How this window's start is timed; handed to the pane its first frame shows.
     start_clock: StartClock,
+    /// What "Read status line" said last (`status_read.rs`).
+    status_said: status_read::StatusSaid,
 }
 
 impl Workspace {
@@ -741,6 +746,7 @@ impl Workspace {
             session: session_save::SessionSave::new(bounds, cx),
             look_seen: theme::look(),
             start_clock: StartClock::for_window(started_at),
+            status_said: status_read::StatusSaid::default(),
         };
         let pane = this.make_pane(start_path, bench, started_at, window, cx);
         this.tabs.push(Tab::new(pane));
