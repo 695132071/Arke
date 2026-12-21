@@ -12,7 +12,7 @@ use std::time::Duration;
 use gpui::{App, AppContext, Context, Entity, Global, Task};
 use serde::{Deserialize, Serialize};
 
-use crate::settings::SessionTab;
+use crate::settings::{Session, SessionSplit, SessionTab};
 
 /// A burst of changes (renaming twice, deleting a few) becomes one write.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -29,6 +29,9 @@ pub(crate) struct SavedWorkspace {
     /// The tab that was active when it was saved.
     #[serde(default)]
     pub(crate) active: usize,
+    /// Tabs on top: the window's two sides, when it had them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) split: Option<SessionSplit>,
 }
 
 /// Why a name can't be used. Display is the localized message shown under the name field.
@@ -112,10 +115,24 @@ impl Workspaces {
             active: active.min(tabs.len().saturating_sub(1)),
             name: name.clone(),
             tabs,
+            split: None,
         };
         match self.list.iter_mut().find(|w| same_name(&w.name, &name)) {
             Some(old) => *old = saved,
             None => self.list.push(saved),
+        }
+        Ok(name)
+    }
+
+    /// [`Self::save`] of a window's `session`, its two sides with it.
+    pub(crate) fn save_window(
+        &mut self,
+        name: &str,
+        session: &Session,
+    ) -> Result<String, NameProblem> {
+        let name = self.save(name, session.tabs.clone(), session.active)?;
+        if let Some(saved) = self.list.iter_mut().find(|w| same_name(&w.name, &name)) {
+            saved.split.clone_from(&session.split);
         }
         Ok(name)
     }

@@ -804,6 +804,12 @@ const DROPS: &[(&str, usize, usize, &str)] = &[
         "the path bar: \"...\", and a folder in the bar or its menu",
     ),
     ("explorer/view.rs", 0, 1, "the list's background"),
+    (
+        "explorer/view/context_bar.rs",
+        0,
+        1,
+        "the split button, which opens folders side by side",
+    ),
     ("explorer/view/list.rs", 0, 2, "a row and a tile"),
     (
         "explorer/view/photos.rs",

@@ -38,7 +38,7 @@ impl Workspace {
         match target {
             Target::Folder(path) => {
                 let before = self.tabs.len();
-                self.open_folder_tab(path.clone(), before, true, window, cx);
+                self.open_folder_tab(path.clone(), self.end_of_tabs(), true, window, cx);
                 if self.tabs.len() == before {
                     // The tab showing it came forward.
                     self.active_view()
@@ -203,10 +203,13 @@ impl Workspace {
     fn api_tabs<'a>(&'a self, cx: &'a App) -> Vec<crate::api::TabInput<'a>> {
         use crate::api::{Page, PaneInput, TabInput};
         use crate::assets::Icon;
+        let beside = self.beside_tab();
         self.tabs
             .iter()
-            .map(|tab| TabInput {
+            .enumerate()
+            .map(|(ix, tab)| TabInput {
                 active_pane: tab.active_pane,
+                beside: beside == Some(ix),
                 panes: tab
                     .panes
                     .iter()
@@ -244,7 +247,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if new_tab || self.active_pinned_elsewhere(&path, cx) {
-            let at = self.tabs.len();
+            let at = self.end_of_tabs();
             // A new tab, or with a pinned one in front (which keeps its folder) one beside it:
             // the tab already on the folder comes forward instead with one tab per folder.
             self.open_folder_tab(path.clone(), at, true, window, cx);

@@ -251,7 +251,7 @@ impl Workspace {
                     });
             }
             SidebarAction::OpenInNewTab(path) => {
-                let at = self.tabs.len();
+                let at = self.end_of_tabs();
                 let front = crate::explorer::MENU_NEW_TAB_IN_FRONT;
                 self.open_folder_tab(path, at, front, window, cx);
             }
@@ -349,6 +349,12 @@ impl Workspace {
             SidebarAction::TogglePinTab(ix) => self.toggle_pin(ix, cx),
             SidebarAction::ReopenClosedTab => {
                 self.reopen_closed_tab(&super::super::ReopenClosedTab, window, cx);
+            }
+            SidebarAction::TabToOtherSide(ix) | SidebarAction::TabBesideCurrent(ix) => {
+                self.tab_to_other_side(ix, window, cx);
+            }
+            SidebarAction::CopyTabToOtherSide(ix) => {
+                self.copy_tab_to_other_side(ix, window, cx);
             }
             SidebarAction::Unsplit(ix) => {
                 let keep = self.tabs.get(ix).map_or(0, |t| t.active_pane);

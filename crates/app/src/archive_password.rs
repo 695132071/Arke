@@ -38,8 +38,10 @@ pub(crate) struct PasswordAsk {
     pub(crate) here: bool,
     /// The last password didn't open it.
     pub(crate) wrong: bool,
-    /// The folder it goes on extracting into as administrator, which the user agreed to.
-    pub(crate) as_admin: Option<std::path::PathBuf>,
+    /// The folder it goes on extracting into, whatever folder the pane shows by then.
+    pub(crate) parent: std::path::PathBuf,
+    /// As administrator, which the user agreed to.
+    pub(crate) as_admin: bool,
 }
 
 /// Something in the background that stopped for a password and waits for the answer.

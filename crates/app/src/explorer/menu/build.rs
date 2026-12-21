@@ -891,6 +891,23 @@ impl Explorer {
             entries.push(item(t!("menu.copy_to_other_pane"), KEYED, C::CopyToPeer));
             entries.push(item(t!("menu.move_to_other_pane"), KEYED, C::MoveToPeer));
         }
+        // An archive's contents, or a new one, straight into the other pane's folder (#1501).
+        if self.peer_on_disk().is_some() {
+            if targets.iter().all(|(path, dir)| !dir && is_archive(path)) {
+                entries.push(item(
+                    t!("menu.extract_to_other_pane"),
+                    None,
+                    C::ExtractToPeer,
+                ));
+            }
+            if !self.search.mode {
+                entries.push(item(
+                    t!("menu.compress_to_other_pane"),
+                    None,
+                    C::CompressToPeer,
+                ));
+            }
+        }
         entries.push(MenuEntry::Separator);
         if all_folders {
             entries.push(item(
@@ -1286,7 +1303,7 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             C::OpenTerminal => Some("terminal"),
             C::ExtractToFolder | C::ExtractHere | C::ExtractAll => Some("extract"),
             C::Compress => Some("archive"),
-            C::CopyToPeer | C::MoveToPeer => Some("panes"),
+            C::CopyToPeer | C::MoveToPeer | C::ExtractToPeer | C::CompressToPeer => Some("panes"),
             C::GoToLinkTarget
             | C::OpenFileLocation
             | C::OpenHitLocation
@@ -1403,6 +1420,8 @@ const fn local_only(command: &MenuCommand) -> bool {
             | C::Compress
             | C::ExtractToFolder
             | C::ExtractHere
+            | C::ExtractToPeer
+            | C::CompressToPeer
             | C::SetBackground
             | C::ImportSettings
             | C::RevealInExplorer
@@ -1480,7 +1499,10 @@ const fn not_in_archive(command: &MenuCommand) -> bool {
     use MenuCommand as C;
     // Properties shows what the archive says, without asking the system; the others are given a
     // copy on the disk.
-    let there = matches!(command, C::Properties | C::Compress | C::ChooseApp);
+    let there = matches!(
+        command,
+        C::Properties | C::Compress | C::CompressToPeer | C::ChooseApp
+    );
     (local_only(command) && !there) || matches!(command, C::GoToLinkTarget)
 }
 

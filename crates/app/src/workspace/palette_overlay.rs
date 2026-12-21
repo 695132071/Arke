@@ -8,7 +8,9 @@ use arke_core::NavKind;
 use arke_core::path::shown_text;
 use gpui::{App, Context, Entity, Window, prelude::*};
 
+use super::sides::Spot;
 use super::{NewTab, OpenCommandPalette, OpenPalette, Workspace, home, sidebar};
+use crate::explorer::Explorer;
 use crate::palette::{Candidate, Command, LocationPalette, PaletteEvent, Source, Target};
 
 use crate::settings::{NewTabAction, SettingsStore};
@@ -25,7 +27,7 @@ impl Workspace {
         let settings = &SettingsStore::global(cx).read(cx).settings;
         match (settings.new_tab, settings.new_tab_folder.clone()) {
             (NewTabAction::Folder, Some(folder)) => {
-                let at = self.tabs.len();
+                let at = self.end_of_tabs();
                 self.open_tab(folder, at, true, window, cx);
             }
             // Settings chooses it only along with its folder; a file edited by hand may not say.
@@ -173,8 +175,8 @@ impl Workspace {
         self.close_palette(window, cx);
     }
 
-    /// Opens `path` in the side of tab `tab_ix` that isn't `from_pane`, splitting the tab first
-    /// when it isn't (the palette's Shift+Enter, a folder's "Open in split pane").
+    /// Opens `path` beside the pane `from_pane` of tab `tab_ix`, on the other side when there is
+    /// one, else splitting first (the palette's Shift+Enter, a folder's "Open in split pane").
     pub(super) fn open_in_split(
         &mut self,
         tab_ix: usize,
@@ -183,14 +185,54 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tabs[tab_ix].is_split() {
-            let other = 1 - from_pane.min(1);
-            let view = self.tabs[tab_ix].panes[other].view.clone();
-            view.update(cx, |e, cx| e.navigate(path, NavKind::New, cx));
-            self.activate_pane(tab_ix, other, window, cx);
+        let from = Spot {
+            tab: tab_ix,
+            pane: from_pane,
+        };
+        if let Some(beside) = self.beside(from) {
+            // A page over that side gives way to the folder.
+            let view = self.view_at(beside).clone();
+            self.activate_pane(beside.tab, beside.pane, window, cx);
+            // A pinned tab keeps its folder: beside it another one, on the same side.
+            if self.active_pinned_elsewhere(&path, cx) {
+                self.open_child_tab(beside.tab, path, true, window, cx);
+            } else {
+                view.update(cx, |e, cx| e.navigate(path, NavKind::New, cx));
+            }
         } else {
             self.split(tab_ix, path, window, cx);
         }
+    }
+
+    /// Folders dropped on the split button of `source` (#2405): one opens beside it; of two the
+    /// first opens in it and the second beside.
+    pub(super) fn open_beside(
+        &mut self,
+        source: &Entity<Explorer>,
+        folders: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((tab, pane)) = self.locate(source) else {
+            return;
+        };
+        let (here, beside) = match folders {
+            [one] => (None, one),
+            [first, second] => (Some(first), second),
+            _ => return,
+        };
+        self.activate_pane(tab, pane, window, cx);
+        if let Some(here) = here {
+            // A pinned tab keeps its folder: another tab next to it shows the first one.
+            if self.active_pinned_elsewhere(here, cx) {
+                self.open_child_tab(tab, here.clone(), true, window, cx);
+            } else {
+                let here = here.clone();
+                source.update(cx, |e, cx| e.navigate(here, NavKind::New, cx));
+            }
+        }
+        let now = self.spot_in_use();
+        self.open_in_split(now.tab, now.pane, beside.clone(), window, cx);
     }
 
     fn on_palette_event(
@@ -243,7 +285,7 @@ impl Workspace {
             let from_pane = self.tabs[tab_ix].active_pane;
             self.open_in_split(tab_ix, from_pane, path, window, cx);
         } else {
-            let at = self.tabs.len();
+            let at = self.end_of_tabs();
             if *source == Source::Current {
                 // "New tab here" (the row of an empty box) asks for a second tab on this folder.
                 // The same path typed goes through the one-tab-per-folder check like any other.

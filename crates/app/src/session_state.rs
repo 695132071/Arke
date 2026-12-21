@@ -239,6 +239,15 @@ impl SessionState {
             .collect()
     }
 
+    /// Whether the window used last showed two folders beside each other when it was saved.
+    pub(crate) fn last_window_split(&self) -> bool {
+        let last = self
+            .session_windows
+            .iter()
+            .find(|w| w.first_folder().is_some());
+        last.is_some_and(|w| w.session.shows_two())
+    }
+
     /// The pinned tabs of the last session's windows, in order: they come back at every start,
     /// whatever the start location is, as in a browser (#298). A tab pinned in two windows on the
     /// same folders comes back once, and none of them reopens Home over its folder.
@@ -262,6 +271,7 @@ impl SessionState {
             tabs,
             active: 0,
             workspace: None,
+            split: None,
             other: serde_json::Map::new(),
         }
     }

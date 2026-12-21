@@ -249,15 +249,15 @@ impl Explorer {
         password: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let Some(parent) = ask.as_admin else {
-            self.extract_archive(ask.archive, ask.here, password, cx);
-            return;
-        };
         let work = Extraction {
             archive: ask.archive,
             here: ask.here,
-            parent,
+            parent: ask.parent,
         };
+        if !ask.as_admin {
+            self.run_extraction(work, password, None, cx);
+            return;
+        }
         let name = super::file_name_of(&work.archive);
         let (job, progress) = OpCenter::begin(cx, "op.extract", Some((name.clone(), 1)));
         let op = FileOp::Move {

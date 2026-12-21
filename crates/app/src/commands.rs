@@ -203,6 +203,16 @@ pub(crate) static COMMANDS: &[Command] = &[
         ["ctrl-shift-tab", "ctrl-pageup"],
         crate::workspace::PrevTab
     ),
+    // No keys by default: which ones other file managers use for the split differs, and everyone
+    // who asked wanted to choose their own (#1960, #2055, #2278).
+    command!("toggle_split", WORKSPACE, [], crate::workspace::ToggleSplit),
+    command!("swap_panes", WORKSPACE, [], crate::workspace::SwapPanes),
+    command!(
+        "same_folder_in_other_pane",
+        WORKSPACE,
+        [],
+        crate::workspace::SameFolderInOtherPane
+    ),
     command!(
         "toggle_sync_browsing",
         WORKSPACE,

@@ -364,11 +364,10 @@ impl Workspace {
             return ((self.home_open() || self.recycle_open()) && page.is_focused(window))
                 .then_some(Stop::List(0));
         }
-        self.tabs[self.active]
-            .panes
-            .iter()
-            .position(|pane| {
-                let view = pane.view.read(cx);
+        self.drawn()
+            .spots()
+            .position(|spot| {
+                let view = self.view_at(spot).read(cx);
                 gpui::Focusable::focus_handle(view, cx).is_focused(window) && !view.list_keeps_tab()
             })
             .map(Stop::List)
@@ -380,7 +379,7 @@ impl Workspace {
         let lists = if page {
             1
         } else {
-            self.tabs[self.active].panes.len()
+            self.drawn().spots().count()
         };
         let mut ring: Vec<Stop> = (0..lists).map(Stop::List).collect();
         if Self::sidebar_takes_keys(cx) {
@@ -471,11 +470,13 @@ impl Workspace {
                 if self.home_open() {
                     self.home_enter(forward, cx);
                 }
-                let tab = self.active;
-                if pane == self.tabs[tab].active_pane {
-                    self.focus_active(window, cx);
-                } else {
-                    self.activate_pane(tab, pane, window, cx);
+                // A page is the only list there is.
+                let on_page = self.page_focus(cx).is_some();
+                match self.drawn().get(pane) {
+                    Some(spot) if !on_page && spot != self.spot_in_use() => {
+                        self.activate_pane(spot.tab, spot.pane, window, cx);
+                    }
+                    _ => self.focus_active(window, cx),
                 }
             }
             Stop::Toolbar => self.focus_region(Region::Toolbar, window, cx),

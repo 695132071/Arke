@@ -120,7 +120,10 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
     }
     Some(match action {
         A::OpenRecycleInNewTab | A::SwitchToTab(_) => Icon::TabOpen,
-        A::Unsplit(_) => Icon::Split,
+        A::Unsplit(_)
+        | A::TabToOtherSide(_)
+        | A::TabBesideCurrent(_)
+        | A::CopyTabToOtherSide(_) => Icon::Split,
         A::TogglePinTab(_) => Icon::Pin,
         A::MoveToList(_) => Icon::ViewList,
         A::MoveToTiles(_) => Icon::ViewGrid,
@@ -230,6 +233,9 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::CloseDuplicateTabs => "close_dups",
         A::RenameTab(_) => "rename_tab",
         A::ReopenClosedTab => "reopen_tab",
+        A::TabToOtherSide(_) => "tab_side",
+        A::TabBesideCurrent(_) => "tab_beside",
+        A::CopyTabToOtherSide(_) => "tab_copy_side",
         A::Unsplit(_) => "unsplit",
         A::CloseSide(_) => "close_side",
         A::SaveWorkspace => "save_ws",
@@ -344,7 +350,11 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::CloseDuplicateTabs
         | A::CloseAllTabs
         | A::ReopenClosedTab => 5,
-        A::Unsplit(_) | A::CloseSide(_) => 6,
+        A::TabToOtherSide(_)
+        | A::TabBesideCurrent(_)
+        | A::CopyTabToOtherSide(_)
+        | A::Unsplit(_)
+        | A::CloseSide(_) => 6,
         A::WindowMinimize | A::WindowMaximize | A::WindowRestore | A::WindowClose => 7,
         A::OpenSettings | A::HomeSettings => 8,
         A::ShelfToHere { .. } => 9,
@@ -1605,6 +1615,37 @@ impl Workspace {
         items
     }
 
+    /// The rows of tab `ix`'s menu that put it, or its folder, on the other side (#2089, #2278).
+    fn tab_side_rows(&self, ix: usize, cx: &App) -> Vec<(SharedString, SidebarAction)> {
+        let Some(tab) = self.tabs.get(ix).filter(|t| !t.is_split()) else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        let two = self.sides.is_some();
+        if two || (ix == self.active && Self::horizontal_tabs(cx)) {
+            // Its side would be empty without it, and gone.
+            if self.side_range(self.is_right(ix)).len() > 1 {
+                rows.push(row(
+                    t!("sidebar.tab_side"),
+                    SidebarAction::TabToOtherSide(ix),
+                ));
+            }
+        } else if ix != self.active && self.tabs.get(self.active).is_some_and(|t| !t.is_split()) {
+            rows.push(row(
+                t!("sidebar.tab_beside"),
+                SidebarAction::TabBesideCurrent(ix),
+            ));
+        }
+        let view = tab.view();
+        if self.page_title(view.entity_id()).is_none() && view.read(cx).display_path().is_some() {
+            rows.push(row(
+                t!("sidebar.tab_copy_side"),
+                SidebarAction::CopyTabToOtherSide(ix),
+            ));
+        }
+        rows
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "a tab's menu rows in order, each with when it shows"
@@ -1663,18 +1704,18 @@ impl Workspace {
         // Its key (Ctrl+W) is on the right of the row (`menu_shortcut`).
         items.push(row(t!("sidebar.close_tab"), SidebarAction::CloseTab(ix)));
         // Pinned tabs are spared by both, so offer them only when they would close something.
-        let others = self
-            .tabs
-            .iter()
-            .enumerate()
-            .any(|(i, t)| i != ix && !t.pinned);
-        if others {
+        // With two sides they are about the tab's own one.
+        let side = self.side_range(self.is_right(ix));
+        let closes = |mut range: std::ops::Range<usize>| {
+            range.any(|i| i != ix && self.tabs.get(i).is_some_and(|t| !t.pinned))
+        };
+        if closes(side.clone()) {
             items.push((
                 t!("sidebar.close_other_tabs").to_string().into(),
                 SidebarAction::CloseOtherTabs(ix),
             ));
         }
-        if self.tabs.iter().skip(ix + 1).any(|t| !t.pinned) {
+        if closes(ix + 1..side.end) {
             // The vertical list has them below the tab, the strip to its right.
             let label = if Self::horizontal_tabs(cx) {
                 t!("sidebar.close_tabs_right")
@@ -1701,11 +1742,14 @@ impl Workspace {
             t!("sidebar.reopen_closed_tab").to_string().into(),
             SidebarAction::ReopenClosedTab,
         ));
-        if split {
+        items.extend(self.tab_side_rows(ix, cx));
+        if split || self.sides.is_some() {
             items.push((
                 t!("sidebar.unsplit").to_string().into(),
                 SidebarAction::Unsplit(ix),
             ));
+        }
+        if split {
             items.push((
                 t!("sidebar.close_side").to_string().into(),
                 SidebarAction::CloseSide(ix),

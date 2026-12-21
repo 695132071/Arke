@@ -14,14 +14,15 @@ use gpui::{
     Window, div, prelude::*, px, svg,
 };
 
+use super::super::drop_policy::Target as DropTarget;
 use super::super::enter::{into_zip, is_zip};
 use super::super::fold::{self, Info, RowLayout, RowParts, SelectionLayout, SelectionParts};
 use super::super::layout;
 use super::super::ops::DeletePermanently;
 use super::super::toolbar::ToolbarStop as _;
 use super::super::{
-    CopyFiles, CutFiles, DeleteFiles, DropPlace, Explorer, ExplorerEvent, NewFolder, OpenSelected,
-    PasteFiles, RenameFile, ViewColumns, ViewDetails, ViewMode,
+    Added, CopyFiles, CutFiles, DeleteFiles, DropPlace, Explorer, ExplorerEvent, NewFolder,
+    OpenSelected, PasteFiles, RenameFile, TakesDrops as _, ViewColumns, ViewDetails, ViewMode,
 };
 use super::Tone;
 use super::buttons::{vertical_divider, view_segment as segment};
@@ -405,11 +406,23 @@ impl Explorer {
                     tools.push(self.bar_item(Item::Preview, preview, cx));
                 }
                 Item::Split if shown => {
+                    let pane = cx.entity().downgrade();
+                    let place = DropPlace::new(DropTarget::Split, Self::drop_tab(cx))
+                        .key("split-button")
+                        .on_add(move |added, _, cx| {
+                            if let Added::Beside(folders) = added {
+                                let _ = pane.update(cx, |_, cx| {
+                                    cx.emit(ExplorerEvent::OpenBeside { folders });
+                                });
+                            }
+                        });
                     let split = split_button(
-                        self.pane.split,
+                        self.pane.beside,
+                        place,
                         cx.listener(|_, _: &ClickEvent, _, cx| {
                             cx.emit(ExplorerEvent::ToggleSplit);
                         }),
+                        cx,
                     );
                     tools.push(self.bar_item(Item::Split, split, cx));
                 }
@@ -1250,28 +1263,32 @@ fn preview_button(on: bool, cx: &mut Context<Explorer>) -> impl IntoElement + us
         .tooltip_below(tip)
 }
 
-/// Split / unsplit.
+/// Split / unsplit. Folders let go on it open side by side (`place`).
 fn split_button(
     split: bool,
+    place: DropPlace,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
 ) -> impl IntoElement {
     let label = if split {
         t!("ctx.split_off")
     } else {
         t!("ctx.split_on")
     };
+    let tip = crate::commands::with_key(&label, "toggle_split", cx);
     crate::components::Toggle::new(
         // Different ids per state so the old tooltip ("Split into two panes") doesn't linger
         // after the click.
         if split { "toggle-split-off" } else { "toggle-split" },
         Icon::Split,
-        label.clone(),
+        label,
         split,
     )
     .into_div()
     // One id in both states, so the keyboard stays on it.
     .toolbar_button("toggle-split", on_click)
-    .tooltip_below(label)
+    .drop_target(place)
+    .tooltip_below(tip)
 }
 
 /// Split view "Copy to/Move to the other side": thin accent outline naming the destination.

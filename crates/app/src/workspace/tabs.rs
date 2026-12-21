@@ -7,6 +7,7 @@ use std::time::Instant;
 use arke_core::NavKind;
 use gpui::{App, Context, Entity, Focusable, KeyDownEvent, Window};
 
+use super::sides::{Pair, Slot};
 use super::{CloseTab, NewTab, NewWindow, NextTab, PrevTab, ReopenClosedTab, Tab, Workspace, home};
 use crate::explorer::Explorer;
 use crate::settings::SettingsStore;
@@ -19,11 +20,13 @@ pub(super) struct ClosedTab {
     paths: Vec<PathBuf>,
     at: usize,
     active_pane: usize,
-    ratio: f32,
+    /// What its two folders shared, without the comparison.
+    pair: Pair,
     pinned: bool,
     /// The name a pinned tab was given.
     name: Option<String>,
-    synced: bool,
+    /// It was on the right side of the window.
+    right: bool,
     /// The page the tab showed, which it comes back showing (#660).
     page: Option<ClosedPage>,
     together: Together,
@@ -78,7 +81,8 @@ impl Workspace {
     /// "Open in new tab" and the like: with one tab per folder (a setting, on by default), a tab
     /// already showing `path` comes forward instead of a second one opening. Asked for in the
     /// background (middle click), that tab stays where it is: a run of middle clicks isn't
-    /// interrupted. Duplicate tab and New tab here always open one ([`Self::open_tab`]).
+    /// interrupted. Duplicate tab and New tab here always open one ([`Self::open_tab`]). Of the
+    /// window's two sides only the one it opens on counts: they are for seeing two folders.
     pub(crate) fn open_folder_tab(
         &mut self,
         path: PathBuf,
@@ -88,7 +92,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if Self::one_tab_per_folder(cx)
-            && let Some((tab, pane)) = self.tab_showing(&path, cx)
+            && let Some((tab, pane)) = self.tab_showing(&path, self.slot_at(at).right, cx)
         {
             if activate {
                 self.activate_pane(tab, pane, window, cx);
@@ -116,16 +120,10 @@ impl Workspace {
             return;
         };
         let at = self.child_slot(opener, opener_id);
-        let before = self.tabs.len();
+        let before: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
         self.open_folder_tab(path, at, activate, window, cx);
-        if self.tabs.len() > before {
-            self.opener_run = if activate {
-                None
-            } else {
-                self.tabs
-                    .get(at.clamp(self.pinned_count(), self.tabs.len() - 1))
-                    .map(|t| (opener_id, t.id))
-            };
+        if let Some(new) = self.tabs.iter().find(|t| !before.contains(&t.id)) {
+            self.opener_run = (!activate).then_some((opener_id, new.id));
         }
     }
 
@@ -144,6 +142,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let right = self.is_right(opener);
         for (dir, names) in folders {
             let searched = source
                 .read(cx)
@@ -157,7 +156,7 @@ impl Workspace {
             }
             // In the background, so each lands after the one before it.
             self.open_child_tab(opener, dir.clone(), false, window, cx);
-            if let Some((tab, pane)) = self.tab_showing(dir, cx) {
+            if let Some((tab, pane)) = self.tab_showing(dir, right, cx) {
                 let view = self.tabs[tab].panes[pane].view.clone();
                 view.update(cx, |explorer, cx| {
                     explorer.select_in_folder(dir, names.clone(), cx);
@@ -165,7 +164,7 @@ impl Workspace {
             }
         }
         if let Some((dir, _)) = folders.first()
-            && let Some((tab, pane)) = self.tab_showing(dir, cx)
+            && let Some((tab, pane)) = self.tab_showing(dir, right, cx)
         {
             self.activate_pane(tab, pane, window, cx);
         }
@@ -245,9 +244,12 @@ impl Workspace {
         }
     }
 
-    /// The tab (and side of it) showing `path`, with no page over it.
-    pub(crate) fn tab_showing(&self, path: &Path, cx: &App) -> Option<(usize, usize)> {
-        self.tabs.iter().enumerate().find_map(|(t, tab)| {
+    /// The tab (and pane of it) showing `path`, with no page over it, among those on side
+    /// `right` of the window (all of them without sides).
+    pub(crate) fn tab_showing(&self, path: &Path, right: bool, cx: &App) -> Option<(usize, usize)> {
+        let side = self.side_range(right);
+        let tabs = self.tabs.iter().enumerate();
+        tabs.filter(|(t, _)| side.contains(t)).find_map(|(t, tab)| {
             tab.panes
                 .iter()
                 .position(|pane| {
@@ -265,6 +267,7 @@ impl Workspace {
     }
 
     /// [`Self::open_tab`], returning where the tab went: new tabs never go among the pinned ones.
+    /// It joins the side of the tab before it.
     pub(super) fn insert_tab(
         &mut self,
         path: PathBuf,
@@ -273,17 +276,23 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        self.insert_tab_at(path, self.slot_at(at), activate, window, cx)
+    }
+
+    /// [`Self::insert_tab`] at a place on a given side.
+    pub(super) fn insert_tab_at(
+        &mut self,
+        path: PathBuf,
+        slot: Slot,
+        activate: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
         let pane = self.make_pane(path, None, Instant::now(), window, cx);
-        // A new tab takes its share again.
-        self.release_tab_widths();
-        let at = at.clamp(self.pinned_count(), self.tabs.len());
-        self.tabs.insert(at, Tab::new(pane));
+        let at = self.put_tab(Tab::new(pane), slot);
         if activate {
             self.activate(at, window, cx);
         } else {
-            if at <= self.active {
-                self.active += 1;
-            }
             // Explorer::new focuses its own list; give focus back to the active tab.
             self.focus_active(window, cx);
         }
@@ -402,10 +411,7 @@ impl Workspace {
         }
         self.remember_closed(ix, cx);
         // Dropping the tab stops its directory service, watchers and searches.
-        self.tabs.remove(ix);
-        if self.active > ix || self.active >= self.tabs.len() {
-            self.active = self.active.saturating_sub(1);
-        }
+        self.take_tab(ix, cx);
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -436,10 +442,14 @@ impl Workspace {
         Some(ClosedTab {
             page,
             active_pane: tab.active_pane.min(paths.len() - 1),
-            ratio: tab.ratio,
+            pair: Pair {
+                ratio: tab.pair.ratio,
+                synced: tab.pair.synced,
+                compare: None,
+            },
             pinned: tab.pinned,
             name: tab.name.clone().filter(|_| tab.pinned),
-            synced: tab.synced,
+            right: self.is_right(ix),
             paths,
             at: ix,
             together: Together::Last,
@@ -462,18 +472,24 @@ impl Workspace {
 
     /// Closes the tabs `ids`, replaced by others: one Ctrl+Shift+T brings them all back. The
     /// caller says which tab is shown then.
-    pub(super) fn close_replaced(&mut self, ids: &[u64], cx: &App) {
+    pub(super) fn close_replaced(&mut self, ids: &[u64], cx: &mut Context<Self>) {
         let mut together = Together::Last;
+        let front = self.tabs.get(self.active).map(|t| t.id);
         // From the back, so indices stay valid; the first closed is restored last.
         for ix in (0..self.tabs.len()).rev() {
-            if !ids.contains(&self.tabs[ix].id) {
+            let id = self.tabs[ix].id;
+            if !ids.contains(&id) {
                 continue;
             }
             if let Some(closed) = self.closed_tab(ix, cx) {
-                self.push_closed(ClosedTab { together, ..closed });
+                self.push_closed(ClosedTab {
+                    together,
+                    shown: Some(id) == front,
+                    ..closed
+                });
                 together = Together::WithPrevious;
             }
-            self.tabs.remove(ix);
+            self.take_tab(ix, cx);
         }
     }
 
@@ -518,7 +534,11 @@ impl Workspace {
         let Some(first) = paths.next() else {
             return;
         };
-        let mut at = self.insert_tab(first, closed.at, true, window, cx);
+        let slot = Slot {
+            at: closed.at,
+            right: closed.right,
+        };
+        let mut at = self.insert_tab_at(first, slot, true, window, cx);
         if closed.pinned {
             // Back among the pinned tabs, where it was.
             self.tabs[at].pinned = true;
@@ -527,10 +547,9 @@ impl Workspace {
             self.active = at;
         }
         if let Some(second) = paths.next() {
-            self.split(at, second, window, cx);
+            self.split_tab(at, second, window, cx);
             if let Some(tab) = self.tabs.get_mut(at) {
-                tab.ratio = closed.ratio;
-                tab.synced = closed.synced;
+                tab.pair = closed.pair;
             }
             self.activate_pane(at, closed.active_pane, window, cx);
         }
@@ -574,20 +593,26 @@ impl Workspace {
         let Some(id) = self.tabs.get(keep).map(|t| t.id) else {
             return;
         };
-        self.close_unpinned_except(Some(id), window, cx);
+        // On its side of the window: the others on the same strip.
+        let doomed: Vec<u64> = self.tabs[self.side_range(self.is_right(keep))]
+            .iter()
+            .map(|t| t.id)
+            .filter(|other| *other != id)
+            .collect();
+        self.close_tabs_by_id(&doomed, Some(id), window, cx);
     }
 
     /// Tab context menu "Close all tabs": closes every tab that isn't pinned. With nothing
     /// pinned, one tab on the home folder stays so the window doesn't close.
     pub(crate) fn close_all_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pinned_count() == 0 {
-            let at = self.tabs.len();
-            let at = self.insert_tab(home(), at, false, window, cx);
-            let id = self.tabs[at].id;
-            self.close_unpinned_except(Some(id), window, cx);
+        let kept = if self.tabs.iter().any(|t| t.pinned) {
+            None
         } else {
-            self.close_unpinned_except(None, window, cx);
-        }
+            let at = self.end_of_tabs();
+            let at = self.insert_tab(home(), at, false, window, cx);
+            Some(self.tabs[at].id)
+        };
+        self.close_unpinned_except(kept, window, cx);
     }
 
     /// Tab context menu "Close tabs to the right" ("below" in the vertical list, #457): closes
@@ -601,10 +626,10 @@ impl Workspace {
         let Some(keep) = self.tabs.get(from).map(|t| t.id) else {
             return;
         };
-        let doomed: Vec<u64> = self
-            .tabs
+        // On its side of the window: those after it on the same strip.
+        let end = self.side_range(self.is_right(from)).end;
+        let doomed: Vec<u64> = self.tabs[from + 1..end]
             .iter()
-            .skip(from + 1)
             .filter(|t| !t.pinned)
             .map(|t| t.id)
             .collect();
@@ -615,9 +640,9 @@ impl Workspace {
     /// them shows. Of the tabs on one folder the first stays; but a pinned one, and the active
     /// tab, always stay (and then the ones that are not either go). The same folder spelled
     /// differently (`C:\Work`, `c:\work\`) counts as one. A split tab, and a tab with a page
-    /// over its folder, neither count nor close.
+    /// over its folder, neither count nor close. The window's two sides count apart.
     pub(crate) fn duplicate_tabs(&self, cx: &App) -> Vec<u64> {
-        let keys: Vec<Option<String>> = self
+        let keys: Vec<Option<(bool, String)>> = self
             .tabs
             .iter()
             .enumerate()
@@ -628,11 +653,17 @@ impl Workspace {
                 {
                     return None;
                 }
-                tab.view().read(cx).display_path().map(arke_core::path::key)
+                let key = tab
+                    .view()
+                    .read(cx)
+                    .display_path()
+                    .map(arke_core::path::key)?;
+                Some((self.is_right(ix), key))
             })
             .collect();
-        let stays = |ix: usize, tab: &Tab| tab.pinned || ix == self.active;
-        let mut held: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let beside = self.beside_tab();
+        let stays = |ix: usize, tab: &Tab| tab.pinned || ix == self.active || Some(ix) == beside;
+        let mut held: std::collections::HashSet<&(bool, String)> = std::collections::HashSet::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
             if let Some(key) = &keys[ix]
                 && stays(ix, tab)
@@ -648,7 +679,7 @@ impl Workspace {
             if stays(ix, tab) {
                 continue;
             }
-            if held.contains(key.as_str()) || !held.insert(key) {
+            if held.contains(key) || !held.insert(key) {
                 doomed.push(tab.id);
             }
         }
@@ -701,7 +732,7 @@ impl Workspace {
             let tab = &self.tabs[ix];
             if !tab.pinned && doomed.contains(&tab.id) {
                 self.remember_closed(ix, cx);
-                self.tabs.remove(ix);
+                self.take_tab(ix, cx);
             }
         }
         self.active = self
@@ -714,13 +745,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// How many tabs are pinned (they are the first ones).
-    pub(super) fn pinned_count(&self) -> usize {
-        self.tabs.iter().take_while(|t| t.pinned).count()
-    }
-
-    /// Pins or unpins a tab. Pinning moves it to the end of the pinned tabs, unpinning to just
-    /// after them.
+    /// Pins or unpins a tab. Pinning moves it to the end of the pinned tabs of its side,
+    /// unpinning to just after them.
     pub(crate) fn toggle_pin(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
@@ -733,12 +759,14 @@ impl Workspace {
             merged.repinned();
         }
         // The flag is already flipped: the count now includes (or leaves out) this tab.
-        let pinned = self.tabs.iter().filter(|t| t.pinned).count();
-        let to = if self.tabs[ix].pinned {
-            pinned - 1
-        } else {
-            pinned
-        };
+        let side = self.side_range(self.is_right(ix));
+        let pinned = self.tabs[side.clone()].iter().filter(|t| t.pinned).count();
+        let to = side.start
+            + if self.tabs[ix].pinned {
+                pinned - 1
+            } else {
+                pinned
+            };
         self.move_tab(ix, to, cx);
         self.sync_locks(cx);
         cx.notify();
@@ -760,22 +788,10 @@ impl Workspace {
         }
     }
 
-    /// Restores the rule that pinned tabs come first (after loading a session or a workspace
-    /// that broke it, e.g. a hand-edited file). Keeps the active tab active.
-    pub(super) fn keep_pins_first(&mut self) {
-        let active_id = self.tabs.get(self.active).map(|t| t.id);
-        self.tabs.sort_by_key(|t| !t.pinned);
-        self.active = self
-            .tabs
-            .iter()
-            .position(|t| Some(t.id) == active_id)
-            .unwrap_or(0);
-    }
-
     /// Opens a new tab on the current folder without going through Ctrl+T.
     pub(super) fn new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.current_dir(cx);
-        let at = self.tabs.len();
+        let at = self.end_of_tabs();
         self.open_tab(path, at, true, window, cx);
     }
 
@@ -858,10 +874,10 @@ impl Workspace {
                 paths: vec![path],
                 at: tab_ix + side,
                 active_pane: 0,
-                ratio: 0.5,
+                pair: Pair::default(),
                 pinned: false,
                 name: None,
-                synced: false,
+                right: false,
                 page: None,
                 together: Together::Last,
                 shown: false,
@@ -871,12 +887,9 @@ impl Workspace {
         // Dropping the pane stops its directory service, watchers and searches.
         let closed = tab.panes.remove(side);
         tab.active_pane = 0;
-        tab.synced = false;
         tab.merged = None;
-        if tab.compare.take().is_some() {
-            for pane in [&tab.panes[0], &closed] {
-                pane.view.update(cx, |e, cx| e.set_compare(None, cx));
-            }
+        if let Some(compare) = std::mem::take(&mut tab.pair).compare {
+            compare.end(cx);
         }
         drop(closed);
         self.active = tab_ix;
@@ -885,16 +898,22 @@ impl Workspace {
     }
 
     pub(super) fn next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
-        let ix = (self.active + 1) % self.tabs.len();
-        self.activate(ix, window, cx);
+        self.step_tab(true, window, cx);
     }
 
     pub(super) fn prev_tab(&mut self, _: &PrevTab, window: &mut Window, cx: &mut Context<Self>) {
-        let ix = (self.active + self.tabs.len() - 1) % self.tabs.len();
+        self.step_tab(false, window, cx);
+    }
+
+    /// The next or previous tab, around the ends, of the strip in use.
+    fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let lane = self.lane();
+        let step = if forward { 1 } else { lane.len() - 1 };
+        let ix = lane.start + (self.active - lane.start + step) % lane.len();
         self.activate(ix, window, cx);
     }
 
-    /// Ctrl+1..8 switches to tab N, Ctrl+9 to the last tab, as in browsers.
+    /// Ctrl+1..8 switches to tab N of the strip in use, Ctrl+9 to its last tab, as in browsers.
     pub(super) fn on_key_down(
         &mut self,
         event: &KeyDownEvent,
@@ -908,12 +927,15 @@ impl Workspace {
         let Ok(n) = ks.key.parse::<usize>() else {
             return;
         };
+        let mut lane = self.lane();
         let ix = match n {
-            1..=8 => n - 1,
-            9 => self.tabs.len() - 1,
+            1..=8 => lane.nth(n - 1),
+            9 => lane.last(),
             _ => return,
         };
-        self.activate(ix, window, cx);
+        if let Some(ix) = ix {
+            self.activate(ix, window, cx);
+        }
         cx.stop_propagation();
     }
 
@@ -983,7 +1005,7 @@ impl Workspace {
         if self.open_favorite_file(&path, cx) {
             return;
         }
-        let at = self.tabs.len();
+        let at = self.end_of_tabs();
         self.open_folder_tab(path, at, modifiers.control, window, cx);
     }
 
@@ -1019,22 +1041,24 @@ impl Workspace {
             return;
         }
         if modifiers.control {
-            let at = self.tabs.len();
+            let at = self.end_of_tabs();
             self.open_folder_tab(path, at, modifiers.shift, window, cx);
         } else {
             self.navigate_active(path, window, cx);
         }
     }
 
-    /// Where tab `from` may go when asked to move to `to`: pinned tabs stay among the pinned
-    /// ones and the others below them.
+    /// Where tab `from` may go on its side when asked to move to `to`: pinned tabs stay among the
+    /// pinned ones and the others below them.
     pub(super) fn clamp_move(&self, from: usize, to: usize) -> usize {
-        let pinned = self.tabs.iter().filter(|t| t.pinned).count();
-        let to = to.min(self.tabs.len().saturating_sub(1));
+        let side = self.side_range(self.is_right(from));
+        let pinned = self.tabs[side.clone()].iter().filter(|t| t.pinned).count();
+        let pins_end = side.start + pinned;
+        let to = to.clamp(side.start, side.end.saturating_sub(1).max(side.start));
         if self.tabs.get(from).is_some_and(|t| t.pinned) {
-            to.min(pinned.saturating_sub(1))
+            to.min(pins_end.saturating_sub(1))
         } else {
-            to.max(pinned)
+            to.max(pins_end)
         }
     }
 

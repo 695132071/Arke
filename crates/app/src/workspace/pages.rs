@@ -541,7 +541,7 @@ impl Workspace {
     /// Opens a tab for a page, at the current folder, at the end of the tabs.
     pub(super) fn open_page_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.current_dir(cx);
-        let at = self.tabs.len();
+        let at = self.end_of_tabs();
         self.pages.opener = Some(self.active_view().entity_id());
         self.open_tab(path, at, true, window, cx);
     }

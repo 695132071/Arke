@@ -4789,6 +4789,39 @@ props.close:
   it: Chiudi
   pl: Zamknij
   uk: Закрити
+# The two sides of a split window, each with its own row of tabs (screen readers).
+split.left_side:
+  en: Left side
+  zh-TW: 左側
+  zh-CN: 左侧
+  de: Linke Seite
+  es: Lado izquierdo
+  pt-BR: Lado esquerdo
+  ja: 左側
+  ru: "Левая сторона"
+  fr: "Côté gauche"
+  ko: "왼쪽"
+  th: "ด้านซ้าย"
+  vi: Bên trái
+  it: Lato sinistro
+  pl: Lewa strona
+  uk: Лівий бік
+split.right_side:
+  en: Right side
+  zh-TW: 右側
+  zh-CN: 右侧
+  de: Rechte Seite
+  es: Lado derecho
+  pt-BR: Lado direito
+  ja: 右側
+  ru: "Правая сторона"
+  fr: "Côté droit"
+  ko: "오른쪽"
+  th: "ด้านขวา"
+  vi: Bên phải
+  it: Lato destro
+  pl: Prawa strona
+  uk: Правий бік
 # ─── Tab dragging
 split.drop_here:
   en: Drop to open “%{name}” side by side

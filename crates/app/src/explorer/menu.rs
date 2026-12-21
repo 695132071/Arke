@@ -220,6 +220,10 @@ pub(crate) enum MenuCommand {
     CopyToPeer,
     /// Split view: move the selection to the other pane's folder (Alt+M).
     MoveToPeer,
+    /// Split view: extract the archives selected into the other pane's folder (#1501).
+    ExtractToPeer,
+    /// Split view: compress the selection into a zip in the other pane's folder (#1501).
+    CompressToPeer,
     /// Use this image as the Arke background.
     SetBackground,
     /// Import this `.json` as an Arke settings backup.
@@ -375,7 +379,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Undo => Icon::Undo,
         C::Redo => Icon::Redo,
         C::OpenTerminal => Icon::Terminal,
-        C::Compress | C::ExtractAll => Icon::Zip,
+        C::Compress | C::ExtractAll | C::ExtractToPeer | C::CompressToPeer => Icon::Zip,
         C::Refresh => Icon::Refresh,
         C::ViewDetails => Icon::ViewList,
         C::ViewList => Icon::ViewFlow,

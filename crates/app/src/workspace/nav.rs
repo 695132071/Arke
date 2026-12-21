@@ -21,8 +21,9 @@ use crate::settings::{NavScope, SettingsStore};
 #[derive(Default)]
 pub(super) struct NavState {
     timeline: Timeline<EntityId>,
-    /// The active pane when last checked, to notice switches.
-    last_active: Option<EntityId>,
+    /// What the window showed when last checked, to notice switches: the active pane, or with two
+    /// sides what each of them showed.
+    last_shown: [Option<EntityId>; 2],
     /// Back or forward is switching panes itself: not a new step.
     replaying: bool,
     swipe: Swipe,
@@ -82,13 +83,20 @@ impl Workspace {
         })
     }
 
-    /// Records a change of the active pane as a step. Called wherever the active pane may change.
+    /// Records a change of the tab shown as a step. Called wherever the active pane may change.
     pub(super) fn note_active(&mut self, cx: &mut Context<Self>) {
+        self.note_shown();
         let now = self.active_view().entity_id();
-        let before = self.nav.last_active.replace(now);
-        // Only a change of tab is a step: moving between the sides of a split view is not.
+        let mut last = self.nav.last_shown;
+        // Only a change of tab is a step: moving between the two folders shown is not.
+        let was_shown = last.contains(&Some(now));
+        if self.sides.is_none() {
+            last[1] = None;
+        }
+        let before = last[usize::from(self.right_in_use())].replace(now);
+        self.nav.last_shown = last;
         if let Some(before) = before
-            && before != now
+            && !was_shown
             && !self.nav.replaying
             && self
                 .pane_of(before)

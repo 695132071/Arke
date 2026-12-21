@@ -121,6 +121,7 @@ mod side_menus;
 mod sidebar_keys;
 mod sidebar_sections;
 mod sidebar_tree;
+mod sides;
 mod similar_results;
 mod small_behaviors;
 mod sort_options;

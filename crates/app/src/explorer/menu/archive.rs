@@ -224,6 +224,41 @@ impl Explorer {
         self.run_extraction(work, password, None, cx);
     }
 
+    /// The other pane's folder, when files can be extracted or zipped into it: one on this PC,
+    /// not in an archive.
+    pub(super) fn peer_on_disk(&self) -> Option<&Path> {
+        self.pane
+            .peer
+            .as_deref()
+            .filter(|folder| !arke_core::site::off_disk(folder))
+    }
+
+    /// "Extract to other pane" (#1501): each of the archives selected into a new folder of its
+    /// own in the other pane's folder, one after another.
+    pub(super) fn extract_to_peer(&mut self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
+        let Some(parent) = self.peer_on_disk().map(Path::to_path_buf) else {
+            return;
+        };
+        for (path, dir) in targets {
+            if !dir && is_archive(path) && !in_archive(path) {
+                let work = Extraction {
+                    archive: path.clone(),
+                    here: false,
+                    parent: parent.clone(),
+                };
+                self.run_extraction(work, None, None, cx);
+            }
+        }
+    }
+
+    /// "Compress to other pane" (#1501): as [`Self::start_compress`], the zip going into the
+    /// other pane's folder.
+    pub(super) fn compress_to_peer(&mut self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
+        if let Some(parent) = self.peer_on_disk().map(Path::to_path_buf) {
+            self.compress_into(targets, parent, cx);
+        }
+    }
+
     /// [`Self::extract_archive`]; `again` when it is that job run again as administrator.
     fn run_extraction(
         &mut self,
@@ -293,13 +328,25 @@ impl Explorer {
     /// this tab's extraction or compression running now, if any (#407). Items in an archive are
     /// unpacked first, and their zip goes into the folder the archive is in.
     pub(super) fn start_compress(&mut self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
-        let Some(model) = self.model.as_ref().filter(|_| !targets.is_empty()) else {
+        if let Some(parent) = self.current_path().map(folder_on_disk) {
+            self.compress_into(targets, parent, cx);
+        }
+    }
+
+    /// Zips `targets` into the folder `parent`.
+    fn compress_into(
+        &mut self,
+        targets: &[(PathBuf, bool)],
+        parent: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        if targets.is_empty() {
             return;
-        };
+        }
         let work = Compression {
             sources: targets.iter().map(|(p, _)| p.clone()).collect(),
-            parent: folder_on_disk(&model.path),
-            stem: zip_stem_for_targets(Some(&model.path), targets),
+            parent,
+            stem: zip_stem_for_targets(self.current_path(), targets),
         };
         self.run_compression(work, None, cx);
     }
@@ -580,7 +627,8 @@ impl Explorer {
                     archive: work.archive.clone(),
                     here: work.here,
                     wrong,
-                    as_admin: job.as_admin.then(|| work.parent.clone()),
+                    parent: work.parent.clone(),
+                    as_admin: job.as_admin,
                 },
             ));
             cx.notify();

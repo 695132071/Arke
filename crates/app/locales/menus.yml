@@ -1609,6 +1609,38 @@ menu.move_to_new_folder:
   it: Sposta in nuova cartella
   pl: Przenieś do nowego folderu
   uk: Перемістити до нової папки
+menu.extract_to_other_pane:
+  en: Extract to other pane
+  zh-TW: 解壓縮到另一個窗格
+  zh-CN: 解压到另一个窗格
+  de: In anderen Bereich extrahieren
+  es: Extraer en el otro panel
+  pt-BR: Extrair para o outro painel
+  ja: もう一方のペインに展開
+  ru: "Извлечь в другую панель"
+  fr: "Extraire vers l'autre volet"
+  ko: "다른 창에 압축 풀기"
+  th: "แตกไฟล์ไปยังอีกบานหน้าต่าง"
+  vi: Giải nén sang ngăn kia
+  it: Estrai nell’altro riquadro
+  pl: Wypakuj do drugiego okienka
+  uk: Видобути до іншої панелі
+menu.compress_to_other_pane:
+  en: Compress to other pane
+  zh-TW: 壓縮到另一個窗格
+  zh-CN: 压缩到另一个窗格
+  de: In anderen Bereich komprimieren
+  es: Comprimir en el otro panel
+  pt-BR: Compactar para o outro painel
+  ja: もう一方のペインに圧縮
+  ru: "Сжать в другую панель"
+  fr: "Compresser vers l'autre volet"
+  ko: "다른 창에 압축"
+  th: "บีบอัดไปยังอีกบานหน้าต่าง"
+  vi: Nén sang ngăn kia
+  it: Comprimi nell’altro riquadro
+  pl: Spakuj do drugiego okienka
+  uk: Стиснути до іншої панелі
 menu.copy_to_other_pane:
   en: Copy to other pane
   zh-TW: 複製到另一個窗格
@@ -2684,6 +2716,22 @@ dnd.reading_shortcut:
   it: Lettura del collegamento…
   pl: Odczytywanie skrótu…
   uk: Читання ярлика…
+dnd.open_beside:
+  en: Open side by side
+  zh-TW: 並排開啟
+  zh-CN: 并排打开
+  de: Nebeneinander öffnen
+  es: Abrir en paralelo
+  pt-BR: Abrir lado a lado
+  ja: 並べて開く
+  ru: "Открыть рядом"
+  fr: "Ouvrir côte à côte"
+  ko: "나란히 열기"
+  th: "เปิดเคียงข้างกัน"
+  vi: Mở cạnh nhau
+  it: Apri affiancati
+  pl: Otwórz obok siebie
+  uk: Відкрити поруч
 dnd.open_with:
   en: Open with %{dest}
   zh-TW: 以「%{dest}」開啟
@@ -4351,6 +4399,54 @@ access.unsplit:
   it: "N"
   pl: R
   uk: Р
+access.tab_side:
+  en: "S"
+  zh-TW: "S"
+  zh-CN: "S"
+  de: "V"
+  es: "L"
+  pt-BR: "L"
+  ja: "S"
+  ru: "Т"
+  fr: "L"
+  ko: "S"
+  th: "S"
+  vi: S
+  it: "O"
+  pl: S
+  uk: Б
+access.tab_beside:
+  en: "S"
+  zh-TW: "S"
+  zh-CN: "S"
+  de: "K"
+  es: "J"
+  pt-BR: "L"
+  ja: "S"
+  ru: "Т"
+  fr: "L"
+  ko: "S"
+  th: "S"
+  vi: X
+  it: M
+  pl: K
+  uk: А
+access.tab_copy_side:
+  en: "N"
+  zh-TW: "N"
+  zh-CN: "N"
+  de: "F"
+  es: "B"
+  pt-BR: "B"
+  ja: "N"
+  ru: "К"
+  fr: "O"
+  ko: "N"
+  th: "N"
+  vi: B
+  it: H
+  pl: T
+  uk: Ж
 access.close_side:
   en: "S"
   zh-TW: "S"

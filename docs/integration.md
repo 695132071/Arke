@@ -170,7 +170,11 @@ ignored.
 }
 ```
 
-- The structure is Arke's own: windows, their tabs, and each tab's panes (two in split view).
+- The structure is Arke's own: windows, their tabs, and each tab's panes.
+- Two folders side by side are the two panes of the active tab while the tabs are in the sidebar.
+  With the tabs on top each side of the window has tabs of its own: the active tab is on the side
+  in use, and the tab shown on the other side has `"beside": true` (left out for every other tab;
+  since 0.15).
 - Each level has exactly one `active: true`. `windows` are front to back (Z-order), so the first,
   active window is the one used last.
 - `hwnd` is the window's handle in hex, for sending it `WM_COPYDATA` or activating it.

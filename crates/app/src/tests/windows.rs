@@ -187,6 +187,7 @@ fn saved_window(paths: &[&str], place: Option<WindowPlace>) -> SessionWindow {
     SessionWindow {
         session: Session {
             workspace: None,
+            split: None,
             tabs: paths.iter().map(|path| tab(path)).collect(),
             active: 0,
             other: serde_json::Map::new(),
@@ -1229,6 +1230,7 @@ fn saved_window_with_pins(paths: &[&str], pinned: &[&str]) -> SessionWindow {
     SessionWindow {
         session: Session {
             workspace: None,
+            split: None,
             tabs: paths
                 .iter()
                 .map(|path| SessionTab {

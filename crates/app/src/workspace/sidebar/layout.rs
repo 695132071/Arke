@@ -691,7 +691,7 @@ impl Sidebar {
         } else {
             let tabs = &self.props.tabs;
             let active = tabs.rows.get(tabs.active).map(|t| t.id);
-            self.tabs_glide.target(active.as_ref());
+            self.tabs_glide[0].target(active.as_ref());
             let rows: Vec<AnyElement> = (0..tabs.rows.len())
                 .map(|ix| self.render_tab(ix, false, cx))
                 .collect();
@@ -699,7 +699,7 @@ impl Sidebar {
             self.reveal_tab(tabs.active);
             sidebar.child(
                 scrolling_over(
-                    Some(self.tabs_glide.layer(self.tabs_scroll.clone())),
+                    Some(self.tabs_glide[0].layer(self.tabs_scroll.clone())),
                     div()
                         .id("tab-list")
                         .a11y(

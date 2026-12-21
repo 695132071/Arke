@@ -548,7 +548,11 @@ pub(crate) fn state_json(snapshot: &Snapshot, selection: bool) -> Value {
                             value
                         })
                         .collect();
-                    json!({ "active": t == window.active_tab, "panes": panes })
+                    let mut value = json!({ "active": t == window.active_tab, "panes": panes });
+                    if tab.beside {
+                        value["beside"] = json!(true);
+                    }
+                    value
                 })
                 .collect();
             json!({ "hwnd": hwnd_text(window.hwnd), "active": w == 0, "tabs": tabs })
@@ -1049,6 +1053,8 @@ pub(crate) struct RenameState {
 pub(crate) struct TabState {
     pub(crate) panes: Vec<PaneState>,
     pub(crate) active_pane: usize,
+    /// It is the one shown on the other side of a window in two sides.
+    pub(crate) beside: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1093,6 +1099,7 @@ pub(crate) struct PaneInput<'a> {
 pub(crate) struct TabInput<'a> {
     pub(crate) panes: Vec<PaneInput<'a>>,
     pub(crate) active_pane: usize,
+    pub(crate) beside: bool,
 }
 
 /// What a pane's state is made from. Every frame compares it with the pane in place
@@ -1194,10 +1201,17 @@ impl PaneKey {
 }
 
 #[derive(Debug)]
+struct TabKey {
+    active_pane: usize,
+    beside: bool,
+    panes: Vec<PaneKey>,
+}
+
+#[derive(Debug)]
 struct WindowKey {
     hwnd: isize,
     active_tab: usize,
-    tabs: Vec<(usize, Vec<PaneKey>)>,
+    tabs: Vec<TabKey>,
 }
 
 impl WindowKey {
@@ -1207,7 +1221,11 @@ impl WindowKey {
             active_tab,
             tabs: tabs
                 .iter()
-                .map(|tab| (tab.active_pane, tab.panes.iter().map(PaneKey::of).collect()))
+                .map(|tab| TabKey {
+                    active_pane: tab.active_pane,
+                    beside: tab.beside,
+                    panes: tab.panes.iter().map(PaneKey::of).collect(),
+                })
                 .collect(),
         }
     }
@@ -1217,18 +1235,16 @@ impl WindowKey {
         self.hwnd == hwnd
             && self.active_tab == active_tab
             && self.tabs.len() == tabs.len()
-            && self
-                .tabs
-                .iter()
-                .zip(tabs)
-                .all(|((active_pane, panes), tab)| {
-                    *active_pane == tab.active_pane
-                        && panes.len() == tab.panes.len()
-                        && panes
-                            .iter()
-                            .zip(&tab.panes)
-                            .all(|(key, pane)| key.matches(pane))
-                })
+            && self.tabs.iter().zip(tabs).all(|(was, tab)| {
+                was.active_pane == tab.active_pane
+                    && was.beside == tab.beside
+                    && was.panes.len() == tab.panes.len()
+                    && was
+                        .panes
+                        .iter()
+                        .zip(&tab.panes)
+                        .all(|(key, pane)| key.matches(pane))
+            })
     }
 }
 
@@ -1409,6 +1425,7 @@ pub(crate) fn window_state(hwnd: isize, active_tab: usize, tabs: &[TabInput<'_>]
             .iter()
             .map(|tab| TabState {
                 active_pane: tab.active_pane,
+                beside: tab.beside,
                 panes: tab
                     .panes
                     .iter()
@@ -1811,6 +1828,7 @@ mod tests {
                         rename: None,
                     }],
                     active_pane: 0,
+                    beside: false,
                 }],
                 active_tab: 0,
             })
@@ -2152,6 +2170,7 @@ mod tests {
                         }),
                     }],
                     active_pane: 0,
+                    beside: false,
                 }],
                 active_tab: 0,
             })

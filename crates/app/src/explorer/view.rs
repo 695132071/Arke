@@ -442,7 +442,7 @@ impl Explorer {
                 if this.confirm_dialog.is_open() {
                     return;
                 }
-                if this.pane.split {
+                if this.pane.beside {
                     cx.emit(ExplorerEvent::FocusOtherPane);
                 } else {
                     cx.propagate();

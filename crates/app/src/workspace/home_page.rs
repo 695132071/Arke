@@ -270,10 +270,12 @@ impl Workspace {
         let existing = self
             .home_here()
             .or_else(|| {
-                self.pages
-                    .homes
-                    .iter()
-                    .find(|p| self.tab_of(&p.owner) != Some(self.active))
+                // On the side in use: Home on the other one stays there, beside it.
+                let side = self.side_range(self.right_in_use());
+                self.pages.homes.iter().find(|p| {
+                    let tab = self.tab_of(&p.owner);
+                    tab != Some(self.active) && tab.is_none_or(|tab| side.contains(&tab))
+                })
             })
             .map(|p| p.owner.clone());
         if self.go_to_page(existing.as_ref(), window, cx) {
@@ -289,7 +291,7 @@ impl Workspace {
     fn open_user_folder(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
         let folder = crate::app_windows::home_folder();
         if new_tab {
-            self.open_tab(folder, self.tabs.len(), true, window, cx);
+            self.open_tab(folder, self.end_of_tabs(), true, window, cx);
             return;
         }
         self.clear_pages_here();
@@ -536,7 +538,7 @@ impl Workspace {
             // Home in a tab of its own closes with it; Home over a folder's tab just gives way
             // ([`Self::dismiss_page`]), so the tab keeps its folder.
             let Some(view) = self
-                .tab_showing(&folder, cx)
+                .tab_showing(&folder, self.right_in_use(), cx)
                 .filter(|&(tab, _)| tab != self.active && Self::one_tab_per_folder(cx))
                 .map(|(tab, pane)| self.tabs[tab].panes[pane].view.clone())
             else {
@@ -680,14 +682,14 @@ impl Workspace {
         Some(self.home_here()?.view.read(cx).card_drag_for_test(path))
     }
 
-    /// Home page for the content area, or `None` when closed. In a split tab Home takes only the
-    /// side it was opened in, which the panes draw (`render_home_side`, #1031).
+    /// Home page for the content area, or `None` when closed. Beside another folder Home takes
+    /// only the side it was opened in, which the panes draw (`render_home_side`, #1031).
     pub(super) fn render_home_page(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.tabs[self.active].is_split() {
+        if self.drawn().is_two() {
             return None;
         }
         let page = self.home_here()?;
@@ -709,28 +711,29 @@ impl Workspace {
         )
     }
 
-    /// The side `pane` of the active split tab when it shows Home: Home's paper in its place
-    /// (#1031). A press there makes it the active side, as a press in a folder does.
+    /// The pane `spot`, drawn on the left (`side` 0) or the right, when it shows Home: Home's
+    /// paper in its place (#1031). A press there makes it the active side, as a press in a
+    /// folder does.
     pub(super) fn render_home_side(
         &self,
-        pane: usize,
+        side: usize,
+        spot: super::sides::Spot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let tab = self.active;
-        let view = self.tabs[tab].panes.get(pane)?.view.clone();
+        let view = self.view_at(spot).clone();
         let home = self.home_of(view.entity_id())?;
         let paper = Self::home_paper(home, &view, window, cx);
         let activate = cx.listener(move |this, _: &gpui::MouseDownEvent, window, cx| {
-            if this.active == tab && this.tabs.get(tab).is_some_and(|t| t.active_pane != pane) {
-                this.activate_pane(tab, pane, window, cx);
+            if this.shown().position(spot).is_some() && this.spot_in_use() != spot {
+                this.activate_spot(spot, window, cx);
             }
         });
         Some(
             div()
                 // Each side's own: with Home in both, their elements would share IDs, and a
                 // screen reader would get only one of them.
-                .id(("home-side", pane))
+                .id(("home-side", side))
                 .size_full()
                 .flex()
                 .flex_col()
@@ -740,7 +743,7 @@ impl Workspace {
         )
     }
 
-    /// What `home` asks acts on the side of the split tab it shows in (#1031), which becomes the
+    /// What `home` asks acts on the side it shows in (#1031), which becomes the
     /// active one: a screen reader's click comes without the press that would have made it so.
     fn activate_home_side(
         &mut self,
@@ -757,10 +760,12 @@ impl Workspace {
         else {
             return;
         };
-        let tab = &self.tabs[self.active];
-        let pane = tab.panes.iter().position(|p| p.view.entity_id() == owner);
-        if let Some(pane) = pane.filter(|&p| p != tab.active_pane) {
-            self.activate_pane(self.active, pane, window, cx);
+        let spot = self
+            .shown()
+            .spots()
+            .find(|&spot| self.view_at(spot).entity_id() == owner);
+        if let Some(spot) = spot.filter(|&spot| spot != self.spot_in_use()) {
+            self.activate_spot(spot, window, cx);
         }
     }
 

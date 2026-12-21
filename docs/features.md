@@ -63,10 +63,23 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   second tab on the current folder.
   The menu of several selected folders opens each in a tab or a window of its own, up to 8.
   Settings › Tabs and windows can have a double click close a tab (never a pinned one).
-- Split a tab into two panes with one shared preview, synchronized browsing and folder compare. Each
+- Two folders side by side, with one shared preview, synchronized browsing and folder compare. Each
   pane has its own row with Up, its path and its view buttons, so each side keeps its own filter.
-  Home opened in one side takes only that side. Two tabs dragged together into a split come apart
-  into the same two tabs when you close the split.
+  Home opened in one side takes only that side.
+  - With the tabs on top or in the title bar, each side has its own row of tabs. New tabs, Ctrl+Tab,
+    Ctrl+1–9 and "Close other tabs" stay on the side in use. Drag a tab to the other row, or use its
+    menu ("Move to the other side", "Open on the other side too"). Closing a side's last tab leaves
+    one side; closing the split puts all the tabs in one row.
+  - With the tabs in the sidebar, one tab holds both folders. Two tabs dragged together, or put
+    together with "Show beside the current tab", come apart into the same two tabs when you close
+    the split.
+  - A window too narrow for two folders shows the one in use, and the other comes back when there is
+    room again.
+  - Drop one folder on the split button to open it beside the current one, two to open both.
+  - The commands to split, swap the two panes and open this folder in the other pane have no keys
+    until you give them some in Settings › Keyboard shortcuts.
+  - Archives extract to the other pane, and files compress to it, from the menu.
+  - A new window opens split when the one used last was.
 - Drag a tab out to give it a window of its own, or drop files on a tab to copy or move them into
   its folder.
 - Favorites at the top of the sidebar and on Home, as tiles and a list, or all as a list ("Show

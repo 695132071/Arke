@@ -383,6 +383,27 @@ mod access_tests {
             "pin_tab rename_tab dup_tab fav_remove close_tab close_others close_right \
          close_dups close_all reopen_tab unsplit close_side save_ws",
         ),
+        // With the window in two sides, and with one folder shown.
+        (
+            "side_tab_sides",
+            "pin_tab rename_tab dup_tab fav_add close_tab close_others close_right close_dups \
+         close_all reopen_tab tab_side tab_copy_side unsplit save_ws",
+        ),
+        (
+            "side_tab_sides_rm",
+            "pin_tab rename_tab dup_tab fav_remove close_tab close_others close_right \
+         close_dups close_all reopen_tab tab_side tab_copy_side unsplit save_ws",
+        ),
+        (
+            "side_tab_beside",
+            "pin_tab rename_tab dup_tab fav_add close_tab close_others close_right close_dups \
+         close_all reopen_tab tab_beside tab_copy_side save_ws",
+        ),
+        (
+            "side_tab_beside_rm",
+            "pin_tab rename_tab dup_tab fav_remove close_tab close_others close_right \
+         close_dups close_all reopen_tab tab_beside tab_copy_side save_ws",
+        ),
         (
             "side_window",
             "reopen_tab win_min win_max win_restore win_close settings",
@@ -431,7 +452,8 @@ mod access_tests {
          close_right=sidebar.close_tabs_right close_dups=sidebar.close_duplicate_tabs \
          rename_tab=menu.rename \
          reopen_tab=sidebar.reopen_closed_tab unsplit=sidebar.unsplit \
-         close_side=sidebar.close_side save_ws=workspaces.save_tabs \
+         close_side=sidebar.close_side tab_side=sidebar.tab_side \
+         tab_beside=sidebar.tab_beside tab_copy_side=sidebar.tab_copy_side save_ws=workspaces.save_tabs \
          win_min=window.minimize win_max=window.maximize \
          win_restore=window.restore win_close=window.close settings=settings.menu \
          restore=recycle.restore open_from=recycle.open_from purge=recycle.purge";

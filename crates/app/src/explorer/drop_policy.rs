@@ -192,6 +192,13 @@
 //! - No countdown runs while an edge would add to the favorites, nor for favorites and tabs, which
 //!   are reordered rather than dropped.
 //!
+//! # The split button
+//!
+//! - One folder let go on a pane's split button opens beside that pane, two open side by side, the
+//!   first in that pane (#2405). Nothing is moved or copied, so the keys don't matter there.
+//! - Files, more folders than there are sides, and folders held in the temp folder aren't taken.
+//!   What isn't known yet to be a folder isn't either.
+//!
 //! # Where nothing takes the drop
 //!
 //! `accepts` is false, nothing is highlighted, and the cursor shows no drop
@@ -265,6 +272,8 @@ pub(crate) enum Folders {
 /// What a file drag carries, as far as the policy cares. Read when the drag starts, never again.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Payload<'a> {
+    /// How many items it has, as far as they have names.
+    pub(crate) count: usize,
     pub(crate) folders: Folders,
     /// Files another program extracted to the temp folder for this drop, which Arke holds: they
     /// are gone from where they were once the drop returns.
@@ -342,6 +351,8 @@ pub(crate) enum Target {
     RecycleBin,
     /// The shelf: its sidebar row or the rail's Shelf button.
     Shelf,
+    /// A pane's split button.
+    Split,
     /// Where folders are added to the favorites and nothing else: a gap between favorites, the
     /// Favorites heading, the "Add to favorites" slot.
     FavoritesGap,
@@ -570,6 +581,8 @@ pub(crate) enum Op {
     /// After a confirm.
     DeletePermanently,
     AddToShelf,
+    /// The dragged folders open side by side, or the one beside the folder shown.
+    OpenBeside,
     /// The program dropped on starts with the files.
     OpenWith,
     /// The drop waits until it is known where the shortcut leads, and is then decided again.
@@ -622,6 +635,7 @@ pub(crate) enum Label {
     AddFavorite,
     Recycle,
     DeletePermanently,
+    OpenBeside,
     /// "Open with" the program.
     OpenWith,
     /// Over an archive nothing can be put into.
@@ -647,6 +661,7 @@ impl Label {
             Self::AddFavorite => "sidebar.add_favorite",
             Self::Recycle => "op.recycle",
             Self::DeletePermanently => "recycle.purge",
+            Self::OpenBeside => "dnd.open_beside",
             Self::OpenWith => "dnd.open_with",
             Self::FixedArchive => "dnd.archive_fixed",
             Self::FixedPhone => "dnd.phone_fixed",
@@ -722,6 +737,7 @@ impl DropDecision {
             }
             | Op::Shell(_)
             | Op::AddToShelf
+            | Op::OpenBeside
             | Op::OpenWith
             | Op::WaitForShortcut
             | Op::AddFavorite
@@ -789,6 +805,7 @@ fn files(input: &DropInput<'_>) -> DropDecision {
         Target::BrokenShortcut => refused(Some(Label::BrokenShortcut), None),
         Target::RecycleBin => recycle(input),
         Target::Shelf => shelf(input),
+        Target::Split => open_beside(input),
         Target::Back => refused(Some(Label::NoTarget), Some(spring(SpringAction::Back))),
         Target::MoreLevels => refused(Some(Label::NoTarget), Some(spring(SpringAction::Levels))),
         Target::TabPage { active } => {
@@ -1080,6 +1097,26 @@ fn shelf(input: &DropInput<'_>) -> DropDecision {
     }
 }
 
+/// Folders let go on a pane's split button: as many as there are sides.
+fn open_beside(input: &DropInput<'_>) -> DropDecision {
+    let opens = can_pin(input)
+        && input.payload.folders == Folders::All
+        && matches!(input.payload.count, 1 | 2);
+    // They are only opened, as a shortcut to them would be.
+    let Some(shown) = input.allowed.pick(Transfer::Link).filter(|_| opens) else {
+        return refused(Some(Label::NoTarget), None);
+    };
+    DropDecision {
+        op: Op::OpenBeside,
+        accepts: true,
+        ole_effect: Some(shown.effect()),
+        highlight: Highlight::Into,
+        label: Some(Label::OpenBeside),
+        keys_matter: false,
+        spring: None,
+    }
+}
+
 fn add_favorite(at: Insert, allowed: Allowed) -> DropDecision {
     // A favorite is a reference to the folder, as a shortcut is.
     let Some(shown) = allowed.pick(Transfer::Link) else {
@@ -1145,6 +1182,7 @@ fn favorite(target: Target) -> DropDecision {
         | Target::UnreadShortcut
         | Target::BrokenShortcut
         | Target::Shelf
+        | Target::Split
         | Target::Back
         | Target::MoreLevels
         | Target::TabPage { .. }
@@ -1215,6 +1253,7 @@ mod tests {
     const ADD_TO_SHELF: &str = "menu.add_to_shelf";
     const RECYCLE: &str = "op.recycle";
     const DELETE: &str = "recycle.purge";
+    const OPEN_BESIDE: &str = "dnd.open_beside";
     const OPEN_WITH: &str = "dnd.open_with";
     const READING: &str = "dnd.reading_shortcut";
     const BROKEN: &str = "error.shortcut_folder_gone";
@@ -1239,6 +1278,7 @@ mod tests {
         DropInput {
             source,
             payload: Payload {
+                count: 1,
                 folders: Folders::NotAll,
                 in_temp: false,
                 volume: Some("c:"),
@@ -1314,6 +1354,11 @@ mod tests {
 
         fn folders(mut self, folders: Folders) -> Self {
             self.payload.folders = folders;
+            self
+        }
+
+        fn count(mut self, count: usize) -> Self {
+            self.payload.count = count;
             self
         }
 
@@ -1988,6 +2033,35 @@ mod tests {
             (
                 "the shelf can't point to a shell drop",
                 drag(Shell, Target::Shelf),
+                refuses(Some(NO_TARGET)),
+            ),
+            // The split button.
+            (
+                "the split button opens a folder beside",
+                drag(Files, Target::Split).folders(Folders::All),
+                takes(Op::OpenBeside, INTO, OPEN_BESIDE),
+            ),
+            (
+                "the split button opens two folders, whatever the keys",
+                drag(External, Target::Split)
+                    .folders(Folders::All)
+                    .count(2)
+                    .ctrl(),
+                takes(Op::OpenBeside, INTO, OPEN_BESIDE),
+            ),
+            (
+                "the split button has two sides",
+                drag(Files, Target::Split).folders(Folders::All).count(3),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "the split button takes no files",
+                drag(Shelf, Target::Split),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "the split button waits until folders are known to be",
+                drag(External, Target::Split).folders(Folders::Unknown),
                 refuses(Some(NO_TARGET)),
             ),
             // Adding to the favorites.
@@ -2744,6 +2818,7 @@ mod tests {
             Label::AddFavorite,
             Label::Recycle,
             Label::DeletePermanently,
+            Label::OpenBeside,
             Label::OpenWith,
             Label::FixedArchive,
             Label::FixedPhone,

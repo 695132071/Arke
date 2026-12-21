@@ -21,7 +21,8 @@ impl Workspace {
         let ids = self.restore_tabs(session, true, window, cx);
         self.restore_shown_workspace(session.workspace.as_ref(), &ids, None);
         self.active = session.active.min(self.tabs.len() - 1);
-        self.keep_pins_first();
+        self.restore_sides(session.split.as_ref(), &ids, cx);
+        self.sort_tabs();
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -44,6 +45,8 @@ impl Workspace {
         let mut session = session.clone();
         // The tab open now, when it stands for a tab of the session's workspace.
         let mut kept_in_workspace = None;
+        // The session's tab it stands for.
+        let mut stands_for = None;
         if let Some(path) = showing
             && let Some(ix) = session
                 .tabs
@@ -51,6 +54,7 @@ impl Workspace {
                 .position(|t| t.panes.len() == 1 && t.panes[0] == path)
         {
             let saved = session.tabs.remove(ix);
+            stands_for = Some(ix);
             if let Some(tab) = self.tabs.get_mut(self.active) {
                 tab.pinned |= saved.pinned;
                 if tab.pinned && tab.name.is_none() {
@@ -69,9 +73,19 @@ impl Workspace {
                 }
             }
         }
-        let ids = self.restore_tabs(&session, false, window, cx);
+        let mut ids = self.restore_tabs(&session, false, window, cx);
         self.restore_shown_workspace(session.workspace.as_ref(), &ids, kept_in_workspace);
-        self.keep_pins_first();
+        // Back in the session's order for its sides, which go by the tabs' places in it.
+        if let Some(ix) = stands_for {
+            let kept = self
+                .tabs
+                .iter()
+                .find(|t| t.view().entity_id() == kept)
+                .map(|t| t.id);
+            ids.insert(ix.min(ids.len()), kept);
+        }
+        self.restore_sides(session.split.as_ref(), &ids, cx);
+        self.sort_tabs();
         self.active = self
             .tabs
             .iter()
@@ -130,16 +144,16 @@ impl Workspace {
             };
             next = tab_ix + 1;
             if let Some(second) = saved.panes.get(1) {
-                self.split(tab_ix, second.clone(), window, cx);
+                self.split_tab(tab_ix, second.clone(), window, cx);
                 if let Some(tab) = self.tabs.get_mut(tab_ix) {
                     tab.active_pane = saved.active_pane.min(1);
-                    tab.ratio = saved.ratio.clamp(0.2, 0.8);
+                    tab.pair.ratio = saved.ratio.clamp(0.2, 0.8);
                 }
             }
             if let Some(tab) = self.tabs.get_mut(tab_ix) {
                 tab.pinned = saved.pinned;
                 tab.name = saved.name.clone().filter(|_| saved.pinned);
-                tab.synced = saved.synced && tab.is_split();
+                tab.pair.synced = saved.synced && tab.is_split();
             }
             ids.push(self.tabs.get(tab_ix).map(|t| t.id));
             if saved.home {
@@ -177,13 +191,30 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.startup == Startup::Done {
+        if self.startup == Startup::Done || !store.read(cx).loaded {
             return;
         }
+        // Opened before the settings were read, the last session tells now whether the window
+        // used last had two sides (`open_explorer_window`).
+        let split = std::mem::take(&mut self.split_at_start)
+            || (self.opened_before_settings
+                && !other_explorer_windows(cx)
+                && store.read(cx).state.get().last_window_split());
+        let came_back = self.start_as_set(store, window, cx);
+        if split && !came_back {
+            self.start_split(window, cx);
+        }
+    }
+
+    /// Goes where the settings say a window starts. `true` when it took the tabs of a window of
+    /// the last session, which are as they were left.
+    fn start_as_set(
+        &mut self,
+        store: &Entity<SettingsStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let store = store.read(cx);
-        if !store.loaded {
-            return;
-        }
         let startup = std::mem::replace(&mut self.startup, Startup::Done);
         let start = crate::update::start_location(store.settings.start_location);
         crate::update::start_handled();
@@ -197,20 +228,20 @@ impl Workspace {
             // Opened on a folder before the settings were read: the last session comes back
             // around it, as when they are read in time (`open_explorer_window`).
             if other_explorer_windows(cx) {
-                return;
+                return false;
             }
+            let single_window = store.settings.single_window;
             if start != crate::settings::StartLocation::LastSession {
                 // Only the pinned tabs come back, in front of the folder asked for.
                 let pinned = last.last_pinned_tabs();
                 if !pinned.tabs.is_empty() {
                     self.restore_session_before(&pinned, window, cx);
                 }
-                return;
+                return false;
             }
             let others = last.last_windows();
-            let single_window = store.settings.single_window;
             if others.is_empty() {
-                return;
+                return false;
             }
             // This window takes the one used last, with the folder in front.
             let took = single_window.then_some(0);
@@ -224,7 +255,7 @@ impl Workspace {
                     crate::app_windows::open_session_windows(cx, &services, others, took, handle);
                 });
             }
-            return;
+            return single_window;
         }
         // Pinned tabs come back whatever the start location is; with the last tabs they are part
         // of the session, and another open window has them already.
@@ -249,13 +280,13 @@ impl Workspace {
                 // duplicate them): a new window starts on Home instead (#178).
                 if other_explorer_windows(cx) {
                     self.open_home_as(false, true, window, cx);
-                    return;
+                    return false;
                 }
                 // This window takes the first in the taskbar; the others open beside it (#1730).
                 let others = last.last_windows();
                 let took = crate::settings::SessionWindow::first_in_taskbar(&others);
                 let Some(first) = others.get(took).and_then(|w| w.first_folder()).cloned() else {
-                    return;
+                    return false;
                 };
                 self.active_view()
                     .update(cx, |v, cx| v.navigate(first, NavKind::New, cx));
@@ -270,6 +301,7 @@ impl Workspace {
                         );
                     });
                 }
+                return true;
             }
         }
         // The start tab is in place (Home page, last folder...): the pinned tabs go in front of it
@@ -277,6 +309,7 @@ impl Workspace {
         if let Some(pinned) = pinned {
             self.restore_session_before(&pinned, window, cx);
         }
+        false
     }
 
     /// Where the only window goes once the settings are read: to the place of the session's window

@@ -315,6 +315,7 @@ impl PendingDragOut {
         let decision = policy::decide(&DropInput {
             source,
             payload: Payload {
+                count: self.paths.len(),
                 folders: Folders::NotAll,
                 in_temp: false,
                 volume: None,
@@ -836,6 +837,7 @@ const fn op_icon(op: Op) -> Icon {
         Op::Ask { .. } => Icon::Menu,
         Op::Recycle | Op::DeletePermanently => Icon::Trash,
         Op::AddToShelf => Icon::Shelf,
+        Op::OpenBeside => Icon::Split,
         Op::OpenWith => Icon::OpenWith,
         Op::AddFavorite | Op::MoveFavorite => Icon::Pin,
         Op::Nothing
@@ -1337,6 +1339,7 @@ impl FileDrag {
         policy::decide(&DropInput {
             source: self.source,
             payload: Payload {
+                count: self.paths.len(),
                 folders: self.folders,
                 in_temp: self.in_temp,
                 volume: self.volume.as_deref(),
@@ -1357,6 +1360,7 @@ impl FileDrag {
         let decision = policy::decide(&DropInput {
             source: self.source,
             payload: Payload {
+                count: self.paths.len(),
                 folders: self.folders,
                 in_temp: self.in_temp,
                 volume: self.volume.as_deref(),
@@ -1402,6 +1406,7 @@ pub(crate) fn decide_other(source: Source, target: Target, zone: Zone) -> DropDe
     policy::decide(&DropInput {
         source,
         payload: Payload {
+            count: 1,
             folders: Folders::NotAll,
             in_temp: false,
             volume: None,
@@ -1439,9 +1444,11 @@ pub(crate) enum Edges {
 /// How thick the bands at a favorite's edges are that add to the favorites, in unscaled pixels.
 const EDGE_BAND: f32 = 6.;
 
-/// What a place adds to a collection it owns, which only it can do: dropped files to the shelf,
-/// dragged folders and programs to the favorites.
+/// What a place takes into something it owns, which only it can do: dropped files to the shelf,
+/// dragged folders and programs to the favorites, folders to open side by side.
 pub(crate) enum Added {
+    /// The folders, in the order of the list they came from.
+    Beside(Vec<PathBuf>),
     /// The paths, each with whether it is a folder (when known).
     Shelf(Vec<(PathBuf, bool)>),
     /// The paths, each with whether it is a folder, and where the insertion mark shows.
@@ -1624,7 +1631,8 @@ impl DropPlace {
         self
     }
 
-    /// Adds to the shelf or the favorites, when the policy says the drop does.
+    /// Adds to the shelf or the favorites, or opens side by side, when the policy says the drop
+    /// does.
     pub(crate) fn on_add(mut self, add: impl Fn(Added, &mut Window, &mut App) + 'static) -> Self {
         self.on_add = Some(Rc::new(add));
         self
@@ -1715,10 +1723,10 @@ impl DropPlace {
         })
     }
 
-    /// Whether it may add the dragged folders to the favorites, which needs to know which of
-    /// another program's paths are folders.
-    fn adds_favorites(&self) -> bool {
-        self.edges.is_some() || self.target == Target::FavoritesGap
+    /// Whether it may add the dragged folders to the favorites or open them, which needs to know
+    /// which of another program's paths are folders.
+    fn asks_for_folders(&self) -> bool {
+        self.edges.is_some() || matches!(self.target, Target::FavoritesGap | Target::Split)
     }
 }
 
@@ -1810,7 +1818,7 @@ pub(crate) trait TakesDrops: InteractiveElement + Sized {
                 return;
             }
             let drag = FileDrag::external(e.drag(cx), cx);
-            if external.adds_favorites()
+            if external.asks_for_folders()
                 && drag.source == Source::External
                 && let Some(view) = external.tab.as_ref().and_then(|t| t.view(cx))
             {
@@ -2093,6 +2101,11 @@ fn dropped(
             let items = shelf_items(cx);
             add.as_ref()(Added::Shelf(items), window, cx);
         }
+        (Op::OpenBeside, Some(add)) => {
+            finish_drop(cx);
+            let folders = Arc::unwrap_or_clone(drag.paths);
+            add.as_ref()(Added::Beside(folders), window, cx);
+        }
         (Op::AddFavorite, Some(add)) => {
             finish_drop(cx);
             let at = match decision.highlight {
@@ -2109,7 +2122,7 @@ fn dropped(
                 .collect();
             add.as_ref()(Added::Favorites { items, at }, window, cx);
         }
-        (Op::AddToShelf | Op::AddFavorite, None) => {}
+        (Op::AddToShelf | Op::AddFavorite | Op::OpenBeside, None) => {}
         _ => {
             if let Some(runner) = runner {
                 let dest = dest.as_deref().map(Path::to_path_buf);
@@ -2565,6 +2578,7 @@ pub(crate) fn apply(
         Op::Nothing
         | Op::WaitForShortcut
         | Op::AddToShelf
+        | Op::OpenBeside
         | Op::AddFavorite
         | Op::MoveFavorite
         | Op::KeepFavorite

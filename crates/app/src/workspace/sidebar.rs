@@ -111,6 +111,12 @@ pub(super) enum SidebarAction {
     RenameTab(usize),
     TogglePinTab(usize),
     ReopenClosedTab,
+    /// The tab goes to the window's other side, or with one folder shown beside it (#2089).
+    TabToOtherSide(usize),
+    /// The tab is shown beside the active one (#2278).
+    TabBesideCurrent(usize),
+    /// The tab's folder opens on the other side too (#2089).
+    CopyTabToOtherSide(usize),
     Unsplit(usize),
     /// Close a split tab's active side (Ctrl+W).
     CloseSide(usize),
@@ -409,6 +415,8 @@ pub(super) struct TabsSnapshot {
     pub(super) rows: Vec<TabRow>,
     /// The active tab.
     pub(super) active: usize,
+    /// The tab the other side shows, with a strip over each side.
+    pub(super) beside: Option<usize>,
     /// The tab being dragged (`TabDrag::tab`).
     pub(super) dragged: Option<usize>,
     /// The tabs' slides (`TabDrag::tabs`).
@@ -421,6 +429,7 @@ impl PartialEq for TabsSnapshot {
     fn eq(&self, other: &Self) -> bool {
         self.rows == other.rows
             && self.active == other.active
+            && self.beside == other.beside
             && self.dragged == other.dragged
             && Rc::ptr_eq(&self.reorder, &other.reorder)
             && Rc::ptr_eq(&self.layout, &other.layout)
@@ -544,8 +553,9 @@ pub(crate) struct Sidebar {
     /// The highlight of the current folder among the places (a tile or a row) travels to the
     /// new one when it changes (#605).
     pub(super) places_glide: crate::motion::Glide<PathBuf>,
-    /// The highlight of the active tab, in the sidebar's list or on the strip, the same way.
-    pub(super) tabs_glide: crate::motion::Glide<u64>,
+    /// The highlight of the active tab, in the sidebar's list or on the strip, the same way; the
+    /// second one for the right side's strip.
+    pub(super) tabs_glide: [crate::motion::Glide<u64>; 2],
     /// While the layout editor is open, the rows of the places' lists slide to their new places
     /// as its sections, or the drives and folders in them, change order (`edit_layout.rs`).
     pub(super) sections_flip: std::rc::Rc<crate::motion::Flip<SectionRow>>,
@@ -614,7 +624,7 @@ impl Sidebar {
             frame_wanted: std::cell::Cell::new(false),
             keys: super::sidebar_keys::SidebarKeys::default(),
             places_glide: crate::motion::Glide::default(),
-            tabs_glide: crate::motion::Glide::default(),
+            tabs_glide: Default::default(),
             sections_flip: std::rc::Rc::default(),
             place_starts: std::cell::RefCell::default(),
             sections_flip_on: std::cell::Cell::new(false),
@@ -804,7 +814,7 @@ impl Sidebar {
 
     /// Where the active tab's highlight is travelling from, while it travels (#605).
     pub(crate) fn tab_glide(&self) -> Option<Bounds<Pixels>> {
-        self.tabs_glide.moving_from()
+        self.tabs_glide[0].moving_from()
     }
 
     /// Scrolls the places `y` down from the top.
@@ -1123,6 +1133,7 @@ impl Workspace {
         let tabs = TabsSnapshot {
             rows,
             active: self.active,
+            beside: self.beside_tab().filter(|_| self.two_strips()),
             dragged: self.tab_drag.tab,
             reorder: Rc::clone(&self.tab_drag.tabs),
             layout: Rc::clone(&self.tab_layout),
@@ -1262,6 +1273,15 @@ fn here_layer() -> AnyElement {
         .border_1()
         .border_color(theme::here_line())
         .into_any_element()
+}
+
+/// How the tab the other side shows looks on its strip: there, but not in use.
+fn beside_look() -> crate::motion::Look {
+    crate::motion::Look {
+        fill: theme::wash_strong(),
+        line: None,
+        radius: theme::r_8(),
+    }
 }
 
 /// How [`here_layer`] looks, for its highlight travelling between tiles and tabs.

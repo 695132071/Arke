@@ -274,6 +274,7 @@ fn the_name_is_saved_and_loaded(cx: &mut TestAppContext) {
     };
     let session = Session {
         workspace: None,
+        split: None,
         tabs: vec![tab(r"C:\p", true, Some("Docs")), tab(r"C:\q", false, None)],
         active: 0,
         other: serde_json::Map::new(),

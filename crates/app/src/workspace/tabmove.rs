@@ -12,6 +12,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use gpui::{
 };
 
 use super::Workspace;
+use super::sides::Slot;
 use crate::explorer::Explorer;
 
 /// A tab on its way to another window: each pane's folder and history, and how the tab was set up.
@@ -51,8 +53,10 @@ pub(super) enum AreaPart {
     ListHead,
     /// The empty space under the last tab of the vertical list.
     ListEnd,
-    /// The horizontal tab strip.
+    /// The horizontal tab strip; the left side's with two sides.
     Strip,
+    /// The right side's strip.
+    RightStrip,
 }
 
 /// Where each tab and the tab area were drawn in the last frame, in window coordinates.
@@ -256,8 +260,8 @@ impl Workspace {
             let landed = match (target, bounds) {
                 (Some((handle, local)), _) => handle
                     .update(cx, |ws, window, cx| {
-                        let at = ws.drop_index(local, cx);
-                        ws.adopt_tab(moved, at, window, cx);
+                        let slot = ws.drop_slot(local, cx);
+                        ws.adopt_tab(moved, slot, window, cx);
                         window.activate_window();
                     })
                     .is_ok(),
@@ -330,7 +334,7 @@ impl Workspace {
             .and_then(|t| self.tab_layout.borrow().slots.get(&t.id).copied())
             .map_or_else(|| point(px(120.), px(60.)), |b| b.center())
             // Tabs on top, scrolled sideways: where the first tab is in the new window, unscrolled.
-            - point(self.strip.scroll.offset().x, px(0.));
+            - point(self.strips[0].scroll.offset().x, px(0.));
         let screen_bounds = cx
             .displays()
             .iter()
@@ -341,21 +345,58 @@ impl Workspace {
     }
 
     /// Where a tab dropped at `local` from another window goes: between the tabs under it, or at
-    /// the end when it isn't over the tabs.
-    pub(super) fn drop_index(&self, local: Point<Pixels>, cx: &App) -> usize {
+    /// the end when it isn't over the tabs. With two sides, on the one it is over.
+    pub(super) fn drop_slot(&self, local: Point<Pixels>, cx: &App) -> Slot {
+        let one_strip = !self.two_strips();
+        let right = if one_strip {
+            self.right_in_use()
+        } else {
+            local.x >= crate::theme::sidebar_width() + self.divider_at()
+        };
         let layout = self.tab_layout.borrow();
         if !layout.area().is_some_and(|a| a.contains(&local)) {
-            return self.tabs.len();
+            return Slot {
+                at: self.side_range(right).end,
+                right,
+            };
         }
-        let slots: Vec<Bounds<Pixels>> = self
-            .tabs
+        let range = if one_strip {
+            0..self.tabs.len()
+        } else {
+            self.side_range(right)
+        };
+        let at = range.start + self.index_under(local, range, &layout, cx);
+        if one_strip {
+            self.slot_at(at)
+        } else {
+            Slot { at, right }
+        }
+    }
+
+    /// Between which of the tabs at `range` the point `local` is, counted from its first one;
+    /// after the last one when they weren't all drawn.
+    fn index_under(
+        &self,
+        local: Point<Pixels>,
+        range: Range<usize>,
+        layout: &TabLayoutCache,
+        cx: &App,
+    ) -> usize {
+        let count = range.len();
+        let slots: Vec<Bounds<Pixels>> = self.tabs[range]
             .iter()
             .filter_map(|t| layout.slots.get(&t.id).copied())
             .collect();
-        if slots.len() != self.tabs.len() {
-            return self.tabs.len();
+        if slots.len() != count {
+            return count;
         }
         insert_index(&slots, local, Self::horizontal_tabs(cx))
+    }
+
+    /// Where a tab let go at `local`, over the strip of side `right`, goes among its tabs.
+    pub(super) fn strip_index(&self, local: Point<Pixels>, right: bool, cx: &App) -> usize {
+        let range = self.side_range(right);
+        range.start + self.index_under(local, range, &self.tab_layout.borrow(), cx)
     }
 
     /// Tab `ix` as it would move to another window. `None` when no pane shows a folder.
@@ -371,38 +412,34 @@ impl Workspace {
             .collect();
         (!panes.is_empty()).then(|| MovedTab {
             active_pane: tab.active_pane.min(panes.len() - 1),
-            ratio: tab.ratio,
+            ratio: tab.pair.ratio,
             pinned: tab.pinned,
             name: tab.name.clone().filter(|_| tab.pinned),
-            synced: tab.synced && panes.len() > 1,
+            synced: tab.pair.synced && panes.len() > 1,
             home: self.tab_has_home(ix),
             panes,
         })
     }
 
-    /// A tab from another window arrives at `at` (pinned ones at the end of the pinned group) and
+    /// A tab from another window arrives at `slot` (pinned ones among the pinned group) and
     /// becomes the active one.
     pub(super) fn adopt_tab(
         &mut self,
         moved: MovedTab,
-        at: usize,
+        slot: Slot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(first) = moved.first_folder().map(Path::to_path_buf) else {
             return;
         };
-        let at = if moved.pinned {
-            at.min(self.pinned_count())
-        } else {
-            at
-        };
-        let ix = self.insert_tab(first, at, true, window, cx);
+        let ix = self.insert_tab_at(first, slot, true, window, cx);
         let id = self.tabs[ix].id;
         if moved.pinned {
             self.tabs[ix].pinned = true;
             self.tabs[ix].name.clone_from(&moved.name);
-            self.keep_pins_first();
+            let to = self.clamp_move(ix, slot.at);
+            self.active = self.move_tab(ix, to, cx);
         }
         if let Some(ix) = self.tabs.iter().position(|t| t.id == id) {
             self.apply_moved(ix, moved, window, cx);
@@ -438,7 +475,8 @@ impl Workspace {
         };
         let second = panes.next();
         if let Some((path, _)) = &second {
-            self.split(ix, path.clone(), window, cx);
+            // On top it goes to both sides, or becomes two tabs (`settle_tabs`).
+            self.split_tab(ix, path.clone(), window, cx);
         }
         let histories = std::iter::once(first).chain(second.map(|(_, h)| h));
         let Some(tab) = self.tabs.get_mut(ix) else {
@@ -451,8 +489,8 @@ impl Workspace {
             });
         }
         tab.active_pane = moved.active_pane.min(tab.panes.len() - 1);
-        tab.ratio = moved.ratio.clamp(0.2, 0.8);
-        tab.synced = moved.synced && tab.is_split();
+        tab.pair.ratio = moved.ratio.clamp(0.2, 0.8);
+        tab.pair.synced = moved.synced && tab.is_split();
         self.active = ix;
         if moved.home {
             // Its history already holds the page as the place it was left from.
@@ -474,10 +512,7 @@ impl Workspace {
             window.remove_window();
             return;
         }
-        self.tabs.remove(ix);
-        if self.active > ix || self.active >= self.tabs.len() {
-            self.active = self.active.saturating_sub(1);
-        }
+        self.take_tab(ix, cx);
         self.focus_active(window, cx);
         cx.notify();
     }

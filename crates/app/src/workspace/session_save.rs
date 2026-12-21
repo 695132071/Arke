@@ -63,6 +63,8 @@ impl Workspace {
         let shown = self.saved.shown();
         let mut tabs: Vec<crate::settings::SessionTab> = Vec::with_capacity(self.tabs.len());
         let mut shown_tabs = Vec::new();
+        // The tabs saved, by id.
+        let mut kept = Vec::with_capacity(self.tabs.len());
         for (ix, tab) in self.tabs.iter().enumerate() {
             let panes: Vec<PathBuf> = tab
                 .panes
@@ -75,6 +77,7 @@ impl Workspace {
             if shown.is_some_and(|s| s.has(tab.id)) {
                 shown_tabs.push(tabs.len());
             }
+            kept.push(tab.id);
             // One list per pane kept above (those with a path), none when nothing is expanded.
             let folds: Vec<Vec<String>> = if expanded {
                 tab.panes
@@ -94,10 +97,10 @@ impl Workspace {
             tabs.push(crate::settings::SessionTab {
                 expanded: folds,
                 active_pane: tab.active_pane.min(panes.len() - 1),
-                ratio: tab.ratio,
+                ratio: tab.pair.ratio,
                 pinned: tab.pinned,
                 name: tab.name.clone().filter(|_| tab.pinned),
-                synced: tab.synced && panes.len() > 1,
+                synced: tab.pair.synced && panes.len() > 1,
                 home: self.tab_has_home(ix),
                 page: self.tab_page(ix),
                 panes,
@@ -116,6 +119,7 @@ impl Workspace {
             active: self.active.min(tabs.len().saturating_sub(1)),
             tabs,
             workspace,
+            split: self.saved_sides(&kept),
             other: serde_json::Map::new(),
         }
     }
@@ -129,6 +133,8 @@ impl Workspace {
         // workspace.
         let mut kept = 0;
         let mut shown_tabs = Vec::new();
+        // With two sides, the tabs kept, by id: where each side starts and what it shows.
+        let mut ids = Vec::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
             let saved_tab = saved.tabs.get(kept);
             let mut panes = 0;
@@ -152,9 +158,9 @@ impl Workspace {
             // Compared exactly, as the derived `PartialEq` of `SessionTab` does (the ratio too).
             let want = (
                 tab.active_pane.min(panes - 1),
-                tab.ratio,
+                tab.pair.ratio,
                 tab.pinned,
-                tab.synced && panes > 1,
+                tab.pair.synced && panes > 1,
                 self.tab_has_home(ix),
                 self.tab_page(ix),
             );
@@ -176,6 +182,9 @@ impl Workspace {
             if shown.is_some_and(|s| s.has(tab.id)) {
                 shown_tabs.push(kept);
             }
+            if self.sides.is_some() {
+                ids.push(tab.id);
+            }
             kept += 1;
         }
         let workspace = shown
@@ -188,6 +197,7 @@ impl Workspace {
                 .as_ref()
                 .map(|w| (w.name.as_str(), w.tabs.as_slice()))
                 == workspace
+            && saved.split == self.saved_sides(&ids)
     }
 
     /// Saves this window's tabs in the session whenever they change (open, close, reorder,

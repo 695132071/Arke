@@ -754,6 +754,11 @@ pub(crate) enum ExplorerEvent {
     OpenInSplit {
         path: PathBuf,
     },
+    /// Folders dropped on the split button (#2405): one opens beside this pane, the first of two
+    /// in this pane and the second beside it.
+    OpenBeside {
+        folders: Vec<PathBuf>,
+    },
     /// A pinned tab was asked to go to another folder: it stays, and `path` opens in a new tab
     /// with `select` selected there.
     LockedNav {
@@ -891,8 +896,11 @@ pub(crate) enum ExplorerEvent {
 )]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PaneInfo {
-    /// The tab is split into two panes.
+    /// Two panes are drawn, this one and another.
     pub(crate) split: bool,
+    /// The window has two folders beside each other: [`Self::split`], or one waiting behind this
+    /// pane because the window is too narrow for both.
+    pub(crate) beside: bool,
     /// This is the active side.
     pub(crate) active: bool,
     /// Current folder of the other pane (copy/move destination).
@@ -920,6 +928,7 @@ impl Default for PaneInfo {
     fn default() -> Self {
         Self {
             split: false,
+            beside: false,
             active: true,
             peer: None,
             share: 1.,

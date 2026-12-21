@@ -1082,6 +1082,54 @@ sidebar.scroll_tabs_right:
   it: Scorri le schede a destra
   pl: Przewiń karty w prawo
   uk: Прокрутити вкладки праворуч
+sidebar.tab_side:
+  en: Move to the other side
+  zh-TW: 移到另一側
+  zh-CN: 移到另一侧
+  de: Auf die andere Seite verschieben
+  es: Mover al otro lado
+  pt-BR: Mover para o outro lado
+  ja: もう一方の側へ移動
+  ru: "Переместить на другую сторону"
+  fr: "Déplacer vers l'autre côté"
+  ko: "다른 쪽으로 이동"
+  th: "ย้ายไปอีกด้าน"
+  vi: Chuyển sang bên kia
+  it: Sposta sull’altro lato
+  pl: Przenieś na drugą stronę
+  uk: Перемістити на інший бік
+sidebar.tab_beside:
+  en: Show beside the current tab
+  zh-TW: 與目前的分頁並排
+  zh-CN: 与当前标签页并排
+  de: Neben der aktuellen Registerkarte anzeigen
+  es: Mostrar junto a la pestaña actual
+  pt-BR: Mostrar ao lado da guia atual
+  ja: 現在のタブと並べて表示
+  ru: "Показать рядом с текущей вкладкой"
+  fr: "Afficher à côté de l'onglet actuel"
+  ko: "현재 탭과 나란히 표시"
+  th: "แสดงเคียงข้างแท็บปัจจุบัน"
+  vi: Mở cạnh thẻ đang xem
+  it: Mostra accanto alla scheda attuale
+  pl: Pokaż obok bieżącej karty
+  uk: Показати поруч із поточною вкладкою
+sidebar.tab_copy_side:
+  en: Open on the other side too
+  zh-TW: 在另一側也開啟
+  zh-CN: 在另一侧也打开
+  de: Auch auf der anderen Seite öffnen
+  es: Abrir también en el otro lado
+  pt-BR: Abrir também no outro lado
+  ja: もう一方の側でも開く
+  ru: "Открыть и на другой стороне"
+  fr: "Ouvrir aussi de l'autre côté"
+  ko: "다른 쪽에서도 열기"
+  th: "เปิดที่อีกด้านด้วย"
+  vi: Cũng mở ở bên kia
+  it: Apri anche sull’altro lato
+  pl: Otwórz też po drugiej stronie
+  uk: Відкрити також на іншому боці
 sidebar.close_side:
   en: Close active side
   zh-TW: 關閉目前這一側
@@ -2145,6 +2193,54 @@ cmd.prev_tab:
   it: Scheda precedente
   pl: Poprzednia karta
   uk: Попередня вкладка
+cmd.toggle_split:
+  en: Split into two panes, or back to one
+  zh-TW: 分割成兩個窗格／取消分割
+  zh-CN: 拆分为两个窗格／取消拆分
+  de: In zwei Bereiche teilen oder zurück zu einem
+  es: Dividir en dos paneles o volver a uno
+  pt-BR: Dividir em dois painéis ou voltar a um
+  ja: 2 つのペインに分割／1 つに戻す
+  ru: "Разделить на две панели или вернуться к одной"
+  fr: "Diviser en deux volets ou revenir à un seul"
+  ko: "창 2개로 나누기/1개로 되돌리기"
+  th: "แยกเป็นสองบานหน้าต่าง หรือกลับเป็นบานเดียว"
+  vi: Chia thành hai ngăn hoặc quay lại một ngăn
+  it: Dividi in due riquadri o torna a uno
+  pl: Podziel na dwa okienka lub wróć do jednego
+  uk: Розділити на дві панелі або повернутися до однієї
+cmd.swap_panes:
+  en: Swap the two panes
+  zh-TW: 交換兩側窗格
+  zh-CN: 交换两侧窗格
+  de: Die beiden Bereiche tauschen
+  es: Intercambiar los dos paneles
+  pt-BR: Trocar os dois painéis
+  ja: 2 つのペインを入れ替え
+  ru: "Поменять панели местами"
+  fr: "Échanger les deux volets"
+  ko: "두 창 서로 바꾸기"
+  th: "สลับสองบานหน้าต่าง"
+  vi: Đổi chỗ hai ngăn
+  it: Scambia i due riquadri
+  pl: Zamień okienka miejscami
+  uk: Поміняти панелі місцями
+cmd.same_folder_in_other_pane:
+  en: Open this folder in the other pane
+  zh-TW: 在另一側窗格開啟目前的資料夾
+  zh-CN: 在另一侧窗格打开当前文件夹
+  de: Diesen Ordner im anderen Bereich öffnen
+  es: Abrir esta carpeta en el otro panel
+  pt-BR: Abrir esta pasta no outro painel
+  ja: 現在のフォルダーをもう一方のペインで開く
+  ru: "Открыть эту папку в другой панели"
+  fr: "Ouvrir ce dossier dans l'autre volet"
+  ko: "현재 폴더를 다른 창에서 열기"
+  th: "เปิดโฟลเดอร์นี้ในบานหน้าต่างอีกด้าน"
+  vi: Mở thư mục này trong ngăn kia
+  it: Apri questa cartella nell’altro riquadro
+  pl: Otwórz ten folder w drugim okienku
+  uk: Відкрити цю папку в іншій панелі
 cmd.toggle_sync_browsing:
   en: Synchronized browsing
   zh-TW: 同步瀏覽

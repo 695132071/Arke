@@ -10,7 +10,7 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::{Sidebar, TabRow, here_layer, here_look};
+use super::{Sidebar, TabRow, beside_look, here_layer, here_look};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::{IconButton, IconButtonSize};
@@ -96,8 +96,7 @@ impl Sidebar {
             .filter(|&ix| ix < count && ix != tabs.active);
         self.tab_peek.set(peek);
         let shown = peek.unwrap_or(tabs.active);
-        self.tabs_glide
-            .rest(tabs.rows.get(tabs.active).map(|t| t.id).as_ref());
+        self.tabs_glide[0].rest(tabs.rows.get(tabs.active).map(|t| t.id).as_ref());
         let (turn, from_below) = self.tab_turn.get();
         // The active tab is a card by its highlight; one turned to gets an outline.
         let card = div()
@@ -189,7 +188,8 @@ impl Sidebar {
             )
             .tooltip_below(t!("tabs.all").into_owned())
             .on_click(self.on_window(|this, e: &ClickEvent, _, cx| {
-                let items = this.all_tabs_menu(crate::workspace::tabstrip::TitleFold::KEPT, cx);
+                let fold = crate::workspace::tabstrip::TitleFold::KEPT;
+                let items = this.all_tabs_menu(0..this.tabs.len(), fold, cx);
                 this.open_sidebar_menu(e.position(), items, cx);
             }));
         div()
@@ -351,17 +351,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The tab may already have moved during the drag; use its current index.
-        let from = self.tab_drag.tab.take().unwrap_or(dragged.ix);
-        let last = self.tabs.len().saturating_sub(1);
-        // The tabs after it slide over, and it glides from under the pointer to the end.
-        self.tab_drag.tabs.moving();
-        if let Some(tab) = self.tabs.get(from) {
-            self.tab_drag
-                .tabs
-                .settle(tab.id, window.mouse_position(), 1.);
-        }
-        self.move_tab(from, last, cx);
+        self.drop_tab_on_strip(None, true, dragged, window, cx);
     }
 }
 
@@ -516,6 +506,7 @@ impl Sidebar {
             return div().into_any_element();
         };
         let active = ix == tabs.active;
+        let beside = tabs.beside == Some(ix);
         let split = tab.is_split();
         let group = SharedString::from(format!("tab-{ix}"));
         let close_button = self.tab_close_button(ix);
@@ -565,10 +556,25 @@ impl Sidebar {
             // The active tab shares the paper surface with the list.
             .when(active, |d| {
                 // Drawn by the tab once its highlight has travelled here (#605).
-                let glide = &self.tabs_glide;
+                let glide = &self.tabs_glide[usize::from(tabs.beside.is_some_and(|b| b < ix))];
                 d.when(!glide.moving(), |d| d.child(here_layer()))
                     .child(glide.mark(here_look()))
                     .text_color(theme::text())
+            })
+            // The tab the other side shows, the same way, quieter: it isn't the one in use.
+            .when(beside, |d| {
+                let glide = &self.tabs_glide[usize::from(tabs.active < ix)];
+                d.when(!glide.moving(), |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(theme::r_8())
+                            .bg(beside_look().fill),
+                    )
+                })
+                .child(glide.mark(beside_look()))
+                .text_color(theme::text())
             })
             // Asked for again in the background (middle click): fades out from the accent color.
             .when_some(tab.flash, |d, serial| {
@@ -584,7 +590,7 @@ impl Sidebar {
                         ),
                 )
             })
-            .when(!active, |d| {
+            .when(!active && !beside, |d| {
                 d.text_color(theme::text_muted())
                     .hover(|s| s.bg(theme::wash()).text_color(theme::text()))
             })
@@ -619,7 +625,7 @@ impl Sidebar {
         let workspace = self.workspace.clone();
         let row = row
             .a11y(gpui::Role::Tab, drag_title.clone())
-            .aria_selected(active)
+            .aria_selected(active || beside)
             // A tab's title is only the folder's name (cut off in a narrow tab): the full path is
             // on hover, in the sidebar and on the strip alike. A pinned tab, drawn narrow, shows
             // its full title there too (#873) and tells a screen reader that it is pinned.

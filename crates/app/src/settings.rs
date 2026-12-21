@@ -181,7 +181,7 @@ mod lenient {
         )*};
     }
 
-    fields!(page, expanded);
+    fields!(page, expanded, split);
 }
 
 /// 0.10 fails to parse a settings file whose `material` it doesn't know and then uses every
@@ -519,9 +519,36 @@ pub(crate) struct Session {
     /// The saved workspace the window showed (#269), so its name comes back with the tabs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) workspace: Option<SessionWorkspace>,
+    /// Tabs on top: the window's two sides, when it had them. Older versions show all its tabs
+    /// on one strip.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient::split"
+    )]
+    pub(crate) split: Option<SessionSplit>,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is. In a [`SessionWindow`] these are the window's own unknown
     /// keys too, since the session is flattened into it.
+    #[serde(flatten)]
+    pub(crate) other: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A window split into two sides, each with tabs of its own (tabs on top). The left side's tabs
+/// come first.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SessionSplit {
+    /// The first tab of the right side, an index into the saved tabs.
+    pub(crate) right_from: usize,
+    /// The tab each side showed.
+    pub(crate) shown: [usize; 2],
+    /// Width fraction of the left side.
+    #[serde(default = "half")]
+    pub(crate) ratio: f32,
+    /// Browsing in one side repeats in the other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) synced: bool,
+    /// Keys this version doesn't know, such as a later version's: kept and written back as they
+    /// were, as [`Settings::other`] is.
     #[serde(flatten)]
     pub(crate) other: serde_json::Map<String, serde_json::Value>,
 }
@@ -551,6 +578,15 @@ pub(crate) struct SessionWindow {
     /// last use. Older files have none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) taskbar: Option<u32>,
+}
+
+impl Session {
+    /// Whether the window showed two folders beside each other: its two sides, or its tab in
+    /// front was split.
+    pub(crate) fn shows_two(&self) -> bool {
+        let front = self.tabs.get(self.active);
+        self.split.is_some() || front.is_some_and(|t| t.panes.len() > 1)
+    }
 }
 
 impl SessionWindow {
@@ -614,6 +650,9 @@ impl Session {
             taken[ix] = true;
             tab.keep_unknown_keys_of(Some(&saved.tabs[ix]));
         }
+        if let Some(split) = &mut self.split {
+            split.keep_unknown_keys_of(saved.split.as_ref());
+        }
         if let Some(workspace) = &mut self.workspace {
             workspace.keep_unknown_keys_of(
                 saved
@@ -655,6 +694,7 @@ macro_rules! keeps_unknown_keys {
 keeps_unknown_keys!(
     SessionTab,
     SessionWorkspace,
+    SessionSplit,
     WindowPlace,
     PropertiesPlace,
     RemotePlace,

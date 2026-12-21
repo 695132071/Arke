@@ -323,6 +323,7 @@ pub(crate) fn open_explorer_window(
             store.loaded,
         )
     };
+    let split = bench.is_none() && last_window_split(cx);
     // In single window mode the session comes back as usual, and what was asked for opens as a tab
     // of its front window.
     let (asked, as_tab) = match asked {
@@ -360,6 +361,9 @@ pub(crate) fn open_explorer_window(
             // Settings not read yet: the last session may still come back around this window.
             if wait_for_session {
                 workspace.restore_session_when_read();
+            }
+            if split {
+                workspace.start_split(window, cx);
             }
         });
         if !sessions.is_empty() {
@@ -403,6 +407,10 @@ pub(crate) fn open_explorer_window(
             workspace.restore_session_before(&pinned, window, cx);
         });
     }
+    // A window of the last session has the sides it was left with.
+    if split && sessions.is_empty() {
+        let _ = handle.update(cx, Workspace::start_split);
+    }
     if let Some(asked) = as_tab {
         let _ = handle.update(cx, |workspace, window, cx| {
             workspace.open_external(asked.target, asked.select, window, cx);
@@ -412,6 +420,16 @@ pub(crate) fn open_explorer_window(
         open_session_windows(cx, services, sessions, took, handle.into());
     }
     Some(handle)
+}
+
+/// Whether the window used last shows two folders beside each other: the next one opens so too
+/// (#1090). With none open, as the last session left it.
+fn last_window_split(cx: &mut App) -> bool {
+    if let Some(last) = last_window(cx) {
+        return last.read(cx).is_ok_and(Workspace::shows_two);
+    }
+    let store = settings::SettingsStore::global(cx).read(cx);
+    store.loaded && store.state.get().last_window_split()
 }
 
 /// A window for a tab dragged out of another one, at `bounds` (screen coordinates), whatever

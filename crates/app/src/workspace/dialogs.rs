@@ -241,10 +241,13 @@ impl Workspace {
     ) {
         let view = self.active_view().clone();
         let ask = PasswordAsk {
+            parent: archive
+                .parent()
+                .map_or_default(std::path::Path::to_path_buf),
             archive,
             here: false,
             wrong: false,
-            as_admin: None,
+            as_admin: false,
         };
         self.ask_password(&view, &ask, window, cx);
     }

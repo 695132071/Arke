@@ -57,6 +57,7 @@ mod shelf_view;
 mod sidebar;
 mod sidebar_edge;
 pub(crate) mod sidebar_keys;
+mod sides;
 mod status_read;
 mod tab_rename;
 mod tabdrag;
@@ -115,6 +116,13 @@ actions!(
         NextTab,
         PrevTab,
         ReopenClosedTab,
+        /// Two panes beside each other, or back to one: the split button (#1960; no key by
+        /// default, nor for the two after it).
+        ToggleSplit,
+        /// Dual pane: the left side goes to the right and the right one to the left (#2055).
+        SwapPanes,
+        /// Dual pane: the other pane opens this one's folder (#2055).
+        SameFolderInOtherPane,
         /// Dual pane: browsing in one side repeats in the other (Ctrl+Shift+S).
         ToggleSyncBrowsing,
         /// Dual pane: mark what differs between the two folders (Ctrl+Shift+D).
@@ -214,18 +222,17 @@ struct Tab {
     /// One pane normally, two in dual pane.
     panes: Vec<Pane>,
     active_pane: usize,
-    /// Width fraction of the left pane.
-    ratio: f32,
+    /// Tabs on top, the window split: this tab is on the right side (`sides.rs`). Says nothing
+    /// while [`Workspace::sides`] is `None`.
+    right: bool,
+    /// What the panes of a split tab share.
+    pair: sides::Pair,
     /// Pinned tabs sit at the top of the list (always a prefix of `Workspace::tabs`), look
     /// compact, and middle click, "Close other tabs" and "Close all tabs" leave them open.
     pinned: bool,
     /// A pinned tab's own name, shown instead of its folder's and saved with the pin. Only
     /// meaningful while `pinned`; `None` shows the folder's name.
     name: Option<String>,
-    /// Dual pane: synchronized browsing.
-    synced: bool,
-    /// Dual pane: folder comparison is on (the marks live on each pane).
-    compare: Option<saved::CompareState>,
     /// Dual pane put together from two tabs (`panes::Merged`, #1300).
     merged: Option<panes::Merged>,
 }
@@ -258,11 +265,10 @@ impl Tab {
             id: tabdrag::next_tab_id(),
             panes: vec![pane],
             active_pane: 0,
-            ratio: 0.5,
+            right: false,
+            pair: sides::Pair::default(),
             pinned: false,
             name: None,
-            synced: false,
-            compare: None,
             merged: None,
         }
     }
@@ -419,6 +425,10 @@ pub(crate) struct Workspace {
     services: Services,
     tabs: Vec<Tab>,
     pub(crate) active: usize,
+    /// Tabs on top, the window split: its two sides, each with tabs of its own (`sides.rs`).
+    sides: Option<sides::Sides>,
+    /// The split tabs taken apart when the tabs moved to the top (`sides.rs`).
+    parted: Option<sides::Parted>,
     /// Recently closed tabs, newest last (Ctrl+Shift+T).
     closed: Vec<tabs::ClosedTab>,
     /// The sidebar's own state: trees, menu, scrolling, keyboard, peek (`sidebar.rs` keeps it).
@@ -459,6 +469,8 @@ pub(crate) struct Workspace {
     pages: pages::Pages,
     /// What this window does once settings load.
     startup: Startup,
+    /// It starts in two sides once it is where the settings say (`start_split`).
+    split_at_start: bool,
     /// Opened at the default place, before the settings were read: they say where it goes.
     opened_before_settings: bool,
     /// Opened on a folder asked for (on the command line, by another program): a first run's
@@ -478,7 +490,10 @@ pub(crate) struct Workspace {
     /// Where the tabs were drawn last, for a tab dropped here from another window.
     tab_layout: Rc<std::cell::RefCell<tabmove::TabLayoutCache>>,
     /// Tabs on top: the strip's scroll and hover (`tabstrip.rs` keeps it).
-    strip: tabstrip::Strip,
+    /// The strip on top, and the second one while the window has two sides (`StripPart`).
+    strips: [tabstrip::Strip; 2],
+    /// Where the title row was laid out, with the tabs in the title bar.
+    title_cells: tabstrip::TitleCells,
     /// The layout editor while it is open (`edit_layout.rs`).
     edit: Option<edit_layout::Editor>,
     /// Redraws when the shared state the window draws from changes (any window may change it):
@@ -673,10 +688,8 @@ impl Workspace {
             if let Some(global) = crate::global_search::GlobalSearch::global(cx) {
                 global.update(cx, super::global_search::GlobalSearch::recheck_network);
             }
-            if let Some(tab) = this.tabs.get(this.active) {
-                for pane in &tab.panes {
-                    pane.view.read(cx).recheck_network();
-                }
+            for spot in this.shown().spots() {
+                this.view_at(spot).read(cx).recheck_network();
             }
         });
         // Repaint when settings change (pins, favorites, tab layout, ...).
@@ -711,6 +724,8 @@ impl Workspace {
             services,
             tabs: Vec::new(),
             active: 0,
+            sides: None,
+            parted: None,
             sidebar,
             menu: None,
             sub_menu: None,
@@ -729,6 +744,7 @@ impl Workspace {
             } else {
                 Startup::Done
             },
+            split_at_start: false,
             opened_before_settings: bench.is_none() && !store.read(cx).loaded,
             opened_on_folder: false,
             dividers: Dividers::default(),
@@ -738,7 +754,8 @@ impl Workspace {
             tab_ghost: None,
             tab_drag: tabdrag::TabDrag::default(),
             tab_layout: Rc::default(),
-            strip: tabstrip::Strip::default(),
+            strips: Default::default(),
+            title_cells: tabstrip::TitleCells::default(),
             edit: None,
             _redraw: redraw,
             last_viewport_width: crate::theme::scaled_px(1200.),
@@ -792,19 +809,19 @@ impl Workspace {
         self.shared_preview
     }
 
-    /// All panes of the active tab.
+    /// The panes shown: the active tab's, or what each side of the window shows.
     #[cfg(test)]
     pub(crate) fn pane_views(&self) -> Vec<Entity<Explorer>> {
-        self.tabs[self.active]
-            .panes
-            .iter()
-            .map(|p| p.view.clone())
+        self.shown()
+            .spots()
+            .map(|spot| self.view_at(spot).clone())
             .collect()
     }
 
+    /// Which of [`Self::pane_views`] is in use.
     #[cfg(test)]
     pub(crate) fn active_pane(&self) -> usize {
-        self.tabs[self.active].active_pane
+        self.shown().active()
     }
 
     pub(crate) fn active_view(&self) -> &Entity<Explorer> {

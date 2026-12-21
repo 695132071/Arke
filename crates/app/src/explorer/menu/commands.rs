@@ -153,6 +153,8 @@ impl Explorer {
                     }
                 }
             }
+            C::ExtractToPeer => self.extract_to_peer(&targets, cx),
+            C::CompressToPeer => self.compress_to_peer(&targets, cx),
             C::Cut => self.cut_files(&CutFiles, window, cx),
             // The files' menu copies files, whatever text the preview has selected.
             C::Copy => self.put_on_clipboard(false, cx),
