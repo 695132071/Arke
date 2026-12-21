@@ -285,9 +285,11 @@ pub fn snap_to_default_button() -> bool {
 }
 
 /// How many `ScrollDelta::Lines` GPUI reports for one wheel notch: Windows' "lines per notch"
-/// setting (`SPI_GETWHEELSCROLLLINES`, 3 by default), which GPUI multiplies a wheel delta by. A
-/// page-at-a-time setting (`u32::MAX`) or a failed query counts as 3, the default. Asked each
-/// time: the user can change it while Arke runs. Reads one system parameter, fine on the UI thread.
+/// setting (`SPI_GETWHEELSCROLLLINES`, 3 by default), which GPUI multiplies a wheel delta by, as
+/// it is: a page at a time (`u32::MAX`) is that many lines a notch there too, so dividing by the
+/// same value gives notches back whatever the setting. None at all (0) makes every wheel event 0
+/// lines, which any divisor leaves at 0. A failed query counts as 3, the default. Asked each time:
+/// the user can change it while Arke runs. Reads one system parameter, fine on the UI thread.
 pub fn wheel_lines_per_notch() -> f32 {
     use windows::Win32::UI::WindowsAndMessaging::{
         SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
@@ -302,10 +304,10 @@ pub fn wheel_lines_per_notch() -> f32 {
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         )
     };
-    if asked.is_err() || lines == 0 || lines == u32::MAX {
+    if asked.is_err() {
         3.
     } else {
-        lines as f32
+        lines.max(1) as f32
     }
 }
 
