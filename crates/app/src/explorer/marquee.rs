@@ -77,13 +77,11 @@ impl Explorer {
     }
 
     /// Where the rows start: the list's corner, and in the column view the current column's (right
-    /// of the parent column, under its top padding, further right with the levels above scrolled
-    /// to).
+    /// of the levels', under its top padding).
     fn marquee_origin(&self) -> Point<Pixels> {
         let origin = self.list_bounds.get().origin;
         if self.columns_active() {
-            let left = self.parent_column_drawn() + self.strip_back();
-            origin + point(left, theme::s_4())
+            origin + point(self.current_column_left(), theme::s_4())
         } else {
             origin
         }
