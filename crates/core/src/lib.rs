@@ -130,6 +130,8 @@ pub mod link;
 pub mod loader;
 pub mod media_info;
 pub mod model;
+#[cfg(unix)]
+pub mod mounts;
 pub mod name_words;
 pub mod net;
 pub mod once;

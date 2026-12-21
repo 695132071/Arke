@@ -151,6 +151,9 @@ pub(crate) use super::windows::{connection_metered, shutting_down};
 pub(crate) use super::port::sys::{dos_device, fixed_drive_roots, network_drive_roots};
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{drive_seek_penalty, drive_seeks, tree_watch_is_free};
+// Disks mounted where the sidebar lists no drive (a `/home` on a partition of its own)
+#[cfg(target_os = "linux")]
+pub(crate) use super::port::sys::unlisted_fixed_roots;
 #[cfg(windows)]
 pub(crate) use super::windows::disk_seeks::seek_penalty_at as drive_seek_penalty;
 #[cfg(windows)]

@@ -197,7 +197,7 @@ impl Service {
         let mounts = self.reread_mounts();
         let mount = mounts.of(root)?.clone();
         if !mount.followable() {
-            log::info!("{} ({}): not followed", root.display(), mount.fstype);
+            log::info!("{} ({}): not followed", root.display(), mount.fs_type);
             return None;
         }
         // Changes made before now are in no journal: a new one.
@@ -207,7 +207,7 @@ impl Service {
                 Some(volume.log.lock().cursor())
             }
             Err(err) => {
-                log::warn!("can't follow {} ({}): {err}", root.display(), mount.fstype);
+                log::warn!("can't follow {} ({}): {err}", root.display(), mount.fs_type);
                 None
             }
         }
@@ -230,7 +230,7 @@ impl Service {
                 fan.mark_file_system(&whole.point)?;
                 (whole.clone(), None)
             }
-            None if mount.fstype == "btrfs" => self.mount_top(mount, &fan)?,
+            None if mount.fs_type == "btrfs" => self.mount_top(mount, &fan)?,
             None => {
                 // A bind mount of a folder: what's outside it can't be opened through it, and
                 // isn't where Arke looks anyway.
