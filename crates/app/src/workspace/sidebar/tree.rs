@@ -1138,7 +1138,9 @@ fn list_subfolders(
 
 /// The places listed under This PC. Network drives go under Network, unless Network is hidden
 /// (`mapped`): then they stay in reach under This PC, as File Explorer lists them (#387).
-const fn in_this_pc(kind: PlaceKind, mapped: bool) -> bool {
+/// The collapsed sidebar draws the same places as its buttons (`rail.rs`), so a place can't be in
+/// one and missing from the other (#2270).
+pub(in crate::workspace) const fn in_this_pc(kind: PlaceKind, mapped: bool) -> bool {
     match kind {
         PlaceKind::Drive { remote: true, .. } => mapped,
         _ => matches!(

@@ -1204,7 +1204,8 @@ impl Sidebar {
         .into_any_element()
     }
 
-    /// The drives, local and network, as their letters.
+    /// The places under This PC: the drives, local and network, as their letters, and the Linux
+    /// distributions, phones and cloud folders as their icons.
     fn rail_drives(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let current = self.here(cx);
         let Some(view) = self.props.view.clone() else {
@@ -1212,38 +1213,48 @@ impl Sidebar {
         };
         // Named first, with the places and the names borrowed rather than copied on every frame:
         // drawing the buttons needs `cx` to itself.
-        let drives: Vec<(PathBuf, String)> = {
+        let drives: Vec<(PathBuf, String, PlaceKind)> = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
             let names = &settings.place_names;
             view.read(cx)
                 .places
                 .iter()
-                // Not one taken off the sidebar on its own (#670).
+                // The places the full sidebar lists under This PC (a Linux distribution, a phone,
+                // a cloud folder as well as the drives, #2270), except the user folder, which
+                // the folders above have; not one taken off the sidebar on its own (#670).
                 .filter(|p| {
-                    matches!(p.kind, PlaceKind::Drive { .. }) && !settings.is_place_hidden(&p.path)
+                    super::sidebar::in_this_pc(p.kind, true)
+                        && !matches!(p.kind, PlaceKind::Folder(_))
+                        && !settings.is_place_hidden(&p.path)
                 })
                 .map(|place| {
                     let label = crate::place_names::place_label(names, place);
-                    (place.path.clone(), label)
+                    (place.path.clone(), label, place.kind)
                 })
                 .collect()
         };
         drives
             .into_iter()
             .enumerate()
-            .map(|(ix, (path, label))| {
+            .map(|(ix, (path, label, kind))| {
                 let here = current.as_deref() == Some(path.as_path());
-                let letter = div()
-                    .text_size(theme::fs_12())
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(if here {
-                        theme::text()
-                    } else {
-                        theme::text_muted()
-                    })
-                    .child(drive_letter(&path))
-                    .into_any_element();
-                self.rail_folder(("rail-drive", ix), letter, &label, path, here, cx)
+                let color = if here {
+                    theme::text()
+                } else {
+                    theme::text_muted()
+                };
+                // A drive is its letter; the others have no letter, so their icon.
+                let glyph = if matches!(kind, PlaceKind::Drive { .. }) {
+                    div()
+                        .text_size(theme::fs_12())
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(color)
+                        .child(drive_letter(&path))
+                        .into_any_element()
+                } else {
+                    crate::assets::tinted(place_icon(kind), theme::icon(), color).into_any_element()
+                };
+                self.rail_folder(("rail-drive", ix), glyph, &label, path, here, cx)
             })
             .collect()
     }
