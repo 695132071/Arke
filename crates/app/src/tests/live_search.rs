@@ -204,7 +204,7 @@ fn everything_stays_in_place_when_rows_come_in_above(cx: &mut TestAppContext) {
     let files = (0..300)
         .map(|i| file(&format!("report-{i:03}.txt"), 1))
         .collect();
-    let mut pc = Pc::search(cx, files, "report", false);
+    let pc = Pc::search(cx, files, "report", false);
     wait_until(pc.cx, &pc.view, "all", |v| final_hits(v).len() == 300);
     let at = |v: &Explorer| {
         let hits = final_hits(v);
