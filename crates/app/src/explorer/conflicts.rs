@@ -174,7 +174,7 @@ impl Scan {
 /// written on most Linux file systems ([`Fs::folds_case`]), where `a.txt` and `A.TXT` are two
 /// items and a copy of one must never replace the other.
 #[derive(Default)]
-struct Listing {
+pub(super) struct Listing {
     folds: bool,
     entries: HashMap<String, Entry>,
 }
@@ -198,18 +198,18 @@ impl Listing {
     }
 
     /// The item there that `name` would land on.
-    fn get(&self, name: &str) -> Option<&Entry> {
+    pub(super) fn get(&self, name: &str) -> Option<&Entry> {
         self.entries.get(&self.key(name))
     }
 
     /// The names there, lowercased, as [`Scan::taken`] holds them.
-    fn lowered(&self) -> impl Iterator<Item = String> + '_ {
+    pub(super) fn lowered(&self) -> impl Iterator<Item = String> + '_ {
         self.entries.values().map(|e| e.name.to_lowercase())
     }
 }
 
-/// The items in `folder` by name; `None` when it can't be read.
-fn listing(fs: &dyn Fs, folder: &Path) -> Option<Listing> {
+/// The items in `folder` by name; `None` when it can't be read. Background thread.
+pub(super) fn listing(fs: &dyn Fs, folder: &Path) -> Option<Listing> {
     let entries = fs.read_dir(folder).ok()?;
     let mut out = Listing::empty(fs, folder);
     for entry in entries {

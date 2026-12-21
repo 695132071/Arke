@@ -1233,6 +1233,9 @@ pub(crate) struct Explorer {
     /// A rename or new item refused for lack of permission, waiting to ask in its dialog whether
     /// to run it as administrator (#586).
     pub(crate) admin_ask: Option<crate::shell::FileOp>,
+    /// A rename from the box onto a name something else has, waiting to ask what to do instead
+    /// (#2150; asked like `too_big_ask`).
+    pub(crate) taken_name: Option<Box<ops::TakenName>>,
     /// Items copies and moves kept back because the destination can't keep some of their
     /// properties, waiting to be asked about, one operation at a time (asked like `too_big_ask`).
     pub(crate) properties_ask: Vec<ops::PropertiesAsk>,
@@ -1625,6 +1628,7 @@ impl Explorer {
             too_big_ask: None,
             redirect_ask: None,
             admin_ask: None,
+            taken_name: None,
             properties_ask: Vec::new(),
             folder_sizes: sizes::FolderSizes::default(),
             status_total: status_total::StatusTotal::default(),

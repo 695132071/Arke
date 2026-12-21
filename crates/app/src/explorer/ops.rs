@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use arke_core::Selection;
 use arke_core::archive_path::{holding_file, in_archive};
+use arke_core::failure::FailReason;
 use arke_core::path::NameError;
 use arke_core::site::off_disk;
 use gpui::{
@@ -33,8 +34,11 @@ use crate::shell::{
 use crate::text_input::{InputEvent, TextInput};
 
 mod batch_names;
+mod taken_name;
 
 use batch_names::BatchRename;
+use taken_name::Instead;
+pub(crate) use taken_name::TakenName;
 
 actions!(
     explorer,
@@ -115,6 +119,8 @@ pub(crate) struct UndoEntry {
     made: Option<Arc<Made>>,
     /// See [`OpFollowUp::into_new`].
     into_new: Option<PathBuf>,
+    /// See [`OpFollowUp::merged`].
+    merged: Option<PathBuf>,
     /// It can't be undone. It stays in the history so that Ctrl+Z says so, instead of undoing
     /// the operation before it.
     blocked: bool,
@@ -129,6 +135,7 @@ impl UndoEntry {
             redo: None,
             made: None,
             into_new: None,
+            merged: None,
             blocked: true,
         }
     }
@@ -160,15 +167,18 @@ impl UndoHistory {
                 redo,
                 made: None,
                 into_new: None,
+                merged: None,
                 blocked: false,
             },
         )
     }
 
-    /// The operation just recorded moved items into `folder`, made for them.
-    fn last_moved_into_new(cx: &mut App, folder: PathBuf) {
+    /// The operation just recorded moved items into a folder made for them, or took away the one
+    /// they were in: see [`OpFollowUp::into_new`] and [`OpFollowUp::merged`].
+    fn last_moved(cx: &mut App, into_new: Option<PathBuf>, merged: Option<PathBuf>) {
         if let Some(entry) = cx.default_global::<Self>().entries.last_mut() {
-            entry.into_new = Some(folder);
+            entry.into_new = into_new;
+            entry.merged = merged;
         }
     }
 
@@ -255,12 +265,20 @@ pub(crate) struct RedoEntry {
     op: FileOp,
     /// See [`OpFollowUp::into_new`].
     into_new: Option<PathBuf>,
+    /// See [`OpFollowUp::merged`].
+    merged: Option<PathBuf>,
 }
 
 impl Global for RedoStack {}
 
 impl RedoStack {
-    fn push(cx: &mut App, verb: &'static str, op: FileOp, into_new: Option<PathBuf>) -> u64 {
+    fn push(
+        cx: &mut App,
+        verb: &'static str,
+        op: FileOp,
+        into_new: Option<PathBuf>,
+        merged: Option<PathBuf>,
+    ) -> u64 {
         let stack = cx.default_global::<Self>();
         stack.next_id += 1;
         let id = stack.next_id;
@@ -269,6 +287,7 @@ impl RedoStack {
             verb,
             op,
             into_new,
+            merged,
         });
         if stack.entries.len() > UNDO_MAX {
             stack.entries.remove(0);
@@ -343,11 +362,14 @@ pub(crate) struct RenameInFlight {
 
 /// What a rename from the box needs to bring the box back when the system refuses the name, so
 /// the text the user typed is never lost (#2150).
+#[derive(Clone)]
 pub(crate) struct RenameAgain {
     /// The item the box was on, by the name the list shows.
     name: Arc<str>,
     /// What the box held, without the extension it hides.
     text: String,
+    /// The name that asks for, with the extension.
+    wanted: String,
     /// A rename of several items: all of them, in display order, as in [`Renaming::batch`].
     batch: Vec<Arc<str>>,
     /// What the rename left selected. The box only comes back while the selection is still
@@ -356,9 +378,15 @@ pub(crate) struct RenameAgain {
 }
 
 impl Renaming {
-    /// What follows this rename in the folder `dest`: `select` gets selected, and if it is refused
-    /// the box comes back with `text`, what it held.
-    fn follow_up(&self, dest: &Path, text: String, select: Vec<Arc<str>>) -> OpFollowUp {
+    /// What follows this rename to `wanted` in the folder `dest`: `select` gets selected, and if it
+    /// is refused the box comes back with `text`, what it held.
+    fn follow_up(
+        &self,
+        dest: &Path,
+        text: String,
+        wanted: &str,
+        select: Vec<Arc<str>>,
+    ) -> OpFollowUp {
         let batch = if self.batch.len() > 1 {
             self.batch.clone()
         } else {
@@ -369,6 +397,7 @@ impl Renaming {
             rename_again: Some(Box::new(RenameAgain {
                 name: Arc::clone(&self.name),
                 text,
+                wanted: wanted.to_owned(),
                 batch,
                 selected: select.clone(),
             })),
@@ -378,24 +407,36 @@ impl Renaming {
     }
 }
 
+/// Whether everything a rename failed on failed for a reason that is `one_of` those meant; `None`
+/// where the error is about something else than the items.
+fn all_failed_for(error: &ShellError, one_of: impl Fn(FailReason) -> bool) -> Option<bool> {
+    use arke_core::failure::{from_hresult, from_io};
+    match error {
+        ShellError::Items { failed } => {
+            (!failed.is_empty()).then(|| failed.iter().all(|f| one_of(f.reason)))
+        }
+        ShellError::Os(e) | ShellError::Path { source: e, .. } => {
+            Some(one_of(from_hresult(e.code())))
+        }
+        // What a server or an archive says has no code of the system's.
+        ShellError::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            Some(one_of(FailReason::NameTaken))
+        }
+        ShellError::Io(e) => Some(one_of(from_io(e))),
+        _ => None,
+    }
+}
+
 /// Whether a failed rename is one the user can answer by typing another name. Not when the item
 /// or its place is gone: there is nothing to type into.
 fn name_can_be_retyped(error: &ShellError) -> bool {
-    use arke_core::failure::{FailReason, from_hresult, from_io};
     let gone = |reason: FailReason| {
         matches!(
             reason,
             FailReason::Gone | FailReason::DriveGone | FailReason::Offline
         )
     };
-    match error {
-        ShellError::Items { failed } => {
-            !failed.is_empty() && !failed.iter().all(|f| gone(f.reason))
-        }
-        ShellError::Os(e) | ShellError::Path { source: e, .. } => !gone(from_hresult(e.code())),
-        ShellError::Io(e) => !gone(from_io(e)),
-        _ => false,
-    }
+    all_failed_for(error, gone) == Some(false)
 }
 
 /// Item being renamed in place in the list.
@@ -499,11 +540,18 @@ pub(crate) struct OpFollowUp {
     /// This undoes the operation with this id in [`UndoHistory`], and its verb.
     undoing: Option<(u64, &'static str)>,
     /// This is an undo: the folders items come back to or leave by it, which the sidebar's tree
-    /// may list where no pane shows them.
+    /// may list where no pane shows them. Also the folder another one is merged into.
     undone_in: Vec<PathBuf>,
     /// "Move to new folder": the folder made for the move. Undoing it takes the folder away again
     /// if nothing else is in it, and redoing it makes it anew.
     into_new: Option<PathBuf>,
+    /// A folder given another one's name (#2150): this move takes what is in it into the other,
+    /// and the folder itself away once nothing is left in it, as redoing it does.
+    merged: Option<PathBuf>,
+    /// That folder is gone.
+    merged_gone: bool,
+    /// A rename from the box refused because the name is taken: what can be done instead.
+    instead: Option<Instead>,
     /// A restore from the Recycle Bin: how to undo it.
     restore: Option<RestoreUndo>,
     /// Items of a recycle that don't fit the Recycle Bin, which the user agreed to delete
@@ -756,6 +804,8 @@ pub(crate) struct JobEnv {
     verify: bool,
     /// The external copy program, when copies and moves go to it (setting).
     external_copy: Option<crate::external::Command>,
+    /// See [`OpFollowUp::merged`].
+    merged: Option<PathBuf>,
 }
 
 /// Whether `op` would add, rename, move or delete a share itself (`\\server\share`) or put
@@ -901,6 +951,7 @@ impl JobEnv {
             serialize: false,
             verify: false,
             external_copy: None,
+            merged: None,
         }
     }
 
@@ -992,15 +1043,31 @@ impl JobEnv {
 
     /// Settles the name conflicts of a copy or move with the user before it runs (see
     /// `conflicts.rs`), as `earlier` answered them when they are the same: `Err` with how the job
-    /// ends when it was cancelled or nothing is left to do. Background thread.
+    /// ends when it was cancelled or nothing is left to do. A folder whose items this moves into
+    /// another ([`Self::merged`]) goes with them, if nothing is left in it then. Background
+    /// thread.
     fn settle(
         &self,
         op: &FileOp,
         progress: &Arc<OpProgress>,
         earlier: &[(super::conflicts::Conflict, super::conflicts::Choice)],
     ) -> Result<SettledOp, OpOutcome> {
-        super::conflicts::settle_with_user(op, &*self.fs, progress, &self.asks, earlier)?
-            .ok_or(OpOutcome::Done)
+        let settled =
+            super::conflicts::settle_with_user(op, &*self.fs, progress, &self.asks, earlier)?;
+        let Some(folder) = &self.merged else {
+            return settled.ok_or(OpOutcome::Done);
+        };
+        // An empty one has nothing to move, and still goes.
+        let mut settled = match settled {
+            Some(settled) => settled,
+            None if matches!(op, FileOp::Move { sources, .. } if sources.is_empty()) => {
+                SettledOp::plain(op.clone())
+            }
+            None => return Err(OpOutcome::Done),
+        };
+        // Last: the folders emptied inside it go first.
+        settled.emptied.push(folder.clone());
+        Ok(settled)
     }
 
     fn run_job(&self, op: &FileOp, progress: &Arc<OpProgress>) -> JobOutcome {
@@ -1894,6 +1961,7 @@ impl Explorer {
             external_copy: transfer
                 .then(|| external_copy(&settings.external_copy))
                 .flatten(),
+            merged: None,
         }
     }
 
@@ -2956,7 +3024,7 @@ impl Explorer {
         };
         let follow = OpFollowUp {
             select_if_still: true,
-            ..renaming.follow_up(&dir, visible, select)
+            ..renaming.follow_up(&dir, visible, &new_name, select)
         };
         let path = dir.join(&*renaming.name);
         // Confirm extension changes on files (can be disabled in settings). Folders have no
@@ -2978,12 +3046,7 @@ impl Explorer {
             self.ask_extension_change(path, new_name, follow, window, cx);
             return false;
         }
-        self.rename_in_flight = Some(RenameInFlight {
-            from: path.clone(),
-            to: dir.join(&new_name),
-            open: None,
-        });
-        self.run_op(FileOp::Rename { path, new_name }, follow, cx);
+        self.send_rename(path, new_name, follow, cx);
         true
     }
 
@@ -3076,7 +3139,7 @@ impl Explorer {
         self.selection.select_names(select.clone());
         let follow = OpFollowUp {
             batch: Some(Box::new(batch)),
-            ..renaming.follow_up(dir, visible, select)
+            ..renaming.follow_up(dir, visible, typed, select)
         };
         self.run_op(FileOp::RenameMany { items }, follow, cx);
     }
@@ -3405,26 +3468,15 @@ impl Explorer {
 
     /// A rename the system refused (a name taken, a file in use, not allowed, a bad name): the
     /// box comes back on that item with what was typed, the caret at its end, and the failure
-    /// notice says why (#2150). Only while the user is where they were: the list (or the notice
-    /// that just took the keyboard) still has it, nothing else is being renamed or asked, the
-    /// folder is the same (going elsewhere forgets this) and the selection is what the rename
-    /// left. Otherwise the notice alone stays. Decided at the first frame, so it never comes
-    /// back later.
+    /// notice says why (#2150). Only while the user is where they were
+    /// ([`Self::undisturbed_since`]) and the folder is the same (going elsewhere forgets this).
+    /// Otherwise the notice alone stays. Decided at the first frame, so it never comes back
+    /// later. Also what saying no to [`Self::poll_taken_name`]'s question does.
     fn poll_rename_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(again) = self.awaited.rename_again.take() else {
             return;
         };
-        let undisturbed = self.renaming.is_none()
-            && !self.search.mode
-            && !self.confirm_dialog.is_open()
-            && self.admin_ask.is_none()
-            && (self.list_focus.is_focused(window) || self.error_toast_held(window))
-            && self.selection.len() == again.selected.len()
-            && again
-                .selected
-                .iter()
-                .all(|name| self.selection.contains(name));
-        if !undisturbed {
+        if !self.undisturbed_since(&again, window) {
             return;
         }
         // Starting a rename clears the failure notice; it stays, since it says why.
@@ -3451,6 +3503,22 @@ impl Explorer {
                 .view()
                 .and_then(|v| v.iter().position(|e| e.name == again.name));
         }
+    }
+
+    /// Whether the user is still where a refused rename left them: the list (or the notice that
+    /// just took the keyboard) has it, nothing else is being renamed or asked, and the selection
+    /// is what the rename left.
+    fn undisturbed_since(&self, again: &RenameAgain, window: &Window) -> bool {
+        self.renaming.is_none()
+            && !self.search.mode
+            && !self.confirm_dialog.is_open()
+            && self.admin_ask.is_none()
+            && (self.list_focus.is_focused(window) || self.error_toast_held(window))
+            && self.selection.len() == again.selected.len()
+            && again
+                .selected
+                .iter()
+                .all(|name| self.selection.contains(name))
     }
 
     // ───────────────────────── Undo ─────────────────────────
@@ -3495,6 +3563,7 @@ impl Explorer {
             select,
             redone: Some(entry.verb),
             into_new: entry.into_new,
+            merged: entry.merged,
             ..OpFollowUp::default()
         };
         self.run_op(entry.op, follow, cx);
@@ -3529,6 +3598,7 @@ impl Explorer {
             undoing: Some((entry.id, entry.verb)),
             undone_in: undone_in(&entry.undo),
             into_new: entry.into_new.clone(),
+            merged: entry.merged.clone(),
             ..OpFollowUp::default()
         };
         let env = self.job_env(false, cx);
@@ -3871,7 +3941,10 @@ impl Explorer {
     }
 
     pub(crate) fn run_op(&mut self, op: FileOp, follow: OpFollowUp, cx: &mut Context<Self>) {
-        let env = self.job_env(false, cx);
+        let env = JobEnv {
+            merged: follow.merged.clone(),
+            ..self.job_env(false, cx)
+        };
         let tx = self.events_tx.clone();
         self.running.start();
         self.notice.text = None;
@@ -3891,6 +3964,7 @@ impl Explorer {
             let listening = super::bin_ask::listen(&op, &progress, &tx, &env.fs);
             let (result, undo, _, _, lossy) = env.run(&op, &progress);
             let (follow, op) = follow.after_bin_ask(op, listening.answered(), &result);
+            let follow = follow.looked_after(&op, &result, &*env.fs);
             // A new file of a type: given its start before it shows to be renamed (#735).
             if let (Ok(OpOutcome::Done), Some(fill), FileOp::NewFile { parent, name }) =
                 (&result, &follow.fill, &op)
@@ -4054,10 +4128,12 @@ impl Explorer {
             .clone()
             .map(|undo| UndoHistory::push(cx, verb, undo, redo, follow.redone.is_none()))
             .or_else(|| follow.restore.and_then(|restore| restore.record(cx)));
-        if undo_id.is_some()
-            && let Some(folder) = follow.into_new.clone()
-        {
-            UndoHistory::last_moved_into_new(cx, folder);
+        if undo_id.is_some() && (follow.into_new.is_some() || follow.merged.is_some()) {
+            UndoHistory::last_moved(cx, follow.into_new.clone(), follow.merged.clone());
+        }
+        if undo_id.is_none() && follow.merged_gone {
+            // An empty folder merged into another: nothing was moved that could be moved back.
+            UndoHistory::push_blocked(cx, verb);
         }
         if let (Some(job), Some(undo)) = (follow.job, undo_id) {
             crate::op_center::OpCenter::set_undo(cx, job, undo);
@@ -4069,7 +4145,8 @@ impl Explorer {
         // Undone completely: Ctrl+Y can redo it.
         if let (Some(redo), Ok(OpOutcome::Done)) = (follow.redo.clone(), &result) {
             let (original, op) = *redo;
-            let redo_id = RedoStack::push(cx, original, op, follow.into_new.clone());
+            let (into_new, merged) = (follow.into_new.clone(), follow.merged.clone());
+            let redo_id = RedoStack::push(cx, original, op, into_new, merged);
             if let Some(job) = follow.job {
                 crate::op_center::OpCenter::set_redo(cx, job, redo_id);
             }
@@ -4129,7 +4206,8 @@ impl Explorer {
             }
         }
         if let Some(op) = follow.op.as_deref() {
-            let gone = removed_paths(op, &result);
+            let mut gone = removed_paths(op, &result);
+            gone.extend(follow.merged.clone().filter(|_| follow.merged_gone));
             self.forget_search_hits(&gone, cx);
             // The sidebar's tree drops them now, not when a watcher gets round to it (#914).
             if !gone.is_empty() {
@@ -4214,16 +4292,35 @@ impl Explorer {
                     self.show_op_failure(verb, &rest, failed_op, follow.job, cx);
                 }
             }
-            Err(e) => {
-                self.show_op_failure(verb, &e, failed_op, follow.job, cx);
+            Err(error) => {
                 // The typed name comes back in its box (see `poll_rename_again`), unless it was
                 // sent as administrator or the folder shown is another one by now.
-                if let Some(again) = rename_again
-                    && here
-                    && !follow.elevated
-                    && name_can_be_retyped(&e)
-                {
-                    self.awaited.rename_again = Some(*again);
+                let again = rename_again
+                    .filter(|_| here && !follow.elevated && name_can_be_retyped(&error));
+                match (again, follow.instead, failed_op, follow.dest) {
+                    // Or Arke asks what to do about a name something else has.
+                    (
+                        Some(again),
+                        Some(instead),
+                        Some(FileOp::Rename { path, new_name }),
+                        Some(folder),
+                    ) => {
+                        let taken = TakenName {
+                            path: path.clone(),
+                            name: new_name.clone(),
+                            instead,
+                            error,
+                            folder,
+                            again: *again,
+                        };
+                        self.ask_instead(taken, follow.job, cx);
+                    }
+                    (again, ..) => {
+                        self.show_op_failure(verb, &error, failed_op, follow.job, cx);
+                        if let Some(again) = again {
+                            self.awaited.rename_again = Some(*again);
+                        }
+                    }
                 }
             }
             Ok(OpOutcome::Cancelled) => {
