@@ -1021,6 +1021,13 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   affix (`foo-bar` is not `foo-…`), but not when that is all that is left: `-Attack` cut right
   after its dash is `-…`, not a lone `…`. Test: `a_name_cut_after_its_dash_keeps_the_dash`
   (arke-app). Worth offering upstream. (#1345)
+- `src/text_system/line_wrapper.rs` `truncate_wrapped_line`: when a wrap moves text onto the last
+  allowed line, that carried text is never visited by the last-line branch, so the cut point was
+  reset to the wrap point and the line came out empty (`[가…` with an empty second line). The
+  furthest cut that fits with the affix is now found in the carried text at the wrap (once per
+  wrap, widths from the cache). Test:
+  `test_multiline_truncation_keeps_fitting_text_carried_onto_last_line`. Worth offering
+  upstream. (#2296)
 - `Cargo.toml` `image` features: only `bmp`, `gif`, `jpeg`, `png`, `rayon`, `tiff` and `webp`.
   Upstream also enables `dds`, `exr`, `ff`, `hdr`, `ico`, `pnm`, `qoi` and `tga`, which compiled
   decoders (`exr` and `qoi` with their own crates) that Arke never reaches: its thumbnails,
