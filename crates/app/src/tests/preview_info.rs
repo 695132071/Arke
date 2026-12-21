@@ -502,7 +502,7 @@ fn a_picture_arke_cant_decode_previews_what_windows_makes(cx: &mut TestAppContex
     wait_until_app(cx, &view, "the cloud file", shown("c-cloud.png"));
     assert!(view.update(cx, |v, cx| matches!(
         v.preview.read(cx).shown().map(|p| &p.body),
-        Some(PreviewBody::Nothing)
+        Some(PreviewBody::Cloud)
     )));
     let asked = shell.video_thumbs.lock().clone();
     assert!(
