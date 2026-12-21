@@ -206,8 +206,8 @@ impl Explorer {
     }
 
     /// A search results header was clicked: sort by that column, flip it, or (a third click) go
-    /// back to relevance. The results on screen are reordered without searching again, and the
-    /// cursor stays on its hit.
+    /// back to relevance. The results on screen are reordered without searching again (unless "this
+    /// PC" found more than it lists, see [`Self::pc_sorted`]), and the cursor stays on its hit.
     pub(crate) fn click_search_header(
         &mut self,
         column: arke_core::SearchColumn,
@@ -245,7 +245,7 @@ impl Explorer {
         } else {
             self.search.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
-        self.pc_results_listed();
+        self.pc_sorted(cx);
         cx.notify();
     }
 

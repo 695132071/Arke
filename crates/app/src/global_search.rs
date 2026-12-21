@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use arke_core::Fs;
 use arke_core::index::{IndexHit, ItemSink, RootDrive};
-use arke_core::index_query::{self as iq, NameMatch};
+use arke_core::index_query::{self as iq, BestBy, NameMatch, Wanted};
 use arke_core::index_service::{IndexOptions, IndexService, IndexSet, IndexStatus, OpenSearches};
 use arke_core::journal::Journal;
 use gpui::{App, AppContext, Context, Entity, Global, Subscription, Task};
@@ -672,12 +672,14 @@ impl GlobalSearch {
 
     /// Query in the background; `None` when there's no index yet. Names that match as typed
     /// come first (#396); similar ones (fuzzy) are looked for when `similar` asks, or when nothing
-    /// matches as typed, and only if the query can have any ([`iq::has_similar`]).
+    /// matches as typed, and only if the query can have any ([`iq::has_similar`]). `best`: which
+    /// `limit` of them, when more match.
     pub(crate) fn search(
         &self,
         query: String,
         limit: usize,
         similar: bool,
+        best: BestBy,
         cx: &App,
     ) -> Option<Task<Found>> {
         let service = self.service.clone()?;
@@ -700,6 +702,7 @@ impl GlobalSearch {
                 &query,
                 limit,
                 similar,
+                best,
                 flag.as_ref(),
             ) {
                 let _ = tx.send(found);
@@ -871,6 +874,7 @@ fn query_indexes(
     query: &str,
     limit: usize,
     similar: bool,
+    best: BestBy,
     cancel: &AtomicBool,
 ) -> Option<Found> {
     let Indexes {
@@ -881,22 +885,27 @@ fn query_indexes(
     let signals = rank_signals(history.clone());
     let clock = crate::platform::sys::clock();
     // Top hits from each index, merged and ordered by match quality, then by what the user opens
-    // and where it is (`arke_core::rank`).
+    // and where it is (`arke_core::rank`); picked by date or size, only by that.
     let pass = |names: NameMatch| -> Option<Vec<IndexHit>> {
-        let mut hits = service.search_until(query, clock, names, limit, false, cancel)?;
+        let wanted = Wanted { names, best };
+        let mut hits = service.search_until(query, clock, wanted, limit, false, cancel)?;
         for service in *net {
-            hits.extend(service.search_until(query, clock, names, limit, false, cancel)?);
+            hits.extend(service.search_until(query, clock, wanted, limit, false, cancel)?);
         }
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
         // Visited items the local index matched but didn't rank high enough to return. Not for
         // network locations: reading an item there can hang on a sleeping NAS.
-        let extra = history.as_ref().map_or_else(Vec::new, |history| {
-            service.frecent_hits(query, clock, names, false, history, FRECENT_MAX)
-        });
+        let extra = history
+            .as_ref()
+            .filter(|_| best == BestBy::Match)
+            .map_or_else(Vec::new, |history| {
+                service.frecent_hits(query, clock, names, false, history, FRECENT_MAX)
+            });
         let parsed = iq::Query {
             names,
+            best,
             ..iq::Query::parse(query, clock)
         };
         Some(arke_core::rank::merge(
@@ -961,7 +970,7 @@ pub(crate) fn search_published(
         net: &net,
         history: crate::search_history::published_for_search(),
     };
-    query_indexes(&indexes, query, limit, false, cancel)
+    query_indexes(&indexes, query, limit, false, BestBy::Match, cancel)
         .map(|found| found.exact)
         .ok_or(NotSearchable::Cancelled)
 }

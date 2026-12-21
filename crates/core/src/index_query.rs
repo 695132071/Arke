@@ -23,6 +23,7 @@
 //! [`type_state`] and friends, so the typed syntax and the chips are always one model.
 
 use crate::filetype::{EXT_MAX, FileKind, ext_lowercase, kind_for_extension};
+use crate::sort::{SearchColumn, SearchSort};
 use crate::time::{civil_from_days, days_from_civil};
 use crate::wildcard::{Wildcard, has_wildcard};
 
@@ -162,6 +163,106 @@ pub struct Query {
     /// How the name text matches (not part of the typed text; [`Self::parse`] gives
     /// [`NameMatch::Any`]).
     pub names: NameMatch,
+    /// Which of the matches are listed when there are more than asked for (not part of the typed
+    /// text either; [`Self::parse`] gives [`BestBy::Match`]).
+    pub best: BestBy,
+}
+
+/// Which matches a search lists when there are more than it was asked for. Results put in the order
+/// of a column have to be picked by it too: sorting the best matching ones by date afterwards
+/// leaves out newer files that match no worse.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BestBy {
+    /// How well the name matches; without a name (filters only) the newest.
+    #[default]
+    Match,
+    /// The latest modified.
+    Newest,
+    /// The earliest modified.
+    Oldest,
+    /// The largest.
+    Largest,
+    /// The smallest.
+    Smallest,
+}
+
+impl BestBy {
+    /// Where an item comes among the matches, larger first; `None` for [`Self::Match`].
+    /// `modified` is Unix seconds.
+    #[inline]
+    pub(crate) const fn place(self, modified: u32, size: u64) -> Option<u32> {
+        match self {
+            Self::Match => None,
+            Self::Newest => Some(modified),
+            Self::Oldest => Some(u32::MAX - modified),
+            Self::Largest => Some(size_place(size)),
+            Self::Smallest => Some(u32::MAX - size_place(size)),
+        }
+    }
+
+    /// Whether the dates decide what is listed.
+    pub const fn by_date(self) -> bool {
+        matches!(self, Self::Newest | Self::Oldest)
+    }
+
+    /// Whether the sizes decide what is listed.
+    pub const fn by_size(self) -> bool {
+        matches!(self, Self::Largest | Self::Smallest)
+    }
+}
+
+/// A size in 32 bits that orders as the sizes do: the bits of a positive float grow with it. Sizes
+/// closer together than a float tells apart count as equal.
+const fn size_place(size: u64) -> u32 {
+    (size as f32).to_bits()
+}
+
+impl From<Option<SearchSort>> for BestBy {
+    /// What to pick for results in the order of `sort`. Names and folders have no value to pick
+    /// by in passing, so those order the best matches.
+    fn from(sort: Option<SearchSort>) -> Self {
+        match sort {
+            Some(SearchSort {
+                column: SearchColumn::Modified,
+                ascending,
+            }) => {
+                if ascending {
+                    Self::Oldest
+                } else {
+                    Self::Newest
+                }
+            }
+            Some(SearchSort {
+                column: SearchColumn::Size,
+                ascending,
+            }) => {
+                if ascending {
+                    Self::Smallest
+                } else {
+                    Self::Largest
+                }
+            }
+            _ => Self::Match,
+        }
+    }
+}
+
+/// What a query wants beside its text: how names match, and which matches when there are too many.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wanted {
+    /// See [`Query::names`].
+    pub names: NameMatch,
+    /// See [`Query::best`].
+    pub best: BestBy,
+}
+
+impl From<NameMatch> for Wanted {
+    fn from(names: NameMatch) -> Self {
+        Self {
+            names,
+            best: BestBy::Match,
+        }
+    }
 }
 
 /// How a search matches the name text (#396). Searches list the names that have the text as

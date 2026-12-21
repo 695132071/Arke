@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::fs::WatchEvent;
-use crate::index_query::NameMatch;
+use crate::index_query::{BestBy, NameMatch, Wanted};
 use crate::index_service::open::{Listed, OpenSearch, OpenSearches};
 use crate::search::SearchHit;
 
@@ -27,6 +27,7 @@ struct Watching {
     query: String,
     similar: bool,
     limit: usize,
+    best: BestBy,
 }
 
 impl Watching {
@@ -53,6 +54,7 @@ impl Watching {
             query: query.to_owned(),
             similar: false,
             limit: 100,
+            best: BestBy::Match,
         };
         this.ask();
         this
@@ -66,7 +68,10 @@ impl Watching {
                 .search_until(
                     &self.query,
                     Clock::default(),
-                    names,
+                    Wanted {
+                        names,
+                        best: self.best,
+                    },
                     self.limit,
                     false,
                     &AtomicBool::new(false),
@@ -98,7 +103,7 @@ impl Watching {
             hits: Arc::new(hits),
             similar: self.similar,
             full: (full, false),
-            by_date: false,
+            best: self.best,
         });
     }
 
@@ -234,6 +239,12 @@ fn sizes_and_dates_count_where_the_query_goes_by_them() {
     assert!(!w.due_after(&[other]), "matches, but isn't listed");
     fs.add_file(me, "new.log", 1);
     assert!(w.due_after(&["new.log"]), "may be among the best");
+
+    // The largest is listed: another one growing may take its place.
+    w.best = BestBy::Largest;
+    w.ask();
+    fs.add_file(me, "new.log", 90);
+    assert!(w.due_after(&["new.log"]), "larger than the one listed");
 }
 
 /// A folder moved is one record, however much it holds: it counts when a hit is below it, or when

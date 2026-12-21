@@ -249,6 +249,63 @@ fn everything_stays_in_place_when_rows_come_in_above(cx: &mut TestAppContext) {
     );
 }
 
+/// D#1496: with more matches than are listed, sorting by date lists the newest of all of them, not
+/// the newest of those whose names match best; back to relevance, those are listed again. Where
+/// all are listed, a header asks nothing.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn sorted_by_date_the_newest_of_all_matches_are_listed(cx: &mut TestAppContext) {
+    let song = |name: &str, days: u64| {
+        let at = std::time::UNIX_EPOCH + Duration::from_secs(days * 86_400);
+        Entry::new(name, EntryKind::File, 1, Some(at), 0)
+    };
+    let newest = "a song with quite a long name.mp3";
+    let mut files: Vec<Entry> = (0..1_200)
+        .map(|i| song(&format!("{i:04}.mp3"), 1_000 + i))
+        .collect();
+    files.push(song(newest, 9_000));
+    files.push(song("few.flac", 1));
+    let mut pc = Pc::search(cx, files, ".mp3", false);
+    let newest = format!(r"{DOCS}\{newest}");
+    let has = |v: &Explorer| final_hits(v).contains(&newest);
+    assert!(
+        !pc.view.update(pc.cx, |v, _| has(v)),
+        "too many match better"
+    );
+
+    pc.view.update(pc.cx, |v, cx| {
+        v.click_search_header(arke_core::SearchColumn::Modified, cx);
+    });
+    wait_until(pc.cx, &pc.view, "the newest", |v| {
+        let hits = final_hits(v);
+        hits.len() == 1_000 && hits[0] == newest && hits[1] == format!(r"{DOCS}\1199.mp3")
+    });
+    pc.settle();
+    pc.view.update(pc.cx, |v, cx| {
+        v.click_search_header(arke_core::SearchColumn::Modified, cx);
+    });
+    wait_until(pc.cx, &pc.view, "the oldest", |v| {
+        let hits = final_hits(v);
+        hits[0] == format!(r"{DOCS}\0000.mp3") && !has(v)
+    });
+    pc.settle();
+    pc.view.update(pc.cx, |v, cx| {
+        v.click_search_header(arke_core::SearchColumn::Modified, cx);
+    });
+    pc.settle();
+    assert!(!pc.view.update(pc.cx, |v, _| has(v)), "by match again");
+
+    pc.cx.simulate_input(" 119");
+    wait_until(pc.cx, &pc.view, "a few", |v| final_hits(v).len() < 1_000);
+    pc.settle();
+    let before = pc.queries();
+    pc.view.update(pc.cx, |v, cx| {
+        v.click_search_header(arke_core::SearchColumn::Modified, cx);
+    });
+    pc.settle();
+    assert_eq!(pc.queries(), before, "all are listed already");
+}
+
 /// Similar results listed because nothing matched as typed stay when a match comes.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]

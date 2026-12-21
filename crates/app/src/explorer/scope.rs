@@ -25,7 +25,7 @@ use arke_core::format::format_count;
 use arke_core::index_query as iq;
 use arke_core::index_query::Facet;
 use arke_core::index_service::{Listed, OpenSearch};
-use arke_core::{Entry, EntryKind, SearchColumn, SearchHit, SearchResults};
+use arke_core::{Entry, EntryKind, SearchHit, SearchResults};
 use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, Focusable, KeyBinding, KeyDownEvent,
     MouseButton, MouseDownEvent, Pixels, SharedString, Window, actions, anchored, deferred, div,
@@ -307,6 +307,8 @@ pub(super) struct PcQuery {
     open: Option<OnScreen>,
     /// More names matched the last query than it lists: as typed, and similar ones.
     full: (bool, bool),
+    /// Which of the names that matched the last query lists, when it is full.
+    best: iq::BestBy,
     /// The tab is behind another one, or its window isn't on screen (minimized): a change waits
     /// until it is back. A window in sight beside the program that makes the change keeps up.
     tab_behind: bool,
@@ -761,9 +763,11 @@ impl Explorer {
             || (ask == Ask::Changed && self.search.results.as_ref().is_some_and(|r| r.similar > 0));
         let global = GlobalSearch::global(cx).filter(|_| !query.is_empty());
         let on = global.as_ref().is_some_and(|g| g.read(cx).enabled());
-        let search = global
-            .filter(|_| on)
-            .and_then(|g| g.read(cx).search(query, MAX_COMPUTER_HITS, similar, cx));
+        let best = iq::BestBy::from(self.search.sort);
+        let search = global.filter(|_| on).and_then(|g| {
+            g.read(cx)
+                .search(query, MAX_COMPUTER_HITS, similar, best, cx)
+        });
         let Some(search) = search else {
             // The index is being started again: what it found stays until it can be asked.
             if ask == Ask::Typed || !on {
@@ -775,6 +779,7 @@ impl Explorer {
             self.pc_results_listed();
             return;
         };
+        self.pc_query.best = best;
         self.pc_query.task = Some(cx.spawn(async move |this, cx| {
             let found = search.await;
             let _ = this.update(cx, |this, cx| {
@@ -798,7 +803,7 @@ impl Explorer {
                 if this.show_search_results(results, why) {
                     cx.notify();
                 }
-                this.pc_results_listed();
+                this.pc_sorted(cx);
                 // Something changed while it ran.
                 this.ask_again_if_due(cx);
             });
@@ -841,6 +846,25 @@ impl Explorer {
         }
     }
 
+    /// The results are listed, or put in another order. When more matched than are listed, the order
+    /// asks for others: the newest of all, not the newest of those that match best (D#1496). The
+    /// ones here stay until those come. When all are listed, nothing is asked, except for the order
+    /// by match, which only the index knows.
+    pub(super) fn pc_sorted(&mut self, cx: &mut Context<Self>) {
+        let best = iq::BestBy::from(self.search.sort);
+        let some_left_out = self.pc_query.full.0 || self.pc_query.full.1;
+        // A query running calls this once it ends.
+        if self.pc_query.open.is_some()
+            && self.pc_query.task.is_none()
+            && best != self.pc_query.best
+            && (some_left_out || best == iq::BestBy::Match)
+        {
+            self.query_pc(Ask::Changed, cx);
+        } else {
+            self.pc_results_listed();
+        }
+    }
+
     /// Tells the indexes what "this PC" lists now, by which they know what concerns it. Not while a
     /// query runs, whose results are still to come.
     pub(super) fn pc_results_listed(&self) {
@@ -857,10 +881,7 @@ impl Explorer {
             similar: self.similar_opened()
                 || results.is_none_or(|r| r.similar > 0 || r.hits.is_empty()),
             full: self.pc_query.full,
-            by_date: self
-                .search
-                .sort
-                .is_some_and(|sort| sort.column == SearchColumn::Modified),
+            best: iq::BestBy::from(self.search.sort),
         });
     }
 

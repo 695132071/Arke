@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use parking_lot::Mutex;
 
 use crate::index::{Delta, PathMatcher, Recorded, Seen, split_query};
-use crate::index_query::{Clock, NameMatch, Query, has_similar};
+use crate::index_query::{BestBy, Clock, NameMatch, Query, has_similar};
 use crate::search::SearchHit;
 
 /// A change recorded in an index, for the open searches.
@@ -165,8 +165,8 @@ pub struct Listed {
     pub similar: bool,
     /// More names matched than are listed: as typed, and fuzzily.
     pub full: (bool, bool),
-    /// The hits are in the order of their dates.
-    pub by_date: bool,
+    /// What the hits were picked by, and are listed by.
+    pub best: BestBy,
 }
 
 impl OpenSearch {
@@ -406,12 +406,13 @@ impl Tester {
         new: bool,
     ) -> bool {
         // Newest first without a name, so the date places an item.
-        let by_date = self.query.modified.is_some() || self.exact.is_none();
+        let by_date =
+            self.query.modified.is_some() || self.exact.is_none() || listed.best.by_date();
         if let Some(hit) = self.at.get(key).and_then(|&ix| listed.hits.get(ix)) {
             let shown = Seen::of(&hit.entry);
             // A folder's date changes with every file made in it, which is all the time for the
             // ones programs work in: it only matters where the date places it.
-            let shows_date = !seen.is_dir || by_date || listed.by_date;
+            let shows_date = !seen.is_dir || by_date;
             return seen.hidden
                 || shown.is_dir != seen.is_dir
                 || shown.size != seen.size
@@ -436,7 +437,7 @@ impl Tester {
         };
         // There before and not among the best the list holds: its size or date brings it in only
         // where the query goes by them.
-        new || !full || by_date || self.query.size.is_some()
+        new || !full || by_date || self.query.size.is_some() || listed.best.by_size()
     }
 
     /// Whether an item at `path` could be listed, whatever its size and date.
