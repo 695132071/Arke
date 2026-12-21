@@ -961,6 +961,7 @@ mod tests {
             max_items: None,
             incremental: false,
             private_bytes: || None,
+            searches: Arc::default(),
         };
         let start =
             || IndexService::start(Arc::clone(&fs) as Arc<dyn arke_core::fs::Fs>, opts(), || {});

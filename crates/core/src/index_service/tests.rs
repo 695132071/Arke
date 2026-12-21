@@ -15,6 +15,7 @@ mod folders;
 mod hot;
 mod journal;
 mod left_out;
+mod open;
 mod search;
 mod set;
 
@@ -48,6 +49,7 @@ fn opts(cache: Option<PathBuf>) -> IndexOptions {
         max_items: None,
         incremental: false,
         private_bytes: || None,
+        searches: Arc::default(),
     }
 }
 

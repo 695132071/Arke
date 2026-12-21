@@ -749,7 +749,7 @@ fn whole_computer_search_includes_chosen_network_locations(cx: &mut TestAppConte
         {
             break;
         }
-        let count = global.update(cx, |g, _| g.total_count());
+        let count = global.update(cx, |g, _| g.status.count);
         assert!(Instant::now() < deadline, "not found: {hits:?} {count:?}");
         std::thread::sleep(Duration::from_millis(5));
     }

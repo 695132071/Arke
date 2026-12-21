@@ -72,6 +72,7 @@ mod list_view;
 mod live_preview_save;
 #[cfg(windows)]
 mod live_recycle;
+mod live_search;
 mod made_undo;
 mod menu_content;
 mod menu_customize;
