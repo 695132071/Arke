@@ -91,7 +91,18 @@ impl SessionState {
         take(&mut keys, "window", &mut state.window);
         take(&mut keys, "properties_window", &mut state.properties_window);
         state.other = keys;
+        state.drop_empty_places();
         state
+    }
+
+    /// Drops the places without a size that 0.14.2-rc.1 saved for a window closed from its title
+    /// bar (#1754): such a window opens where one without a saved place does.
+    fn drop_empty_places(&mut self) {
+        let real = |place: &WindowPlace| place.width > 0. && place.height > 0.;
+        self.window = self.window.take().filter(real);
+        for window in &mut self.session_windows {
+            window.place = window.place.take().filter(real);
+        }
     }
 
     /// The state in `session.json`'s contents; `None` when they aren't a JSON object.
@@ -592,6 +603,35 @@ mod tests {
         let settings = dir.path().join("settings.json");
         let session = path_beside(&settings);
         (dir, settings, session)
+    }
+
+    #[test]
+    fn a_saved_place_without_a_size_is_dropped() {
+        let read = |width: f32, height: f32| {
+            let saved = WindowPlace {
+                width,
+                height,
+                ..place(8.)
+            };
+            let state = SessionState {
+                window: Some(saved.clone()),
+                session_windows: vec![SessionWindow {
+                    place: Some(saved),
+                    ..window(&["C:\\a"])
+                }],
+                ..SessionState::default()
+            };
+            SessionState::parse(&serde_json::to_vec(&state).unwrap()).unwrap()
+        };
+        // What 0.14.2-rc.1 wrote: an empty rectangle less the window's borders.
+        let broken = read(-16., -8.);
+        assert_eq!(broken.window, None);
+        assert_eq!(broken.session_windows[0].place, None);
+        assert_eq!(broken.session_windows[0].session.tabs.len(), 1);
+
+        let good = read(800., 600.);
+        assert!(good.window.is_some());
+        assert!(good.session_windows[0].place.is_some());
     }
 
     /// A keeper on `path`, read as a start reads it.
