@@ -14,6 +14,54 @@ use super::recorder::Recorder;
 use crate::types::{FileOp, Landing, OpOutcome, Placed, PutBack, Undo};
 use crate::windows::purge;
 
+/// #1332: an item straight in a drive's root is named through This PC, any other by its path; the
+/// shell gives the same item for it, with its size.
+#[test]
+fn items_in_a_drives_root_come_from_this_pc() {
+    use windows::Win32::UI::Shell::SIGDN_FILESYSPATH;
+    let named = |path: &str| in_this_pc(Path::new(path)).map(|n| n.into_string().unwrap());
+    let this_pc = r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\";
+    assert_eq!(
+        named(r"E:\big file.iso"),
+        Some(format!(r"{this_pc}E:\big file.iso"))
+    );
+    for other in [
+        r"E:\",
+        r"E:\sub\big.iso",
+        r"\\nas\share\big.iso",
+        r"\\?\E:\big.iso",
+        "big.iso",
+    ] {
+        assert_eq!(named(other), None, "{other}");
+    }
+
+    let _com = Com::init().unwrap();
+    let windows = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+    let item = shell_item(&windows).unwrap();
+    // SAFETY: a live item; the string is freed below.
+    let name = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }.unwrap();
+    // SAFETY: a NUL-terminated string from the shell.
+    let path = unsafe { name.to_string() }.unwrap();
+    // SAFETY: allocated by the shell for the caller; freed once.
+    unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(name.0.cast_const().cast())) };
+    assert!(
+        path.eq_ignore_ascii_case(&windows.to_string_lossy()),
+        "{path}"
+    );
+}
+
+/// #1332: a total the engine went far past is no total; a little past it is the end (#1058).
+#[test]
+fn a_total_the_engine_went_far_past_is_not_believed() {
+    let work = super::recorder::engine_work;
+    assert_eq!(work(2, 0).fraction(), None, "nothing done yet");
+    let wrong = work(2, 32);
+    assert_eq!((wrong.fraction(), wrong.is_complete()), (None, false));
+    assert_eq!(work(100, 50).fraction(), Some(0.5));
+    assert!(work(100, 101).is_complete());
+    assert_eq!(work(0, 0), crate::types::Work::default());
+}
+
 /// #1005: a cancel stops the Windows engine in the middle of a big file, not after it, and leaves
 /// the original whole and nothing at the destination. `ARKE_BIG_TO` is a folder on another drive
 /// for the move (a move on one drive is a rename). By hand: writes up to 8 GB for a moment.

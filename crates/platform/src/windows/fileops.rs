@@ -133,16 +133,42 @@ pub fn run_on_sta<T: Send>(f: impl FnOnce() -> T + Send) -> std::io::Result<T> {
     })
 }
 
+/// What names an item straight in a drive's root (`E:\big.iso`) as one of This PC's; `None` for
+/// any other path. By its plain path the shell takes it from the desktop's "removable drives" when
+/// the drive is one, and that item says it is 0 bytes long: the copy engine then plans for no
+/// work, and its progress is past the end from the first megabyte on (#1332). An item in a folder,
+/// or on a fixed disk, comes through This PC anyway.
+fn in_this_pc(path: &Path) -> Option<std::ffi::OsString> {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    let disk =
+        matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)));
+    let below_root = parts.next() == Some(Component::RootDir)
+        && matches!(parts.next(), Some(Component::Normal(_)))
+        && parts.next().is_none();
+    (disk && below_root).then(|| {
+        let mut name = std::ffi::OsString::from(r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\");
+        name.push(path);
+        name
+    })
+}
+
 /// The shell item for `path`. One past `MAX_PATH` is parsed in its short enough form
-/// ([`long_path::shell_form`]): on a share the shell can't parse it otherwise (#645).
+/// ([`long_path::shell_form`]): on a share the shell can't parse it otherwise (#645). One in a
+/// drive's root is taken from This PC ([`in_this_pc`]).
 fn shell_item(path: &Path) -> Result<IShellItem, PlatformError> {
-    let w = wide(long_path::shell_form(path).as_os_str());
-    // SAFETY: w is a NUL-terminated wide string that outlives the call.
-    unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) }.map_err(|source| {
-        PlatformError::Path {
-            path: path.to_path_buf(),
-            source: source.into(),
-        }
+    let form = long_path::shell_form(path);
+    let parse = |name: &std::ffi::OsStr| {
+        let w = wide(name);
+        // SAFETY: w is a NUL-terminated wide string that outlives the call.
+        unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) }
+    };
+    if let Some(item) = in_this_pc(&form).and_then(|name| parse(&name).ok()) {
+        return Ok(item);
+    }
+    parse(form.as_os_str()).map_err(|source: windows::core::Error| PlatformError::Path {
+        path: path.to_path_buf(),
+        source: source.into(),
     })
 }
 
