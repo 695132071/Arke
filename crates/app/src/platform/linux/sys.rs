@@ -189,6 +189,12 @@ pub(crate) fn fixed_drive_roots() -> Vec<std::path::PathBuf> {
     arke_platform::linux::disks::fixed_roots(&arke_platform::paths::home())
 }
 
+/// The mount points of fixed disks the sidebar doesn't list, next to the `indexed` drives: part of
+/// this computer, so of "This PC" search.
+pub(crate) fn unlisted_fixed_roots(indexed: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    arke_platform::linux::disks::unlisted_fixed_roots(indexed, &arke_platform::paths::home())
+}
+
 /// The mount points of the network shares (NFS, SMB, sshfs, WebDAV...) the user browses.
 pub(crate) fn network_drive_roots() -> Vec<std::path::PathBuf> {
     arke_platform::linux::disks::network_roots(&arke_platform::paths::home())

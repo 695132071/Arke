@@ -1169,13 +1169,31 @@ pub(crate) fn toggle_local_exclusion(path: PathBuf, cx: &mut App) {
 /// drives and extra letters for an already listed volume are left out. Call from a background
 /// thread.
 pub(crate) fn local_drives(shell: &dyn Shell) -> Vec<PathBuf> {
-    let roots = shell
+    let roots: Vec<PathBuf> = shell
         .load_places()
         .into_iter()
         .filter(|p| matches!(p.kind, PlaceKind::Drive { remote: false, .. }))
         .map(|p| p.path)
-        .filter(|p| shell.is_fixed_disk(p))
+        .filter(|p| {
+            let fixed = shell.is_fixed_disk(p);
+            if !fixed {
+                log::info!(
+                    "global search: {} is no fixed disk, not indexed",
+                    p.display()
+                );
+            }
+            fixed
+        })
         .collect();
+    // Fixed disks mounted where the sidebar lists none (`/home` on a partition of its own) are
+    // part of this computer too.
+    #[cfg(target_os = "linux")]
+    let roots = {
+        let mut roots = roots;
+        let more = crate::platform::sys::unlisted_fixed_roots(&roots);
+        roots.extend(more);
+        roots
+    };
     distinct_volumes(roots, |root| {
         drive_of(root)
             .and_then(crate::platform::sys::dos_device)

@@ -156,6 +156,10 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   moving a folder, however large, shows in its results at once, without reading the folder again.
   Network drives are added automatically, except WebDAV ones (a SharePoint library), which only
   join when you add them by hand.
+- On Linux, whole-computer search covers the computer's fixed disks: the btrfs subvolumes mounted
+  below `/` (`/home`, `/root`, `/srv`, `/var/log`...) count as part of `/`, and a disk mounted
+  where the sidebar shows no drive (a `/home` on a partition of its own) has its own root. Never
+  btrfs snapshots, the btrfs top level, shares, removable disks or `/proc`, `/sys`, `/dev`, `/run`.
 - Search inside files, including PDF and Office documents, in a folder and its subfolders.
 - A search of a folder's subfolders goes through every item below it however many there are, and
   lets go of the memory it used as soon as you leave the search.
