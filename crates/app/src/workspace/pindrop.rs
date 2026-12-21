@@ -1,5 +1,6 @@
-//! Adding folders to the sidebar by drag: a tab, folders from a list or a pane, or folders from
-//! Explorer dropped on the favorite tiles or the Pinned list go in where the insertion mark shows.
+//! Adding folders and programs to the sidebar by drag: a tab, folders or programs from a list, a
+//! pane or Explorer dropped on the favorite tiles or the Pinned list go in where the insertion
+//! mark shows (a program always in the list, #1444).
 //!
 //! - What a file drag does over the favorites is the drop policy's to say (`drop_policy.rs`): a
 //!   tile or a pinned row takes files into its folder, and only thin bands at its edges, the gaps
@@ -24,7 +25,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::{DraggedTab, Workspace};
-use crate::explorer::drop_policy::{Folders, Highlight, Insert, Op, Source, Target, Zone};
+use crate::explorer::drop_policy::{Highlight, Insert, Op, Source, Target, Zone};
 use crate::explorer::{DraggedFiles, FileDrag};
 use crate::settings::{PinSlot, SettingsStore};
 
@@ -49,12 +50,12 @@ struct PinDrop {
     external: Option<ExternalCheck>,
 }
 
-/// The background check of a drag from Explorer: which of `paths` are folders. `folders` is
-/// `None` until the answer arrives. It belongs to the drag it was started for: [`clear`] drops it.
-/// The drop policy reads it ([`external_folders`]).
+/// The background check of a drag from Explorer: which of `paths` are folders. `items`, each path
+/// with whether it is one, is `None` until the answer arrives. It belongs to the drag it was
+/// started for: [`clear`] drops it. The drop policy hears of it ([`external_items`]).
 struct ExternalCheck {
     paths: Vec<PathBuf>,
-    folders: Option<Vec<PathBuf>>,
+    items: Option<Vec<(PathBuf, bool)>>,
 }
 
 /// How many of the paths dragged in from Explorer the hover check looks at. A longer drag isn't
@@ -262,19 +263,13 @@ impl PinDrag for ExternalPaths {
     }
 }
 
-/// Whether the paths another program drags are all folders, as far as [`check_folders`] has found
-/// out: [`Folders::Unknown`] until it has answered for these very paths.
-pub(crate) fn external_folders(paths: &[PathBuf], cx: &App) -> Folders {
-    let checked = cx
-        .try_global::<PinDrop>()
+/// The paths another program drags, each with whether it is a folder, once [`check_folders`] has
+/// answered for these very paths.
+pub(crate) fn external_items<'a>(paths: &[PathBuf], cx: &'a App) -> Option<&'a [(PathBuf, bool)]> {
+    cx.try_global::<PinDrop>()
         .and_then(|s| s.external.as_ref())
         .filter(|c| c.paths.as_slice() == paths)
-        .and_then(|c| c.folders.as_ref());
-    match checked {
-        Some(folders) if !folders.is_empty() && folders.len() == paths.len() => Folders::All,
-        Some(_) => Folders::NotAll,
-        None => Folders::Unknown,
-    }
+        .and_then(|c| c.items.as_deref())
 }
 
 /// A drag from another program is over a place that may add its folders to the favorites: finds
@@ -290,22 +285,22 @@ pub(crate) fn check_folders(paths: Vec<PathBuf>, fs: Arc<dyn arke_core::Fs>, cx:
     }
     cx.default_global::<PinDrop>().external = Some(ExternalCheck {
         paths: paths.clone(),
-        folders: None,
+        items: None,
     });
-    let (tx, rx) = flume::bounded::<Vec<PathBuf>>(1);
+    let (tx, rx) = flume::bounded::<Vec<(PathBuf, bool)>>(1);
     let checked = paths.clone();
     crate::explorer::spawn_thread("pin-hover-check", move || {
-        let _ = tx.send(folders_among(&*fs, &checked));
+        let _ = tx.send(with_kinds(&*fs, checked));
     });
     cx.spawn(async move |cx| {
-        if let Ok(folders) = rx.recv_async().await {
+        if let Ok(items) = rx.recv_async().await {
             cx.update(|cx| {
                 // Not the drag it was for any more: ended, or another one began.
                 let answered = {
                     let state = cx.default_global::<PinDrop>();
                     match state.external.as_mut().filter(|c| c.paths == paths) {
                         Some(check) => {
-                            check.folders = Some(folders);
+                            check.items = Some(items);
                             true
                         }
                         None => false,
@@ -320,12 +315,15 @@ pub(crate) fn check_folders(paths: Vec<PathBuf>, fs: Arc<dyn arke_core::Fs>, cx:
     .detach();
 }
 
-/// The folders among `paths` (a drive root counts), in order. Reads metadata: off the UI thread.
-fn folders_among(fs: &dyn arke_core::Fs, paths: &[PathBuf]) -> Vec<PathBuf> {
+/// `paths`, each with whether it is a folder (a drive root counts). Reads metadata: off the UI
+/// thread.
+fn with_kinds(fs: &dyn arke_core::Fs, paths: Vec<PathBuf>) -> Vec<(PathBuf, bool)> {
     paths
-        .iter()
-        .filter(|p| p.parent().is_none() || fs.stat(p).is_ok_and(|e| e.is_dir_like()))
-        .cloned()
+        .into_iter()
+        .map(|p| {
+            let folder = p.parent().is_none() || fs.stat(&p).is_ok_and(|e| e.is_dir_like());
+            (p, folder)
+        })
         .collect()
 }
 
@@ -412,27 +410,27 @@ impl Workspace {
         }
     }
 
-    /// Adds `paths` at `slot`, in order.
-    pub(super) fn pin_paths(&mut self, paths: &[PathBuf], slot: PinSlot, cx: &mut Context<Self>) {
+    /// Adds `items`, each a path with whether it is a folder, at `slot`, in order.
+    pub(super) fn pin_paths(
+        &mut self,
+        items: &[(PathBuf, bool)],
+        slot: PinSlot,
+        cx: &mut Context<Self>,
+    ) {
         clear(cx);
-        if paths.is_empty() {
+        if items.is_empty() {
             return;
         }
         let places = Arc::clone(&self.active_view().read(cx).places);
         SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(
-                |st| {
-                    let mut at = slot;
-                    for path in paths {
-                        at = match st.insert_pin(path, at, &places) {
-                            PinSlot::Tile(ix) => PinSlot::Tile(ix + 1),
-                            PinSlot::List(ix) => PinSlot::List(ix + 1),
-                        };
-                    }
-                },
-                cx,
-            );
+            s.update(|st| st.insert_pins(items, slot, &places), cx);
         });
+        // Let go on the tiles, a program went to the end of the list: its row says so.
+        if matches!(slot, PinSlot::Tile(_))
+            && let Some((program, _)) = items.iter().rfind(|(_, folder)| !folder)
+        {
+            super::flash_pin(program.clone());
+        }
         cx.notify();
     }
 
@@ -446,7 +444,7 @@ impl Workspace {
             cx.notify();
             return false;
         };
-        self.pin_paths(&[folder], slot, cx);
+        self.pin_paths(&[(folder, true)], slot, cx);
         true
     }
 }

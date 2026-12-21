@@ -207,18 +207,6 @@ impl DraggedFiles {
             .map_or_default(|e| e.read(cx).dragged(self.ix, self.level).paths)
     }
 
-    /// The dragged paths if they are all folders (they can go on the sidebar), else `None`.
-    pub(crate) fn folders(&self, cx: &App) -> Option<Vec<PathBuf>> {
-        if self.shelf.is_some() || self.recycled.is_some() {
-            return None;
-        }
-        if let Some(start) = self.start(cx) {
-            return start.folders.clone();
-        }
-        let list = self.source.upgrade()?;
-        list.read(cx).dragged(self.ix, self.level).folders
-    }
-
     /// The dragged paths, each with whether it is a folder (for the shelf).
     pub(crate) fn items(&self, cx: &App) -> Vec<(PathBuf, bool)> {
         if self.recycled.is_some() {
@@ -254,10 +242,30 @@ impl DraggedFiles {
 #[derive(Default)]
 pub(crate) struct Dragged {
     pub(crate) paths: Vec<PathBuf>,
-    /// The paths if they are all folders.
-    pub(crate) folders: Option<Vec<PathBuf>>,
     /// The paths with whether each is a folder.
     pub(crate) items: Vec<(PathBuf, bool)>,
+}
+
+/// What the drop policy hears of a drag's `items` (each with whether it is a folder), and the
+/// programs and shortcuts among them if the rest are folders: what the favorites can add. Not one
+/// in an archive, which has to be taken out of it to run.
+fn folders_or_programs(items: &[(PathBuf, bool)]) -> (Folders, Arc<Vec<PathBuf>>) {
+    let mut programs = Vec::new();
+    for (path, _) in items.iter().filter(|(_, is_dir)| !is_dir) {
+        let runs = path
+            .file_name()
+            .is_some_and(|name| runs_dropped_files(&name.to_string_lossy()));
+        if !runs || in_archive(path) {
+            return (Folders::NotAll, Arc::default());
+        }
+        programs.push(path.clone());
+    }
+    let folders = match (items.is_empty(), programs.is_empty()) {
+        (true, _) => Folders::NotAll,
+        (false, true) => Folders::All,
+        (false, false) => Folders::OrPrograms,
+    };
+    (folders, Arc::new(programs))
 }
 
 /// Files in the current drag, kept so they can be handed to Windows if the cursor leaves the
@@ -342,8 +350,8 @@ pub(crate) struct ListDragStart {
     paths: Arc<Vec<PathBuf>>,
     /// The volume they are all on, if one ([`common_volume`]).
     volume: Option<String>,
-    /// The paths if they are all folders.
-    folders: Option<Vec<PathBuf>>,
+    /// What they are, and the programs among them ([`folders_or_programs`]).
+    kinds: (Folders, Arc<Vec<PathBuf>>),
     /// The paths with whether each is a folder.
     items: Vec<(PathBuf, bool)>,
 }
@@ -356,18 +364,14 @@ impl ListDragStart {
         let Some(list) = dragged.source.upgrade() else {
             return;
         };
-        let Dragged {
-            paths,
-            folders,
-            items,
-        } = list.read(cx).dragged(dragged.ix, dragged.level);
+        let Dragged { paths, items } = list.read(cx).dragged(dragged.ix, dragged.level);
         let start = Self {
             source: dragged.source.entity_id(),
             ix: dragged.ix,
             level: dragged.level,
             volume: common_volume(&paths),
             paths: Arc::new(paths),
-            folders,
+            kinds: folders_or_programs(&items),
             items,
         };
         cx.set_global(start);
@@ -1148,6 +1152,8 @@ pub(crate) struct FileDrag {
     pub(crate) source: Source,
     pub(crate) paths: Arc<Vec<PathBuf>>,
     folders: Folders,
+    /// The programs and shortcuts among them, if they can join the favorites.
+    programs: Arc<Vec<PathBuf>>,
     in_temp: bool,
     volume: Option<String>,
     allowed: Allowed,
@@ -1216,28 +1222,37 @@ impl FileDrag {
                 paths: Arc::new(paths),
                 volume: None,
                 folders: Folders::NotAll,
+                programs: Arc::default(),
                 in_temp: false,
                 allowed: Allowed::ALL,
                 recycled: Some(recycled),
                 waited: None,
             });
         }
-        let folders = |all: bool| if all { Folders::All } else { Folders::NotAll };
-        let (source, paths, volume, folders) = if let Some(shelf) = &dragged.shelf {
+        let (source, paths, volume, (folders, programs)) = if let Some(shelf) = &dragged.shelf {
             // The shelf doesn't say which of its items are folders: they aren't added to the
             // favorites from it.
             let paths = Arc::clone(&shelf.paths);
             let volume = common_volume(&paths);
-            (Source::Shelf, paths, volume, Folders::NotAll)
+            (
+                Source::Shelf,
+                paths,
+                volume,
+                (Folders::NotAll, Arc::default()),
+            )
         } else if let Some(start) = dragged.start(cx) {
-            let all = start.folders.is_some();
             let paths = Arc::clone(&start.paths);
-            (Source::Files, paths, start.volume.clone(), folders(all))
+            (
+                Source::Files,
+                paths,
+                start.volume.clone(),
+                start.kinds.clone(),
+            )
         } else {
             let paths = Arc::new(dragged.paths(cx));
             let volume = common_volume(&paths);
-            let all = dragged.folders(cx).is_some();
-            (Source::Files, paths, volume, folders(all))
+            let kinds = folders_or_programs(&dragged.items(cx));
+            (Source::Files, paths, volume, kinds)
         };
         // Out of an archive that can't be changed, or a device that keeps its items, items are
         // only copied. (They come from one folder; on the shelf others may be among them, which
@@ -1255,6 +1270,7 @@ impl FileDrag {
             paths,
             volume,
             folders,
+            programs,
             in_temp: false,
             allowed,
             recycled: None,
@@ -1275,13 +1291,16 @@ impl FileDrag {
             Source::External
         };
         let on_disk = source == Source::External;
+        let (folders, programs) = if on_disk {
+            crate::workspace::pindrop::external_items(list, cx)
+                .map_or_else(|| (Folders::Unknown, Arc::default()), folders_or_programs)
+        } else {
+            (Folders::NotAll, Arc::default())
+        };
         Self {
             source,
-            folders: if on_disk {
-                crate::workspace::pindrop::external_folders(list, cx)
-            } else {
-                Folders::NotAll
-            },
+            folders,
+            programs,
             in_temp: on_disk && in_temp_folder(list),
             volume: if on_disk { common_volume(list) } else { None },
             allowed: Allowed {
@@ -1421,12 +1440,15 @@ pub(crate) enum Edges {
 const EDGE_BAND: f32 = 6.;
 
 /// What a place adds to a collection it owns, which only it can do: dropped files to the shelf,
-/// dragged folders to the favorites.
+/// dragged folders and programs to the favorites.
 pub(crate) enum Added {
     /// The paths, each with whether it is a folder (when known).
     Shelf(Vec<(PathBuf, bool)>),
-    /// Where the insertion mark shows.
-    Favorites { folders: Vec<PathBuf>, at: Insert },
+    /// The paths, each with whether it is a folder, and where the insertion mark shows.
+    Favorites {
+        items: Vec<(PathBuf, bool)>,
+        at: Insert,
+    },
 }
 
 type AddFn = Rc<dyn Fn(Added, &mut Window, &mut App)>;
@@ -1638,6 +1660,15 @@ impl DropPlace {
         hovered_at(window.mouse_position(), cx)
             .filter(|p| p.key == self.key)
             .map_or(Zone::Middle, |p| p.zone)
+    }
+
+    /// The part of it at `pos` for `drag`: a tile has no edges for programs, which go in the list
+    /// and not beside it (a file has no tile, #348).
+    fn zone_for(&self, drag: &FileDrag, bounds: Bounds<Pixels>, pos: Point<Pixels>) -> Zone {
+        if self.edges == Some(Edges::LeftRight) && drag.folders == Folders::OrPrograms {
+            return Zone::Middle;
+        }
+        self.zone_at(bounds, pos)
     }
 
     /// What it is to `drag` now, and the folder or program that is: itself, or for a shortcut
@@ -1887,7 +1918,7 @@ fn moved<T: 'static>(
         return;
     };
     let pos = e.event.position;
-    let zone = place.zone_at(e.bounds, pos);
+    let zone = place.zone_for(&drag, e.bounds, pos);
     let (target, dest) = place.seen(&drag, cx);
     let decision = drag.decide(target, zone, dest.as_deref(), window, cx);
     report(place, Some((zone, decision, dest.as_deref())), e, cx);
@@ -2068,14 +2099,15 @@ fn dropped(
                 Highlight::Insert(at) => at,
                 Highlight::Off | Highlight::Into | Highlight::AddTo => Insert::Here,
             };
-            add.as_ref()(
-                Added::Favorites {
-                    folders: Arc::unwrap_or_clone(drag.paths),
-                    at,
-                },
-                window,
-                cx,
-            );
+            let programs = drag.programs;
+            let items = Arc::unwrap_or_clone(drag.paths)
+                .into_iter()
+                .map(|path| {
+                    let folder = !programs.contains(&path);
+                    (path, folder)
+                })
+                .collect();
+            add.as_ref()(Added::Favorites { items, at }, window, cx);
         }
         (Op::AddToShelf | Op::AddFavorite, None) => {}
         _ => {
@@ -2726,13 +2758,11 @@ impl Explorer {
             };
             return Dragged {
                 paths: vec![path.clone()],
-                folders: is_dir.then(|| vec![path.clone()]),
                 items: vec![(path, is_dir)],
             };
         }
         Dragged {
             paths: self.drag_paths(ix),
-            folders: self.drag_folders(ix),
             items: self.drag_items(ix),
         }
     }
@@ -2759,28 +2789,6 @@ impl Explorer {
         } else {
             self.path_at(ix).map(|(p, _)| p).into_iter().collect()
         }
-    }
-
-    /// [`Self::drag_paths`] if every one is a folder.
-    pub(crate) fn drag_folders(&self, ix: usize) -> Option<Vec<PathBuf>> {
-        if self.search.mode {
-            let dragged = self.search_drag_items(ix);
-            return (!dragged.is_empty() && dragged.iter().all(|(_, is_dir)| *is_dir))
-                .then(|| dragged.into_iter().map(|(p, _)| p).collect());
-        }
-        let (model, view) = (self.model.as_ref()?, self.view()?);
-        let at = view.get(ix)?;
-        let dragged: Vec<&arke_core::Entry> = if self.selection.contains(&at.name) {
-            view.iter()
-                .filter(|e| self.selection.contains(&e.name))
-                .collect()
-        } else {
-            vec![at]
-        };
-        dragged
-            .iter()
-            .all(|e| e.is_dir_like())
-            .then(|| dragged.iter().map(|e| model.path.join(&*e.name)).collect())
     }
 
     /// What to build the drag image from for item `ix`, the one under the cursor.

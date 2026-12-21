@@ -159,6 +159,87 @@ fn rename(
     refresh(cx);
 }
 
+/// Drags `name` from the file list to `to`, rests there and lets go. Returns whether the sidebar
+/// showed it would go in the favorites.
+fn drag_to(cx: &mut VisualTestContext, name: &str, to: Point<Pixels>) -> bool {
+    let at = bounds(cx, &format!("name:{name}")).center();
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    let near = to + point(px(1.), px(0.));
+    for over in [at + point(px(30.), px(4.)), near, to] {
+        cx.simulate_mouse_move(over, Some(MouseButton::Left), Modifiers::none());
+        refresh(cx);
+    }
+    cx.update(|_, cx| assert!(cx.has_active_drag(), "{name} is dragged"));
+    let adds = cx.update(|window, cx| {
+        crate::explorer::hovered_at(window.mouse_position(), cx).is_some_and(|p| {
+            p.decision.label == Some(crate::explorer::drop_policy::Label::AddFavorite)
+        })
+    });
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    refresh(cx);
+    adds
+}
+
+/// #1444: a program or a shortcut dragged to the edge of a favorite's row goes in the list there,
+/// and runs from its row; let go on the tiles it goes to the end of the list, never beside a
+/// tile. Another file still goes into the folder, at the row's edge too.
+#[gpui::test]
+fn a_program_is_dragged_into_the_favorites(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\w",
+        vec![
+            dir("a"),
+            dir("b"),
+            dir("c"),
+            file("notes.txt", 1),
+            file("paint.lnk", 1),
+            file("tool.exe", 1),
+        ],
+    );
+    for name in ["a", "b", "c"] {
+        fs.insert_dir(p(name), Vec::new());
+    }
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    cx.simulate_resize(gpui::size(px(1200.), px(900.)));
+    change(cx, |st| {
+        st.favorites = Some(vec![p("a")]);
+        st.pinned = vec![p("b"), p("c")];
+    });
+    refresh(cx);
+
+    let row = bounds(cx, "pin-row-1");
+    let top = point(row.center().x, row.top() + px(2.));
+    assert!(drag_to(cx, "tool.exe", top), "between b and c");
+    let now = current(cx);
+    assert_eq!(now.pinned, [p("b"), p("tool.exe"), p("c")]);
+    assert_eq!(now.favorite_files, [p("tool.exe")]);
+    let row = bounds(cx, "pin-row-1").center();
+    click(cx, row);
+    wait_shell_in(cx, "the program", || !shell.opened.lock().is_empty());
+    assert_eq!(*shell.opened.lock(), [p("tool.exe")]);
+
+    // A tile's edge is part of it, so nothing says it would go in beside it.
+    let tile = bounds(cx, "tile-slot-0");
+    let edge = point(tile.left() + px(2.), tile.center().y);
+    assert!(!drag_to(cx, "paint.lnk", edge), "into the tile's folder");
+    let grid = bounds(cx, "pin-tiles");
+    let after = point(grid.right() - px(4.), tile.center().y);
+    assert!(drag_to(cx, "paint.lnk", after), "beside the tiles");
+    let now = current(cx);
+    assert_eq!(now.favorites, Some(vec![p("a")]));
+    assert_eq!(now.pinned, [p("b"), p("tool.exe"), p("c"), p("paint.lnk")]);
+
+    let row = bounds(cx, "pin-row-0");
+    let top = point(row.center().x, row.top() + px(2.));
+    assert!(!drag_to(cx, "notes.txt", top), "into b");
+    assert_eq!(current(cx).pinned, now.pinned);
+}
+
 /// Like an app dragged off the macOS Dock: a tile dragged out of the sidebar and let go there
 /// leaves the favorites (its name with it), and nothing else happens to the folder. The toast's
 /// Undo puts it back in its slot, name and all.

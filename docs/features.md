@@ -69,8 +69,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Drag a tab out to give it a window of its own, or drop files on a tab to copy or move them into
   its folder.
 - Favorites at the top of the sidebar and on Home, as tiles and a list, or all as a list ("Show
-  all as list" on the Favorites heading): add a folder or a tab from its menu, or drag it there,
-  and a file from its menu (a row of the list that opens it).
+  all as list" on the Favorites heading): add a folder or a tab from its menu, or drag it there. A
+  file is added from its menu, a program or a shortcut by dragging it too: a row of the list that
+  opens it.
   Drag them to reorder or out to remove them, and rename them without renaming the folder.
   Folders pinned to Quick Access in File Explorer show up in the list too. Their menus (and the
   drives' and places') open a folder in a tab, a window or a split pane, and

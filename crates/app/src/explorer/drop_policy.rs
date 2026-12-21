@@ -114,11 +114,13 @@
 //! - A folder target in the favorites (a tile or a pinned row) takes a drop into the folder, like
 //!   any folder. Only thin bands at an item's edges ([`Zone::EdgeBefore`], [`Zone::EdgeAfter`]),
 //!   the gaps between items, the Favorites heading and the "Add to favorites" slot
-//!   ([`Target::FavoritesGap`]) add the dragged folders to the favorites there. How thick the bands
-//!   are is the view's business.
-//! - Only folders are added. If any dragged item is not a folder, or it is not known yet whether
-//!   they are ([`Folders::Unknown`]: the feedback mustn't promise an insertion the drop may not
-//!   do), nothing is inserted: an edge drops into the folder, and a gap takes nothing.
+//!   ([`Target::FavoritesGap`]) add the dragged items to the favorites there. How thick the bands
+//!   are is the view's business, and that a tile's are none for a program: a file has no tile.
+//! - Only folders, programs and shortcuts are added ([`Folders::OrPrograms`], #1444). If any
+//!   dragged item is something else, or it is not known yet whether one is ([`Folders::Unknown`]:
+//!   the feedback mustn't promise an insertion the drop may not do), nothing is inserted: an edge
+//!   drops into the folder, and a gap takes nothing. Another file becomes a favorite from its menu
+//!   only: files are mostly dragged to a favorite to go into it, all of its row then.
 //! - Paths in the temp folder are never added: they are gone once the program that put them there
 //!   is done.
 //! - Over the Recycle Bin row (always last in the pinned list) the edges add above it.
@@ -252,7 +254,9 @@ pub(crate) enum Source {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Folders {
     All,
-    /// At least one isn't.
+    /// They are folders and programs (or shortcuts), or programs alone.
+    OrPrograms,
+    /// At least one is something else.
     NotAll,
     /// Not known yet (files from another program, checked in the background).
     Unknown,
@@ -802,12 +806,13 @@ fn files(input: &DropInput<'_>) -> DropDecision {
     }
 }
 
-/// The dragged items can join the favorites: folders on disk, all of them, known to be.
+/// The dragged items can join the favorites: folders and programs on disk, all of them, known to
+/// be.
 fn can_pin(input: &DropInput<'_>) -> bool {
     matches!(
         input.source,
         Source::Files | Source::Shelf | Source::External
-    ) && input.payload.folders == Folders::All
+    ) && matches!(input.payload.folders, Folders::All | Folders::OrPrograms)
         && !input.payload.in_temp
 }
 
@@ -2053,6 +2058,23 @@ mod tests {
             (
                 "folders on the favorites' gap are added",
                 drag(Files, Target::FavoritesGap).folders(Folders::All),
+                insert(Insert::Here),
+            ),
+            (
+                "programs at a favorite's bottom edge go in after it",
+                drag(Files, FAV)
+                    .folders(Folders::OrPrograms)
+                    .zone(Zone::EdgeAfter),
+                insert(Insert::After),
+            ),
+            (
+                "programs in a favorite's middle drop into it",
+                drag(Files, FAV).folders(Folders::OrPrograms),
+                takes(MOVE, INTO, MOVE_TO).springs(SpringAction::Open),
+            ),
+            (
+                "another program's programs on the favorites' gap are added",
+                drag(External, Target::FavoritesGap).folders(Folders::OrPrograms),
                 insert(Insert::Here),
             ),
             (

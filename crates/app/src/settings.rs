@@ -1796,6 +1796,33 @@ impl Settings {
         landed
     }
 
+    /// Puts dragged `items` (each with whether it is a folder) in at `slot`, in their order
+    /// ([`Self::insert_pin`]). A file has no tile (#348): at the tiles it goes to the end of the
+    /// list, as from its menu ([`Self::pin_file`]).
+    pub(crate) fn insert_pins(
+        &mut self,
+        items: &[(PathBuf, bool)],
+        slot: PinSlot,
+        places: &[crate::shell::Place],
+    ) {
+        let mut at = slot;
+        for (path, folder) in items {
+            if !folder {
+                if matches!(at, PinSlot::Tile(_)) {
+                    self.pin_file(path);
+                    continue;
+                }
+                if !self.is_favorite_file(path) {
+                    self.favorite_files.push(path.clone());
+                }
+            }
+            at = match self.insert_pin(path, at, places) {
+                PinSlot::Tile(ix) => PinSlot::Tile(ix + 1),
+                PinSlot::List(ix) => PinSlot::List(ix + 1),
+            };
+        }
+    }
+
     /// Unpins, from the tiles or the list. The name the user gave it goes with it.
     pub(crate) fn unpin(&mut self, path: &Path, places: &[crate::shell::Place]) {
         let tiles = self.tiles(places);
@@ -3640,6 +3667,40 @@ mod tests {
         s.put_back_favorite(&removed, &[]);
         assert_eq!(s.pinned, [p("notes.txt")]);
         assert!(s.is_favorite_file(&p("notes.txt")), "still a file");
+    }
+
+    /// Folders and programs dragged in together go in where they are let go, in their order; at
+    /// the tiles the programs go to the end of the list, once (#1444).
+    #[test]
+    fn dragged_programs_go_in_the_list() {
+        let p = |n: &str| PathBuf::from(format!(r"D:\{n}"));
+        let mut s = Settings {
+            favorites: Some(vec![p("a")]),
+            pinned: vec![p("b"), p("c")],
+            ..Settings::default()
+        };
+        let items = [(p("tool.exe"), false), (p("d"), true), (p("e.lnk"), false)];
+        s.insert_pins(&items, PinSlot::List(1), &[]);
+        assert_eq!(
+            s.pinned,
+            [p("b"), p("tool.exe"), p("d"), p("e.lnk"), p("c")]
+        );
+        assert_eq!(s.favorite_files, [p("tool.exe"), p("e.lnk")]);
+        let items = [(p("x.exe"), false), (p("f"), true), (p("e.lnk"), false)];
+        s.insert_pins(&items, PinSlot::Tile(0), &[]);
+        assert_eq!(s.favorites, Some(vec![p("f"), p("a")]));
+        assert_eq!(
+            s.pinned,
+            [
+                p("b"),
+                p("tool.exe"),
+                p("d"),
+                p("e.lnk"),
+                p("c"),
+                p("x.exe")
+            ]
+        );
+        assert_eq!(s.favorite_files, [p("tool.exe"), p("e.lnk"), p("x.exe")]);
     }
 
     /// A place taken off the sidebar on its own is known in any letter case, once, and comes

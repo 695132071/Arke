@@ -698,9 +698,9 @@ impl Workspace {
             .item(list, ix)
             .key(format!("fav-{side}-{ix}:{}", path.display()))
             .on_add(move |added, _, cx| {
-                if let Added::Favorites { folders, at } = added {
+                if let Added::Favorites { items, at } = added {
                     let slot = pindrop::slot_at(area, ix, at);
-                    let _ = ws.update(cx, |ws, cx| ws.pin_paths(&folders, slot, cx));
+                    let _ = ws.update(cx, |ws, cx| ws.pin_paths(&items, slot, cx));
                 }
             })
     }
@@ -721,8 +721,8 @@ impl Workspace {
             .item(list, ix)
             .look(Look::Not)
             .on_add(move |added, _, cx| {
-                if let Added::Favorites { folders, .. } = added {
-                    let _ = ws.update(cx, |ws, cx| ws.pin_paths(&folders, slot, cx));
+                if let Added::Favorites { items, .. } = added {
+                    let _ = ws.update(cx, |ws, cx| ws.pin_paths(&items, slot, cx));
                 }
             })
     }
