@@ -182,6 +182,13 @@ fn renamed(name: &str, to: &str) -> FileOp {
     }
 }
 
+/// The one copy or move that ran.
+fn only_settled(shell: &FakeShell) -> SettledOp {
+    let settled = shell.settled.lock().clone();
+    assert_eq!(settled.len(), 1);
+    settled[0].clone()
+}
+
 /// What a folder holds, in name order.
 fn inside(fs: &Arc<FakeFs>, dir: &'static str) -> Vec<String> {
     let mut names = listed(fs, dir);
@@ -486,7 +493,7 @@ fn a_file_skipped_in_a_merge_stays_with_its_folder(cx: &mut TestAppContext) {
     wait_names(&view, cx, &["alpha", "beta"]);
     assert_eq!(inside(&fs, ALPHA), ["same.txt"]);
     assert_eq!(inside(&fs, BETA), ["a.txt", "same.txt"]);
-    let [op] = shell.settled.lock().clone().try_into().unwrap();
+    let op = only_settled(&shell);
     let moved: Vec<&Path> = op.items.iter().map(|item| item.source.as_path()).collect();
     assert_eq!(moved, [Path::new(r"C:\r\alpha\a.txt")]);
     assert!(op.replaced.is_empty());
@@ -508,7 +515,7 @@ fn a_file_replaced_in_a_merge_lets_the_folder_go(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("2 enter");
     wait_names(&view, cx, &["beta"]);
     assert_eq!(inside(&fs, BETA), ["a.txt", "same.txt"]);
-    let [op] = shell.settled.lock().clone().try_into().unwrap();
+    let op = only_settled(&shell);
     assert_eq!(op.replaced.len(), 1);
     assert_eq!(op.replaced[0].path, Path::new(r"C:\r\beta\same.txt"));
 }

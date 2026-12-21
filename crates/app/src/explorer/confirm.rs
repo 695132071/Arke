@@ -1,7 +1,8 @@
 //! Confirmation dialogs: before recycling (when enabled), before deleting permanently, on
 //! extension changes, on a rename onto a taken name (`ops/taken_name.rs`), and about items a copy
-//! or move kept back because the destination can't keep some of their properties. The name conflict dialog of copies and moves
-//! (`conflict_dialog.rs`) keeps its state here too, so either one open owns the keyboard.
+//! or move kept back because the destination can't keep some of their properties. The name
+//! conflict dialog of copies and moves (`conflict_dialog.rs`) keeps its state here too, so either
+//! one open owns the keyboard.
 //!
 //! Covers the whole window like Quick Look. As in File Explorer's dialogs (#564) the keyboard
 //! starts on the confirm button; Left, Right, Tab and Shift+Tab move it between the buttons (with
