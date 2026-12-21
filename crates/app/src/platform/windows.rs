@@ -787,10 +787,7 @@ pub(crate) fn refresh_ui_settings() {
 /// which text fell back to anyway, but named, so the weight chosen in Settings is drawn and the
 /// weights offered are its own. A fallback font is drawn at its regular weight (#1408).
 fn windows10_ui_font() -> Option<&'static str> {
-    static WINDOWS_10: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    WINDOWS_10
-        .get_or_init(|| !supports_mica())
-        .then_some("Segoe UI")
+    (!supports_mica()).then_some("Segoe UI")
 }
 
 /// [`refresh_ui_settings`], and the animation setting applied to GPUI, so every `with_animation`

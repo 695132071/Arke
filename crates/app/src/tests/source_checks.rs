@@ -1218,6 +1218,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "other file managers' actions, read when a menu is built; never drawn",
     ),
     (
+        "platform/linux/shell.rs GIO",
+        "whether `gio` is on `$PATH`, looked up once; never changes while Arke runs",
+    ),
+    (
         "platform/linux/shell.rs NEXT_SESSION",
         "id counter; never drawn",
     ),
