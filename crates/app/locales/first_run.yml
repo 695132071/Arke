@@ -341,6 +341,54 @@ update.restart_after_ops:
   it: Riavvio al termine delle operazioni sui file
   pl: Uruchomi się ponownie po zakończeniu operacji na plikach
   uk: Перезапуститься після завершення файлових операцій
+update.as_admin:
+  en: Update as administrator
+  zh-TW: 以系統管理員身分更新
+  zh-CN: 以管理员身份更新
+  de: Als Administrator aktualisieren
+  es: Actualizar como administrador
+  pt-BR: Atualizar como administrador
+  ja: 管理者として更新
+  ru: Обновить от имени администратора
+  fr: "Mettre à jour en tant qu'administrateur"
+  ko: 관리자 권한으로 업데이트
+  th: อัปเดตในฐานะผู้ดูแลระบบ
+  vi: Cập nhật với quyền quản trị viên
+  it: Aggiorna come amministratore
+  pl: Zaktualizuj jako administrator
+  uk: Оновити від імені адміністратора
+update.admin_needed:
+  en: "Arke's folder can only be changed with administrator approval, so this update doesn't go in by itself."
+  zh-TW: Arke 所在的資料夾需要系統管理員權限才能變更，所以這個更新無法自動套用。
+  zh-CN: Arke 所在的文件夹需要管理员权限才能更改，所以这个更新无法自动安装。
+  de: Arkes Ordner lässt sich nur mit Administratorrechten ändern, daher wird dieses Update nicht von selbst installiert.
+  es: La carpeta de Arke solo se puede modificar con aprobación de administrador, así que esta actualización no se instala sola.
+  pt-BR: A pasta do Arke só pode ser alterada com aprovação de administrador, então esta atualização não é instalada sozinha.
+  ja: Arke のフォルダーは管理者の承認がないと変更できないため、この更新は自動では適用されません。
+  ru: "Папку Arke можно изменить только с разрешения администратора, поэтому это обновление не установится само."
+  fr: "Le dossier d'Arke ne peut être modifié qu'avec l'autorisation d'un administrateur : cette mise à jour ne s'installe donc pas d'elle-même."
+  ko: "Arke 폴더는 관리자 승인이 있어야 변경할 수 있어 이 업데이트는 자동으로 설치되지 않습니다."
+  th: "โฟลเดอร์ของ Arke เปลี่ยนแปลงได้เมื่อผู้ดูแลระบบอนุมัติเท่านั้น การอัปเดตนี้จึงไม่ติดตั้งเอง"
+  vi: Thư mục của Arke chỉ thay đổi được khi có phê duyệt của quản trị viên, nên bản cập nhật này không tự cài đặt.
+  it: "La cartella di Arke si può modificare solo con l'approvazione di un amministratore, quindi questo aggiornamento non si installa da solo."
+  pl: Folder Arke można zmienić tylko za zgodą administratora, więc ta aktualizacja nie zainstaluje się sama.
+  uk: Папку Arke можна змінити лише з дозволу адміністратора, тому це оновлення не встановиться саме.
+update.admin_reinstall:
+  en: "To update automatically again, reinstall Arke in its default folder (%LOCALAPPDATA%\\Programs\\Arke)."
+  zh-TW: "若要恢復自動更新，請把 Arke 重新安裝到預設資料夾（%LOCALAPPDATA%\\Programs\\Arke）。"
+  zh-CN: "若要恢复自动更新，请将 Arke 重新安装到默认文件夹（%LOCALAPPDATA%\\Programs\\Arke）。"
+  de: "Um wieder automatisch zu aktualisieren, installieren Sie Arke im Standardordner neu (%LOCALAPPDATA%\\Programs\\Arke)."
+  es: "Para volver a actualizar automáticamente, reinstale Arke en su carpeta predeterminada (%LOCALAPPDATA%\\Programs\\Arke)."
+  pt-BR: "Para voltar a atualizar automaticamente, reinstale o Arke na pasta padrão (%LOCALAPPDATA%\\Programs\\Arke)."
+  ja: "自動更新に戻すには、Arke を既定のフォルダー（%LOCALAPPDATA%\\Programs\\Arke）に再インストールしてください。"
+  ru: "Чтобы снова обновляться автоматически, переустановите Arke в папку по умолчанию (%LOCALAPPDATA%\\Programs\\Arke)."
+  fr: "Pour retrouver les mises à jour automatiques, réinstallez Arke dans son dossier par défaut (%LOCALAPPDATA%\\Programs\\Arke)."
+  ko: "다시 자동으로 업데이트하려면 Arke를 기본 폴더(%LOCALAPPDATA%\\Programs\\Arke)에 다시 설치하세요."
+  th: "หากต้องการให้อัปเดตอัตโนมัติอีกครั้ง ให้ติดตั้ง Arke ใหม่ในโฟลเดอร์เริ่มต้น (%LOCALAPPDATA%\\Programs\\Arke)"
+  vi: "Để tự động cập nhật trở lại, hãy cài lại Arke vào thư mục mặc định (%LOCALAPPDATA%\\Programs\\Arke)."
+  it: "Per tornare agli aggiornamenti automatici, reinstalla Arke nella cartella predefinita (%LOCALAPPDATA%\\Programs\\Arke)."
+  pl: "Aby znów aktualizować automatycznie, zainstaluj ponownie Arke w folderze domyślnym (%LOCALAPPDATA%\\Programs\\Arke)."
+  uk: "Щоб знову оновлюватися автоматично, перевстановіть Arke у типову папку (%LOCALAPPDATA%\\Programs\\Arke)."
 update.found_downloading:
   en: "Found %{version}, downloading in the background %{percent}%"
   zh-TW: 找到 %{version}，背景下載中 %{percent}%

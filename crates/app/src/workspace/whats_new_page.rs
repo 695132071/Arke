@@ -313,7 +313,7 @@ impl WhatsNewPage {
             {
                 super::update_page::button(
                     "whats-new-restart",
-                    t!("update.restart"),
+                    super::update_page::restart_label(update::needs_admin(&exe, cx)),
                     true,
                     move |_, _, cx| update::restart(&exe, cx),
                 )

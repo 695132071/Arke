@@ -10,7 +10,7 @@ use crate::op_center::OpCenter;
 use crate::settings::SettingsStore;
 use crate::shell::OpOutcome;
 use crate::update::{Release, UpdateError, UpdateState};
-use crate::update_quiet::{self, Applied, Host, Launch, QuitReason, Report};
+use crate::update_quiet::{self, Applied, AsAdmin, Host, Launch, QuitReason, Report};
 
 /// A download the app asked for, which the test finishes.
 struct Asked {
@@ -33,6 +33,10 @@ struct FakeHost {
     checks: Mutex<Vec<Channel>>,
     downloads: Mutex<Vec<Asked>>,
     applied: Mutex<Vec<(PathBuf, Launch)>>,
+    /// Installers run as administrator ("Update as administrator").
+    as_admin: Mutex<Vec<PathBuf>>,
+    /// The approval prompt for running as administrator is declined.
+    admin_refused: AtomicBool,
     discarded: Mutex<Vec<PathBuf>>,
 }
 
@@ -76,6 +80,15 @@ impl Host for FakeHost {
             return Err(UpdateError::NotStarted(std::io::Error::other("blocked")));
         }
         Ok(Applied::Quit)
+    }
+
+    fn apply_as_admin(&self, file: &Path) -> AsAdmin {
+        self.as_admin.lock().push(file.to_path_buf());
+        if self.admin_refused.load(Ordering::Relaxed) {
+            AsAdmin::NotInstalled("declined".into())
+        } else {
+            AsAdmin::Quit
+        }
     }
 
     fn discard(&self, file: &Path) {
@@ -958,4 +971,62 @@ fn with_automatic_updates_off_the_card_offers_the_download(cx: &mut TestAppConte
     let buttons = screen::Screen::read(cx).labels("Button");
     assert!(buttons.contains(&t!("update.install").into_owned()));
     assert!(buttons.contains(&t!("update.notes").into_owned()));
+}
+
+/// An installer for a folder that can't be written without approval (#2165, a per-user install
+/// under a Program Files folder): the card says why it doesn't go in by itself and offers "Update
+/// as administrator" instead of "Restart now". Pressed, the installer runs as administrator
+/// through the host; declined, the card says it wasn't installed and offers to try again; done,
+/// Arke quits for the new version. Nothing runs it otherwise, not even quitting.
+#[gpui::test]
+fn an_installer_needing_approval_is_offered_as_administrator(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    let host = fake_host(cx);
+    host.needs_approval.store(true, Ordering::Relaxed);
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.about"));
+    expand_card(cx, &t!("update.title"));
+
+    check_finds(cx, "99.1.0");
+    let setup = PathBuf::from(r"C:\fake\updates\arke-99.1.0-setup.exe");
+    host.report(Report::Done(Ok(setup.clone())));
+    cx.run_until_parked();
+    assert!(drawn(cx, "update-admin-note"), "says why");
+    screen::connect(cx);
+    let buttons = screen::Screen::read(cx).labels("Button");
+    assert!(
+        buttons.contains(&t!("update.as_admin").into_owned()),
+        "{buttons:?}"
+    );
+    assert!(
+        !buttons.contains(&t!("update.restart").into_owned()),
+        "{buttons:?}"
+    );
+
+    quit_as(cx, Some(QuitReason::User));
+    assert!(host.applied().is_empty(), "not as Arke quits");
+    assert!(host.as_admin.lock().is_empty(), "not without the button");
+
+    // Declined: nothing changed, and it says so in the same place.
+    host.admin_refused.store(true, Ordering::Relaxed);
+    let bounds = cx.debug_bounds("update-as-admin").expect("the button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(*host.as_admin.lock(), std::slice::from_ref(&setup));
+    assert!(host.applied().is_empty(), "never run without approval");
+    assert!(
+        matches!(state(cx), UpdateState::Canceled(ref r, ref f) if r.version == "99.1.0" && *f == setup)
+    );
+    assert!(drawn(cx, "update-admin-note"), "still says why");
+    assert!(!cx.update(|_, cx| crate::update::admin_setup_running(cx)));
+
+    // Tried again and approved: Arke quits, and the new version starts.
+    host.admin_refused.store(false, Ordering::Relaxed);
+    press_as(cx, "Button", &t!("update.retry"));
+    assert_eq!(*host.as_admin.lock(), [setup.clone(), setup]);
+    assert!(update_quiet::quit_noted());
+    assert!(!cx.update(|_, cx| crate::update::admin_setup_running(cx)));
 }

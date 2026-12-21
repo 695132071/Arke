@@ -95,6 +95,11 @@ pub(crate) enum Request {
 /// once they are done (#1078).
 pub(crate) const QUITS_LATER: u8 = 2;
 
+/// The status byte that answers [`Request::Quit`] while the update Arke started as administrator
+/// runs: Arke stays and starts the new version itself once that ends, so the installer that asked
+/// needn't wait for it to be gone (#2165).
+pub(crate) const STAYS_FOR_UPDATE: u8 = 3;
+
 /// What the resident process answers a request with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Reply {

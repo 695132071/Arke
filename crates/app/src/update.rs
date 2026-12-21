@@ -1428,6 +1428,9 @@ pub(crate) fn start_download(release: Release, cx: &mut App) {
             }
         })
         .and_then(|path| install(&path));
+        // Whether an installer needs "Update as administrator" (`needs_admin`), found out here
+        // rather than when the card is drawn.
+        crate::update_quiet::probe_install_folder();
         let _ = tx.send(Err(result));
     });
     cx.spawn(async move |cx| {
@@ -1458,6 +1461,10 @@ pub(crate) fn start_download(release: Release, cx: &mut App) {
 /// An installer is handled by [`run_setup`], a background download by `update_quiet.rs`. Waits
 /// for the running file operations.
 pub(crate) fn restart(exe: &Path, cx: &mut App) {
+    if needs_admin(exe, cx) {
+        update_as_admin(exe, cx);
+        return;
+    }
     if crate::update_quiet::owns(exe, cx) {
         crate::update_quiet::restart_now(cx);
         return;
@@ -1502,6 +1509,88 @@ pub(crate) fn claim_setup() -> bool {
 /// The installer [`claim_setup`] was for didn't start.
 pub(crate) fn release_setup() {
     SETUP_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether the downloaded `file` is an installer that can't go in without administrator approval:
+/// Arke's folder can't be written as this user (#2165, a per-user install put under a Program
+/// Files folder, or an install for all users). It goes in only by "Update as administrator"
+/// ([`update_as_admin`]), never by itself or as Arke quits. The folder was looked at on a
+/// background thread when the download finished or was found at startup.
+pub(crate) fn needs_admin(file: &Path, cx: &App) -> bool {
+    is_setup(file) && !crate::update_quiet::host(cx).installs_silently()
+}
+
+/// Set while the installer started by [`update_as_admin`] runs: the `--quit` it sends doesn't close
+/// Arke, which starts the new version itself once the installer ends
+/// ([`crate::resident_service`]).
+#[derive(Default)]
+struct AdminSetup {
+    running: bool,
+}
+
+impl gpui::Global for AdminSetup {}
+
+/// Whether the installer started by "Update as administrator" is running.
+pub(crate) fn admin_setup_running(cx: &App) -> bool {
+    cx.try_global::<AdminSetup>().is_some_and(|a| a.running)
+}
+
+/// "Update as administrator" (#2165): runs the installer `file` with administrator approval, once
+/// the running file operations are done. Only when the user presses it. Installed, the new version
+/// starts as this user and this one quits; refused or failed, this version stays and the card
+/// says the update wasn't installed, with "Try again".
+pub(crate) fn update_as_admin(file: &Path, cx: &mut App) {
+    let file = file.to_path_buf();
+    crate::update_quiet::restart_when_done(move |cx| run_as_admin(&file, cx), cx);
+}
+
+fn run_as_admin(file: &Path, cx: &mut App) {
+    if !claim_setup() {
+        return;
+    }
+    let release = match UpdateState::get(cx) {
+        UpdateState::Ready(release, _) | UpdateState::Canceled(release, _) => Some(release),
+        _ => None,
+    };
+    log::info!("update: updating as administrator, as the user asked");
+    cx.default_global::<AdminSetup>().running = true;
+    let host = crate::update_quiet::host(cx);
+    let work = cx.background_executor().spawn({
+        let file = file.to_path_buf();
+        async move { host.apply_as_admin(&file) }
+    });
+    let file = file.to_path_buf();
+    cx.spawn(async move |cx| {
+        let done = work.await;
+        cx.update(|cx| {
+            release_setup();
+            cx.default_global::<AdminSetup>().running = false;
+            match done {
+                crate::update_quiet::AsAdmin::Quit => {
+                    log::info!("update: installed as administrator, the new version starts");
+                    crate::update_quiet::quit(crate::update_quiet::QuitReason::Update, cx);
+                }
+                crate::update_quiet::AsAdmin::NotInstalled(why) => {
+                    log::warn!(
+                        "update: not installed as administrator ({why}); this version stays"
+                    );
+                    let state = match release {
+                        Some(release) => UpdateState::Canceled(release, file),
+                        None => UpdateState::Failed(why),
+                    };
+                    UpdateState::set(cx, state);
+                }
+                crate::update_quiet::AsAdmin::NotStarted(why) => {
+                    log::warn!(
+                        "update: installed as administrator, but the new version didn't start: \
+                         {why}"
+                    );
+                    UpdateState::set(cx, UpdateState::Failed(why));
+                }
+            }
+        });
+    })
+    .detach();
 }
 
 /// Run the installer without its wizard. Arke stays open: the installer closes it once it starts
@@ -1565,20 +1654,32 @@ pub(crate) fn setup_flags(per_user: bool) -> Vec<&'static str> {
 /// didn't go in (#2165): the installer goes by the install it finds, which may be in a folder
 /// this user can't write to without approval.
 pub(crate) fn setup_command(setup: &Path, per_user: bool) -> std::process::Command {
+    let mut command = std::process::Command::new(setup);
+    command.args(setup_args(setup, per_user, false));
+    command
+}
+
+/// [`setup_flags`] for running `setup`, said in the log with the copy it updates, as this user or
+/// as administrator (`elevated`, "Update as administrator"). Every way of running the installer
+/// for an update goes through here, so a report shows how it ran.
+pub(crate) fn setup_args(setup: &Path, per_user: bool, elevated: bool) -> Vec<&'static str> {
     let flags = setup_flags(per_user);
     let exe =
         std::env::current_exe().map_or_else(|_| "?".to_owned(), |exe| exe.display().to_string());
     log::info!(
-        "update: running {} {} for the copy at {exe} (installed by the installer: {}, its folder \
-         writable without approval: {per_user}); a failure is kept in {}",
+        "update: running {} {} {} for the copy at {exe} (installed by the installer: {}, its \
+         folder writable without approval: {per_user}); a failure is kept in {}",
         setup.display(),
         flags.join(" "),
+        if elevated {
+            "as administrator"
+        } else {
+            "as this user"
+        },
         installed_by_setup(),
         setup_failed_log().map_or_else(|| "?".to_owned(), |log| log.display().to_string()),
     );
-    let mut command = std::process::Command::new(setup);
-    command.args(flags);
-    command
+    flags
 }
 
 /// Where the installer keeps its log when it fails (`installer/arke.iss`, `AfterFailure`):
