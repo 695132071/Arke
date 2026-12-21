@@ -841,6 +841,12 @@ const DROPS: &[(&str, usize, usize, &str)] = &[
         "the collapsed sidebar's folders, the zips among its favorites and its Recycle Bin",
     ),
     ("workspace/render.rs", 1, 0, "a tab after the last one"),
+    (
+        "workspace/settings_panel/sorting.rs",
+        1,
+        0,
+        "the details columns' labels in Settings: labels reordered",
+    ),
     ("workspace/sidebar.rs", 0, 1, "the shelf"),
     (
         "workspace/sidebar/favorites.rs",

@@ -78,14 +78,11 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("delete", HideOrShow, row),
         KeyBinding::new("space", HideOrShow, row),
-        // Alt with the arrows as well as Shift+Alt (#2013): the row's own keys, deeper than the
-        // page's Alt+Up, which goes up a folder elsewhere.
-        KeyBinding::new("alt-up", MoveEarlier, row),
-        KeyBinding::new("alt-down", MoveLater, row),
-        KeyBinding::new("alt-home", MoveFirst, row),
-        KeyBinding::new("alt-end", MoveLast, row),
         KeyBinding::new("ctrl-z", UndoMenuChange, Some(PAGE_CONTEXT)),
     ]);
+    // Alt with the arrows as well as Shift+Alt (#2013): the row's own keys, deeper than the
+    // page's Alt+Up, which goes up a folder elsewhere.
+    crate::key_reorder::bind_alt_keys(cx, ROW_CONTEXT, crate::key_reorder::Layout::Column);
     crate::key_reorder::bind_keys(cx, ROW_CONTEXT, crate::key_reorder::Layout::Column);
 }
 
@@ -317,8 +314,8 @@ fn hidden_key(owner: &MenuOwner) -> Option<String> {
     }
 }
 
-/// What follows the pointer: the row, lifted off the menu. Below and to the right of the pointer,
-/// so that the line where it lands is in view: that is half a row from the pointer at most.
+/// What follows the pointer: the row, lifted off the menu, where every list that shows where an
+/// item lands has it (`reorder::follow_pointer`).
 struct Lifted {
     row: DraggedRow,
     /// Where in the row it was taken. What follows the pointer is drawn this far up and left of it.
@@ -349,10 +346,7 @@ impl Render for Lifted {
                     .child(self.row.label.clone()),
             )
             .child(grip(theme::text_muted()));
-        div()
-            .pl(self.grabbed.x + theme::s_12())
-            .pt(self.grabbed.y + row_h() / 2. + theme::s_4())
-            .child(row)
+        crate::reorder::follow_pointer(self.grabbed, row_h(), row)
     }
 }
 

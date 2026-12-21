@@ -11,8 +11,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Details, List, icons (any size up to 256 px; Ctrl+mouse wheel or a pinch zooms through Details, List, then the icon sizes), columns and Photos views; the
   size icons and pictures open at in folders without one of their own is a slider beside the
   default view in Settings › Browsing. In
-  Details, folders can expand in place, and you can sort by several columns, reorder columns and
-  show link targets, the dimensions of pictures and videos (a video filmed upright as you see it)
+  Details, folders can expand in place, and you can sort by several columns, reorder columns (by
+  dragging the headers, or the column labels in Settings › Browsing, which show the same order and
+  also move with Alt and the arrow keys) and show link targets, the dimensions of pictures and videos (a video filmed upright as you see it)
   or the length of videos and audio files (read in the background for the rows on screen, once
   for both columns, never from online-only cloud files or servers). Items can be
   grouped by the sort column or another one ("Group by" under Sort). By name or a date, folders go
