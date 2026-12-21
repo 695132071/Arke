@@ -406,16 +406,16 @@ impl Tester {
         new: bool,
     ) -> bool {
         // Newest first without a name, so the date places an item.
-        let dates = self.query.modified.is_some() || self.exact.is_none();
+        let by_date = self.query.modified.is_some() || self.exact.is_none();
         if let Some(hit) = self.at.get(key).and_then(|&ix| listed.hits.get(ix)) {
             let shown = Seen::of(&hit.entry);
             // A folder's date changes with every file made in it, which is all the time for the
             // ones programs work in: it only matters where the date places it.
-            let dated = !seen.is_dir || dates || listed.by_date;
+            let shows_date = !seen.is_dir || by_date || listed.by_date;
             return seen.hidden
                 || shown.is_dir != seen.is_dir
                 || shown.size != seen.size
-                || (dated && shown.modified != seen.modified.min(u64::from(u32::MAX)))
+                || (shows_date && shown.modified != seen.modified.min(u64::from(u32::MAX)))
                 || path
                     .file_name()
                     .is_none_or(|name| name.to_string_lossy() != *hit.entry.name);
@@ -436,7 +436,7 @@ impl Tester {
         };
         // There before and not among the best the list holds: its size or date brings it in only
         // where the query goes by them.
-        new || !full || dates || self.query.size.is_some()
+        new || !full || by_date || self.query.size.is_some()
     }
 
     /// Whether an item at `path` could be listed, whatever its size and date.
