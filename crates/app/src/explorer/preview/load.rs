@@ -755,8 +755,16 @@ pub(super) fn load(
         .filter(|_| arke_core::filetype::can_design_thumbnail(entry))
         .filter(|_| !off_disk(path))
     {
-        return arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE)
-            .map_or(PreviewData::Nothing, picture_data);
+        if let Some(own) = arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE) {
+            return picture_data(own);
+        }
+        // None of its own: the picture the type's provider makes (the program that made the file
+        // registers one), as the icons view asks it. Nothing if there is no provider.
+        return if windows_may_try(path, entry) {
+            shell_picture(fs, shell, path, entry)
+        } else {
+            PreviewData::Nothing
+        };
     }
     // A camera raw file: the preview it carries (#333), as in the icons view, with the raw
     // file's size and capture info. Not on a server, where opening it could fetch all of it.

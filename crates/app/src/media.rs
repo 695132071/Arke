@@ -671,6 +671,23 @@ impl MediaKey {
                 px,
             });
         }
+        // A design file that carried no thumbnail: the picture the provider registered for its
+        // type makes (the program that made the file), asked in the thumbnail host like a picture
+        // Arke can't decode, and only once a provider is known to exist. With none, or none for
+        // this file, the type's icon, below.
+        if let Some(px) = thumbnail_px
+            && can_design_thumbnail(entry)
+            && asks_windows(&path, entry)
+            && has_thumbnail_handler(entry.extension())
+        {
+            return Some(Self {
+                path,
+                modified: entry.modified,
+                size: entry.size,
+                kind: MediaKind::Video,
+                px,
+            });
+        }
         // A camera raw file's own preview (#333), until it turns out to carry none this can show:
         // then its type's icon, below.
         if let Some(px) = thumbnail_px
@@ -1706,6 +1723,11 @@ impl MediaStore {
                     }
                     if (design.is_some() || raw) && thumb.is_none() {
                         remember_no_preview(key);
+                        if design.is_some() {
+                            // No thumbnail of its own: the provider of the type, if there is one,
+                            // is asked from now on, as for a picture Arke can't decode.
+                            remember(&mut ASK_WINDOWS.lock(), key);
+                        }
                     }
                     let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
                 },
