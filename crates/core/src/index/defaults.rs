@@ -30,6 +30,11 @@ pub struct KnownFolders {
     pub program_data: Option<PathBuf>,
     /// `%SystemRoot%` (`C:\Windows`).
     pub windows: Option<PathBuf>,
+    /// `%TEMP%` and `%TMP%`, where they were moved to (#2371); [`Self::temp_folders`] says which
+    /// of them count.
+    pub temp: Vec<PathBuf>,
+    /// `%USERPROFILE%`.
+    pub profile: Option<PathBuf>,
     /// Arke's own folders (settings, the log, caches, this index itself), as the app's paths name
     /// them: what Arke writes all the time while it runs is not a change to index.
     pub arke: Vec<PathBuf>,
@@ -55,8 +60,42 @@ impl KnownFolders {
             app_data: var("APPDATA"),
             program_data: var("ProgramData"),
             windows: var("SystemRoot").or_else(|| var("windir")),
+            temp: ["TEMP", "TMP"].into_iter().filter_map(var).collect(),
+            profile: var("USERPROFILE"),
             arke,
         }
+    }
+
+    /// The folders for temporary files: the user's and Windows' own, and where `%TEMP%` and
+    /// `%TMP%` point. One that is a whole drive, or that holds a system folder or the user's own
+    /// (`D:\`, `C:\Users`), isn't for temporary files alone, so it doesn't count.
+    fn temp_folders(&self) -> Vec<PathBuf> {
+        let mut folders: Vec<PathBuf> = [&self.local_app_data, &self.windows]
+            .into_iter()
+            .flatten()
+            .map(|base| base.join("Temp"))
+            .collect();
+        let theirs: Vec<String> = [
+            &self.local_app_data,
+            &self.app_data,
+            &self.program_data,
+            &self.windows,
+            &self.profile,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|p| crate::path::key(p))
+        .collect();
+        for temp in &self.temp {
+            let key = crate::path::key(temp);
+            let shared = temp.parent().is_none()
+                || temp.file_name().is_none()
+                || theirs.iter().any(|t| crate::path::key_within(t, &key));
+            if !shared && folders.iter().all(|f| crate::path::key(f) != key) {
+                folders.push(temp.clone());
+            }
+        }
+        folders
     }
 }
 
@@ -141,14 +180,7 @@ impl DefaultExclusions {
             known.windows.clone(),
         ]);
         let rules = [
-            DefaultRule::new(
-                "temp",
-                Finds::Itself,
-                some(vec![
-                    join(&known.local_app_data, "Temp"),
-                    join(&known.windows, "Temp"),
-                ]),
-            ),
+            DefaultRule::new("temp", Finds::Itself, known.temp_folders()),
             DefaultRule::new("cache", Finds::Named(CACHE_NAMES), app_folders),
             DefaultRule::new(
                 "browser",
@@ -280,6 +312,8 @@ mod tests {
             app_data: Some(PathBuf::from(r"C:\Users\me\AppData\Roaming")),
             program_data: Some(PathBuf::from(r"C:\ProgramData")),
             windows: Some(PathBuf::from(r"C:\Windows")),
+            temp: vec![PathBuf::from(r"C:\Users\me\AppData\Local\Temp")],
+            profile: Some(PathBuf::from(r"C:\Users\me")),
             arke: vec![
                 PathBuf::from(r"C:\Users\me\AppData\Roaming\Arke"),
                 PathBuf::from(r"C:\Users\me\AppData\Local\Arke"),
@@ -308,6 +342,31 @@ mod tests {
         // The place of a rule by name isn't left out itself.
         assert!(!out(r"C:\Users\me\AppData\Local"));
         assert_eq!(DefaultExclusions::all(&known()).len(), 9);
+    }
+
+    /// `%TEMP%` moved elsewhere is left out as well (#2371), but not where it is a whole drive or
+    /// holds the user's own folders.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn temporary_files_moved_elsewhere_are_left_out() {
+        let with = |temp: &[&str]| {
+            let known = KnownFolders {
+                temp: temp.iter().map(PathBuf::from).collect(),
+                ..known()
+            };
+            DefaultExclusions::new(&known, &[])
+        };
+        let moved = with(&[r"D:\temp", r"D:\TEMP\", r"E:\tmp"]);
+        assert!(moved.excludes(Path::new(r"D:\Temp")));
+        assert!(moved.excludes(Path::new(r"E:\tmp")));
+        assert!(moved.excludes(Path::new(r"C:\Users\me\AppData\Local\Temp")));
+        let places = |rules: &DefaultExclusions| rules.rules()[0].places.len();
+        assert_eq!(places(&moved), 4, "each folder once");
+
+        let shared = with(&[r"D:\", r"C:\Users", r"C:\Users\me", r"C:\Users\me\AppData"]);
+        assert_eq!(places(&shared), 2);
+        assert!(!shared.excludes(Path::new(r"C:\Users\me")));
+        assert!(!shared.excludes(Path::new(r"D:\")));
     }
 
     /// Arke's own folders (its settings, log, caches and this index) are left out: what it writes
