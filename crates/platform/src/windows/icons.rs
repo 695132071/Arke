@@ -557,7 +557,7 @@ mod tests {
         let before = file_icon(&target, 48).expect("the first icon");
         std::fs::copy(system.join("mmc.exe"), &target).unwrap();
         let after = file_icon_again(&target, 48).expect("the second icon");
-        let other = file_icon(&system.join("mmc.exe"), 48).expect("the other program's icon");
+        let other = file_icon_again(&system.join("mmc.exe"), 48).expect("the other program's icon");
         assert_ne!(before.rgba, after.rgba, "the icon was read again");
         assert_eq!(after.rgba, other.rgba, "and is the new program's");
     }
