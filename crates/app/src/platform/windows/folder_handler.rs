@@ -359,6 +359,24 @@ fn run(mut handler: Handler, rx: &flume::Receiver<Wish>) {
 pub(crate) fn follow_registration(store: &Entity<SettingsStore>, resident: bool, cx: &mut App) {
     if crate::paths::is_portable() {
         log::info!("portable: no folder handler registration");
+        // What another run of Arke registered may name an exe that is gone, or this one from
+        // before it became portable: nothing else would ever undo it, and a portable copy can't
+        // even turn the setting off. Off the UI thread: a few registry reads, and the restore
+        // when there is something.
+        if allowed_here(|name| std::env::var_os(name).is_some())
+            && let (Ok(exe), Some(roaming)) =
+                (crate::paths::own_exe(), crate::paths::roaming_root())
+        {
+            crate::platform::spawn_thread("folder-handler-leftover", move || {
+                let exists = |path: &Path| path.exists();
+                clean_leftover(
+                    Arc::new(super::registry::UserRegistry),
+                    &roaming.join(crate::paths::APP_DIR),
+                    exe,
+                    &exists,
+                );
+            });
+        }
         return;
     }
     let Some(handler) = Handler::real() else {
@@ -459,6 +477,31 @@ pub(crate) fn restore_cli() -> bool {
         &roaming.join(crate::paths::APP_DIR),
         exe,
     )
+}
+
+/// A portable copy at `exe` starts ([`follow_registration`]): when the per-user registration names
+/// an Arke exe that is gone, or this one (`folder_handler::leftover`), File Explorer opens folders
+/// again, the way `--restore-explorer` does it: by the backup and settings of the copy that
+/// registered (`dir`, `%APPDATA%\Arke`, where a copy that isn't portable keeps them), which turns
+/// that setting off, and with only Arke's own values removed, never another program's. Nothing is
+/// registered. Returns whether it restored.
+fn clean_leftover(
+    registry: Arc<dyn Registry>,
+    dir: &Path,
+    exe: PathBuf,
+    exists: &dyn Fn(&Path) -> bool,
+) -> bool {
+    let Some(left) = folder_handler::leftover(&*registry, &exe, exists) else {
+        return false;
+    };
+    log::warn!(
+        "portable: folders are registered to {} ({}), which a portable copy never registers: \
+         File Explorer opens them again",
+        left.file_name()
+            .map_or_default(|name| name.to_string_lossy().into_owned()),
+        if exists(&left) { "this exe" } else { "gone" }
+    );
+    restore_from(registry, dir, exe)
 }
 
 /// Undoes the registration by the backup in the settings folder `dir`, and turns the setting
@@ -575,6 +618,62 @@ mod tests {
             "{saved}"
         );
         assert!(!saved.contains(r#""open_folders_in_arke":true"#), "{saved}");
+    }
+
+    /// A portable copy starting where another run registered an exe that is gone (run from the
+    /// Desktop, then moved next to its data folder): File Explorer opens folders again by that
+    /// run's backup, its setting goes off, and another program's value stays. A registration of
+    /// another copy that is still there is left alone, and nothing is registered either way.
+    #[test]
+    fn a_portable_copy_undoes_a_registration_left_for_an_exe_that_is_gone() {
+        let gone = Path::new(r"C:\Users\me\Desktop\arke.exe");
+        let portable = PathBuf::from(r"D:\Arke\arke.exe");
+        let exists = |path: &Path| path != gone;
+        let reg = Arc::new(MemoryRegistry::default());
+        reg.put(DIR_CMD, "DelegateExecute", STOCK_DELEGATE);
+        reg.put(r"Software\Classes\Folder\shell\other\command", "", "x");
+        let before = reg.snapshot();
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = tmp.path().join("settings.json");
+        std::fs::write(&settings, r#"{"open_folders_in_arke":true}"#).unwrap();
+        let backup = FileBackup(tmp.path().join(folder_handler::BACKUP_FILE));
+        folder_handler::apply(&*reg, &backup, gone).unwrap();
+
+        assert!(clean_leftover(
+            Arc::clone(&reg) as Arc<dyn Registry>,
+            tmp.path(),
+            portable.clone(),
+            &exists,
+        ));
+        assert_eq!(reg.snapshot(), before);
+        assert!(backup.load().unwrap().is_none());
+        let saved = std::fs::read_to_string(&settings).unwrap();
+        assert!(
+            !saved.contains(r#""open_folders_in_arke": true"#),
+            "{saved}"
+        );
+
+        // Nothing left: nothing done, nothing written.
+        let writes = reg.writes();
+        assert!(!clean_leftover(
+            Arc::clone(&reg) as Arc<dyn Registry>,
+            tmp.path(),
+            portable.clone(),
+            &exists,
+        ));
+        assert_eq!(reg.writes(), writes);
+
+        // An installed copy that is still there keeps folders.
+        let installed = Path::new(r"C:\Program Files\Arke\arke.exe");
+        folder_handler::apply(&*reg, &backup, installed).unwrap();
+        let registered = reg.snapshot();
+        assert!(!clean_leftover(
+            Arc::clone(&reg) as Arc<dyn Registry>,
+            tmp.path(),
+            portable,
+            &exists,
+        ));
+        assert_eq!(reg.snapshot(), registered);
     }
 
     #[gpui::test]
