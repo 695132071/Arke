@@ -590,6 +590,20 @@ const DEVICE_PX: u32 = 384;
 /// that videos may show in (#1001).
 const FOLDER_PICTURES_LAYOUT: u64 = 1;
 
+/// Added to the size in the key of a picture that Windows' thumbnail providers made (not of a
+/// video or music: those have no transparency), above any real file size: up to 0.14.1 a see-through
+/// one was kept opaque or with its colours off (#2370), and those aren't shown again.
+const PROVIDER_PICTURE: u64 = 1 << 63;
+
+/// Whether `path` is a video or music by its extension.
+fn is_clip(path: &Path) -> bool {
+    use arke_core::filetype::{FileKind, kind_for_extension};
+    path.extension().is_some_and(|ext| {
+        let ext = ext.to_string_lossy().to_lowercase();
+        matches!(kind_for_extension(&ext), FileKind::Video | FileKind::Audio)
+    })
+}
+
 fn icon_is_per_file(ext: &str) -> bool {
     let mut state = PER_FILE_ICONS.lock();
     if let Some(&known) = state.known.get(ext) {
@@ -931,12 +945,12 @@ impl MediaKey {
         ThumbKey {
             path: self.path.clone(),
             modified: self.modified,
-            // A folder's pictures are kept by the layout of their prints too, so a new one
-            // doesn't show a picture kept on disk in the old one.
-            size: if self.kind == MediaKind::FolderPictures {
-                FOLDER_PICTURES_LAYOUT
-            } else {
-                self.size
+            size: match self.kind {
+                // A folder's pictures are kept by the layout of their prints too, so a new one
+                // doesn't show a picture kept on disk in the old one.
+                MediaKind::FolderPictures => FOLDER_PICTURES_LAYOUT,
+                MediaKind::Video if !is_clip(&self.path) => self.size | PROVIDER_PICTURE,
+                _ => self.size,
             },
             px: self.px,
         }
