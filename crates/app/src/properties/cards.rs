@@ -442,7 +442,7 @@ impl Properties {
                         "props-change-app",
                         t!("props.change"),
                         cx.listener(|this, _: &ClickEvent, window, _| {
-                            this.change_default_app(window)
+                            this.change_default_app(window);
                         }),
                     )
                 }))
