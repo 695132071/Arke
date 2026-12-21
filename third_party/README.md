@@ -980,6 +980,12 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   read each one used whole into the heap (up to 64 MB, never given back) so a font replaced on
   disk could not change under a document; a map is file-backed memory Windows takes back without
   writing it out. Test: `system_font_files_are_not_read_into_the_heap`.
+- `src/svg_renderer.rs` `SvgRenderer::render_parsed_part`, `MAX_SVG_SIDE`: draws one rectangle of a
+  parsed SVG at an exact size in device pixels (the transform is shifted instead of the whole
+  picture drawn), so a zoomed-in drawing is sharp by its visible part and not bound by the picture's
+  size; `MAX_SVG_SIDE` is the 8192 the renderer already capped a picture at, now exported.
+  `render_parsed` and the part share `image_of`. Run `cargo xtask gpui-patches export` to write the
+  patch (not run: nothing was compiled).
 - `src/text_system/line_layout.rs` `LineLayout::split_at` (and a test in `line.rs`): from
   zed-industries/zed#67281, with the right-to-left glyph runs in gpui-pre-windows. It assumed
   glyph byte indices ascend, but a right-to-left run is in visual order, so splitting such a

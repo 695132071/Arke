@@ -298,6 +298,25 @@ pub(super) fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
+/// The SVG at `path` (`size` bytes) parsed, if it is one the preview draws: not empty or too big,
+/// and nothing in it is fetched from elsewhere. Shared by the preview and Quick Look's zoom, which
+/// draws it again at the size shown.
+pub(super) fn parse_svg_file(
+    fs: &dyn Fs,
+    renderer: &gpui::SvgRenderer,
+    path: &Path,
+    size: u64,
+) -> Option<gpui::ParsedSvg> {
+    if size == 0 || size > SVG_MAX_SOURCE {
+        return None;
+    }
+    let bytes = fs.read(path, SVG_MAX_SOURCE).ok()?;
+    if !svg_is_self_contained(&bytes) {
+        return None;
+    }
+    renderer.parse_svg(&bytes).ok()
+}
+
 /// An SVG rendered to `IMAGE_SIDE` on its long side by GPUI's renderer (resvg). It is parsed once
 /// and rendered twice: a small render shows whether it is portrait or landscape, since the
 /// renderer fits a width. Fonts come from the system; the file is never run or fetched from.
@@ -308,17 +327,8 @@ pub(super) fn load_svg(
     size: u64,
 ) -> PreviewData {
     use gpui::{DevicePixels, SvgSize};
-    if size == 0 || size > SVG_MAX_SOURCE {
-        return PreviewData::Nothing;
-    }
     let device = |v: u32| DevicePixels(i32::try_from(v).unwrap_or(i32::MAX));
-    let Ok(bytes) = fs.read(path, SVG_MAX_SOURCE) else {
-        return PreviewData::Nothing;
-    };
-    if !svg_is_self_contained(&bytes) {
-        return PreviewData::Nothing;
-    }
-    let Ok(parsed) = renderer.parse_svg(&bytes) else {
+    let Some(parsed) = parse_svg_file(fs, renderer, path, size) else {
         return PreviewData::Nothing;
     };
     let Ok(probe) = renderer.render_parsed(
