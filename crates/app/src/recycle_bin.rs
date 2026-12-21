@@ -62,7 +62,8 @@ use crate::explorer::{
     MenuDismiss, MenuDown, MenuEnd, MenuHome, MenuLeft, MenuRight, MenuUp, PINCH_PER_STEP,
     RecycledDrag, ViewDetails, ViewIcons, ViewIconsExtraLarge, ViewIconsMedium, ViewIconsSmall,
     ViewMode, ZoomTarget, access_key_text, access_text, assign_access, confirm_keys, entry_visual,
-    grid_columns, icon_zoom, spawn_thread, take_steps, view_segment, wheel_notches,
+    grid_columns, icon_zoom, lines_per_notch, spawn_thread, take_steps, view_segment,
+    wheel_notches,
 };
 use crate::folder_views::{FolderView, FolderViewStore, Picked};
 use crate::media::MediaKey;
@@ -2131,7 +2132,7 @@ impl RecycleBin {
                     {
                         return;
                     }
-                    let notches = wheel_notches(e.delta);
+                    let notches = wheel_notches(e.delta, lines_per_notch());
                     if this.update(cx, |this, cx| this.zoom_by(notches, cx)) {
                         cx.stop_propagation();
                     }

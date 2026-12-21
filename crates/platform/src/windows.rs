@@ -284,6 +284,31 @@ pub fn snap_to_default_button() -> bool {
     asked.is_ok() && on.as_bool()
 }
 
+/// How many `ScrollDelta::Lines` GPUI reports for one wheel notch: Windows' "lines per notch"
+/// setting (`SPI_GETWHEELSCROLLLINES`, 3 by default), which GPUI multiplies a wheel delta by. A
+/// page-at-a-time setting (`u32::MAX`) or a failed query counts as 3, the default. Asked each
+/// time: the user can change it while Arke runs. Reads one system parameter, fine on the UI thread.
+pub fn wheel_lines_per_notch() -> f32 {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut lines = 0u32;
+    // SAFETY: lines is a correctly sized out param.
+    let asked = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            Some((&raw mut lines).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    if asked.is_err() || lines == 0 || lines == u32::MAX {
+        3.
+    } else {
+        lines as f32
+    }
+}
+
 /// Puts the pointer at (`x`, `y`) on the screen, in physical pixels. A failure (a locked desktop)
 /// is ignored: the pointer just stays where it is.
 pub fn move_cursor_to(x: i32, y: i32) {
