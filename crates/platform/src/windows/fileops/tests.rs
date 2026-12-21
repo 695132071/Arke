@@ -921,7 +921,7 @@ fn a_rename_onto_a_taken_name_is_refused_unasked() {
     let before = sb.names("d");
     for (path, new_name) in [(one.clone(), "two.txt"), (sb.0.join(r"d\alpha"), "beta")] {
         let (result, undo_step) = tracked(FileOp::Rename {
-            path: path.clone(),
+            path,
             new_name: new_name.into(),
         });
         let Err(PlatformError::Items { failed }) = &result else {
