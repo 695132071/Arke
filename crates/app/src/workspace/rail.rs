@@ -988,7 +988,7 @@ impl Sidebar {
                     )
                     .into_any_element(),
                 };
-                self.rail_folder(("rail-tile", ix), glyph, &label, path, here, cx)
+                self.rail_folder(("rail-tile", ix), glyph, &label, path, (here, true), cx)
             })
             .collect()
     }
@@ -1001,7 +1001,7 @@ impl Sidebar {
         icon_el: AnyElement,
         label: &str,
         path: PathBuf,
-        here: bool,
+        (here, favorite): (bool, bool),
         cx: &App,
     ) -> AnyElement {
         let place = DropPlace::folder(
@@ -1014,6 +1014,12 @@ impl Sidebar {
         rail_button(id, icon_el, label, here)
             .children(place.spring_bar(cx))
             .drop_target(place)
+            .when(favorite, |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    self.favorite_menu_on_click(open.clone()),
+                )
+            })
             .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                 this.open_clicked(open.clone(), e.modifiers(), window, cx);
             }))
@@ -1024,6 +1030,18 @@ impl Sidebar {
                 }),
             )
             .into_any_element()
+    }
+
+    /// Right click on a favorite's button: its menu, the one the tile and the list row open, so a
+    /// favorite can be taken off the list from the collapsed sidebar too.
+    fn favorite_menu_on_click(
+        &self,
+        path: PathBuf,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        self.on_window(move |this, e: &MouseDownEvent, window, cx| {
+            let items = this.folder_menu(&path, super::sidebar::MenuFor::Favorite, cx);
+            this.open_folder_menu(e.position, items, false, window, cx);
+        })
     }
 
     /// The pinned list: pinned folders and files. None with Favorites hidden (#323), as in the
@@ -1084,6 +1102,10 @@ impl Sidebar {
                         false,
                     )
                     .when_some(zip, TakesDrops::drop_target)
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        self.favorite_menu_on_click(path.clone()),
+                    )
                     .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                         this.open_clicked(path.clone(), e.modifiers(), window, cx);
                     }))
@@ -1134,7 +1156,7 @@ impl Sidebar {
                 })
                 .child(glyph)
                 .into_any_element();
-            out.push(self.rail_folder(("rail-pin", ix), glyph, &label, path, here, cx));
+            out.push(self.rail_folder(("rail-pin", ix), glyph, &label, path, (here, true), cx));
         }
         out
     }
@@ -1267,7 +1289,7 @@ impl Sidebar {
                 } else {
                     crate::assets::tinted(place_icon(kind), theme::icon(), color).into_any_element()
                 };
-                self.rail_folder(("rail-drive", ix), glyph, &label, path, here, cx)
+                self.rail_folder(("rail-drive", ix), glyph, &label, path, (here, false), cx)
             })
             .collect()
     }
