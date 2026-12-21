@@ -1541,6 +1541,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// System icon (only requested for `.exe`, `.lnk`, `.ico`). Background thread (COM, may read the file).
     fn file_icon(&self, path: &Path, size: u32) -> Option<arke_core::thumbs::Thumbnail>;
 
+    /// [`Self::file_icon`] for a file known to have been written over since its icon was last
+    /// read: where the system keeps icons it made by name and would give the old one back, the
+    /// icon is read from the file again (#2256).
+    fn file_icon_again(&self, path: &Path, size: u32) -> Option<arke_core::thumbs::Thumbnail> {
+        self.file_icon(path, size)
+    }
+
     /// The icon Windows has for files of type `ext` (lowercase, no dot) from the program
     /// registered for it; `None` when none is registered (the theme icon stays). Reads no file.
     /// `px` is the physical size it will be drawn at (the system's own frame for it is used when

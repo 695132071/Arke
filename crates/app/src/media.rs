@@ -206,6 +206,28 @@ struct PerFileIcons {
 static PER_FILE_ICONS: LazyLock<Mutex<PerFileIcons>> = LazyLock::new(Mutex::default);
 static PROBE: OnceLock<flume::Sender<String>> = OnceLock::new();
 
+/// The version (modified time and size) each file's own icon was last read at, by a hash of its
+/// path (no path is kept). The system keeps the icons it made by name, so a file written over
+/// since its icon was read would be given the old one back: the loader asks for the icon to be
+/// read from the file again then (#2256), and only then.
+#[derive(Default)]
+struct ReadVersions(Mutex<HashMap<u64, (Option<SystemTime>, u64)>>);
+
+impl ReadVersions {
+    /// Notes the version `key` is read at; whether the same path was read before at another one.
+    /// A hash collision at worst reads an icon from its file once more.
+    fn replaced(&self, key: &MediaKey) -> bool {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.path.hash(&mut hasher);
+        let was = self
+            .0
+            .lock()
+            .insert(hasher.finish(), (key.modified, key.size));
+        was.is_some_and(|was| was != (key.modified, key.size))
+    }
+}
+
 /// A file as listed: path, modified time and size (an edited file is another one).
 type FileVersion = (PathBuf, Option<SystemTime>, u64);
 
@@ -1694,6 +1716,7 @@ impl MediaStore {
             let fs = Arc::clone(&services.fs);
             let tx = tx.clone();
             let app_icons = AppIcons::default();
+            let read_before = ReadVersions::default();
             Loader::new("system-icon", 1, move |key: &MediaKey| {
                 // Asked at the size it is drawn at (Windows then returns its hand-made small
                 // frame), and brought down to exactly that: drawn from a bigger bitmap the GPU
@@ -1726,6 +1749,9 @@ impl MediaStore {
                             &key.path,
                             icon_request_px(key.px),
                         ),
+                        None if read_before.replaced(key) => {
+                            shell.file_icon_again(&key.path, icon_request_px(key.px))
+                        }
                         None => shell.file_icon(&key.path, icon_request_px(key.px)),
                     },
                 }
