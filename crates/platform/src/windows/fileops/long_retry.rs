@@ -992,7 +992,7 @@ mod tests {
         let stays = Place::write(&at.src, "a.txt", "a");
         let items = [PutBack {
             now: stays.to_string_lossy().into_owned(),
-            parent: at.dst.clone(),
+            parent: at.dst,
             name: "a.txt".into(),
         }];
         let progress = Arc::new(OpProgress::default());
