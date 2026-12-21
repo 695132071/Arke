@@ -3281,6 +3281,50 @@ fn opening_a_folder_already_in_a_tab_switches_to_it(cx: &mut TestAppContext) {
     assert_eq!(tab_count(&ws, cx), 4);
 }
 
+/// #2246: Home shown in place over a folder's tab (not a tab of its own) opening a folder that
+/// another tab shows switches to that tab and Home gives way, instead of a second tab on it; and
+/// the Go to folder box takes a typed path through the same check, even the current folder's. Only
+/// the box's first row ("new tab here") asks for a second tab on the folder.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn one_tab_per_folder_holds_from_home_and_the_go_to_box(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\a", 1);
+    fs.insert_many(r"C:\b", 1);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b"]);
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+
+    // Home over the first tab, then b from it: the tab on b comes forward.
+    open_home(cx, false);
+    cx.run_until_parked();
+    assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
+    open_from_home(cx, &p(r"C:\b"));
+    cx.run_until_parked();
+    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 1));
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    assert_eq!(shown_page(cx), None, "Home gave way on the first tab");
+    ws.update(cx, |ws, cx| {
+        assert_eq!(tab_paths(ws, cx), [Some(p(r"C:\a")), Some(p(r"C:\b"))]);
+    });
+
+    // The box: the folder in front typed again is no second tab.
+    cx.simulate_keystrokes("ctrl-t");
+    cx.run_until_parked();
+    cx.simulate_input(r"C:\a");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 0));
+    // Its first row, with nothing typed, is "new tab here".
+    cx.simulate_keystrokes("ctrl-t");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 3);
+}
+
 /// "Reopen closed tab" is always in a tab's menu and in the window menu, so it is found before it
 /// is needed (#668): with nothing closed it does nothing, then it brings the closed tab back.
 #[gpui::test]
