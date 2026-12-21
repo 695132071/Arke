@@ -351,6 +351,29 @@ pub(crate) struct RenameAgain {
     selected: Vec<Arc<str>>,
 }
 
+impl Renaming {
+    /// What follows this rename in the folder `dest`: `select` gets selected, and if it is refused
+    /// the box comes back with `text`, what it held.
+    fn follow_up(&self, dest: &Path, text: String, select: Vec<Arc<str>>) -> OpFollowUp {
+        let batch = if self.batch.len() > 1 {
+            self.batch.clone()
+        } else {
+            Vec::new()
+        };
+        OpFollowUp {
+            dest: Some(dest.to_path_buf()),
+            rename_again: Some(Box::new(RenameAgain {
+                name: Arc::clone(&self.name),
+                text,
+                batch,
+                selected: select.clone(),
+            })),
+            select,
+            ..OpFollowUp::default()
+        }
+    }
+}
+
 /// Whether a failed rename is one the user can answer by typing another name. Not when the item
 /// or its place is gone: there is nothing to type into.
 fn name_can_be_retyped(error: &ShellError) -> bool {
@@ -2903,18 +2926,9 @@ impl Explorer {
             self.scroll_to_cursor = Some(ScrollStrategy::Nearest);
             vec![new_name_arc]
         };
-        let rename_again = Box::new(RenameAgain {
-            name: Arc::clone(&renaming.name),
-            text: visible,
-            batch: Vec::new(),
-            selected: select.clone(),
-        });
         let follow = OpFollowUp {
-            dest: Some(dir.clone()),
-            select,
             select_if_still: true,
-            rename_again: Some(rename_again),
-            ..OpFollowUp::default()
+            ..renaming.follow_up(&dir, visible, select)
         };
         let path = dir.join(&*renaming.name);
         // Confirm extension changes on files (can be disabled in settings). Folders have no
@@ -3035,18 +3049,7 @@ impl Explorer {
             })
             .collect();
         self.selection.select_names(select.clone());
-        let rename_again = Box::new(RenameAgain {
-            name: Arc::clone(&renaming.name),
-            text: visible,
-            batch: renaming.batch.clone(),
-            selected: select.clone(),
-        });
-        let follow = OpFollowUp {
-            dest: Some(dir.to_path_buf()),
-            select,
-            rename_again: Some(rename_again),
-            ..OpFollowUp::default()
-        };
+        let follow = renaming.follow_up(dir, visible, select);
         self.run_op(FileOp::RenameMany { items }, follow, cx);
     }
 
