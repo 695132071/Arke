@@ -1014,11 +1014,7 @@ impl Plan {
 /// programs zip files: without one nothing on a disk is replaced ([`Seen::is`]), but here a size
 /// that is still the same has to do. The zip itself is the one this was worked out on.
 fn undated(seen: &Seen, target: &Path, now: Found) -> bool {
-    seen.modified.is_none()
-        && now.modified.is_none()
-        && !now.is_dir
-        && now.size == seen.size
-        && arke_core::path::key(&seen.path) == arke_core::path::key(target)
+    seen.is_undated(&now) && arke_core::path::key(&seen.path) == arke_core::path::key(target)
 }
 
 /// The names in the folder `folder` of a zip, lowercased, with those `given` away in it.

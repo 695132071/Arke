@@ -27,6 +27,7 @@ use std::time::{Duration, SystemTime};
 use arke_core::archive_path::in_archive;
 use arke_core::fs::Fs;
 use arke_core::path::{is_within, key as path_key};
+use arke_core::remote::is_remote;
 use arke_core::{Entry, EntryKind};
 
 use super::AppEvent;
@@ -131,6 +132,43 @@ pub(crate) struct Scan {
     /// The names in each folder items land in (by [`arke_core::path::key`]), lowercased: what is
     /// there and what the operation puts there under the items' own names.
     taken: HashMap<String, HashSet<String>>,
+}
+
+impl Scan {
+    /// What happens to conflict `ix` with the user's `choices` (one per conflict, in order): the
+    /// answer when it is there and the conflict allows it, else Keep both. `None` when there is
+    /// no such conflict. The one place that turns an answer into a decision, for [`settle`] and
+    /// for the log alike.
+    fn choice(&self, ix: usize, choices: &[Choice]) -> Option<Choice> {
+        let conflict = self.conflicts.get(ix)?;
+        Some(
+            choices
+                .get(ix)
+                .copied()
+                .filter(|c| conflict.allows(*c))
+                .unwrap_or(Choice::KeepBoth),
+        )
+    }
+
+    /// One line for the log with how many conflicts each choice settles, and how many answers
+    /// asked for Replace where it isn't offered: they were kept as both.
+    fn describe(&self, choices: &[Choice]) -> String {
+        let (mut both, mut replace, mut skip, mut refused) = (0, 0, 0, 0);
+        for (ix, conflict) in self.conflicts.iter().enumerate() {
+            match self.choice(ix, choices) {
+                Some(Choice::Replace) => replace += 1,
+                Some(Choice::Skip) => skip += 1,
+                _ => both += 1,
+            }
+            if choices.get(ix) == Some(&Choice::Replace) && !conflict.replaceable {
+                refused += 1;
+            }
+        }
+        format!(
+            "name conflicts settled: {both} keep both, {replace} replace, {skip} skip \
+             ({refused} asked to replace where that isn't offered)"
+        )
+    }
 }
 
 /// What a folder holds, by name as the folder matches names: whatever their case on Windows, as
@@ -273,11 +311,12 @@ impl Scanner<'_> {
             incoming,
             existing,
             // Replacing is allowed only while the file there is the one listed, which takes
-            // knowing when it was last written. Some programs give what they zip no date: its size
-            // has to do then, and the zip is looked at once more before it is replaced.
+            // knowing when it was last written. Some programs give what they zip no date, and
+            // some devices and servers give none either: the size has to do then, and the file is
+            // looked at once more before it is replaced.
             replaceable: !incoming.is_dir
                 && !existing.is_dir
-                && (existing.modified.is_some() || in_archive(folder)),
+                && (existing.modified.is_some() || in_archive(folder) || is_remote(folder)),
         };
         Some(self.ask(conflict, folder))
     }
@@ -493,12 +532,7 @@ impl<'a> Settling<'a> {
             }
             Node::Asked { ix, folder } => {
                 let conflict = scan.conflicts.get(*ix)?;
-                let choice = self
-                    .choices
-                    .get(*ix)
-                    .copied()
-                    .filter(|c| conflict.allows(*c))
-                    .unwrap_or(Choice::KeepBoth);
+                let choice = scan.choice(*ix, self.choices)?;
                 let source = conflict.source.as_path();
                 let name = source.file_name()?.to_string_lossy().into_owned();
                 match choice {
@@ -592,6 +626,7 @@ pub(crate) fn settle_with_user(
         return Ok(settle(&scan, &[]));
     }
     if let Some(choices) = answered_before(&scan.conflicts, earlier) {
+        log::info!("{}", scan.describe(&choices));
         return Ok(settle(&scan, &choices));
     }
     let (reply, answer) = flume::bounded(1);
@@ -603,6 +638,7 @@ pub(crate) fn settle_with_user(
     let choices = ask_user(ask, question, &answer, progress)
         .flatten()
         .ok_or(OpOutcome::Cancelled)?;
+    log::info!("{}", scan.describe(&choices));
     Ok(settle(&scan, &choices))
 }
 
@@ -1027,6 +1063,39 @@ mod tests {
         fs.insert_dir(r"C:\dst\Skill", vec![file("SKILL.md", 1, 10)]);
         let scan = scanned(&fs, &copy(&[r"C:\src\Skill"], r"C:\dst"));
         assert_eq!(rels(&scan), ["Skill"], "where the link points is unknown");
+    }
+
+    /// A file on a device or server that dates nothing can still be replaced (#2281): its size
+    /// stands in for the date. On a disk, a file without a date can't be, and a Replace asked for
+    /// there is kept as both and said so in the log.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn replace_is_offered_on_a_device_that_dates_nothing() {
+        let undated = |name: &str, size: u64| Entry::new(name, EntryKind::File, size, None, 0);
+        let fs = FakeFs::new();
+        fs.insert_dir(r"C:\src", vec![file("a.txt", 5, 20)]);
+        fs.insert_dir("mtp://phone/Internal/Download", vec![undated("a.txt", 4)]);
+        fs.insert_dir(r"C:\dst", vec![undated("a.txt", 4)]);
+
+        let there = scanned(
+            &fs,
+            &copy(&[r"C:\src\a.txt"], "mtp://phone/Internal/Download"),
+        );
+        assert!(there.conflicts[0].replaceable);
+        assert_eq!(there.choice(0, &[Choice::Replace]), Some(Choice::Replace));
+        assert!(
+            there
+                .describe(&[Choice::Replace])
+                .contains("0 keep both, 1 replace")
+        );
+
+        let here = scanned(&fs, &copy(&[r"C:\src\a.txt"], r"C:\dst"));
+        assert!(!here.conflicts[0].replaceable);
+        assert_eq!(here.choice(0, &[Choice::Replace]), Some(Choice::KeepBoth));
+        assert!(
+            here.describe(&[Choice::Replace])
+                .contains("1 keep both, 0 replace, 0 skip (1 asked")
+        );
     }
 
     /// The scan stops when its job is cancelled.
