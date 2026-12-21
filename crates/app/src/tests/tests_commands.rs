@@ -1123,13 +1123,14 @@ fn read_status_line_reads_the_line_each_time(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let first = said_on_request(cx);
     assert_eq!(first.len(), 1, "{first:?}");
-    assert_eq!(first[0].1, line);
+    // A folder being read again at that moment adds "Loading…" after the count.
+    assert!(first[0].1.starts_with(&line), "{first:?}");
 
     cx.dispatch_action(crate::workspace::ReadStatusLine);
     cx.run_until_parked();
     let second = said_on_request(cx);
     assert_eq!(second.len(), 1, "{second:?}");
-    assert_eq!(second[0].1, line);
+    assert!(second[0].1.starts_with(&line), "{second:?}");
     assert_ne!(second[0].0, first[0].0, "a new line, so it is read again");
 }
 
@@ -1150,7 +1151,7 @@ fn read_status_line_works_with_the_row_hidden_and_on_a_page(cx: &mut TestAppCont
     cx.run_until_parked();
     let said = said_on_request(cx);
     assert_eq!(said.len(), 1, "{said:?}");
-    assert_eq!(said[0].1, line);
+    assert!(said[0].1.starts_with(&line), "{said:?}");
 
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
