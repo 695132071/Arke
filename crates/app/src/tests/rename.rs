@@ -823,7 +823,7 @@ fn a_new_file_is_named_by_its_stem_when_extensions_are_hidden(cx: &mut TestAppCo
 }
 
 /// Files and folders in a folder of the fake file system, read off the UI thread.
-fn listed(fs: &Arc<FakeFs>, dir: &'static str) -> Vec<String> {
+pub(super) fn listed(fs: &Arc<FakeFs>, dir: &'static str) -> Vec<String> {
     use arke_core::Fs as _;
     let fs = Arc::clone(fs);
     std::thread::spawn(move || {
