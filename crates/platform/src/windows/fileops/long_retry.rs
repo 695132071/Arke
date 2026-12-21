@@ -10,7 +10,8 @@
 //! A move goes the same way. What only needs a new name (on a share, where only the engine tried
 //! it) is renamed; the rest is copied, and then each file of the source is deleted once its copy is
 //! found to be complete ([`remove_moved`]). A file whose copy is missing or differs stays, and so
-//! does its folder: what couldn't be moved is still where it was.
+//! does its folder: what couldn't be moved is still where it was. The undo of such a move is another
+//! move, and is finished the same way ([`complete_put_back`]).
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
@@ -28,7 +29,9 @@ use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 use super::engine::EngineUndo;
 use super::perform::put_back;
 use crate::error::PlatformError;
-use crate::types::{ItemFailure, Landing, OpOutcome, OpProgress, Placed, SettledOp, Undo};
+use crate::types::{
+    FileOp, ItemFailure, Landing, OpOutcome, OpProgress, Placed, PutBack, SettledOp, Undo,
+};
 use crate::windows::purge::remove_writable;
 use crate::windows::shell_notify::{Change, Pending};
 use crate::windows::{fast_copy, long_path};
@@ -642,10 +645,62 @@ pub(super) fn complete(
     (result, undo)
 }
 
+/// After the copy engine put `items` back with `result` and `failed`: finishes here, as [`complete`]
+/// does for the move it undoes, what it left where it was for a path past `MAX_PATH`. `Err` gives
+/// `result` back when nothing of the kind failed.
+pub(super) fn complete_put_back(
+    items: &[PutBack],
+    result: Result<OpOutcome, PlatformError>,
+    failed: &[ItemFailure],
+    progress: &Arc<OpProgress>,
+) -> Result<Result<OpOutcome, PlatformError>, Result<OpOutcome, PlatformError>> {
+    let ran = failed.iter().any(too_long);
+    let not_handed = matches!(&result, Err(PlatformError::Path { path, .. })
+        if long_path::engine_cannot_take(path));
+    if cancelled(progress) || !(ran || not_handed) {
+        return Err(result);
+    }
+    // What isn't there anymore went back. One that also gets another name back stays, and stays
+    // reported.
+    let (same, renamed): (Vec<&PutBack>, Vec<&PutBack>) = items
+        .iter()
+        .filter(|item| !fast_copy::absent(&verbatim(Path::new(&item.now))))
+        .partition(|item| {
+            fast_copy::long(Path::new(&item.now))
+                .file_name()
+                .is_some_and(|name| *name == *item.name)
+        });
+    if same.is_empty() || (not_handed && !renamed.is_empty()) {
+        return Err(result);
+    }
+    let op = SettledOp {
+        items: same
+            .iter()
+            .map(|item| Placed {
+                source: PathBuf::from(&item.now),
+                folder: item.parent.clone(),
+                landing: Landing::Free,
+            })
+            .collect(),
+        // Only `items` says where each goes: they needn't all go to one folder.
+        ..SettledOp::plain(FileOp::Move {
+            sources: same.iter().map(|item| PathBuf::from(&item.now)).collect(),
+            dest: same[0].parent.clone(),
+        })
+    };
+    let result = if ran {
+        let failed = failed.to_vec();
+        Err(PlatformError::Items { failed })
+    } else {
+        result
+    };
+    // No undo of an undo is kept.
+    Ok(complete(&op, (result, EngineUndo::Unrecorded), progress).0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{FileOp, PutBack};
     use crate::windows::fast_copy::REFUSED;
 
     /// A failed path is found inside its item whatever its case or `\\?\` form.
@@ -884,6 +939,71 @@ mod tests {
             let names: Vec<&str> = back.iter().map(|item| item.name.as_str()).collect();
             assert_eq!(names, ["tree", "later.txt"]);
         }
+    }
+
+    /// The undo of a move across drives, which the engine stops at the first path past `MAX_PATH`
+    /// as it does the move: what it had put back stays, the rest follows, and nothing is left at
+    /// the copy. An item whose old name is taken stays where it is.
+    #[test]
+    fn an_undo_the_engine_stopped_is_finished() {
+        let at = Place::new(ANOTHER_DRIVE);
+        Place::write(&at.dst, r"tree\a.txt", "a");
+        Place::write(&at.src, r"tree\left\b.txt", "b");
+        Place::write(&at.src, "later.txt", "later");
+        Place::write(&at.src, "taken.txt", "moved");
+        Place::write(&at.dst, "taken.txt", "newer");
+        let back = |name: &str| PutBack {
+            now: at.src.join(name).to_string_lossy().into_owned(),
+            parent: at.dst.clone(),
+            name: name.into(),
+        };
+        let items = [back("tree"), back("later.txt"), back("taken.txt")];
+        let stop = |rel: &str, reason| ItemFailure::new(at.src.join(rel), reason, String::new());
+        let failed = [
+            stop("taken.txt", FailReason::NameTaken),
+            stop(r"tree\left", FailReason::PathTooLong),
+        ];
+        let progress = Arc::new(OpProgress::default());
+        let result =
+            complete_put_back(&items, Ok(OpOutcome::Cancelled), &failed, &progress).unwrap();
+        assert_eq!(
+            reasons(&result),
+            [("taken.txt".to_owned(), FailReason::NameTaken)]
+        );
+        for (rel, body) in [
+            (r"tree\a.txt", "a"),
+            (r"tree\left\b.txt", "b"),
+            ("later.txt", "later"),
+            ("taken.txt", "newer"),
+        ] {
+            assert_eq!(fs::read_to_string(at.dst.join(rel)).unwrap(), body);
+        }
+        assert!(!at.src.join("tree").exists() && !at.src.join("later.txt").exists());
+        assert_eq!(
+            fs::read_to_string(at.src.join("taken.txt")).unwrap(),
+            "moved"
+        );
+    }
+
+    /// Without a long path, and once cancelled, the engine's own answer stands.
+    #[test]
+    fn an_undo_without_long_paths_is_left_alone() {
+        let at = Place::new(ANOTHER_DRIVE);
+        let stays = Place::write(&at.src, "a.txt", "a");
+        let items = [PutBack {
+            now: stays.to_string_lossy().into_owned(),
+            parent: at.dst.clone(),
+            name: "a.txt".into(),
+        }];
+        let progress = Arc::new(OpProgress::default());
+        let of = |reason| [ItemFailure::new(stays.clone(), reason, String::new())];
+        let ask = |failed: &[ItemFailure]| {
+            complete_put_back(&items, Ok(OpOutcome::Cancelled), failed, &progress)
+        };
+        assert!(ask(&of(FailReason::InUse)).is_err());
+        progress.request_cancel();
+        assert!(ask(&of(FailReason::PathTooLong)).is_err());
+        assert!(stays.exists());
     }
 
     /// A file that couldn't be copied stays where it is, reported with its own reason, while the
