@@ -347,6 +347,58 @@ fn a_drive_plugged_in_shows_in_the_sidebar(cx: &mut TestAppContext) {
     wait_until(cx, &view, "the drive gone", |v| !has_usb(v));
 }
 
+/// #1667: Home's network cards tell how full a mapped drive is, as the sidebar does; one whose
+/// server hasn't told has its name only.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn home_tells_how_full_a_network_drive_is(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (free, total) = (3 << 30, 8 << 30);
+    for (letter, space) in [("P", Some((free, total))), ("S", None)] {
+        shell.extra_places.lock().push(Place {
+            label: format!("share ({letter}:)"),
+            path: PathBuf::from(format!(r"{letter}:\")),
+            kind: PlaceKind::Drive {
+                remote: true,
+                space,
+            },
+        });
+    }
+    let (_ws, cx) = setup_workspace_with(cx, fs, shell, r"C:\t");
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1600.)));
+    screen::connect(cx);
+    open_home(cx, false);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let cards = loop {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let cards: Vec<String> = screen::Screen::read(cx)
+            .in_order()
+            .into_iter()
+            .filter(|n| n.role() == "Button" && n.element().contains("\"home-net\""))
+            .map(|n| n.label().to_owned())
+            .collect();
+        if cards.len() == 2 {
+            break cards;
+        }
+        assert!(Instant::now() < deadline, "Home lists {cards:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let told = t!(
+        "home.space",
+        free = arke_core::format::format_size(free),
+        total = arke_core::format::format_size(total)
+    )
+    .into_owned();
+    assert!(cards[0].contains(&told), "{cards:?}, {told}");
+    assert!(
+        cards[1].contains("(S:)") && !cards[1].contains(','),
+        "{cards:?}"
+    );
+}
+
 /// #1713: Home's drives list the phones too, after the drives as This PC does, and a phone
 /// plugged in or pulled out while Home is open comes and goes with the same reload the sidebar
 /// takes (no polling).

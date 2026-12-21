@@ -320,13 +320,12 @@ fn usage_bar(used: f32) -> gpui::Div {
         )
 }
 
+/// The free and total bytes of a drive, once known.
+type Space = Option<(u64, u64)>;
+
 /// The space of a place that has a card among the drives (`Some(None)`: no space known), or `None`
 /// when it has none: mapped drives are shown with the network, unless that is hidden.
-#[expect(
-    clippy::option_option,
-    reason = "whether the place has a card, then whether its space is known"
-)]
-fn drive_card_space(place: &Place, network_hidden: bool) -> Option<Option<(u64, u64)>> {
+fn drive_card_space(place: &Place, network_hidden: bool) -> Option<Space> {
     match place.kind {
         PlaceKind::Drive { remote, space } if !remote || network_hidden => Some(space),
         // Phones are listed among the drives as This PC lists them (#1713); a device reports no
@@ -1972,29 +1971,35 @@ impl Render for HomePage {
             );
             drives.push(card.into_any_element());
         }
-        // Network: mapped drives and recently opened shares
-        let mut net: Vec<(String, PathBuf)> = self
+        // Network: mapped drives, with their space as in the sidebar once their server told it
+        // (`net_space.rs`), and recently opened shares.
+        let mut net: Vec<(String, PathBuf, Space)> = self
             .places
             .iter()
-            .filter(|p| !network_hidden && matches!(p.kind, PlaceKind::Drive { remote: true, .. }))
-            .map(|p| {
-                (
+            .filter(|_| !network_hidden)
+            .filter_map(|p| match p.kind {
+                PlaceKind::Drive {
+                    remote: true,
+                    space,
+                } => Some((
                     crate::place_names::place_label(&self.names, p),
                     p.path.clone(),
-                )
+                    space,
+                )),
+                _ => None,
             })
             .collect();
         for share in self.shares.iter().filter(|_| !network_hidden) {
-            if !net.iter().any(|(_, p)| arke_core::path::same(p, share)) {
+            if !net.iter().any(|(_, p, _)| arke_core::path::same(p, share)) {
                 let label = crate::place_names::shown_name(&self.names, share)
                     .unwrap_or_else(|| share.display().to_string());
-                net.push((label, share.clone()));
+                net.push((label, share.clone(), None));
             }
         }
         let net: Vec<AnyElement> = net
             .into_iter()
             .enumerate()
-            .map(|(ix, (label, path))| {
+            .map(|(ix, (label, path, space))| {
                 // The path under the name, unless the name already is the path, or it is a
                 // mapped drive's `Z:\`, whose letter the name already ends with.
                 let detail = (label != path.display().to_string()
@@ -2007,7 +2012,7 @@ impl Render for HomePage {
                     Icon::NetDrive,
                     self.card_name(&path, label),
                     detail,
-                    None,
+                    space,
                     HomeEvent::OpenFolder(path.clone()),
                     cx,
                 );
