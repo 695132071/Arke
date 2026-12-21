@@ -52,7 +52,6 @@ use super::{
 };
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::folder_views::folder_key;
 use crate::media::MediaKey;
 use crate::prefs::ViewColumn;
 use crate::scrollbar::ScrollbarDrag;
@@ -231,6 +230,8 @@ pub(super) struct ColumnView {
     /// The level whose divider was pressed last, and where its left edge was then, from the
     /// list's: the edge stays there while the shared width changes.
     sized: (usize, Pixels),
+    /// A click in a level's column is being followed ([`Explorer::browse_to`]).
+    browsing: bool,
 }
 
 impl ColumnView {
@@ -250,6 +251,7 @@ impl ColumnView {
             resized: None,
             drag: None,
             sized: (0, px(0.)),
+            browsing: false,
         }
     }
 
@@ -415,19 +417,18 @@ impl Explorer {
         }
     }
 
-    /// The columns show `target`: it is one of the levels, or in one that has been on screen.
-    /// Going there is browsing in the columns, as going into a folder is.
-    pub(super) fn columns_show(&self, target: &Path) -> bool {
-        let target_key = folder_key(target);
-        let parent = arke_core::path::parent(target).map(|p| folder_key(&p));
-        self.column_view.levels.iter().any(|c| match &c.level {
-            ParentLevel::Folder(dir) if c.listing.is_some() => {
-                let key = folder_key(dir);
-                key == target_key || parent.as_ref() == Some(&key)
-            }
-            ParentLevel::Folder(_) => false,
-            ParentLevel::Drives => c.placed && is_drive_root(target),
-        })
+    /// A click in a level's column goes to `path`, selecting `select` there: browsing in the
+    /// columns, as going into a folder is, so they stay whatever view the folder has of its own.
+    /// Going to the same folder by another way (the sidebar, the path bar) isn't.
+    fn browse_to(&mut self, path: PathBuf, select: Option<Arc<str>>, cx: &mut Context<Self>) {
+        self.column_view.browsing = true;
+        self.navigate_selecting(path, NavKind::New, select, cx);
+        self.column_view.browsing = false;
+    }
+
+    /// The navigation being sent comes from a click in a level's column ([`Self::browse_to`]).
+    pub(super) const fn browsing_columns(&self) -> bool {
+        self.column_view.browsing
     }
 
     /// Starts listing and watching `dir` for its level's column.
@@ -760,15 +761,10 @@ impl Explorer {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if is_dir {
                             // Sibling folder: go there
-                            this.navigate(path.clone(), NavKind::New, cx);
+                            this.browse_to(path.clone(), None, cx);
                         } else {
                             // File in the parent: go up and select it
-                            this.navigate_selecting(
-                                parent.clone(),
-                                NavKind::New,
-                                Some(Arc::clone(&name)),
-                                cx,
-                            );
+                            this.browse_to(parent.clone(), Some(Arc::clone(&name)), cx);
                         }
                     }))
                     .into_any_element()
@@ -828,7 +824,7 @@ impl Explorer {
                     .child(chevron());
                 accept_drops(row, root, Role::Column, Look::Told(told), &me)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.navigate(open.clone(), NavKind::New, cx);
+                        this.browse_to(open.clone(), None, cx);
                     }))
                     .into_any_element()
             })
