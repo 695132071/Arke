@@ -159,7 +159,7 @@ fn per_file_icon_types_are_asked_per_file() {
 }
 
 /// A PNG that is only a header claiming `w`×`h` RGBA pixels: valid, but far too big to decode.
-fn png_claiming(w: u32, h: u32) -> Vec<u8> {
+pub(super) fn png_claiming(w: u32, h: u32) -> Vec<u8> {
     fn crc(data: &[u8]) -> u32 {
         let mut crc = !0u32;
         for &byte in data {
