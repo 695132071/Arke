@@ -571,9 +571,10 @@ mod tests {
         let indexed = ["/", "/run/media/me/Data"].map(PathBuf::from);
         let roots = unlisted_fixed_roots_of(&table, &indexed, Path::new("/home/me"), kind, fs);
         // /home and the snapshots are the walk of `/`; the bind mount is the disk again; the
-        // stick, the share, /boot and /proc aren't this computer's disks. The second btrfs
-        // file system gets its top level, whose walk takes in the subvolume mounted below it.
-        let expected = ["/srv", "/var/lib/data", "/var/log/data"];
+        // stick, the share, /boot and /proc aren't this computer's disks. Of the second btrfs
+        // file system the top level and the subvolume mounted beside it, which the walk of the top
+        // level doesn't go into.
+        let expected = ["/srv", "/var/lib/data", "/var/log/data", "/var/log/a"];
         assert_eq!(roots, expected.map(PathBuf::from));
     }
 
