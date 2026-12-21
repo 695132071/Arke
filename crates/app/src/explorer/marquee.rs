@@ -543,7 +543,7 @@ impl Explorer {
             // A new width draws again: the icon grid's columns come from it (#854).
             move |b, window, _| {
                 if bounds.replace(b).size.width != b.size.width {
-                    window.refresh();
+                    crate::redraw::after_this_frame(window);
                 }
             },
             move |_, (), window, _| {

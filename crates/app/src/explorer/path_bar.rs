@@ -1175,7 +1175,7 @@ impl Explorer {
         let capture = canvas(
             move |b, window, _| {
                 if slot.replace(b.size.width) != b.size.width {
-                    window.on_next_frame(|window, _| window.refresh());
+                    crate::redraw::after_this_frame(window);
                 }
             },
             |_, (), _, _| {},
@@ -1248,7 +1248,7 @@ impl Explorer {
         let capture = canvas(
             move |b, window, _| {
                 if bounds.replace(b) != b {
-                    window.refresh();
+                    crate::redraw::after_this_frame(window);
                 }
             },
             |_, (), _, _| {},

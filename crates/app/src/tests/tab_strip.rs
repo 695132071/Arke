@@ -321,6 +321,37 @@ fn scroll_buttons_show_when_the_tabs_overflow(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("all-tabs").is_none(), "nor the list");
 }
 
+/// #2376: once enough tabs are closed, the scroll buttons and "All tabs" go by themselves, with
+/// nothing else to draw the window again, and then the window comes to rest.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_buttons_go_by_themselves_once_the_tabs_fit(cx: &mut TestAppContext) {
+    let (ws, cx) = strip_with_tabs(cx, 14, 14, 1100.);
+    settle(cx);
+    assert!(cx.debug_bounds("all-tabs").is_some(), "too many to fit");
+
+    ws.update_in(cx, |ws, window, cx| {
+        while ws.tab_views().count() > 3 {
+            let last = ws.tab_views().count() - 1;
+            ws.close_tab(last, window, cx);
+        }
+    });
+    cx.run_until_parked();
+    // Only the frames Arke asks for itself.
+    let mut frames = 0;
+    while cx.update(gpui::Window::simulate_next_frame) > 0 {
+        cx.run_until_parked();
+        frames += 1;
+        assert!(frames < 30, "the window comes to rest");
+    }
+    assert!(cx.debug_bounds("all-tabs").is_none(), "the list goes");
+    assert!(
+        cx.debug_bounds("strip-scroll-left").is_none()
+            && cx.debug_bounds("strip-scroll-right").is_none(),
+        "and the scroll buttons"
+    );
+}
+
 /// A tab on the strip shows its folder's full path on hover, as a tab in the sidebar does; the
 /// tabs keep their width and the strip its scroll buttons.
 #[gpui::test]

@@ -114,13 +114,13 @@ pub(super) fn title_fold(
 }
 
 /// Records the width of the element it's drawn in (which must be `relative`); draws once more
-/// when it changes, on the next frame (a refresh while drawing is dropped).
+/// when it changes.
 pub(super) fn measure_width(cell: &Rc<std::cell::Cell<Pixels>>) -> AnyElement {
     let cell = Rc::clone(cell);
     canvas(
         move |b, window, _| {
             if cell.replace(b.size.width) != b.size.width {
-                window.on_next_frame(|window, _| window.refresh());
+                crate::redraw::after_this_frame(window);
             }
         },
         |_, (), _, _| {},
@@ -317,7 +317,7 @@ impl Workspace {
                 let hover = hovered_tab(&scroll, window, cx);
                 if StripEdges::of(&scroll) != drawn || hover != drawn_hover {
                     hovered.set(hover);
-                    window.refresh();
+                    crate::redraw::after_this_frame(window);
                 }
             },
             |_, (), _, _| {},

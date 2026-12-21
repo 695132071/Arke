@@ -14,6 +14,13 @@
 
 use gpui::{Context, Subscription};
 
+/// Draws the window once more after the frame being drawn: for what a view learns only from that
+/// frame's layout (a size, whether the tabs fit). `Window::refresh` does nothing while a frame is
+/// drawn, so such a view would keep its old look until something else drew it (#2376).
+pub(crate) fn after_this_frame(window: &gpui::Window) {
+    window.on_next_frame(|window, _| window.refresh());
+}
+
 /// The shared state a view draws from, for [`follow`]; combine them with `|`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Stores(u32);

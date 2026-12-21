@@ -241,7 +241,7 @@ fn reveal_card(scroll: &ScrollHandle, card: Bounds<Pixels>, window: &mut Window)
     let y = (offset.y + shift).min(px(0.)).max(-scroll.max_offset().y);
     scroll.set_offset(point(offset.x, y));
     // This runs while the window draws: the next frame shows the page at its new place.
-    window.on_next_frame(|window, _| window.refresh());
+    crate::redraw::after_this_frame(window);
 }
 
 /// Recent files listed: enough to find today's work, few enough to stay a list and not a log.

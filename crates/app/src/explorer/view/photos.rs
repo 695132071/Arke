@@ -171,7 +171,7 @@ impl Explorer {
             let run = timeline.run_at(first);
             if self.photos.shown_run.get() != Some(run) {
                 self.photos.shown_run.set(Some(run));
-                window.refresh();
+                crate::redraw::after_this_frame(window);
             }
         }
         let view_h = bottom - top;
@@ -187,7 +187,7 @@ impl Explorer {
         let tiles = self.photo_tiles(&laid, &shown, &ahead, top, focused, cx);
         // A thumbnail gave a tile its shape: laid out again on the next frame.
         if self.photo_thumb_revision() != shapes {
-            window.refresh();
+            crate::redraw::after_this_frame(window);
         }
         if self.photos.moves.borrow_mut().live(Instant::now()) {
             window.request_animation_frame();

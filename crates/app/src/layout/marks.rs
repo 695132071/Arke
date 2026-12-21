@@ -93,7 +93,7 @@ pub(crate) fn bar_room() -> Pixels {
 /// The editor's own pane bar was drawn `height` tall: the window draws again when that changed.
 pub(crate) fn note_bar_room(height: Pixels, window: &mut Window) {
     if BAR_ROOM.replace(height) != height {
-        window.refresh();
+        crate::redraw::after_this_frame(window);
     }
 }
 
