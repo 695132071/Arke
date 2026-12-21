@@ -79,7 +79,8 @@ struct Asked {
     /// Recycle Bin and other virtual folders; what the shell passes as `%1`. Some virtual folders
     /// have none, or one the shell itself can't read back.
     name: String,
-    /// The folder itself, to hand to File Explorer.
+    /// The folder itself, as the caller has it: to hand to File Explorer, and what "Show in
+    /// folder" looks its window up by.
     id: Option<ItemId>,
     /// By File Explorer's "Open in new window": it gets a window of its own (#1528).
     new_window: bool,
@@ -222,15 +223,9 @@ fn asked(items: &IShellItemArray, new_window: bool) -> Vec<Asked> {
         };
         // SAFETY: a NUL-terminated string the call allocated.
         if let Ok(name) = unsafe { name.to_string() } {
-            // Only what may go to File Explorer needs it; an ordinary folder doesn't wait for it.
-            let id = matches!(
-                arke_core::takeover::route_argument(&name),
-                Route::Explorer(_) | Route::Arke(Target::Home)
-            ) || name.is_empty();
-            let id = id.then(|| ItemId::of(&item)).flatten();
             out.push(Asked {
                 name,
-                id,
+                id: ItemId::of(&item),
                 new_window,
             });
         }
@@ -395,7 +390,7 @@ fn open(
     // "Show in folder" looks the folder's window up next: the stand-in collects what it selects.
     // Nobody selects anything after "Open in new window".
     if let Some(folder) = path.clone().filter(|p| p.is_absolute() && !new_window) {
-        let _ = crate::platform::windows::openinfolder::start(folder, |folder, items| {
+        let _ = crate::platform::windows::openinfolder::start_for(folder, id, |folder, items| {
             let count = items.len();
             let outcome =
                 instance::send(&Request::Select { folder, items }, instance::OPEN_TIMEOUT);

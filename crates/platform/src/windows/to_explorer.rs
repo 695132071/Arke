@@ -35,8 +35,13 @@ impl ItemId {
         unsafe { Self::take(list) }
     }
 
+    /// The absolute ID list, valid as long as `self`.
+    pub(crate) fn list(&self) -> *const ITEMIDLIST {
+        self.0.as_ptr().cast()
+    }
+
     /// The item `name` (`shell:...`, `::{CLSID}`, a path) names. COM must be initialized.
-    fn parse(name: &str) -> Option<Self> {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
         let name = windows::core::HSTRING::from(name);
         let mut list = std::ptr::null_mut();
         // SAFETY: name is NUL-terminated; list is a valid out pointer.
