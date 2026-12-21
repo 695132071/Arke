@@ -717,12 +717,20 @@ fn settled_operations_merge_replace_keep_both_and_refuse_late_names() {
     );
     assert_eq!(fs::read_to_string(&there).unwrap(), "old late");
 
-    // A move that merges: the emptied folder goes, and undo brings it back with its item.
+    // A move that merges: the emptied folder goes, read-only as Windows marks its own or not, and
+    // undo brings it back with its item. One that still holds something stays, read-only as it was.
     let x = sb.file(r"moving\Docs\x.txt", "x");
     let moving = sb.0.join(r"moving\Docs");
+    let kept = sb.file(r"moving\Kept\skipped.txt", "s");
+    let kept = kept.parent().unwrap().to_path_buf();
+    for folder in [&moving, &kept] {
+        let mut mark = fs::metadata(folder).unwrap().permissions();
+        mark.set_readonly(true);
+        fs::set_permissions(folder, mark).unwrap();
+    }
     let (result, undo_step) = settled(SettledOp {
         items: vec![placed(&x, &into, Landing::Free)],
-        emptied: vec![moving.clone()],
+        emptied: vec![moving.clone(), kept.clone()],
         ..SettledOp::plain(FileOp::Move {
             sources: vec![moving.clone()],
             dest: sb.0.join("dest"),
@@ -730,6 +738,7 @@ fn settled_operations_merge_replace_keep_both_and_refuse_late_names() {
     });
     assert_eq!(result.map_err(|e| e.to_string()), Ok(OpOutcome::Done));
     assert!(!moving.exists(), "the emptied folder is removed");
+    assert!(fs::metadata(&kept).unwrap().permissions().readonly());
     assert!(into.join("x.txt").exists());
     let step = undo_step.expect("a move has an undo step");
     assert_eq!(

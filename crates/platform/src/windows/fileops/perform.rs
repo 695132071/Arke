@@ -541,11 +541,21 @@ fn hold_watches(op: &SettledOp) -> arke_core::watches::Hold<'static> {
 
 /// Removes each of `folders` (deepest first) that a move left empty, and tells the shell which
 /// went. One that still holds anything (an item skipped or refused) stays as it is: only an empty
-/// folder can be removed.
+/// folder can be removed. One marked read-only, as Windows marks folders with an icon or a name of
+/// their own, goes too, and keeps the mark when it stays.
 fn remove_emptied(folders: &[PathBuf]) {
     let mut removed = Vec::new();
+    let empty =
+        |path: &Path| std::fs::read_dir(path).is_ok_and(|mut inside| inside.next().is_none());
     for folder in folders {
-        match std::fs::remove_dir(arke_core::path::verbatim(folder)) {
+        let path = arke_core::path::verbatim(folder);
+        let result = match std::fs::remove_dir(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && empty(&path) => {
+                purge::remove_writable(&path, true, |p| std::fs::remove_dir(p))
+            }
+            other => other,
+        };
+        match result {
             Ok(()) => removed.push(shell_notify::Change::Removed {
                 path: folder.clone(),
                 is_dir: true,
