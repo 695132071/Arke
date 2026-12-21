@@ -1296,6 +1296,72 @@ fn customized_folders_show_their_own_icon(cx: &mut TestAppContext) {
     assert_eq!(ini, utf16(cover), "desktop.ini is left as it was");
 }
 
+/// A folder given its icon while Arke runs shows it once the shell says icons changed, or on F5
+/// (#2364): the folder keeps its date when its `desktop.ini` or the icon file is written over, so
+/// an icon that wasn't there when first looked for was never looked for again.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "desktop.ini and Windows paths")]
+fn a_folder_s_icon_is_read_again_when_icons_change(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\art2364",
+        vec![Entry::new("Covers", EntryKind::Dir, 0, None, 0x14)],
+    );
+    let names = |file: &str| {
+        fs.set_content(
+            r"C:\art2364\Covers\desktop.ini",
+            format!("[.ShellClassInfo]\r\nIconResource={file},0\r\n").into_bytes(),
+        );
+    };
+    let shell = Arc::new(FakeShell::default());
+    let until =
+        |cx: &mut VisualTestContext, what: &str, done: &dyn Fn(&VisualTestContext) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !done(cx) {
+                assert!(Instant::now() < deadline, "{what}");
+                cx.update(|window, _| window.refresh());
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+    let asked = |file: &str| {
+        let file = Path::new(r"C:\art2364\Covers").join(file);
+        shell.resource_icons.lock().iter().any(|(f, ..)| *f == file)
+    };
+    // The fake shell reads an icon from `.ico` files only: this one can't be read.
+    names("half-written.tmp");
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\art2364");
+    wait_until(cx, &view, "load", loaded(r"C:\art2364"));
+    until(cx, "the first look", &|_| asked("half-written.tmp"));
+    cx.run_until_parked();
+
+    names("cover.ico");
+    cx.update(|_, cx| crate::media::MediaStore::reread_icons(cx));
+    let covers = (PathBuf::from(r"C:\art2364\Covers"), MediaKind::FolderIcon);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !loaded_media(&view, cx).contains(&covers) {
+        assert!(Instant::now() < deadline, "the icon after the notice");
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    names("other.ico");
+    cx.simulate_keystrokes("f5");
+    until(cx, "the icon named since, on F5", &|_| asked("other.ico"));
+    let asks = shell.resource_icons.lock().len();
+    for _ in 0..10 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        shell.resource_icons.lock().len(),
+        asks,
+        "read once each time"
+    );
+}
+
 /// An Internet shortcut shows the icon its `[InternetShortcut]` section names (#1286): `IconFile`
 /// and `IconIndex`, a relative file taken from the shortcut's folder, in UTF-8 or UTF-16 files.
 /// One that names none, or none that can be read, is not asked about anything it doesn't name.

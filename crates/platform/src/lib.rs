@@ -77,6 +77,9 @@ pub enum DriveEvent {
     Dismounted,
     /// A phone or other portable device came or went: the phone list is read again (#292).
     Phones,
+    /// A program told the shell that icons or file types changed (a folder was given an icon, a
+    /// program was installed): icons are read again (#2364).
+    Icons,
     /// A folder was renamed (File Explorer, another program): tabs showing it or something
     /// under it follow it to the new path.
     Renamed {

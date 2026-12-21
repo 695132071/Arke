@@ -46,6 +46,7 @@ pub(crate) fn follow_drive_removals(cx: &mut App, services: &Services) {
                     let remotes = Arc::clone(&remotes);
                     cx.update(|cx| remote_shell::phones_changed(remotes, cx));
                 }
+                platform::DriveEvent::Icons => cx.update(media::MediaStore::reread_icons),
                 platform::DriveEvent::Renamed { from, to } => {
                     cx.update(|cx| workspace::follow_rename_everywhere(&from, &to, cx));
                 }

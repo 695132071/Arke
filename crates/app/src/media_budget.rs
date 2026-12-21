@@ -62,6 +62,11 @@ impl<K: Clone + Eq + Hash, V> Decoded<K, V> {
         self.slots.contains_key(key)
     }
 
+    /// Every entry's key, those known to fail too.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &K> {
+        self.slots.keys()
+    }
+
     /// Bytes counted: pixels plus [`ENTRY_BYTES`] per entry.
     pub(crate) const fn bytes(&self) -> usize {
         self.bytes
