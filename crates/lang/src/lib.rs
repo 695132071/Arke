@@ -241,6 +241,26 @@ pub const LANGS: &[Lang] = &[
         text_locale: None,
         readme: false,
     },
+    Lang {
+        code: "sk",
+        native: "Slovenčina",
+        system: &["sk"],
+        system_scripts: &[],
+        keys: AccessKeys::InWord,
+        plural: Plural::OneOther,
+        text_locale: None,
+        readme: false,
+    },
+    Lang {
+        code: "cs",
+        native: "Čeština",
+        system: &["cs"],
+        system_scripts: &[],
+        keys: AccessKeys::InWord,
+        plural: Plural::OneOther,
+        text_locale: None,
+        readme: false,
+    },
     // xtask i18n add inserts a new language above this line.
 ];
 

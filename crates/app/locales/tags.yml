@@ -20,6 +20,8 @@ tag.word:
   it: "etichetta"
   pl: "etykieta"
   uk: "тег"
+  sk: štítok
+  cs: štítek
 tag.between:
   en: ", "
   zh-TW: "、"
@@ -36,6 +38,8 @@ tag.between:
   it: ", "
   pl: ", "
   uk: ", "
+  sk: ", "
+  cs: ", "
 tag.on_item:
   en: "Tags: %{tags}"
   zh-TW: "標籤：%{tags}"
@@ -52,6 +56,8 @@ tag.on_item:
   it: "Etichette: %{tags}"
   pl: "Etykiety: %{tags}"
   uk: "Теги: %{tags}"
+  sk: "Štítky: %{tags}"
+  cs: "Štítky: %{tags}"
 tag.holds_named:
   en: "%{count} “%{tag}” inside"
   zh-TW: "裡面有 %{count} 個「%{tag}」"
@@ -68,6 +74,8 @@ tag.holds_named:
   it: "%{count} «%{tag}» all’interno"
   pl: "W środku z „%{tag}”: %{count}"
   uk: "Усередині з «%{tag}»: %{count}"
+  sk: "Vnútri s „%{tag}“: %{count}"
+  cs: "Uvnitř „%{tag}“: %{count}"
 tag.holds:
   en: "%{count} inside"
   zh-TW: "內有 %{count} 個"
@@ -84,6 +92,8 @@ tag.holds:
   it: "%{count} all’interno"
   pl: "W środku: %{count}"
   uk: "Усередині: %{count}"
+  sk: "Vnútri: %{count}"
+  cs: "Uvnitř: %{count}"
 
 # ─── Colors (the others are `accent.*`)
 tag.color:
@@ -102,6 +112,8 @@ tag.color:
   it: "Colore"
   pl: "Kolor"
   uk: "Колір"
+  sk: Farba
+  cs: Barva
 tag.orange:
   en: "Orange"
   zh-TW: "橘色"
@@ -118,6 +130,8 @@ tag.orange:
   it: "Arancione"
   pl: "Pomarańczowy"
   uk: "Помаранчевий"
+  sk: Oranžová
+  cs: Oranžová
 tag.yellow:
   en: "Yellow"
   zh-TW: "黃色"
@@ -134,6 +148,8 @@ tag.yellow:
   it: "Giallo"
   pl: "Żółty"
   uk: "Жовтий"
+  sk: Žltá
+  cs: Žlutá
 tag.gray:
   en: "Gray"
   zh-TW: "灰色"
@@ -150,6 +166,8 @@ tag.gray:
   it: "Grigio"
   pl: "Szary"
   uk: "Сірий"
+  sk: Sivá
+  cs: Šedá
 
 # ─── The list of tags
 tag.list:
@@ -168,6 +186,8 @@ tag.list:
   it: "Etichette"
   pl: "Etykiety"
   uk: "Теги"
+  sk: Štítky
+  cs: Štítky
 tag.find:
   en: "Find or add a tag"
   zh-TW: "找或新增標籤"
@@ -184,6 +204,8 @@ tag.find:
   it: "Cerca o aggiungi"
   pl: "Znajdź lub dodaj etykietę"
   uk: "Знайти або додати тег"
+  sk: Nájsť alebo pridať štítok
+  cs: Najít nebo přidat štítek
 tag.empty:
   en: "Type a few letters to make a tag"
   zh-TW: "打幾個字就能建立"
@@ -200,6 +222,8 @@ tag.empty:
   it: "Digita per creare un’etichetta"
   pl: "Zacznij pisać, aby utworzyć etykietę"
   uk: "Почніть вводити, щоб створити тег"
+  sk: Zadajte pár písmen na vytvorenie štítka
+  cs: Zadejte několik písmen pro vytvoření štítku
 tag.make:
   en: "Create “%{name}”"
   zh-TW: "建立「%{name}」"
@@ -216,6 +240,8 @@ tag.make:
   it: "Crea «%{name}»"
   pl: "Utwórz „%{name}”"
   uk: "Створити «%{name}»"
+  sk: Vytvoriť „%{name}“
+  cs: Vytvořit „%{name}“
 tag.made:
   en: "Created “%{name}”"
   zh-TW: "已建立「%{name}」"
@@ -232,6 +258,8 @@ tag.made:
   it: "«%{name}» creata"
   pl: "Utworzono „%{name}”"
   uk: "Створено тег «%{name}»"
+  sk: "Vytvorené: „%{name}“"
+  cs: "Vytvořeno: „%{name}“"
 tag.taken:
   en: "There is already a tag called “%{name}”"
   zh-TW: "已經有叫「%{name}」的標籤"
@@ -248,6 +276,8 @@ tag.taken:
   it: "Esiste già un’etichetta «%{name}»"
   pl: "Etykieta „%{name}” już istnieje"
   uk: "Тег «%{name}» уже є"
+  sk: Štítok s názvom „%{name}“ už existuje
+  cs: Štítek s názvem „%{name}“ již existuje
 tag.name:
   en: "Tag name"
   zh-TW: "標籤名稱"
@@ -264,6 +294,8 @@ tag.name:
   it: "Nome dell’etichetta"
   pl: "Nazwa etykiety"
   uk: "Назва тегу"
+  sk: Názov štítka
+  cs: Název štítku
 tag.edit:
   en: "Edit tag"
   zh-TW: "編輯標籤"
@@ -280,6 +312,8 @@ tag.edit:
   it: "Modifica etichetta"
   pl: "Edytuj etykietę"
   uk: "Змінити тег"
+  sk: Upraviť štítok
+  cs: Upravit štítek
 tag.delete:
   en: "Delete"
   zh-TW: "刪除"
@@ -296,6 +330,8 @@ tag.delete:
   it: "Elimina"
   pl: "Usuń"
   uk: "Видалити"
+  sk: Odstrániť
+  cs: Odstranit
 tag.delete_on_one:
   en: "Delete (on %{count} item)"
   zh-TW: "刪除（貼了 %{count} 個）"
@@ -312,6 +348,8 @@ tag.delete_on_one:
   it: "Elimina (su %{count} elemento)"
   pl: "Usuń (elementów: %{count})"
   uk: "Видалити (елементів: %{count})"
+  sk: Odstrániť (na %{count} položke)
+  cs: Odstranit (u %{count} položky)
 tag.delete_on_other:
   en: "Delete (on %{count} items)"
   zh-TW: "刪除（貼了 %{count} 個）"
@@ -328,6 +366,8 @@ tag.delete_on_other:
   it: "Elimina (su %{count} elementi)"
   pl: "Usuń (elementów: %{count})"
   uk: "Видалити (елементів: %{count})"
+  sk: "Odstrániť (položky: %{count})"
+  cs: "Odstranit (položky: %{count})"
 tag.deleted:
   en: "Deleted the tag “%{name}”"
   zh-TW: "已刪除標籤「%{name}」"
@@ -344,6 +384,8 @@ tag.deleted:
   it: "Etichetta «%{name}» eliminata"
   pl: "Usunięto etykietę „%{name}”"
   uk: "Тег «%{name}» видалено"
+  sk: Štítok „%{name}“ bol odstránený
+  cs: Štítek „%{name}“ byl odstraněn
 tag.show_names:
   en: "Show names"
   zh-TW: "顯示文字"
@@ -360,6 +402,8 @@ tag.show_names:
   it: "Mostra i nomi"
   pl: "Pokaż nazwy"
   uk: "Показувати назви"
+  sk: Zobraziť názvy
+  cs: Zobrazit názvy
 tag.pinned:
   en: "Kept highlighted"
   zh-TW: "已固定亮著"
@@ -376,6 +420,8 @@ tag.pinned:
   it: "Resta evidenziata"
   pl: "Pozostaje wyróżniona"
   uk: "Підсвічення закріплено"
+  sk: Ponechané zvýraznené
+  cs: Zůstává zvýrazněn
 tag.matches_one:
   en: "%{count} match"
   zh-TW: "%{count} 個符合"
@@ -392,6 +438,8 @@ tag.matches_one:
   it: "%{count} corrispondenza"
   pl: "Pasujące: %{count}"
   uk: "Збігів: %{count}"
+  sk: "%{count} zhoda"
+  cs: "%{count} shoda"
 tag.matches_other:
   en: "%{count} matches"
   zh-TW: "%{count} 個符合"
@@ -408,6 +456,8 @@ tag.matches_other:
   it: "%{count} corrispondenze"
   pl: "Pasujące: %{count}"
   uk: "Збігів: %{count}"
+  sk: "Zhody: %{count}"
+  cs: "Shody: %{count}"
 tag.several_one:
   en: "%{count} tag"
   zh-TW: "%{count} 個標籤"
@@ -424,6 +474,8 @@ tag.several_one:
   it: "%{count} etichetta"
   pl: "Etykiet: %{count}"
   uk: "Тегів: %{count}"
+  sk: "%{count} štítok"
+  cs: "%{count} štítek"
 tag.several_other:
   en: "%{count} tags"
   zh-TW: "%{count} 個標籤"
@@ -440,6 +492,8 @@ tag.several_other:
   it: "%{count} etichette"
   pl: "Etykiet: %{count}"
   uk: "Тегів: %{count}"
+  sk: "Štítky: %{count}"
+  cs: "Štítky: %{count}"
 tag.list_all_one:
   en: "List it"
   zh-TW: "列出全部 %{count} 個"
@@ -448,14 +502,16 @@ tag.list_all_one:
   es: "Mostrar"
   pt-BR: "Listar"
   ja: "%{count} 個を一覧表示"
-  ru: "Показать: %{count}"
+  ru: "Показать"
   fr: "Lister"
   ko: "%{count}개 모두 보기"
   th: "แสดงรายการ"
   vi: "Liệt kê"
   it: "Elenca"
-  pl: "Pokaż: %{count}"
-  uk: "Показати: %{count}"
+  pl: "Pokaż"
+  uk: "Показати"
+  sk: Zobraziť
+  cs: Zobrazit
 tag.list_all_other:
   en: "List all %{count}"
   zh-TW: "列出全部 %{count} 個"
@@ -472,6 +528,8 @@ tag.list_all_other:
   it: "Elenca tutti i %{count}"
   pl: "Pokaż wszystkie: %{count}"
   uk: "Показати всі: %{count}"
+  sk: "Zobraziť všetky: %{count}"
+  cs: "Zobrazit vše: %{count}"
 tag.unpin:
   en: "Stop highlighting %{tag}"
   zh-TW: "不再亮著 %{tag}"
@@ -488,6 +546,8 @@ tag.unpin:
   it: "Non evidenziare più %{tag}"
   pl: "Nie wyróżniaj już: %{tag}"
   uk: "Не підсвічувати %{tag}"
+  sk: Prestať zvýrazňovať %{tag}
+  cs: "Přestat zvýrazňovat: %{tag}"
 
 # ─── Putting tags on items
 tag.add:
@@ -506,6 +566,8 @@ tag.add:
   it: "Aggiungi etichetta"
   pl: "Dodaj etykietę"
   uk: "Додати тег"
+  sk: Pridať štítok
+  cs: Přidat štítek
 # Read out after a tag's name in the menu when the items already have it.
 tag.has:
   en: "Added"
@@ -523,6 +585,8 @@ tag.has:
   it: "Aggiunta"
   pl: "Dodana"
   uk: "Додано"
+  sk: Pridaný
+  cs: Přidáno
 tag.stick:
   en: "Tag one item after another"
   zh-TW: "連續貼"
@@ -539,6 +603,8 @@ tag.stick:
   it: "Etichetta uno dopo l’altro"
   pl: "Oznaczaj po kolei"
   uk: "Позначати один за одним"
+  sk: Označovať jednu položku za druhou
+  cs: Označovat položku po položce
 tag.sticking:
   en: "Tagging with “%{tag}” · Esc ends"
   zh-TW: "正在貼「%{tag}」· Esc 結束"
@@ -555,6 +621,8 @@ tag.sticking:
   it: "Applicazione di «%{tag}» · Esc per finire"
   pl: "Oznaczanie „%{tag}” · Esc kończy"
   uk: "Ставиться тег «%{tag}» · Esc — завершити"
+  sk: Označovanie „%{tag}“ · Esc ukončí
+  cs: Označování štítkem „%{tag}“ · Esc ukončí
 tag.stuck_one:
   en: "“%{tag}”: %{count} item"
   zh-TW: "「%{tag}」貼了 %{count} 個"
@@ -571,6 +639,8 @@ tag.stuck_one:
   it: "«%{tag}»: %{count} elemento"
   pl: "„%{tag}”: %{count}"
   uk: "«%{tag}»: %{count}"
+  sk: "„%{tag}“: %{count} položka"
+  cs: "„%{tag}“: %{count} položka"
 tag.stuck_other:
   en: "“%{tag}”: %{count} items"
   zh-TW: "「%{tag}」貼了 %{count} 個"
@@ -587,6 +657,8 @@ tag.stuck_other:
   it: "«%{tag}»: %{count} elementi"
   pl: "„%{tag}”: %{count}"
   uk: "«%{tag}»: %{count}"
+  sk: "„%{tag}“ – položky: %{count}"
+  cs: "„%{tag}“: položky: %{count}"
 tag.unstuck_one:
   en: "“%{tag}” removed from %{count} item"
   zh-TW: "「%{tag}」從 %{count} 個項目拿掉了"
@@ -603,6 +675,8 @@ tag.unstuck_one:
   it: "«%{tag}» tolta da %{count} elemento"
   pl: "Usunięto „%{tag}”, elementów: %{count}"
   uk: "«%{tag}» знято, елементів: %{count}"
+  sk: "„%{tag}“ odstránený z %{count} položky"
+  cs: Štítek „%{tag}“ odebrán z %{count} položky
 tag.unstuck_other:
   en: "“%{tag}” removed from %{count} items"
   zh-TW: "「%{tag}」從 %{count} 個項目拿掉了"
@@ -619,6 +693,8 @@ tag.unstuck_other:
   it: "«%{tag}» tolta da %{count} elementi"
   pl: "Usunięto „%{tag}”, elementów: %{count}"
   uk: "«%{tag}» знято, елементів: %{count}"
+  sk: "„%{tag}“ odstránený, položky: %{count}"
+  cs: "Štítek „%{tag}“ odebrán, položky: %{count}"
 tag.not_here:
   en: "Items here can't have tags"
   zh-TW: "這裡的項目不能貼標籤"
@@ -635,6 +711,8 @@ tag.not_here:
   it: "Gli elementi qui non possono avere etichette"
   pl: "Elementy tutaj nie mogą mieć etykiet"
   uk: "Тут не можна ставити теги"
+  sk: Položky tu nemôžu mať štítky
+  cs: Položky zde nemohou mít štítky
 
 # ─── Turning them off and on
 tag.turn_off:
@@ -653,6 +731,8 @@ tag.turn_off:
   it: "Disattiva le etichette"
   pl: "Wyłącz etykiety"
   uk: "Вимкнути теги"
+  sk: Vypnúť štítky
+  cs: Vypnout štítky
 tag.turn_on:
   en: "Turn on tags"
   zh-TW: "開啟標籤功能"
@@ -669,6 +749,8 @@ tag.turn_on:
   it: "Attiva le etichette"
   pl: "Włącz etykiety"
   uk: "Увімкнути теги"
+  sk: Zapnúť štítky
+  cs: Zapnout štítky
 tag.turned_off:
   en: "Tags are off. Right-click the row at the bottom to turn them on again"
   zh-TW: "標籤已關閉。在底部這一列按右鍵可以再打開"
@@ -685,6 +767,8 @@ tag.turned_off:
   it: "Etichette disattivate. Clic destro sulla riga in basso per riattivarle"
   pl: "Etykiety są wyłączone. Kliknij prawym przyciskiem dolny wiersz, aby włączyć je ponownie"
   uk: "Теги вимкнено. Клацніть правою кнопкою нижній рядок, щоб увімкнути знову"
+  sk: Štítky sú vypnuté. Pravým kliknutím na spodný riadok ich znova zapnete
+  cs: Štítky jsou vypnuty. Chcete-li je znovu zapnout, klikněte pravým tlačítkem na řádek dole
 tag.setting_desc:
   en: "Colored marks on files and folders that you can find them by"
   zh-TW: "在檔案和資料夾貼上彩色標記，之後用它找"
@@ -701,3 +785,5 @@ tag.setting_desc:
   it: "Segni colorati su file e cartelle per ritrovarli"
   pl: "Kolorowe znaczniki na plikach i folderach, po których można je znaleźć"
   uk: "Кольорові позначки на файлах і теках, за якими їх можна знайти"
+  sk: Farebné značky na súboroch a priečinkoch, podľa ktorých ich nájdete
+  cs: Barevné značky na souborech a složkách, podle kterých je lze najít

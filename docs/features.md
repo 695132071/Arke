@@ -428,7 +428,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 ## Languages
 
 English, 繁體中文, 简体中文, Deutsch, Español, Português (Brasil), 日本語, Русский, Français, 한국어,
-ไทย, Tiếng Việt, Italiano, Polski and Українська. Arke follows the Windows display language until you
+ไทย, Tiếng Việt, Italiano, Polski, Українська, Slovenčina and Čeština. Arke follows the Windows display language until you
 pick one in Settings › General. Dates and numbers follow Windows' regional format.
 
 ## Linux (preview)

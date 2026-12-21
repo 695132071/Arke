@@ -22,6 +22,8 @@ sidebar.this_pc:
   it: Questo PC
   pl: Ten komputer
   uk: Цей ПК
+  sk: Tento počítač
+  cs: Tento počítač
 sidebar.collapse:
   en: Collapse sidebar
   zh-TW: 收合側邊欄
@@ -38,6 +40,8 @@ sidebar.collapse:
   it: Comprimi barra laterale
   pl: Zwiń pasek boczny
   uk: Згорнути бічну панель
+  sk: Zbaliť bočný panel
+  cs: Sbalit boční panel
 sidebar.peek_on:
   en: Open the sidebar when the pointer rests at the window's left edge
   zh-TW: 滑鼠停在視窗左緣時展開側邊欄
@@ -54,6 +58,8 @@ sidebar.peek_on:
   it: Apri la barra laterale quando il puntatore si ferma sul bordo sinistro della finestra
   pl: Otwieraj pasek boczny, gdy wskaźnik spoczywa przy lewej krawędzi okna
   uk: Розгортати бічну панель, коли вказівник зупиняється біля лівого краю вікна
+  sk: Otvárať bočný panel, keď ukazovateľ zostane pri ľavom okraji okna
+  cs: Otevřít boční panel, když ukazatel spočine u levého okraje okna
 sidebar.peek_off:
   en: Don't open the sidebar when the pointer rests at the window's left edge
   zh-TW: 滑鼠停在視窗左緣時不要展開側邊欄
@@ -70,6 +76,8 @@ sidebar.peek_off:
   it: Non aprire la barra laterale quando il puntatore si ferma sul bordo sinistro della finestra
   pl: Nie otwieraj paska bocznego, gdy wskaźnik spoczywa przy lewej krawędzi okna
   uk: Не розгортати бічну панель, коли вказівник зупиняється біля лівого краю вікна
+  sk: Neotvárať bočný panel, keď ukazovateľ zostane pri ľavom okraji okna
+  cs: Neotevírat boční panel, když ukazatel spočine u levého okraje okna
 sidebar.expand:
   en: Expand sidebar
   zh-TW: 展開側邊欄
@@ -86,6 +94,8 @@ sidebar.expand:
   it: Espandi barra laterale
   pl: Rozwiń pasek boczny
   uk: Розгорнути бічну панель
+  sk: Rozbaliť bočný panel
+  cs: Rozbalit boční panel
 sidebar.tabs:
   en: Tabs
   zh-TW: 分頁
@@ -102,6 +112,8 @@ sidebar.tabs:
   it: Schede
   pl: Karty
   uk: Вкладки
+  sk: Karty
+  cs: Karty
 sidebar.new_tab:
   en: New tab
   zh-TW: 新分頁
@@ -118,6 +130,8 @@ sidebar.new_tab:
   it: Nuova scheda
   pl: Nowa karta
   uk: Нова вкладка
+  sk: Nová karta
+  cs: Nová karta
 sidebar.tile_tooltip:
   en: "%{path} (middle-click opens a new tab)"
   zh-TW: "%{path}（中鍵在新分頁開啟）"
@@ -134,6 +148,8 @@ sidebar.tile_tooltip:
   it: "%{path} (il clic con il pulsante centrale apre una nuova scheda)"
   pl: "%{path} (kliknięcie środkowym przyciskiem otwiera nową kartę)"
   uk: "%{path} (клацання середньою кнопкою відкриває нову вкладку)"
+  sk: "%{path} (kliknutie stredným tlačidlom otvorí novú kartu)"
+  cs: "%{path} (kliknutí prostředním tlačítkem otevře novou kartu)"
 sidebar.search_network:
   en: "Include in PC search"
   zh-TW: "加入整台電腦搜尋"
@@ -150,6 +166,8 @@ sidebar.search_network:
   it: Includi nella ricerca nel PC
   pl: Uwzględnij w wyszukiwaniu na komputerze
   uk: Включити до пошуку на цьому ПК
+  sk: Zahrnúť do vyhľadávania v počítači
+  cs: Zahrnout do hledání v počítači
 sidebar.unsearch_network:
   en: "Exclude from PC search"
   zh-TW: "從整台電腦搜尋排除"
@@ -166,6 +184,8 @@ sidebar.unsearch_network:
   it: Escludi dalla ricerca nel PC
   pl: Wyklucz z wyszukiwania na komputerze
   uk: Виключити з пошуку на цьому ПК
+  sk: Vylúčiť z vyhľadávania v počítači
+  cs: Vyloučit z hledání v počítači
 sidebar.add_location:
   en: Add network location…
   zh-TW: 新增網路位置…
@@ -182,6 +202,8 @@ sidebar.add_location:
   it: Aggiungi posizione di rete…
   pl: Dodaj lokalizację sieciową…
   uk: Додати мережеве розташування…
+  sk: Pridať sieťové umiestnenie…
+  cs: Přidat síťové umístění…
 # ─── Ctrl+T
 palette.placeholder:
   en: Type a folder or path, or > for commands
@@ -199,6 +221,8 @@ palette.placeholder:
   it: Digita una cartella o un percorso, oppure > per i comandi
   pl: Wpisz folder lub ścieżkę albo > dla poleceń
   uk: Введіть папку чи шлях або > для команд
+  sk: Zadajte priečinok alebo cestu, alebo > pre príkazy
+  cs: Zadejte složku nebo cestu, nebo > pro příkazy
 palette.current:
   en: New tab here
   zh-TW: 在目前的資料夾開新分頁
@@ -215,6 +239,8 @@ palette.current:
   it: Nuova scheda qui
   pl: Nowa karta tutaj
   uk: Нова вкладка тут
+  sk: Nová karta tu
+  cs: Nová karta zde
 palette.typed:
   en: Go to this path
   zh-TW: 前往這個路徑
@@ -231,6 +257,8 @@ palette.typed:
   it: Vai a questo percorso
   pl: Przejdź do tej ścieżki
   uk: Перейти за цим шляхом
+  sk: Prejsť na túto cestu
+  cs: Přejít na tuto cestu
 palette.tab:
   en: Switch to tab
   zh-TW: "切換到分頁"
@@ -247,6 +275,8 @@ palette.tab:
   it: Passa alla scheda
   pl: Przełącz na kartę
   uk: Перейти до вкладки
+  sk: Prepnúť na kartu
+  cs: Přepnout na kartu
 palette.recent:
   en: Recent
   zh-TW: 最近
@@ -263,6 +293,8 @@ palette.recent:
   it: Recenti
   pl: Ostatnio używane
   uk: Недавні
+  sk: Nedávne
+  cs: Nedávné
 palette.place:
   en: Place
   zh-TW: 常用位置
@@ -279,6 +311,8 @@ palette.place:
   it: Posizione
   pl: Lokalizacja
   uk: Розташування
+  sk: Umiestnenie
+  cs: Umístění
 palette.no_match:
   en: "No matching places; type a full path to go there"
   zh-TW: "沒有符合的位置；輸入完整路徑可以直接前往"
@@ -295,6 +329,8 @@ palette.no_match:
   it: Nessuna posizione corrispondente; digita un percorso completo per andarci
   pl: Brak pasujących lokalizacji; wpisz pełną ścieżkę, aby tam przejść
   uk: Немає відповідних розташувань; введіть повний шлях, щоб перейти до нього
+  sk: Žiadne zodpovedajúce umiestnenia; zadajte úplnú cestu, aby ste tam prešli
+  cs: Žádná odpovídající umístění; zadejte úplnou cestu, abyste tam přešli
 palette.hint_open:
   en: Open in new tab
   zh-TW: 開新分頁
@@ -311,6 +347,8 @@ palette.hint_open:
   it: Apri in una nuova scheda
   pl: Otwórz w nowej karcie
   uk: Відкрити в новій вкладці
+  sk: Otvoriť na novej karte
+  cs: Otevřít na nové kartě
 palette.hint_split:
   en: "Open side by side"
   zh-TW: "並排開啟"
@@ -327,6 +365,8 @@ palette.hint_split:
   it: Apri affiancato
   pl: Otwórz obok siebie
   uk: Відкрити поруч
+  sk: Otvoriť vedľa seba
+  cs: Otevřít vedle sebe
 palette.find_files_hint:
   en: "Find files: search box at the top right"
   zh-TW: 找檔案：右上角的搜尋框
@@ -343,6 +383,8 @@ palette.find_files_hint:
   it: "Trova file: casella di ricerca in alto a destra"
   pl: "Znajdź pliki: pole wyszukiwania w prawym górnym rogu"
   uk: "Пошук файлів: поле пошуку вгорі праворуч"
+  sk: "Hľadanie súborov: vyhľadávacie pole vpravo hore"
+  cs: "Hledání souborů: vyhledávací pole vpravo nahoře"
 palette.hint_close:
   en: Close
   zh-TW: 關閉
@@ -359,6 +401,8 @@ palette.hint_close:
   it: Chiudi
   pl: Zamknij
   uk: Закрити
+  sk: Zavrieť
+  cs: Zavřít
 # ─── Sidebar：釘選、最愛、右鍵選單
 sidebar.favorites:
   en: Favorites
@@ -376,6 +420,8 @@ sidebar.favorites:
   it: Preferiti
   pl: Ulubione
   uk: Вибране
+  sk: Obľúbené
+  cs: Oblíbené
 sidebar.hide_section:
   en: Hide
   zh-TW: 隱藏
@@ -392,6 +438,8 @@ sidebar.hide_section:
   it: Nascondi
   pl: Ukryj
   uk: Приховати
+  sk: Skryť
+  cs: Skrýt
 # A drive or a folder of This PC taken off the sidebar on its own (#670); "Show hidden items"
 # brings it back. Home and the path bar still list it.
 sidebar.hide_place:
@@ -410,6 +458,8 @@ sidebar.hide_place:
   it: Nascondi dalla barra laterale
   pl: Ukryj na pasku bocznym
   uk: Приховати з бічної панелі
+  sk: Skryť z bočného panela
+  cs: Skrýt z bočního panelu
 sidebar.pinned_hint:
   en: "Right-click a folder › Add to favorites"
   zh-TW: 在資料夾上按右鍵 →「加入最愛」
@@ -426,6 +476,8 @@ sidebar.pinned_hint:
   it: Fai clic con il pulsante destro su una cartella › Aggiungi ai preferiti
   pl: Kliknij folder prawym przyciskiem › Dodaj do ulubionych
   uk: Клацніть папку правою кнопкою › Додати до вибраного
+  sk: Kliknite pravým tlačidlom na priečinok › Pridať do obľúbených
+  cs: Klikněte pravým tlačítkem na složku › Přidat do oblíbených
 sidebar.open_in_new_tab:
   en: Open in new tab
   zh-TW: 在新分頁開啟
@@ -442,6 +494,8 @@ sidebar.open_in_new_tab:
   it: Apri in una nuova scheda
   pl: Otwórz w nowej karcie
   uk: Відкрити в новій вкладці
+  sk: Otvoriť na novej karte
+  cs: Otevřít na nové kartě
 sidebar.move_to_list:
   en: Move to the list below
   zh-TW: 移到下面的清單
@@ -458,6 +512,8 @@ sidebar.move_to_list:
   it: Sposta nell’elenco sottostante
   pl: Przenieś na listę poniżej
   uk: Перемістити до списку нижче
+  sk: Presunúť do zoznamu nižšie
+  cs: Přesunout do seznamu níže
 sidebar.change_icon:
   en: Change icon…
   zh-TW: 變更圖示…
@@ -474,6 +530,8 @@ sidebar.change_icon:
   it: Cambia icona…
   pl: Zmień ikonę…
   uk: Змінити значок…
+  sk: Zmeniť ikonu…
+  cs: Změnit ikonu…
 sidebar.reset_icon:
   en: Restore default icon
   zh-TW: 還原預設圖示
@@ -490,6 +548,8 @@ sidebar.reset_icon:
   it: Togli icona personalizzata
   pl: Usuń własną ikonę
   uk: Відновити стандартний значок
+  sk: Obnoviť predvolenú ikonu
+  cs: Obnovit výchozí ikonu
 sidebar.icon_pick_title:
   en: Choose an icon
   zh-TW: 選擇圖示
@@ -506,6 +566,8 @@ sidebar.icon_pick_title:
   it: Scegli un’icona
   pl: Wybierz ikonę
   uk: Виберіть значок
+  sk: Vyberte ikonu
+  cs: Vyberte ikonu
 sidebar.icon_filter:
   en: Icons and images
   zh-TW: 圖示與圖片
@@ -522,6 +584,8 @@ sidebar.icon_filter:
   it: Icone e immagini
   pl: Ikony i obrazy
   uk: Значки та зображення
+  sk: Ikony a obrázky
+  cs: Ikony a obrázky
 sidebar.icon_unusable:
   en: "That file can't be used as an icon. Choose an icon or image saved on this PC."
   zh-TW: 這個檔案不能當圖示。請選擇存在這台電腦上的圖示或圖片。
@@ -538,6 +602,8 @@ sidebar.icon_unusable:
   it: "Questo file non può essere usato come icona. Scegli un’icona o un’immagine salvata in questo PC."
   pl: "Tego pliku nie można użyć jako ikony. Wybierz ikonę lub obraz zapisany na tym komputerze."
   uk: "Цей файл не можна використати як значок. Виберіть значок або зображення, збережені на цьому комп’ютері."
+  sk: Tento súbor nie je možné použiť ako ikonu. Vyberte ikonu alebo obrázok uložený v tomto počítači.
+  cs: Tento soubor nelze použít jako ikonu. Vyberte ikonu nebo obrázek uložený v tomto počítači.
 sidebar.move_to_tiles:
   en: Move to the tiles
   zh-TW: 移到方塊
@@ -554,6 +620,8 @@ sidebar.move_to_tiles:
   it: Sposta nelle tessere
   pl: Przenieś do kafelków
   uk: Перемістити до плиток
+  sk: Presunúť do dlaždíc
+  cs: Přesunout do dlaždic
 sidebar.show_all_as_list:
   en: Show all as list
   zh-TW: 全部用清單顯示
@@ -570,6 +638,8 @@ sidebar.show_all_as_list:
   it: Mostra tutto come elenco
   pl: Pokaż wszystko jako listę
   uk: Показати все списком
+  sk: Zobraziť všetko ako zoznam
+  cs: Zobrazit vše jako seznam
 sidebar.pinned_to_list:
   en: "Tiles are full; added to the list below"
   zh-TW: "方塊已滿，已加入下方清單"
@@ -586,6 +656,8 @@ sidebar.pinned_to_list:
   it: "Le tessere sono piene: aggiunto all’elenco sottostante"
   pl: Kafelki są pełne; dodano do listy poniżej
   uk: Плитки заповнені; додано до списку нижче
+  sk: Dlaždice sú plné; pridané do zoznamu nižšie
+  cs: Dlaždice jsou plné; přidáno do seznamu níže
 sidebar.favorite_removed:
   en: "Removed from favorites"
   zh-TW: "已從最愛移除"
@@ -602,6 +674,8 @@ sidebar.favorite_removed:
   it: Rimosso dai preferiti
   pl: Usunięto z ulubionych
   uk: Вилучено з вибраного
+  sk: Odstránené z obľúbených
+  cs: Odebráno z oblíbených
 sidebar.recycle_on_home:
   en: "The Recycle Bin is on the Home page now, next to the drives."
   zh-TW: "資源回收筒現在在首頁，就在磁碟旁邊。"
@@ -618,6 +692,8 @@ sidebar.recycle_on_home:
   it: Il Cestino ora è nella pagina Home, accanto alle unità.
   pl: Kosz jest teraz na stronie głównej, obok dysków.
   uk: Кошик тепер на Головній, поруч із дисками.
+  sk: Kôš je teraz na domovskej stránke, vedľa jednotiek.
+  cs: Koš je nyní na úvodní stránce, vedle disků.
 sidebar.duplicate_tab:
   en: Duplicate tab
   zh-TW: 複製分頁
@@ -634,6 +710,8 @@ sidebar.duplicate_tab:
   it: Duplica scheda
   pl: Duplikuj kartę
   uk: Дублювати вкладку
+  sk: Duplikovať kartu
+  cs: Duplikovat kartu
 sidebar.close_other_tabs:
   en: Close other tabs
   zh-TW: 關閉其他分頁
@@ -650,6 +728,8 @@ sidebar.close_other_tabs:
   it: Chiudi le altre schede
   pl: Zamknij inne karty
   uk: Закрити інші вкладки
+  sk: Zavrieť ostatné karty
+  cs: Zavřít ostatní karty
 sidebar.close_tabs_right:
   en: Close tabs to the right
   zh-TW: 關閉右側分頁
@@ -666,6 +746,8 @@ sidebar.close_tabs_right:
   it: Chiudi schede a destra
   pl: Zamknij karty po prawej
   uk: Закрити вкладки праворуч
+  sk: Zavrieť karty vpravo
+  cs: Zavřít karty vpravo
 sidebar.close_tabs_below:
   en: Close tabs below
   zh-TW: 關閉下方分頁
@@ -682,6 +764,8 @@ sidebar.close_tabs_below:
   it: Chiudi le schede sottostanti
   pl: Zamknij karty poniżej
   uk: Закрити вкладки нижче
+  sk: Zavrieť karty nižšie
+  cs: Zavřít karty níže
 sidebar.close_duplicate_tabs:
   en: Close duplicate tabs
   zh-TW: 關閉重複的分頁
@@ -698,6 +782,8 @@ sidebar.close_duplicate_tabs:
   it: Chiudi le schede duplicate
   pl: Zamknij zduplikowane karty
   uk: Закрити дубльовані вкладки
+  sk: Zavrieť duplicitné karty
+  cs: Zavřít duplicitní karty
 sidebar.reopen_closed_tab:
   en: Reopen closed tab
   zh-TW: 重新開啟關閉的分頁
@@ -714,6 +800,8 @@ sidebar.reopen_closed_tab:
   it: Riapri scheda chiusa
   pl: Otwórz ponownie zamkniętą kartę
   uk: Повторно відкрити закриту вкладку
+  sk: Znova otvoriť zavretú kartu
+  cs: Znovu otevřít zavřenou kartu
 sidebar.drop_to_list:
   en: "Drop here to add to the list"
   zh-TW: "放到這裡以加入清單"
@@ -730,6 +818,8 @@ sidebar.drop_to_list:
   it: Rilascia qui per aggiungere all’elenco
   pl: Upuść tutaj, aby dodać do listy
   uk: Перетягніть сюди, щоб додати до списку
+  sk: Pustením sem pridáte do zoznamu
+  cs: Uvolněním sem přidáte do seznamu
 sidebar.eject:
   en: Eject
   zh-TW: 退出
@@ -746,6 +836,8 @@ sidebar.eject:
   it: Espelli
   pl: Wysuń
   uk: Витягнути
+  sk: Vysunúť
+  cs: Vysunout
 home.title:
   en: Home
   zh-TW: 首頁
@@ -762,6 +854,8 @@ home.title:
   it: Home
   pl: Strona główna
   uk: Головна
+  sk: Domov
+  cs: Úvodní stránka
 home.move_to_sidebar_list:
   en: Move to the list in the sidebar
   zh-TW: 移到側邊欄的清單
@@ -778,6 +872,8 @@ home.move_to_sidebar_list:
   it: Sposta nell’elenco della barra laterale
   pl: Przenieś na listę na pasku bocznym
   uk: Перемістити до списку в бічній панелі
+  sk: Presunúť do zoznamu na bočnom paneli
+  cs: Přesunout do seznamu v bočním panelu
 home.recent:
   en: Recent files
   zh-TW: 最近使用的檔案
@@ -794,6 +890,8 @@ home.recent:
   it: File recenti
   pl: Ostatnie pliki
   uk: Нещодавні файли
+  sk: Posledné súbory
+  cs: Nedávné soubory
 home.drives:
   en: Drives
   zh-TW: 磁碟
@@ -810,6 +908,8 @@ home.drives:
   it: Dischi
   pl: Dyski
   uk: Диски
+  sk: Jednotky
+  cs: Disky
 home.network:
   en: Network locations
   zh-TW: 網路位置
@@ -826,6 +926,8 @@ home.network:
   it: Posizioni di rete
   pl: Lokalizacje sieci
   uk: Мережеві розташування
+  sk: Sieťové umiestnenia
+  cs: Síťová umístění
 home.just_now:
   en: Just now
   zh-TW: 剛剛
@@ -842,6 +944,8 @@ home.just_now:
   it: Proprio ora
   pl: Przed chwilą
   uk: Щойно
+  sk: Práve teraz
+  cs: Právě teď
 home.minutes_ago_one:
   en: "%{count} minute ago"
   zh-TW: "%{count} 分鐘前"
@@ -858,6 +962,8 @@ home.minutes_ago_one:
   it: "%{count} minuto fa"
   pl: "%{count} minutę temu"
   uk: "%{count} хв тому"
+  sk: pred %{count} minútou
+  cs: před %{count} minutou
 home.minutes_ago_other:
   en: "%{count} minutes ago"
   zh-TW: "%{count} 分鐘前"
@@ -874,6 +980,8 @@ home.minutes_ago_other:
   it: "%{count} minuti fa"
   pl: "%{count} min temu"
   uk: "%{count} хв тому"
+  sk: pred %{count} minútami
+  cs: před %{count} minutami
 home.hours_ago_one:
   en: "%{count} hour ago"
   zh-TW: "%{count} 小時前"
@@ -890,6 +998,8 @@ home.hours_ago_one:
   it: "%{count} ora fa"
   pl: "%{count} godzinę temu"
   uk: "%{count} год тому"
+  sk: pred %{count} hodinou
+  cs: před %{count} hodinou
 home.hours_ago_other:
   en: "%{count} hours ago"
   zh-TW: "%{count} 小時前"
@@ -906,6 +1016,8 @@ home.hours_ago_other:
   it: "%{count} ore fa"
   pl: "%{count} godz. temu"
   uk: "%{count} год тому"
+  sk: pred %{count} hodinami
+  cs: před %{count} hodinami
 home.yesterday:
   en: Yesterday
   zh-TW: 昨天
@@ -922,6 +1034,8 @@ home.yesterday:
   it: Ieri
   pl: Wczoraj
   uk: Учора
+  sk: Včera
+  cs: Včera
 home.days_ago_one:
   en: "%{count} day ago"
   zh-TW: "%{count} 天前"
@@ -938,6 +1052,8 @@ home.days_ago_one:
   it: "%{count} giorno fa"
   pl: "%{count} dzień temu"
   uk: "%{count} дн. тому"
+  sk: pred %{count} dňom
+  cs: před %{count} dnem
 home.days_ago_other:
   en: "%{count} days ago"
   zh-TW: "%{count} 天前"
@@ -954,6 +1070,8 @@ home.days_ago_other:
   it: "%{count} giorni fa"
   pl: "%{count} dni temu"
   uk: "%{count} дн. тому"
+  sk: pred %{count} dňami
+  cs: před %{count} dny
 home.loading:
   en: Loading…
   zh-TW: "載入中…"
@@ -970,6 +1088,8 @@ home.loading:
   it: Caricamento…
   pl: Wczytywanie…
   uk: Завантаження…
+  sk: Načítava sa…
+  cs: Načítání…
 home.no_recent:
   en: No recent files yet
   zh-TW: 還沒有最近使用的檔案
@@ -986,6 +1106,8 @@ home.no_recent:
   it: Ancora nessun file recente
   pl: Brak ostatnio używanych plików
   uk: Недавніх файлів ще немає
+  sk: Zatiaľ žiadne posledné súbory
+  cs: Zatím žádné nedávné soubory
 home.nothing_shown:
   en: Nothing is shown on Home
   zh-TW: 首頁沒有顯示任何內容
@@ -1002,6 +1124,8 @@ home.nothing_shown:
   it: Nulla da mostrare in Home
   pl: Na stronie głównej nic nie jest pokazywane
   uk: На Головній нічого не показано
+  sk: Na domovskej stránke sa nič nezobrazuje
+  cs: Na úvodní stránce se nic nezobrazuje
 home.reveal:
   en: Show in folder
   zh-TW: 在資料夾中顯示
@@ -1018,6 +1142,8 @@ home.reveal:
   it: Mostra nella cartella
   pl: Pokaż w folderze
   uk: Показати в папці
+  sk: Zobraziť v priečinku
+  cs: Zobrazit ve složce
 home.space:
   en: "%{free} free of %{total}"
   zh-TW: 剩餘 %{free}，共 %{total}
@@ -1034,6 +1160,8 @@ home.space:
   it: "%{free} liberi su %{total}"
   pl: "Wolne: %{free} z %{total}"
   uk: Вільно %{free} із %{total}
+  sk: "Voľné: %{free} z %{total}"
+  cs: "Volné místo: %{free} z %{total}"
 sidebar.close_tab:
   en: Close tab
   zh-TW: 關閉分頁
@@ -1050,6 +1178,8 @@ sidebar.close_tab:
   it: Chiudi scheda
   pl: Zamknij kartę
   uk: Закрити вкладку
+  sk: Zavrieť kartu
+  cs: Zavřít kartu
 sidebar.scroll_tabs_left:
   en: Scroll tabs left
   zh-TW: 向左捲動分頁
@@ -1066,6 +1196,8 @@ sidebar.scroll_tabs_left:
   it: Scorri le schede a sinistra
   pl: Przewiń karty w lewo
   uk: Прокрутити вкладки ліворуч
+  sk: Posunúť karty doľava
+  cs: Posunout karty doleva
 sidebar.scroll_tabs_right:
   en: Scroll tabs right
   zh-TW: 向右捲動分頁
@@ -1082,6 +1214,8 @@ sidebar.scroll_tabs_right:
   it: Scorri le schede a destra
   pl: Przewiń karty w prawo
   uk: Прокрутити вкладки праворуч
+  sk: Posunúť karty doprava
+  cs: Posunout karty doprava
 sidebar.tab_side:
   en: Move to the other side
   zh-TW: 移到另一側
@@ -1098,6 +1232,8 @@ sidebar.tab_side:
   it: Sposta sull’altro lato
   pl: Przenieś na drugą stronę
   uk: Перемістити на інший бік
+  sk: Presunúť na druhú stranu
+  cs: Přesunout na druhou stranu
 sidebar.tab_beside:
   en: Show beside the current tab
   zh-TW: 與目前的分頁並排
@@ -1114,6 +1250,8 @@ sidebar.tab_beside:
   it: Mostra accanto alla scheda attuale
   pl: Pokaż obok bieżącej karty
   uk: Показати поруч із поточною вкладкою
+  sk: Zobraziť vedľa aktuálnej karty
+  cs: Zobrazit vedle aktuální karty
 sidebar.tab_copy_side:
   en: Open on the other side too
   zh-TW: 在另一側也開啟
@@ -1130,6 +1268,8 @@ sidebar.tab_copy_side:
   it: Apri anche sull’altro lato
   pl: Otwórz też po drugiej stronie
   uk: Відкрити також на іншому боці
+  sk: Otvoriť aj na druhej strane
+  cs: Otevřít také na druhé straně
 sidebar.close_side:
   en: Close active side
   zh-TW: 關閉目前這一側
@@ -1146,6 +1286,8 @@ sidebar.close_side:
   it: Chiudi il lato attivo
   pl: Zamknij aktywną stronę
   uk: Закрити активну сторону
+  sk: Zavrieť aktívnu stranu
+  cs: Zavřít aktivní stranu
 sidebar.unsplit:
   en: "Back to one pane"
   zh-TW: 取消分割
@@ -1162,6 +1304,8 @@ sidebar.unsplit:
   it: Torna a un solo riquadro
   pl: Wróć do jednego okienka
   uk: Повернутися до однієї панелі
+  sk: Späť na jeden panel
+  cs: Zpět na jeden panel
 # ─── Tab placement
 sidebar.tabs_to_top:
   en: Move tabs to the top
@@ -1179,6 +1323,8 @@ sidebar.tabs_to_top:
   it: Sposta le schede in alto
   pl: Przenieś karty na górę
   uk: Перемістити вкладки вгору
+  sk: Presunúť karty nahor
+  cs: Přesunout karty nahoru
 sidebar.tabs_to_side:
   en: Move tabs to the sidebar
   zh-TW: 分頁改放到側邊欄
@@ -1195,6 +1341,8 @@ sidebar.tabs_to_side:
   it: Sposta le schede nella barra laterale
   pl: Przenieś karty na pasek boczny
   uk: Перемістити вкладки до бічної панелі
+  sk: Presunúť karty na bočný panel
+  cs: Přesunout karty do bočního panelu
 sidebar.network:
   en: Network
   zh-TW: 網路
@@ -1211,6 +1359,8 @@ sidebar.network:
   it: Rete
   pl: Sieć
   uk: Мережа
+  sk: Sieť
+  cs: Síť
 sidebar.network_hint:
   en: Shared folders you open show up here
   zh-TW: "開啟過的共用資料夾會顯示在這裡"
@@ -1227,6 +1377,8 @@ sidebar.network_hint:
   it: Le cartelle condivise che apri compaiono qui
   pl: Otwarte foldery udostępnione pojawią się tutaj
   uk: Спільні папки, які ви відкриваєте, з’являться тут
+  sk: Tu sa zobrazia zdieľané priečinky, ktoré otvoríte
+  cs: Sdílené složky, které otevřete, se zobrazí zde
 sidebar.share_label:
   en: "%{share} (%{server})"
   zh-TW: "%{share}（%{server}）"
@@ -1243,6 +1395,8 @@ sidebar.share_label:
   it: "%{share} (%{server})"
   pl: "%{share} (%{server})"
   uk: "%{share} (%{server})"
+  sk: "%{share} (%{server})"
+  cs: "%{share} (%{server})"
 sidebar.map_drive:
   en: Map network drive…
   zh-TW: "連線網路磁碟機…"
@@ -1259,6 +1413,8 @@ sidebar.map_drive:
   it: Connetti unità di rete…
   pl: Mapuj dysk sieciowy…
   uk: Підключити мережевий диск…
+  sk: Pripojiť sieťovú jednotku…
+  cs: Připojit síťovou jednotku…
 sidebar.disconnect_drive:
   en: Disconnect network drive
   zh-TW: "中斷網路磁碟機連線"
@@ -1275,6 +1431,8 @@ sidebar.disconnect_drive:
   it: Disconnetti unità di rete
   pl: Odłącz dysk sieciowy
   uk: Відключити мережевий диск
+  sk: Odpojiť sieťovú jednotku
+  cs: Odpojit síťovou jednotku
 sidebar.require_secure:
   en: "Require a secure connection"
   zh-TW: "改回只用加密連線"
@@ -1291,6 +1449,8 @@ sidebar.require_secure:
   it: Richiedi una connessione sicura
   pl: Wymagaj bezpiecznego połączenia
   uk: Вимагати захищене підключення
+  sk: Vyžadovať zabezpečené pripojenie
+  cs: Vyžadovat zabezpečené připojení
 sidebar.forget_share:
   en: Remove from this list
   zh-TW: 從清單移除
@@ -1307,6 +1467,8 @@ sidebar.forget_share:
   it: Rimuovi da questo elenco
   pl: Usuń z tej listy
   uk: Вилучити з цього списку
+  sk: Odstrániť z tohto zoznamu
+  cs: Odebrat z tohoto seznamu
 palette.workspace:
   en: Workspace
   zh-TW: 工作區
@@ -1323,6 +1485,8 @@ palette.workspace:
   it: Area di lavoro
   pl: Obszar roboczy
   uk: Робоча область
+  sk: Pracovný priestor
+  cs: Pracovní prostor
 sidebar.pin_tab:
   en: Pin tab
   zh-TW: 釘選分頁
@@ -1339,6 +1503,8 @@ sidebar.pin_tab:
   it: Fissa scheda
   pl: Przypnij kartę
   uk: Закріпити вкладку
+  sk: Pripnúť kartu
+  cs: Připnout kartu
 sidebar.unpin_tab:
   en: Unpin tab
   zh-TW: 取消釘選分頁
@@ -1355,6 +1521,8 @@ sidebar.unpin_tab:
   it: Rimuovi scheda fissata
   pl: Odepnij kartę
   uk: Відкріпити вкладку
+  sk: Odopnúť kartu
+  cs: Odepnout kartu
 sidebar.tab_pinned:
   en: Pinned
   zh-TW: 已釘選
@@ -1371,6 +1539,8 @@ sidebar.tab_pinned:
   it: Fissato
   pl: Przypięte
   uk: Закріплені
+  sk: Pripnuté
+  cs: Připnuto
 sidebar.add_favorite:
   en: Add to favorites
   zh-TW: 加入最愛
@@ -1387,6 +1557,8 @@ sidebar.add_favorite:
   it: Aggiungi ai preferiti
   pl: Dodaj do ulubionych
   uk: Додати до вибраного
+  sk: Pridať do obľúbených
+  cs: Přidat do oblíbených
 sidebar.follow_folder:
   en: Expand to open folder
   zh-TW: 展開到目前資料夾
@@ -1403,6 +1575,8 @@ sidebar.follow_folder:
   it: Espandi fino alla cartella aperta
   pl: Rozwiń do otwartego folderu
   uk: Розгорнути до відкритої папки
+  sk: Rozbaliť na otvorený priečinok
+  cs: Rozbalit až k otevřené složce
 # The section of the Windows folders that aren't favorites: Desktop, Downloads, Documents,
 # Pictures, Music, Videos (#1081).
 sidebar.add_back_defaults:
@@ -1421,6 +1595,8 @@ sidebar.add_back_defaults:
   it: Aggiungi di nuovo le cartelle predefinite
   pl: Dodaj z powrotem foldery domyślne
   uk: Повернути типові папки
+  sk: Pridať späť predvolené priečinky
+  cs: Přidat zpět výchozí složky
 sidebar.remove_favorite:
   en: Remove from favorites
   zh-TW: 從最愛移除
@@ -1437,6 +1613,8 @@ sidebar.remove_favorite:
   it: Rimuovi dai preferiti
   pl: Usuń z ulubionych
   uk: Вилучити з вибраного
+  sk: Odstrániť z obľúbených
+  cs: Odebrat z oblíbených
 sidebar.drop_to_pin_tab:
   en: Drop here to pin
   zh-TW: 放到這裡以釘選
@@ -1453,6 +1631,8 @@ sidebar.drop_to_pin_tab:
   it: Rilascia qui per fissare
   pl: Upuść tutaj, aby przypiąć
   uk: Перетягніть сюди, щоб закріпити
+  sk: Pustením sem pripnete
+  cs: Uvolněním sem připnete
 sidebar.close_all_tabs:
   en: Close all tabs
   zh-TW: 關閉所有分頁
@@ -1469,6 +1649,8 @@ sidebar.close_all_tabs:
   it: Chiudi tutte le schede
   pl: Zamknij wszystkie karty
   uk: Закрити всі вкладки
+  sk: Zavrieť všetky karty
+  cs: Zavřít všechny karty
 workspaces.title:
   en: Workspaces
   zh-TW: 工作區
@@ -1485,6 +1667,8 @@ workspaces.title:
   it: Aree di lavoro
   pl: Obszary robocze
   uk: Робочі області
+  sk: Pracovné priestory
+  cs: Pracovní prostory
 workspaces.intro:
   en: Save these tabs to come back to them later. Opening a workspace replaces the open tabs; pinned tabs stay.
   zh-TW: 儲存目前的分頁，之後隨時回來。開啟工作區會取代目前的分頁，釘選的分頁會保留。
@@ -1501,6 +1685,8 @@ workspaces.intro:
   it: Salva queste schede per tornarci più tardi. Aprire un’area di lavoro sostituisce le schede aperte; quelle fissate restano.
   pl: Zapisz te karty, aby później do nich wrócić. Otwarcie obszaru roboczego zastępuje otwarte karty; przypięte karty pozostają.
   uk: Збережіть ці вкладки, щоб повернутися до них пізніше. Відкриття робочої області замінює відкриті вкладки; закріплені вкладки лишаються.
+  sk: Uložte tieto karty, aby ste sa k nim mohli neskôr vrátiť. Otvorenie pracovného priestoru nahradí otvorené karty; pripnuté karty zostanú.
+  cs: Uložte tyto karty, abyste se k nim mohli později vrátit. Otevřením pracovního prostoru se nahradí otevřené karty; připnuté karty zůstanou.
 workspaces.name_hint:
   en: Name
   zh-TW: 名稱
@@ -1517,6 +1703,8 @@ workspaces.name_hint:
   it: Nome
   pl: Nazwa
   uk: Ім’я
+  sk: Názov
+  cs: Název
 workspaces.default_name:
   en: Workspace
   zh-TW: 工作區
@@ -1533,6 +1721,8 @@ workspaces.default_name:
   it: Area di lavoro
   pl: Obszar roboczy
   uk: Робоча область
+  sk: Pracovný priestor
+  cs: Pracovní prostor
 workspaces.save:
   en: Save
   zh-TW: 儲存
@@ -1549,6 +1739,8 @@ workspaces.save:
   it: Salva
   pl: Zapisz
   uk: Зберегти
+  sk: Uložiť
+  cs: Uložit
 workspaces.replace:
   en: Replace
   zh-TW: 取代
@@ -1565,6 +1757,8 @@ workspaces.replace:
   it: Sostituisci
   pl: Zamień
   uk: Замінити
+  sk: Nahradiť
+  cs: Nahradit
 workspaces.saved:
   en: Saved
   zh-TW: 已儲存
@@ -1581,6 +1775,8 @@ workspaces.saved:
   it: Salvata
   pl: Zapisano
   uk: Збережено
+  sk: Uložené
+  cs: Uloženo
 workspaces.none:
   en: No saved workspaces yet
   zh-TW: 還沒有儲存的工作區
@@ -1597,6 +1793,8 @@ workspaces.none:
   it: Ancora nessuna area di lavoro salvata
   pl: Brak zapisanych obszarów roboczych
   uk: Збережених робочих областей ще немає
+  sk: Zatiaľ žiadne uložené pracovné priestory
+  cs: Zatím žádné uložené pracovní prostory
 workspaces.rename:
   en: Rename
   zh-TW: 重新命名
@@ -1613,6 +1811,8 @@ workspaces.rename:
   it: Rinomina
   pl: Zmień nazwę
   uk: Перейменувати
+  sk: Premenovať
+  cs: Přejmenovat
 workspaces.delete:
   en: Delete
   zh-TW: 刪除
@@ -1629,6 +1829,8 @@ workspaces.delete:
   it: Elimina
   pl: Usuń
   uk: Видалити
+  sk: Odstrániť
+  cs: Odstranit
 workspaces.deleted:
   en: Deleted workspace “%{name}”
   zh-TW: 已刪除工作區「%{name}」
@@ -1645,6 +1847,8 @@ workspaces.deleted:
   it: Area di lavoro “%{name}” eliminata
   pl: Usunięto obszar roboczy „%{name}”
   uk: Видалено робочу область «%{name}»
+  sk: Pracovný priestor „%{name}“ bol odstránený
+  cs: Pracovní prostor „%{name}“ byl odstraněn
 workspaces.name_empty:
   en: Type a name
   zh-TW: 請輸入名稱
@@ -1661,6 +1865,8 @@ workspaces.name_empty:
   it: Digita un nome
   pl: Wpisz nazwę
   uk: Введіть ім’я
+  sk: Zadajte názov
+  cs: Zadejte název
 workspaces.name_taken:
   en: Another workspace has this name
   zh-TW: 已有同名的工作區
@@ -1677,6 +1883,8 @@ workspaces.name_taken:
   it: Un’altra area di lavoro ha questo nome
   pl: Inny obszar roboczy ma tę nazwę
   uk: Робоча область з таким іменем уже є
+  sk: Iný pracovný priestor má tento názov
+  cs: Jiný pracovní prostor má tento název
 workspaces.tabs_one:
   en: 1 tab
   zh-TW: "%{count} 個分頁"
@@ -1693,6 +1901,8 @@ workspaces.tabs_one:
   it: 1 scheda
   pl: 1 karta
   uk: 1 вкладка
+  sk: 1 karta
+  cs: 1 karta
 workspaces.tabs_other:
   en: "%{count} tabs"
   zh-TW: "%{count} 個分頁"
@@ -1709,6 +1919,8 @@ workspaces.tabs_other:
   it: "%{count} schede"
   pl: "Karty: %{count}"
   uk: "Вкладки: %{count}"
+  sk: "Karty: %{count}"
+  cs: "Karty: %{count}"
 workspaces.tabs_split_one:
   en: "1 tab, %{panes} panes"
   zh-TW: "%{count} 個分頁，%{panes} 個窗格"
@@ -1725,6 +1937,8 @@ workspaces.tabs_split_one:
   it: 1 scheda, %{panes} riquadri
   pl: "1 karta, okienka: %{panes}"
   uk: "1 вкладка, панелі: %{panes}"
+  sk: "1 karta, panely: %{panes}"
+  cs: "1 karta, panely: %{panes}"
 workspaces.tabs_split_other:
   en: "%{count} tabs, %{panes} panes"
   zh-TW: "%{count} 個分頁，%{panes} 個窗格"
@@ -1741,6 +1955,8 @@ workspaces.tabs_split_other:
   it: "%{count} schede, %{panes} riquadri"
   pl: "Karty: %{count}, okienka: %{panes}"
   uk: "Вкладки: %{count}, панелі: %{panes}"
+  sk: "Karty: %{count}, panely: %{panes}"
+  cs: "Karty: %{count}, panely: %{panes}"
 workspaces.save_tabs:
   en: "Save tabs as workspace…"
   zh-TW: "將分頁儲存為工作區…"
@@ -1757,6 +1973,8 @@ workspaces.save_tabs:
   it: Salva schede come area di lavoro…
   pl: Zapisz karty jako obszar roboczy…
   uk: Зберегти вкладки як робочу область…
+  sk: Uložiť karty ako pracovný priestor…
+  cs: Uložit karty jako pracovní prostor…
 workspaces.more:
   en: "More workspaces…"
   zh-TW: "更多工作區…"
@@ -1773,6 +1991,8 @@ workspaces.more:
   it: Altre aree di lavoro…
   pl: Więcej obszarów roboczych…
   uk: Інші робочі області…
+  sk: Ďalšie pracovné priestory…
+  cs: Další pracovní prostory…
 workspaces.update:
   en: "Update with current tabs"
   zh-TW: "用目前的分頁更新"
@@ -1789,6 +2009,8 @@ workspaces.update:
   it: Aggiorna con le schede correnti
   pl: Aktualizuj za pomocą bieżących kart
   uk: Оновити за поточними вкладками
+  sk: Aktualizovať aktuálnymi kartami
+  cs: Aktualizovat aktuálními kartami
 workspaces.updated:
   en: "Updated workspace “%{name}” with the current tabs"
   zh-TW: "已用目前的分頁更新工作區「%{name}」"
@@ -1805,6 +2027,8 @@ workspaces.updated:
   it: Area di lavoro “%{name}” aggiornata con le schede correnti
   pl: Zaktualizowano obszar roboczy „%{name}” za pomocą bieżących kart
   uk: Робочу область «%{name}» оновлено за поточними вкладками
+  sk: Pracovný priestor „%{name}“ bol aktualizovaný aktuálnymi kartami
+  cs: Pracovní prostor „%{name}“ byl aktualizován aktuálními kartami
 # The name offered for the open tabs: the first tab's folder and how many tabs come with it
 # ("Downloads + 2").
 workspaces.name_more:
@@ -1823,6 +2047,8 @@ workspaces.name_more:
   it: "%{name} + %{count}"
   pl: "%{name} + %{count}"
   uk: "%{name} + %{count}"
+  sk: "%{name} + %{count}"
+  cs: "%{name} + %{count}"
 # ─── Screen reader names (read out, never shown)
 a11y.sidebar:
   en: Navigation pane
@@ -1840,6 +2066,8 @@ a11y.sidebar:
   it: Riquadro di spostamento
   pl: Okienko nawigacji
   uk: Область переходів
+  sk: Navigačný panel
+  cs: Navigační panel
 a11y.address:
   en: Address
   zh-TW: 網址列
@@ -1856,6 +2084,8 @@ a11y.address:
   it: Indirizzo
   pl: Adres
   uk: Адреса
+  sk: Adresa
+  cs: Adresa
 a11y.toolbar:
   en: Command bar
   zh-TW: 命令列
@@ -1872,6 +2102,8 @@ a11y.toolbar:
   it: Barra dei comandi
   pl: Pasek poleceń
   uk: Панель команд
+  sk: Panel príkazov
+  cs: Panel příkazů
 a11y.context_menu:
   en: Context menu
   zh-TW: 右鍵選單
@@ -1888,6 +2120,8 @@ a11y.context_menu:
   it: Menu di scelta rapida
   pl: Menu kontekstowe
   uk: Контекстне меню
+  sk: Kontextová ponuka
+  cs: Místní nabídka
 a11y.results:
   en: Results
   zh-TW: 結果
@@ -1904,6 +2138,8 @@ a11y.results:
   it: Risultati
   pl: Wyniki
   uk: Результати
+  sk: Výsledky
+  cs: Výsledky
 a11y.subfolders_of:
   en: "Subfolders of %{name}"
   zh-TW: "%{name} 的子資料夾"
@@ -1920,6 +2156,8 @@ a11y.subfolders_of:
   it: Sottocartelle di %{name}
   pl: "Podfoldery: %{name}"
   uk: Вкладені папки «%{name}»
+  sk: "Podpriečinky: %{name}"
+  cs: "Podsložky: %{name}"
 a11y.subfolders:
   en: Subfolders
   zh-TW: 子資料夾
@@ -1936,6 +2174,8 @@ a11y.subfolders:
   it: Sottocartelle
   pl: Podfoldery
   uk: Вкладені папки
+  sk: Podpriečinky
+  cs: Podsložky
 a11y.roots:
   en: Drives and places
   zh-TW: 磁碟機與位置
@@ -1952,6 +2192,8 @@ a11y.roots:
   it: Unità e percorsi
   pl: Dyski i lokalizacje
   uk: Диски та розташування
+  sk: Jednotky a umiestnenia
+  cs: Disky a umístění
 a11y.more_folders:
   en: Hidden levels
   zh-TW: 隱藏的層級
@@ -1968,6 +2210,8 @@ a11y.more_folders:
   it: Livelli nascosti
   pl: Ukryte poziomy
   uk: Приховані рівні
+  sk: Skryté úrovne
+  cs: Skryté úrovně
 a11y.position:
   en: "%{position} of %{count}"
   zh-TW: "第 %{position} 個，共 %{count} 個"
@@ -1984,6 +2228,8 @@ a11y.position:
   it: "%{position} di %{count}"
   pl: "%{position} z %{count}"
   uk: "%{position} із %{count}"
+  sk: "%{position} z %{count}"
+  cs: "%{position} z %{count}"
 a11y.clear_filter:
   en: Clear
   zh-TW: 清除
@@ -2000,6 +2246,8 @@ a11y.clear_filter:
   it: Cancella
   pl: Wyczyść
   uk: Очистити
+  sk: Vymazať
+  cs: Vymazat
 a11y.select_item:
   en: Select
   zh-TW: 選取
@@ -2016,6 +2264,8 @@ a11y.select_item:
   it: Seleziona
   pl: Wybierz
   uk: Виділити
+  sk: Vybrať
+  cs: Vybrat
 # ─── Command palette (Ctrl+Shift+P) and Settings > Keyboard shortcuts
 palette.hint_run:
   en: Run
@@ -2033,6 +2283,8 @@ palette.hint_run:
   it: Esegui
   pl: Uruchom
   uk: Запустити
+  sk: Spustiť
+  cs: Spustit
 cmd.command_palette:
   en: Show all commands
   zh-TW: 顯示所有命令
@@ -2049,6 +2301,8 @@ cmd.command_palette:
   it: Mostra tutti i comandi
   pl: Pokaż wszystkie polecenia
   uk: Показати всі команди
+  sk: Zobraziť všetky príkazy
+  cs: Zobrazit všechny příkazy
 cmd.go_to_folder:
   en: Go to folder
   zh-TW: 前往資料夾
@@ -2065,6 +2319,8 @@ cmd.go_to_folder:
   it: Vai alla cartella
   pl: Przejdź do folderu
   uk: Перейти до папки
+  sk: Prejsť do priečinka
+  cs: Přejít do složky
 cmd.new_tab:
   en: New tab
   zh-TW: 新增分頁
@@ -2081,6 +2337,8 @@ cmd.new_tab:
   it: Nuova scheda
   pl: Nowa karta
   uk: Нова вкладка
+  sk: Nová karta
+  cs: Nová karta
 cmd.duplicate_tab:
   en: Duplicate tab
   zh-TW: 複製分頁
@@ -2097,6 +2355,8 @@ cmd.duplicate_tab:
   it: Duplica scheda
   pl: Duplikuj kartę
   uk: Дублювати вкладку
+  sk: Duplikovať kartu
+  cs: Duplikovat kartu
 cmd.open_terminal:
   en: Open in Terminal
   zh-TW: 在終端機開啟
@@ -2113,6 +2373,8 @@ cmd.open_terminal:
   it: Apri nel Terminale
   pl: Otwórz w terminalu
   uk: Відкрити в терміналі
+  sk: Otvoriť v termináli
+  cs: Otevřít v terminálu
 cmd.new_window:
   en: New window
   zh-TW: 新增視窗
@@ -2129,6 +2391,8 @@ cmd.new_window:
   it: Nuova finestra
   pl: Nowe okno
   uk: Створити вікно
+  sk: Nové okno
+  cs: Nové okno
 cmd.close_tab:
   en: Close tab
   zh-TW: 關閉分頁
@@ -2145,6 +2409,8 @@ cmd.close_tab:
   it: Chiudi scheda
   pl: Zamknij kartę
   uk: Закрити вкладку
+  sk: Zavrieť kartu
+  cs: Zavřít kartu
 cmd.reopen_closed_tab:
   en: Reopen closed tab
   zh-TW: 重新開啟已關閉的分頁
@@ -2161,6 +2427,8 @@ cmd.reopen_closed_tab:
   it: Riapri scheda chiusa
   pl: Otwórz ponownie zamkniętą kartę
   uk: Повторно відкрити закриту вкладку
+  sk: Znova otvoriť zavretú kartu
+  cs: Znovu otevřít zavřenou kartu
 cmd.next_tab:
   en: Next tab
   zh-TW: 下一個分頁
@@ -2177,6 +2445,8 @@ cmd.next_tab:
   it: Scheda successiva
   pl: Następna zakładka
   uk: Наступна вкладка
+  sk: Nasledujúca karta
+  cs: Další karta
 cmd.prev_tab:
   en: Previous tab
   zh-TW: 上一個分頁
@@ -2193,6 +2463,8 @@ cmd.prev_tab:
   it: Scheda precedente
   pl: Poprzednia karta
   uk: Попередня вкладка
+  sk: Predchádzajúca karta
+  cs: Předchozí karta
 cmd.toggle_split:
   en: Split into two panes, or back to one
   zh-TW: 分割成兩個窗格／取消分割
@@ -2209,6 +2481,8 @@ cmd.toggle_split:
   it: Dividi in due riquadri o torna a uno
   pl: Podziel na dwa okienka lub wróć do jednego
   uk: Розділити на дві панелі або повернутися до однієї
+  sk: Rozdeliť na dva panely alebo späť na jeden
+  cs: Rozdělit na dva panely nebo zpět na jeden
 cmd.swap_panes:
   en: Swap the two panes
   zh-TW: 交換兩側窗格
@@ -2225,6 +2499,8 @@ cmd.swap_panes:
   it: Scambia i due riquadri
   pl: Zamień okienka miejscami
   uk: Поміняти панелі місцями
+  sk: Vymeniť oba panely
+  cs: Prohodit oba panely
 cmd.same_folder_in_other_pane:
   en: Open this folder in the other pane
   zh-TW: 在另一側窗格開啟目前的資料夾
@@ -2241,6 +2517,8 @@ cmd.same_folder_in_other_pane:
   it: Apri questa cartella nell’altro riquadro
   pl: Otwórz ten folder w drugim okienku
   uk: Відкрити цю папку в іншій панелі
+  sk: Otvoriť tento priečinok v druhom paneli
+  cs: Otevřít tuto složku ve druhém panelu
 cmd.toggle_sync_browsing:
   en: Synchronized browsing
   zh-TW: 同步瀏覽
@@ -2257,6 +2535,8 @@ cmd.toggle_sync_browsing:
   it: Esplorazione sincronizzata
   pl: Przeglądanie synchroniczne
   uk: Синхронний перегляд
+  sk: Synchronizované prehliadanie
+  cs: Synchronizované procházení
 cmd.compare_folders:
   en: Compare folders
   zh-TW: 比較資料夾
@@ -2273,6 +2553,8 @@ cmd.compare_folders:
   it: Confronta cartelle
   pl: Porównaj foldery
   uk: Порівняти папки
+  sk: Porovnať priečinky
+  cs: Porovnat složky
 cmd.toggle_sidebar:
   en: Collapse or expand the sidebar
   zh-TW: 收合或展開側邊欄
@@ -2289,6 +2571,8 @@ cmd.toggle_sidebar:
   it: Comprimi o espandi la barra laterale
   pl: Zwiń lub rozwiń pasek boczny
   uk: Згорнути або розгорнути бічну панель
+  sk: Zbaliť alebo rozbaliť bočný panel
+  cs: Sbalit nebo rozbalit boční panel
 cmd.focus_next_region:
   en: Move to the next part of the window
   zh-TW: 移到視窗的下一個區域
@@ -2305,6 +2589,8 @@ cmd.focus_next_region:
   it: Vai alla parte successiva della finestra
   pl: Przejdź do następnej części okna
   uk: Перейти до наступної частини вікна
+  sk: Prejsť na ďalšiu časť okna
+  cs: Přejít na další část okna
 cmd.focus_prev_region:
   en: Move to the previous part of the window
   zh-TW: 移到視窗的上一個區域
@@ -2321,6 +2607,8 @@ cmd.focus_prev_region:
   it: Vai alla parte precedente della finestra
   pl: Przejdź do poprzedniej części okna
   uk: Перейти до попередньої частини вікна
+  sk: Prejsť na predchádzajúcu časť okna
+  cs: Přejít na předchozí část okna
 cmd.open_workspaces:
   en: Workspaces
   zh-TW: 工作區
@@ -2337,6 +2625,8 @@ cmd.open_workspaces:
   it: Aree di lavoro
   pl: Obszary robocze
   uk: Робочі області
+  sk: Pracovné priestory
+  cs: Pracovní prostory
 cmd.open_settings:
   en: Settings
   zh-TW: 設定
@@ -2353,6 +2643,8 @@ cmd.open_settings:
   it: Impostazioni
   pl: Ustawienia
   uk: Налаштування
+  sk: Nastavenia
+  cs: Nastavení
 cmd.open_setup_guide:
   en: Welcome page
   zh-TW: 歡迎頁
@@ -2369,6 +2661,8 @@ cmd.open_setup_guide:
   it: Pagina di benvenuto
   pl: Strona powitalna
   uk: Вітальна сторінка
+  sk: Uvítacia stránka
+  cs: Uvítací stránka
 cmd.edit_layout:
   en: Edit layout
   zh-TW: 編輯版面
@@ -2385,6 +2679,8 @@ cmd.edit_layout:
   it: Modifica layout
   pl: Edytuj układ
   uk: Редагувати макет
+  sk: Upraviť rozloženie
+  cs: Upravit rozložení
 cmd.show_shelf:
   en: Show shelf
   zh-TW: 顯示暫存架
@@ -2401,6 +2697,8 @@ cmd.show_shelf:
   it: Mostra scaffale
   pl: Pokaż półkę
   uk: Показати полицю
+  sk: Zobraziť odkladaciu políciu
+  cs: Zobrazit odkládací polici
 cmd.shelf_copy_here:
   en: "Shelf: copy items here"
   zh-TW: "暫存架：複製項目到這裡"
@@ -2417,6 +2715,8 @@ cmd.shelf_copy_here:
   it: "Scaffale: copia qui gli elementi"
   pl: "Półka: kopiuj elementy tutaj"
   uk: "Полиця: копіювати елементи сюди"
+  sk: "Odkladacia polica: kopírovať položky sem"
+  cs: "Odkládací police: kopírovat položky sem"
 cmd.shelf_move_here:
   en: "Shelf: move items here"
   zh-TW: "暫存架：移動項目到這裡"
@@ -2433,6 +2733,8 @@ cmd.shelf_move_here:
   it: "Scaffale: sposta qui gli elementi"
   pl: "Półka: przenieś elementy tutaj"
   uk: "Полиця: перемістити елементи сюди"
+  sk: "Odkladacia polica: presunúť položky sem"
+  cs: "Odkládací police: přesunout položky sem"
 cmd.clear_shelf:
   en: Clear shelf
   zh-TW: 清空暫存架
@@ -2449,6 +2751,8 @@ cmd.clear_shelf:
   it: Svuota scaffale
   pl: Wyczyść półkę
   uk: Очистити полицю
+  sk: Vyprázdniť odkladaciu políciu
+  cs: Vyprázdnit odkládací polici
 cmd.read_status_line:
   en: Read status line
   zh-TW: 朗讀狀態列
@@ -2465,6 +2769,8 @@ cmd.read_status_line:
   it: Leggi la barra di stato
   pl: Odczytaj pasek stanu
   uk: Прочитати рядок стану
+  sk: Prečítať stavový riadok
+  cs: Přečíst stavový řádek
 status.nothing_to_read:
   en: Nothing to read here
   zh-TW: 這裡沒有可朗讀的狀態
@@ -2481,6 +2787,8 @@ status.nothing_to_read:
   it: Niente da leggere qui
   pl: Nie ma tu nic do odczytania
   uk: Тут нічого читати
+  sk: Tu nie je čo čítať
+  cs: Není zde co číst
 cmd.go_up:
   en: Up one level
   zh-TW: 上一層
@@ -2497,6 +2805,8 @@ cmd.go_up:
   it: Livello superiore
   pl: W górę o jeden poziom
   uk: На рівень вище
+  sk: O úroveň vyššie
+  cs: O úroveň výš
 cmd.go_home:
   en: Go to Home
   zh-TW: 前往首頁
@@ -2513,6 +2823,8 @@ cmd.go_home:
   it: Vai a Home
   pl: Przejdź do strony głównej
   uk: Перейти на Головну
+  sk: Prejsť na domovskú stránku
+  cs: Přejít na úvodní stránku
 cmd.go_back:
   en: Back
   zh-TW: 上一頁
@@ -2529,6 +2841,8 @@ cmd.go_back:
   it: Indietro
   pl: Wstecz
   uk: Назад
+  sk: Späť
+  cs: Zpět
 cmd.go_forward:
   en: Forward
   zh-TW: 下一頁
@@ -2545,6 +2859,8 @@ cmd.go_forward:
   it: Avanti
   pl: Naprzód
   uk: Вперед
+  sk: Dopredu
+  cs: Vpřed
 cmd.focus_path_bar:
   en: Edit the path
   zh-TW: 編輯路徑
@@ -2561,6 +2877,8 @@ cmd.focus_path_bar:
   it: Modifica percorso
   pl: Edytuj ścieżkę
   uk: Редагувати шлях
+  sk: Upraviť cestu
+  cs: Upravit cestu
 cmd.focus_filter:
   en: Filter this folder
   zh-TW: 篩選此資料夾
@@ -2577,6 +2895,8 @@ cmd.focus_filter:
   it: Filtra questa cartella
   pl: Filtruj ten folder
   uk: Фільтрувати цю папку
+  sk: Filtrovať tento priečinok
+  cs: Filtrovat tuto složku
 cmd.focus_search:
   en: Search subfolders
   zh-TW: 搜尋子資料夾
@@ -2593,6 +2913,8 @@ cmd.focus_search:
   it: Cerca nelle sottocartelle
   pl: Szukaj w podfolderach
   uk: Пошук у вкладених папках
+  sk: Hľadať v podpriečinkoch
+  cs: Hledat v podsložkách
 cmd.focus_computer_search:
   en: Search this PC
   zh-TW: 搜尋這台電腦
@@ -2609,6 +2931,8 @@ cmd.focus_computer_search:
   it: Cerca in Questo PC
   pl: Szukaj na tym komputerze
   uk: Пошук на цьому ПК
+  sk: Hľadať v tomto počítači
+  cs: Hledat v tomto počítači
 cmd.global_search:
   en: Bring Arke forward and search this PC
   zh-TW: 叫出 Arke 並搜尋這台電腦
@@ -2625,6 +2949,8 @@ cmd.global_search:
   it: Porta Arke in primo piano e cerca in Questo PC
   pl: Przywołaj Arke i szukaj na tym komputerze
   uk: Показати Arke й шукати на цьому ПК
+  sk: Preniesť Arke do popredia a hľadať v tomto počítači
+  cs: Přenést Arke do popředí a hledat v tomto počítači
 cmd.refresh:
   en: Refresh
   zh-TW: 重新整理
@@ -2641,6 +2967,8 @@ cmd.refresh:
   it: Aggiorna
   pl: Odśwież
   uk: Оновити
+  sk: Obnoviť
+  cs: Aktualizovat
 cmd.toggle_search_mode:
   en: Switch search mode
   zh-TW: 切換搜尋模式
@@ -2657,6 +2985,8 @@ cmd.toggle_search_mode:
   it: Cambia modalità di ricerca
   pl: Przełącz tryb wyszukiwania
   uk: Перемкнути режим пошуку
+  sk: Prepnúť režim vyhľadávania
+  cs: Přepnout režim hledání
 cmd.toggle_hidden:
   en: Show or hide hidden files
   zh-TW: 顯示或隱藏隱藏檔案
@@ -2673,6 +3003,8 @@ cmd.toggle_hidden:
   it: Mostra o nascondi i file nascosti
   pl: Pokaż lub ukryj ukryte pliki
   uk: Показати або сховати приховані файли
+  sk: Zobraziť alebo skryť skryté súbory
+  cs: Zobrazit nebo skrýt skryté soubory
 cmd.toggle_extensions:
   en: Show or hide file name extensions
   zh-TW: 顯示或隱藏副檔名
@@ -2689,6 +3021,8 @@ cmd.toggle_extensions:
   it: Mostra o nascondi le estensioni dei nomi file
   pl: Pokaż lub ukryj rozszerzenia nazw plików
   uk: Показати або сховати розширення імен файлів
+  sk: Zobraziť alebo skryť prípony názvov súborov
+  cs: Zobrazit nebo skrýt přípony názvů souborů
 cmd.collapse_all_groups:
   en: Collapse all groups
   zh-TW: 摺疊所有分組
@@ -2705,6 +3039,8 @@ cmd.collapse_all_groups:
   it: Comprimi tutti i gruppi
   pl: Zwiń wszystkie grupy
   uk: Згорнути всі групи
+  sk: Zbaliť všetky skupiny
+  cs: Sbalit všechny skupiny
 cmd.expand_all_groups:
   en: Expand all groups
   zh-TW: 展開所有分組
@@ -2721,6 +3057,8 @@ cmd.expand_all_groups:
   it: Espandi tutti i gruppi
   pl: Rozwiń wszystkie grupy
   uk: Розгорнути всі групи
+  sk: Rozbaliť všetky skupiny
+  cs: Rozbalit všechny skupiny
 cmd.toggle_preview_details:
   en: Show or hide the preview's details
   zh-TW: 顯示或隱藏預覽的詳細資料
@@ -2737,6 +3075,8 @@ cmd.toggle_preview_details:
   it: Mostra o nascondi i dettagli dell’anteprima
   pl: Pokaż lub ukryj szczegóły podglądu
   uk: Показати або сховати подробиці попереднього перегляду
+  sk: Zobraziť alebo skryť podrobnosti ukážky
+  cs: Zobrazit nebo skrýt podrobnosti náhledu
 cmd.copy_as_path:
   en: Copy as path
   zh-TW: 複製為路徑
@@ -2753,6 +3093,8 @@ cmd.copy_as_path:
   it: Copia come percorso
   pl: Kopiuj jako ścieżkę
   uk: Копіювати як шлях
+  sk: Kopírovať ako cestu
+  cs: Kopírovat jako cestu
 cmd.add_to_shelf:
   en: Add to shelf
   zh-TW: 加到暫存架
@@ -2769,6 +3111,8 @@ cmd.add_to_shelf:
   it: Aggiungi allo scaffale
   pl: Dodaj do półki
   uk: Додати на полицю
+  sk: Pridať na odkladaciu políciu
+  cs: Přidat do odkládací police
 cmd.copy:
   en: Copy
   zh-TW: 複製
@@ -2785,6 +3129,8 @@ cmd.copy:
   it: Copia
   pl: Kopiuj
   uk: Копіювати
+  sk: Kopírovať
+  cs: Kopírovat
 cmd.cut:
   en: Cut
   zh-TW: 剪下
@@ -2801,6 +3147,8 @@ cmd.cut:
   it: Taglia
   pl: Wytnij
   uk: Вирізати
+  sk: Vystrihnúť
+  cs: Vyjmout
 cmd.paste:
   en: Paste
   zh-TW: 貼上
@@ -2817,6 +3165,8 @@ cmd.paste:
   it: Incolla
   pl: Wklej
   uk: Вставити
+  sk: Prilepiť
+  cs: Vložit
 cmd.delete:
   en: Delete
   zh-TW: 刪除
@@ -2833,6 +3183,8 @@ cmd.delete:
   it: Elimina
   pl: Usuń
   uk: Видалити
+  sk: Odstrániť
+  cs: Odstranit
 cmd.delete_permanently:
   en: Delete permanently
   zh-TW: 永久刪除
@@ -2849,6 +3201,8 @@ cmd.delete_permanently:
   it: Elimina permanentemente
   pl: Usuń na stałe
   uk: Видалити безповоротно
+  sk: Odstrániť natrvalo
+  cs: Odstranit trvale
 cmd.rename:
   en: Rename
   zh-TW: 重新命名
@@ -2865,6 +3219,8 @@ cmd.rename:
   it: Rinomina
   pl: Zmień nazwę
   uk: Перейменувати
+  sk: Premenovať
+  cs: Přejmenovat
 cmd.properties:
   en: Properties
   zh-TW: 內容
@@ -2881,6 +3237,8 @@ cmd.properties:
   it: Proprietà
   pl: Właściwości
   uk: Властивості
+  sk: Vlastnosti
+  cs: Vlastnosti
 cmd.new_folder:
   en: New folder
   zh-TW: 新增資料夾
@@ -2897,6 +3255,8 @@ cmd.new_folder:
   it: Nuova cartella
   pl: Nowy folder
   uk: Нова папка
+  sk: Nový priečinok
+  cs: Nová složka
 cmd.undo:
   en: Undo
   zh-TW: 復原
@@ -2913,6 +3273,8 @@ cmd.undo:
   it: Annulla
   pl: Cofnij
   uk: Скасувати
+  sk: Vrátiť späť
+  cs: Zpět
 cmd.redo:
   en: Redo
   zh-TW: 重做
@@ -2929,6 +3291,8 @@ cmd.redo:
   it: Ripeti
   pl: Przywróć
   uk: Повторити
+  sk: Opakovať
+  cs: Znovu
 cmd.view_details:
   en: Details view
   zh-TW: 詳細資料檢視
@@ -2945,6 +3309,8 @@ cmd.view_details:
   it: Visualizzazione Dettagli
   pl: Widok szczegółów
   uk: Докладне подання
+  sk: Zobrazenie podrobností
+  cs: Zobrazení Podrobnosti
 cmd.view_icons_extra_large:
   en: Extra large icons view
   zh-TW: 超大圖示檢視
@@ -2961,6 +3327,8 @@ cmd.view_icons_extra_large:
   it: Visualizzazione Icone molto grandi
   pl: Widok bardzo dużych ikon
   uk: Подання «Дуже великі значки»
+  sk: Zobrazenie extra veľkých ikon
+  cs: Zobrazení Extra velké ikony
 cmd.view_icons:
   en: Large icons view
   zh-TW: 大圖示檢視
@@ -2977,6 +3345,8 @@ cmd.view_icons:
   it: Visualizzazione Icone grandi
   pl: Widok dużych ikon
   uk: Подання «Великі значки»
+  sk: Zobrazenie veľkých ikon
+  cs: Zobrazení Velké ikony
 cmd.view_icons_medium:
   en: Medium icons view
   zh-TW: 中圖示檢視
@@ -2993,6 +3363,8 @@ cmd.view_icons_medium:
   it: Visualizzazione Icone medie
   pl: Widok średnich ikon
   uk: Подання «Середні значки»
+  sk: Zobrazenie stredných ikon
+  cs: Zobrazení Střední ikony
 cmd.view_icons_small:
   en: Small icons view
   zh-TW: 小圖示檢視
@@ -3009,6 +3381,8 @@ cmd.view_icons_small:
   it: Visualizzazione Icone piccole
   pl: Widok małych ikon
   uk: Подання «Дрібні значки»
+  sk: Zobrazenie malých ikon
+  cs: Zobrazení Malé ikony
 cmd.view_list:
   en: "List view"
   zh-TW: "清單檢視"
@@ -3025,6 +3399,8 @@ cmd.view_list:
   it: Visualizzazione Elenco
   pl: Widok listy
   uk: Подання «Список»
+  sk: Zobrazenie zoznamu
+  cs: Zobrazení Seznam
 cmd.view_columns:
   en: Columns view
   zh-TW: 欄位檢視
@@ -3041,6 +3417,8 @@ cmd.view_columns:
   it: Visualizzazione Colonne
   pl: Widok kolumn
   uk: Подання «Стовпці»
+  sk: Zobrazenie stĺpcov
+  cs: Zobrazení Sloupce
 cmd.view_photos:
   en: "Photos view"
   zh-TW: "相片檢視"
@@ -3057,6 +3435,8 @@ cmd.view_photos:
   it: Visualizzazione Foto
   pl: Widok zdjęć
   uk: Подання «Фотографії»
+  sk: Zobrazenie fotografií
+  cs: Zobrazení Fotografie
 cmd.toggle_tree:
   en: Expand folders in the list
   zh-TW: 在清單中展開資料夾
@@ -3073,6 +3453,8 @@ cmd.toggle_tree:
   it: Espandi le cartelle nell’elenco
   pl: Rozwijaj foldery na liście
   uk: Розгортати папки в списку
+  sk: Rozbaľovať priečinky v zozname
+  cs: Rozbalovat složky v seznamu
 cmd.quick_look:
   en: Quick Look
   zh-TW: 快速預覽
@@ -3089,6 +3471,8 @@ cmd.quick_look:
   it: Anteprima rapida
   pl: Szybki podgląd
   uk: Швидкий перегляд
+  sk: Rýchla ukážka
+  cs: Rychlý náhled
 cmd.select_all:
   en: Select all
   zh-TW: 全選
@@ -3105,6 +3489,8 @@ cmd.select_all:
   it: Seleziona tutti
   pl: Zaznacz wszystko
   uk: Вибрати все
+  sk: Vybrať všetko
+  cs: Vybrat vše
 cmd.fit_columns:
   en: Size all columns to fit
   zh-TW: 調整所有欄位寬度以符合內容
@@ -3121,6 +3507,8 @@ cmd.fit_columns:
   it: Adatta tutte le colonne
   pl: Dopasuj rozmiar wszystkich kolumn
   uk: Стовпці по розміру вмісту
+  sk: Prispôsobiť šírku všetkých stĺpcov
+  cs: Přizpůsobit šířku všech sloupců
 cmd.invert_selection:
   en: Invert selection
   zh-TW: 反向選取
@@ -3137,6 +3525,8 @@ cmd.invert_selection:
   it: Inverti selezione
   pl: Odwróć zaznaczenie
   uk: Інвертувати виділення
+  sk: Invertovať výber
+  cs: Invertovat výběr
 cmd.open_in_split:
   en: Open folder in split pane
   zh-TW: 在分割窗格開啟資料夾
@@ -3153,6 +3543,8 @@ cmd.open_in_split:
   it: Apri cartella nel riquadro diviso
   pl: Otwórz folder w podzielonym okienku
   uk: Відкрити папку в розділеній панелі
+  sk: Otvoriť priečinok v rozdelenom paneli
+  cs: Otevřít složku v rozděleném panelu
 cmd.open_in_new_tab:
   en: Open in new tab
   zh-TW: 在新分頁開啟
@@ -3169,6 +3561,8 @@ cmd.open_in_new_tab:
   it: Apri in una nuova scheda
   pl: Otwórz w nowej karcie
   uk: Відкрити в новій вкладці
+  sk: Otvoriť na novej karte
+  cs: Otevřít na nové kartě
 cmd.open_location:
   en: Open file location
   zh-TW: 開啟檔案位置
@@ -3185,6 +3579,8 @@ cmd.open_location:
   it: Apri percorso file
   pl: Otwórz lokalizację pliku
   uk: Відкрити розташування файлу
+  sk: Otvoriť umiestnenie súboru
+  cs: Otevřít umístění souboru
 cmd.focus_next_stop:
   en: Move to the next control
   zh-TW: 移到下一個控制項
@@ -3201,6 +3597,8 @@ cmd.focus_next_stop:
   it: Vai al controllo successivo
   pl: Przejdź do następnej kontrolki
   uk: Перейти до наступного елемента керування
+  sk: Prejsť na ďalší ovládací prvok
+  cs: Přejít na další ovládací prvek
 cmd.focus_prev_stop:
   en: Move to the previous control
   zh-TW: 移到上一個控制項
@@ -3217,6 +3615,8 @@ cmd.focus_prev_stop:
   it: Vai al controllo precedente
   pl: Przejdź do poprzedniej kontrolki
   uk: Перейти до попереднього елемента керування
+  sk: Prejsť na predchádzajúci ovládací prvok
+  cs: Přejít na předchozí ovládací prvek
 cmd.focus_other_pane:
   en: Switch to the other pane
   zh-TW: 切換到另一側窗格
@@ -3233,6 +3633,8 @@ cmd.focus_other_pane:
   it: Passa all’altro riquadro
   pl: Przełącz na drugie okienko
   uk: Перемкнутися на іншу панель
+  sk: Prepnúť na druhý panel
+  cs: Přepnout na druhý panel
 cmd.copy_to_peer:
   en: Copy to the other pane
   zh-TW: 複製到另一側窗格
@@ -3249,6 +3651,8 @@ cmd.copy_to_peer:
   it: Copia nell’altro riquadro
   pl: Kopiuj do drugiego okienka
   uk: Копіювати до іншої панелі
+  sk: Kopírovať do druhého panela
+  cs: Kopírovat do druhého panelu
 cmd.move_to_peer:
   en: Move to the other pane
   zh-TW: 移動到另一側窗格
@@ -3265,6 +3669,8 @@ cmd.move_to_peer:
   it: Sposta nell’altro riquadro
   pl: Przenieś do drugiego okienka
   uk: Перемістити до іншої панелі
+  sk: Presunúť do druhého panela
+  cs: Přesunout do druhého panelu
 # ─── Arranging the window's regions (layout.rs): the navigation group, the pane bar, the sidebar
 layout.back:
   en: "Back"
@@ -3282,6 +3688,8 @@ layout.back:
   it: Indietro
   pl: Wstecz
   uk: Назад
+  sk: Späť
+  cs: Zpět
 layout.forward:
   en: "Forward"
   zh-TW: "前進"
@@ -3298,6 +3706,8 @@ layout.forward:
   it: Avanti
   pl: Naprzód
   uk: Вперед
+  sk: Dopredu
+  cs: Vpřed
 layout.refresh:
   en: "Refresh"
   zh-TW: "重新整理"
@@ -3314,6 +3724,8 @@ layout.refresh:
   it: Aggiorna
   pl: Odśwież
   uk: Оновити
+  sk: Obnoviť
+  cs: Aktualizovat
 layout.edit:
   en: "Edit layout"
   zh-TW: "編輯版面"
@@ -3330,6 +3742,8 @@ layout.edit:
   it: Modifica layout
   pl: Edytuj układ
   uk: Редагувати макет
+  sk: Upraviť rozloženie
+  cs: Upravit rozložení
 # The button that collapses and expands the sidebar, as the layout's menus name it (#948).
 layout.sidebar_toggle:
   en: "Sidebar button"
@@ -3347,6 +3761,8 @@ layout.sidebar_toggle:
   it: Pulsante della barra laterale
   pl: Przycisk paska bocznego
   uk: Кнопка бічної панелі
+  sk: Tlačidlo bočného panela
+  cs: Tlačítko bočního panelu
 layout.edit_menu:
   en: "Edit layout…"
   zh-TW: "編輯版面…"
@@ -3363,6 +3779,8 @@ layout.edit_menu:
   it: Modifica layout…
   pl: Edytuj układ…
   uk: Редагувати макет…
+  sk: Upraviť rozloženie…
+  cs: Upravit rozložení…
 layout.done:
   en: "Done"
   zh-TW: "完成"
@@ -3379,6 +3797,8 @@ layout.done:
   it: Fine
   pl: Gotowe
   uk: Готово
+  sk: Hotovo
+  cs: Hotovo
 layout.tip:
   en: "Drag the buttons to move them; Esc cancels."
   zh-TW: "拖曳按鈕就能移動它們；按 Esc 取消。"
@@ -3395,6 +3815,8 @@ layout.tip:
   it: Trascina i pulsanti per spostarli; Esc annulla.
   pl: Przeciągaj przyciski, aby je przenosić; Esc anuluje.
   uk: Перетягніть кнопки, щоб перемістити їх; Esc — скасувати.
+  sk: Presúvaním tlačidiel ich premiestnite; Esc zruší.
+  cs: Tlačítka přesunete přetažením; Esc zruší.
 layout.keys:
   en: "Shift+Alt with an arrow key moves the item, Delete hides it, Enter shows it again; Esc cancels."
   zh-TW: "Shift+Alt 加方向鍵移動項目，Delete 隱藏，Enter 重新顯示；按 Esc 取消。"
@@ -3411,6 +3833,8 @@ layout.keys:
   it: Maiusc+Alt con un tasto freccia sposta l’elemento, Canc lo nasconde, Invio lo mostra di nuovo; Esc annulla.
   pl: Shift+Alt ze strzałką przesuwa element, Delete ukrywa go, Enter pokazuje go ponownie; Esc anuluje.
   uk: Shift+Alt зі стрілкою переміщує елемент, Delete ховає його, Enter показує знову; Esc — скасувати.
+  sk: Shift+Alt so šípkou presunie položku, Delete ju skryje, Enter ju znova zobrazí; Esc zruší.
+  cs: Shift+Alt se šipkou přesune položku, Delete ji skryje, Enter ji znovu zobrazí; Esc zruší.
 layout.unshown:
   en: "Not shown here now"
   zh-TW: "目前沒有顯示的"
@@ -3427,6 +3851,8 @@ layout.unshown:
   it: Non mostrati ora
   pl: Obecnie nie pokazano tutaj
   uk: Зараз тут не показано
+  sk: Momentálne tu nie je zobrazené
+  cs: Zde momentálně nezobrazeno
 layout.tag_selection:
   en: "With a selection"
   zh-TW: "選取時"
@@ -3443,6 +3869,8 @@ layout.tag_selection:
   it: Con una selezione
   pl: Przy zaznaczeniu
   uk: З виділенням
+  sk: S výberom
+  cs: S výběrem
 layout.tag_split:
   en: "In split view"
   zh-TW: "分割時"
@@ -3459,6 +3887,8 @@ layout.tag_split:
   it: Nella visualizzazione divisa
   pl: W widoku podzielonym
   uk: У розділеному поданні
+  sk: V rozdelenom zobrazení
+  cs: V rozděleném zobrazení
 layout.tag_paste:
   en: "With something to paste"
   zh-TW: "剪貼簿有東西時"
@@ -3475,6 +3905,8 @@ layout.tag_paste:
   it: Con qualcosa da incollare
   pl: Gdy jest coś do wklejenia
   uk: Коли є що вставити
+  sk: S niečím na prilepenie
+  cs: Když je co vložit
 layout.tag_more:
   en: "In “⋯” now"
   zh-TW: "目前在「⋯」裡"
@@ -3491,6 +3923,8 @@ layout.tag_more:
   it: Ora in “⋯”
   pl: Teraz w „⋯”
   uk: Зараз у «⋯»
+  sk: Teraz v ponuke „⋯“
+  cs: Nyní pod „⋯“
 layout.tray:
   en: "Hidden items"
   zh-TW: "隱藏的項目"
@@ -3507,6 +3941,8 @@ layout.tray:
   it: Elementi nascosti
   pl: Ukryte elementy
   uk: Приховані елементи
+  sk: Skryté položky
+  cs: Skryté položky
 layout.tray_empty:
   en: "Drag an item here to hide it"
   zh-TW: "把項目拖到這裡就會隱藏"
@@ -3523,6 +3959,8 @@ layout.tray_empty:
   it: Trascina qui un elemento per nasconderlo
   pl: Przeciągnij tu element, aby go ukryć
   uk: Перетягніть елемент сюди, щоб сховати
+  sk: Presuňte sem položku, aby sa skryla
+  cs: Přetažením sem položku skryjete
 layout.scene:
   en: "Preview the pane bar"
   zh-TW: "預覽窗格列"
@@ -3539,6 +3977,8 @@ layout.scene:
   it: Anteprima della barra dei riquadri
   pl: Podgląd paska okienka
   uk: Попередній перегляд панелі
+  sk: Ukážka lišty panela
+  cs: Náhled lišty panelu
 layout.scene_all:
   en: "All buttons"
   zh-TW: "全部按鈕"
@@ -3555,6 +3995,8 @@ layout.scene_all:
   it: Tutti i pulsanti
   pl: Wszystkie przyciski
   uk: Усі кнопки
+  sk: Všetky tlačidlá
+  cs: Všechna tlačítka
 layout.scene_plain:
   en: "Nothing selected"
   zh-TW: "沒有選取"
@@ -3571,6 +4013,8 @@ layout.scene_plain:
   it: Nulla di selezionato
   pl: Nic nie zaznaczono
   uk: Нічого не вибрано
+  sk: Nič nie je vybraté
+  cs: Nic nevybráno
 layout.scene_selected:
   en: "Files selected"
   zh-TW: "選取檔案時"
@@ -3587,6 +4031,8 @@ layout.scene_selected:
   it: File selezionati
   pl: Zaznaczone pliki
   uk: Вибрано файли
+  sk: Vybraté súbory
+  cs: Vybrané soubory
 layout.scene_split:
   en: "Selected in split view"
   zh-TW: "雙窗格選取時"
@@ -3603,6 +4049,8 @@ layout.scene_split:
   it: Selezione nella visualizzazione divisa
   pl: Zaznaczenie w widoku podzielonym
   uk: Вибрано в розділеному поданні
+  sk: Výber v rozdelenom zobrazení
+  cs: Výběr v rozděleném zobrazení
 layout.hidden_tag:
   en: "Hidden, click to show"
   zh-TW: "已隱藏，點一下顯示"
@@ -3619,6 +4067,8 @@ layout.hidden_tag:
   it: "Nascosto: fai clic per mostrare"
   pl: Ukryte, kliknij, aby pokazać
   uk: Приховано, клацніть, щоб показати
+  sk: Skryté, kliknutím zobrazíte
+  cs: Skryto, kliknutím zobrazíte
 layout.path_box:
   en: "Path"
   zh-TW: "地址欄"
@@ -3635,6 +4085,8 @@ layout.path_box:
   it: Percorso
   pl: Ścieżka
   uk: Шлях
+  sk: Cesta
+  cs: Cesta
 layout.drop_here:
   en: "Drop here"
   zh-TW: "放到這裡"
@@ -3651,6 +4103,8 @@ layout.drop_here:
   it: Rilascia qui
   pl: Upuść tutaj
   uk: Перетягніть сюди
+  sk: Pustite sem
+  cs: Uvolněte sem
 layout.cant_hide:
   en: "%{name} can't be hidden"
   zh-TW: "%{name}不能隱藏"
@@ -3667,6 +4121,8 @@ layout.cant_hide:
   it: Impossibile nascondere %{name}
   pl: "Nie można ukryć: %{name}"
   uk: "Не можна сховати: %{name}"
+  sk: "%{name} sa nedá skryť"
+  cs: "%{name} nelze skrýt"
 layout.reset_all:
   en: "Reset all"
   zh-TW: "全部重設"
@@ -3683,6 +4139,8 @@ layout.reset_all:
   it: Ripristina tutto
   pl: Resetuj wszystko
   uk: Скинути все
+  sk: Obnoviť všetko
+  cs: Obnovit vše
 layout.reset_all_done:
   en: "Layout reset"
   zh-TW: "版面已重設"
@@ -3699,6 +4157,8 @@ layout.reset_all_done:
   it: Layout reimpostato
   pl: Zresetowano układ
   uk: Макет скинуто
+  sk: Rozloženie obnovené
+  cs: Rozložení obnoveno
 layout.strip_place:
   en: "Tabs"
   zh-TW: "分頁位置"
@@ -3715,6 +4175,8 @@ layout.strip_place:
   it: Schede
   pl: Karty
   uk: Вкладки
+  sk: Karty
+  cs: Karty
 layout.bin:
   en: "Drop here to hide"
   zh-TW: "拖到這裡隱藏"
@@ -3731,6 +4193,8 @@ layout.bin:
   it: Rilascia qui per nascondere
   pl: Upuść tutaj, aby ukryć
   uk: Перетягніть сюди, щоб сховати
+  sk: Pustením sem skryjete
+  cs: Uvolněním sem skryjete
 layout.nav_group:
   en: "Navigation buttons"
   zh-TW: "導覽按鈕"
@@ -3747,6 +4211,8 @@ layout.nav_group:
   it: Pulsanti di navigazione
   pl: Przyciski nawigacji
   uk: Кнопки навігації
+  sk: Navigačné tlačidlá
+  cs: Navigační tlačítka
 layout.region_sidebar:
   en: "Sidebar sections"
   zh-TW: "側邊欄區塊"
@@ -3763,6 +4229,8 @@ layout.region_sidebar:
   it: Sezioni della barra laterale
   pl: Sekcje paska bocznego
   uk: Розділи бічної панелі
+  sk: Sekcie bočného panela
+  cs: Oddíly bočního panelu
 layout.region_actions:
   en: "Pane bar buttons"
   zh-TW: "窗格列的按鈕"
@@ -3779,6 +4247,8 @@ layout.region_actions:
   it: Pulsanti della barra dei riquadri
   pl: Przyciski paska okienka
   uk: Кнопки панелі
+  sk: Tlačidlá lišty panela
+  cs: Tlačítka lišty panelu
 layout.region_tools:
   en: "View tools"
   zh-TW: "檢視工具"
@@ -3795,6 +4265,8 @@ layout.region_tools:
   it: Strumenti di visualizzazione
   pl: Narzędzia widoku
   uk: Інструменти подання
+  sk: Nástroje zobrazenia
+  cs: Nástroje zobrazení
 layout.place_sidebar_top:
   en: "Sidebar's top row"
   zh-TW: "側邊欄頂端"
@@ -3811,6 +4283,8 @@ layout.place_sidebar_top:
   it: Riga superiore della barra laterale
   pl: Górny wiersz paska bocznego
   uk: Верхній рядок бічної панелі
+  sk: Horný riadok bočného panela
+  cs: Horní řádek bočního panelu
 layout.place_pane_bar:
   en: "Pane bar"
   zh-TW: "窗格列"
@@ -3827,6 +4301,8 @@ layout.place_pane_bar:
   it: Barra dei riquadri
   pl: Pasek okienka
   uk: Панель
+  sk: Lišta panela
+  cs: Lišta panelu
 layout.place_title_bar:
   en: "Title bar"
   zh-TW: "標題列"
@@ -3843,6 +4319,8 @@ layout.place_title_bar:
   it: Barra del titolo
   pl: Pasek tytułu
   uk: Рядок заголовка
+  sk: Záhlavie
+  cs: Záhlaví okna
 layout.place_own_row:
   en: "Row of their own"
   zh-TW: "獨立一列"
@@ -3859,6 +4337,8 @@ layout.place_own_row:
   it: Riga propria
   pl: Osobny wiersz
   uk: Окремий рядок
+  sk: Vlastný riadok
+  cs: Samostatný řádek
 layout.peer:
   en: "Copy to and Move to the other side"
   zh-TW: "複製到、移動到另一側"
@@ -3875,6 +4355,8 @@ layout.peer:
   it: Copia nell’altro lato e Sposta nell’altro lato
   pl: Kopiuj do i Przenieś do drugiej strony
   uk: Копіювати до та Перемістити до іншої сторони
+  sk: Kopírovať do a Presunúť do druhej strany
+  cs: Kopírovat do a Přesunout do na druhé straně
 layout.view:
   en: "View switcher"
   zh-TW: "檢視切換"
@@ -3891,6 +4373,8 @@ layout.view:
   it: Selettore di visualizzazione
   pl: Przełącznik widoku
   uk: Перемикач подання
+  sk: Prepínač zobrazenia
+  cs: Přepínač zobrazení
 layout.preview:
   en: "Preview pane"
   zh-TW: "預覽窗格"
@@ -3907,6 +4391,8 @@ layout.preview:
   it: Riquadro di anteprima
   pl: Okienko podglądu
   uk: Область перегляду
+  sk: Panel ukážky
+  cs: Panel náhledu
 layout.split:
   en: "Split view"
   zh-TW: "分割"
@@ -3923,6 +4409,8 @@ layout.split:
   it: Visualizzazione divisa
   pl: Widok podzielony
   uk: Розділене подання
+  sk: Rozdelené zobrazenie
+  cs: Rozdělené zobrazení
 layout.move_up:
   en: "Move up"
   zh-TW: "上移"
@@ -3939,6 +4427,8 @@ layout.move_up:
   it: Sposta su
   pl: Przenieś w górę
   uk: Перемістити вгору
+  sk: Presunúť nahor
+  cs: Přesunout nahoru
 layout.move_down:
   en: "Move down"
   zh-TW: "下移"
@@ -3955,6 +4445,8 @@ layout.move_down:
   it: Sposta giù
   pl: Przenieś w dół
   uk: Перемістити вниз
+  sk: Presunúť nadol
+  cs: Přesunout dolů
 layout.move_left:
   en: "Move left"
   zh-TW: "往左移"
@@ -3971,6 +4463,8 @@ layout.move_left:
   it: Sposta a sinistra
   pl: Przenieś w lewo
   uk: Перемістити ліворуч
+  sk: Presunúť doľava
+  cs: Přesunout doleva
 layout.move_right:
   en: "Move right"
   zh-TW: "往右移"
@@ -3987,6 +4481,8 @@ layout.move_right:
   it: Sposta a destra
   pl: Przenieś w prawo
   uk: Перемістити праворуч
+  sk: Presunúť doprava
+  cs: Přesunout doprava
 layout.hide_item:
   en: "Hide “%{name}”"
   zh-TW: "隱藏「%{name}」"
@@ -4003,6 +4499,8 @@ layout.hide_item:
   it: Nascondi “%{name}”
   pl: Ukryj „%{name}”
   uk: Сховати «%{name}»
+  sk: Skryť „%{name}“
+  cs: Skrýt „%{name}“
 layout.show_hidden:
   en: "Show hidden items"
   zh-TW: "顯示隱藏的項目"
@@ -4019,6 +4517,8 @@ layout.show_hidden:
   it: Mostra elementi nascosti
   pl: Pokaż ukryte elementy
   uk: Показати приховані елементи
+  sk: Zobraziť skryté položky
+  cs: Zobrazit skryté položky
 layout.reset_nav:
   en: "Reset navigation buttons"
   zh-TW: "重設導覽按鈕"
@@ -4035,6 +4535,8 @@ layout.reset_nav:
   it: Ripristina pulsanti di navigazione
   pl: Zresetuj przyciski nawigacji
   uk: Скинути кнопки навігації
+  sk: Obnoviť navigačné tlačidlá
+  cs: Obnovit navigační tlačítka
 layout.reset_pane_bar:
   en: "Reset pane bar"
   zh-TW: "重設窗格列"
@@ -4051,6 +4553,8 @@ layout.reset_pane_bar:
   it: Ripristina barra dei riquadri
   pl: Zresetuj pasek okienka
   uk: Скинути панель
+  sk: Obnoviť lištu panela
+  cs: Obnovit lištu panelu
 layout.reset_sidebar:
   en: "Reset sidebar sections"
   zh-TW: "重設側邊欄區塊"
@@ -4067,6 +4571,8 @@ layout.reset_sidebar:
   it: Ripristina sezioni della barra laterale
   pl: Zresetuj sekcje paska bocznego
   uk: Скинути розділи бічної панелі
+  sk: Obnoviť sekcie bočného panela
+  cs: Obnovit oddíly bočního panelu
 layout.nav_reset:
   en: "Navigation buttons reset"
   zh-TW: "已重設導覽按鈕"
@@ -4083,6 +4589,8 @@ layout.nav_reset:
   it: Pulsanti di navigazione ripristinati
   pl: Zresetowano przyciski nawigacji
   uk: Кнопки навігації скинуто
+  sk: Navigačné tlačidlá obnovené
+  cs: Navigační tlačítka obnovena
 layout.pane_bar_reset:
   en: "Pane bar reset"
   zh-TW: "已重設窗格列"
@@ -4099,6 +4607,8 @@ layout.pane_bar_reset:
   it: Barra dei riquadri ripristinata
   pl: Zresetowano pasek okienka
   uk: Панель скинуто
+  sk: Lišta panela obnovená
+  cs: Lišta panelu obnovena
 layout.sidebar_reset:
   en: "Sidebar sections reset"
   zh-TW: "已重設側邊欄區塊"
@@ -4115,6 +4625,8 @@ layout.sidebar_reset:
   it: Sezioni della barra laterale ripristinate
   pl: Zresetowano sekcje paska bocznego
   uk: Розділи бічної панелі скинуто
+  sk: Sekcie bočného panela obnovené
+  cs: Oddíly bočního panelu obnoveny
 layout.to_pane_bar:
   en: "Move to pane bar"
   zh-TW: "移到窗格列"
@@ -4131,6 +4643,8 @@ layout.to_pane_bar:
   it: Sposta nella barra dei riquadri
   pl: Przenieś do paska okienka
   uk: Перемістити на панель
+  sk: Presunúť na lištu panela
+  cs: Přesunout do lišty panelu
 layout.to_sidebar:
   en: "Move to sidebar"
   zh-TW: "移回側邊欄頂端"
@@ -4147,6 +4661,8 @@ layout.to_sidebar:
   it: Sposta nella barra laterale
   pl: Przenieś na pasek boczny
   uk: Перемістити до бічної панелі
+  sk: Presunúť na bočný panel
+  cs: Přesunout do bočního panelu
 layout.moved:
   en: "%{name}, %{position}"
   zh-TW: "%{name}，%{position}"
@@ -4163,6 +4679,8 @@ layout.moved:
   it: "%{name}, %{position}"
   pl: "%{name}, %{position}"
   uk: "%{name}, %{position}"
+  sk: "%{name}, %{position}"
+  cs: "%{name}, %{position}"
 layout.hidden_done:
   en: "%{name} hidden"
   zh-TW: "已隱藏%{name}"
@@ -4179,6 +4697,8 @@ layout.hidden_done:
   it: "Nascosto: %{name}"
   pl: "Ukryto: %{name}"
   uk: "Сховано: %{name}"
+  sk: "Skryté: %{name}"
+  cs: "Skryto: %{name}"
 layout.shown_done:
   en: "%{name} shown"
   zh-TW: "已顯示%{name}"
@@ -4195,3 +4715,5 @@ layout.shown_done:
   it: "Mostrato: %{name}"
   pl: "Pokazano: %{name}"
   uk: "Показано: %{name}"
+  sk: "Zobrazené: %{name}"
+  cs: "Zobrazeno: %{name}"
