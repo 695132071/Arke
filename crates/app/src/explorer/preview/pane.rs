@@ -1929,6 +1929,7 @@ pub(super) fn detail_icon(key: &str) -> Option<crate::assets::Icon> {
     // One icon per row, so no two rows of one item look alike.
     let icons = [
         ("col.type", Icon::FileExt),
+        ("tag.list", Icon::Tag),
         ("col.size", Icon::Drive),
         ("col.created", Icon::Calendar),
         ("col.modified", Icon::Clock),
@@ -2094,4 +2095,31 @@ where
         },
     )
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_i18n::t;
+
+    use super::detail_icon;
+
+    /// Every detail of the Info list has an icon of its own, the tags too.
+    #[test]
+    fn each_detail_has_its_own_icon() {
+        let keys = [
+            "col.type",
+            "tag.list",
+            "col.size",
+            "col.created",
+            "col.modified",
+        ];
+        let icons: Vec<_> = keys
+            .iter()
+            .map(|key| detail_icon(&t!(*key)).unwrap_or_else(|| panic!("{key} has no icon")))
+            .collect();
+        let mut distinct = icons.clone();
+        distinct.sort_by_key(|icon| icon.path());
+        distinct.dedup();
+        assert_eq!(distinct.len(), icons.len(), "{icons:?}");
+    }
 }
