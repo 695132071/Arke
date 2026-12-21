@@ -148,7 +148,7 @@ fn missing_in(
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(e) => {
-                    failed.push(ItemFailure::io(source.clone(), &e));
+                    failed.push(ItemFailure::io(source, &e));
                     break;
                 }
             };
