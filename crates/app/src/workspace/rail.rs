@@ -672,6 +672,20 @@ impl Sidebar {
         })
     }
 
+    /// The column's right click menu: turn opening on hover off or on (`peek`: it is on).
+    fn peek_menu(peek: bool) -> Vec<super::sidebar::SidebarRow> {
+        vec![(
+            if peek {
+                t!("sidebar.peek_off")
+            } else {
+                t!("sidebar.peek_on")
+            }
+            .into_owned()
+            .into(),
+            SidebarAction::SetSidebarPeek(!peek),
+        )]
+    }
+
     /// The collapsed sidebar.
     pub(super) fn render_rail(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let horizontal = Workspace::horizontal_tabs(cx);
@@ -697,16 +711,7 @@ impl Sidebar {
                 .map(|ix| self.rail_tab(ix, cx))
                 .collect()
         };
-        let menu = vec![(
-            if peek {
-                t!("sidebar.peek_off")
-            } else {
-                t!("sidebar.peek_on")
-            }
-            .into_owned()
-            .into(),
-            SidebarAction::SetSidebarPeek(!peek),
-        )];
+        let menu = Self::peek_menu(peek);
         div()
             .id("sidebar-rail")
             .debug_selector(|| "sidebar-rail".to_owned())
@@ -1044,6 +1049,31 @@ impl Sidebar {
         })
     }
 
+    /// A favorite that is a file (#348): its type's icon; a click opens it (`open_clicked`), and
+    /// nothing is dropped into it, but into a zip (#1490).
+    fn rail_pin_file(&self, ix: usize, path: PathBuf, label: &str) -> AnyElement {
+        let zip = into_zip(&path).map(|zip| {
+            let tab = Workspace::tab_target(&self.workspace);
+            DropPlace::folder(zip, Role::FavoriteZip, tab)
+                .key(format!("rail-zip:{}", path.display()))
+        });
+        rail_button(
+            ("rail-pin", ix),
+            path_icon(&path, theme::icon()),
+            label,
+            false,
+        )
+        .when_some(zip, TakesDrops::drop_target)
+        .on_mouse_down(
+            MouseButton::Right,
+            self.favorite_menu_on_click(path.clone()),
+        )
+        .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
+            this.open_clicked(path.clone(), e.modifiers(), window, cx);
+        }))
+        .into_any_element()
+    }
+
     /// The pinned list: pinned folders and files. None with Favorites hidden (#323), as in the
     /// full sidebar. The Recycle Bin and the Shelf are sections of their own (#1026).
     fn rail_pins(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1089,28 +1119,7 @@ impl Sidebar {
             if file {
                 // A file (#348): its type's icon; a click opens it (`open_clicked`), and nothing
                 // is dropped into it, but into a zip (#1490).
-                let zip = into_zip(&path).map(|zip| {
-                    let tab = Workspace::tab_target(&self.workspace);
-                    DropPlace::folder(zip, Role::FavoriteZip, tab)
-                        .key(format!("rail-zip:{}", path.display()))
-                });
-                out.push(
-                    rail_button(
-                        ("rail-pin", ix),
-                        path_icon(&path, theme::icon()),
-                        &label,
-                        false,
-                    )
-                    .when_some(zip, TakesDrops::drop_target)
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        self.favorite_menu_on_click(path.clone()),
-                    )
-                    .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                        this.open_clicked(path.clone(), e.modifiers(), window, cx);
-                    }))
-                    .into_any_element(),
-                );
+                out.push(self.rail_pin_file(ix, path, &label));
                 continue;
             }
             let here = current.as_deref() == Some(path.as_path());
