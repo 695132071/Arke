@@ -425,6 +425,19 @@ impl TextInput {
         }
     }
 
+    /// The text a search or filter box matches while the user types: the committed text, plus
+    /// the IME composition when that is already a finished character. A Korean IME composes
+    /// the last syllable in place (`케`), which is the text the user means, so results follow
+    /// each key rather than lagging a syllable behind. A pinyin or kana composition is still
+    /// phonetic input and a lone jamo is half a syllable: those are left out, as in
+    /// [`Self::committed_text`].
+    pub fn query_text(&self) -> String {
+        match &self.marked_range {
+            Some(r) if is_hangul_syllables(&self.content[r.clone()]) => self.content.to_string(),
+            _ => self.committed_text(),
+        }
+    }
+
     /// Replaces the text and puts the caret at its end. Reports no [`InputEvent::Changed`].
     pub fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
@@ -3310,6 +3323,12 @@ fn fit_utf16(text: &str, units: usize) -> &str {
     text
 }
 
+/// Whether `text` is made of finished Hangul syllables only (`케`, not the jamo `ㅋ` a syllable
+/// starts as).
+fn is_hangul_syllables(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c))
+}
+
 /// Whether a character (the first of a grapheme) belongs to a word: letters, digits and `_`.
 /// Everything else (spaces, `\`, `/`, `.`, `-`, ...) separates words, so in a path or a file
 /// name each part is a word of its own.
@@ -3420,6 +3439,39 @@ mod ime_tests {
                     .bounds_for_range(1..1, bounds, window, cx)
                     .expect("the caret's place");
                 assert!(caret.left() > bounds.left(), "after the character");
+            });
+        });
+    }
+
+    /// A search box matches a Korean syllable still being composed, but not a lone jamo, pinyin
+    /// or kana: those only become text once committed (#2318).
+    #[gpui::test]
+    fn a_search_matches_a_composing_korean_syllable(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = cx.add_window_view(|_, cx| TextInput::new("", cx));
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                // "아르" typed, then "ㅋ" starts the next syllable: half a syllable stays out.
+                input.replace_text_in_range(None, "아르", window, cx);
+                input.replace_and_mark_text_in_range(None, "ㅋ", None, window, cx);
+                assert_eq!(input.text(), "아르ㅋ");
+                assert_eq!(input.query_text(), "아르");
+                // "케" is a syllable: the search follows it before it is committed.
+                input.replace_and_mark_text_in_range(None, "케", None, window, cx);
+                assert_eq!(input.query_text(), "아르케");
+                assert_eq!(input.committed_text(), "아르");
+                // Committed: the same text either way.
+                input.replace_text_in_range(None, "케", window, cx);
+                assert_eq!(input.query_text(), "아르케");
+                assert_eq!(input.committed_text(), "아르케");
+            });
+        });
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_text("", cx);
+                input.replace_and_mark_text_in_range(None, "zhao", None, window, cx);
+                assert_eq!(input.query_text(), "");
+                input.replace_and_mark_text_in_range(None, "あ", None, window, cx);
+                assert_eq!(input.query_text(), "");
             });
         });
     }
