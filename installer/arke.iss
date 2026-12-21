@@ -122,6 +122,55 @@ SetupLogging=yes
 #define LangPl FileExists(CompilerPath + "Languages\Polish.isl")
 #define LangUk FileExists(CompilerPath + "Languages\Ukrainian.isl")
 
+; A release build sets ARKE_REQUIRE_ALL_LANGUAGES (the install-inno-setup action does), and then a
+; language whose file is missing stops the build instead of being left out of the installer (#2301).
+; A local build without it still skips what its Inno Setup lacks.
+#define Strict (GetEnv("ARKE_REQUIRE_ALL_LANGUAGES") != "")
+#if Strict
+#if !ZhTw
+#error Languages\ChineseTraditional.isl is missing from Inno Setup
+#endif
+#if !ZhCn
+#error Languages\ChineseSimplified.isl is missing from Inno Setup
+#endif
+#if !LangJa
+#error Languages\Japanese.isl is missing from Inno Setup
+#endif
+#if !LangDe
+#error Languages\German.isl is missing from Inno Setup
+#endif
+#if !LangEs
+#error Languages\Spanish.isl is missing from Inno Setup
+#endif
+#if !LangPtBr
+#error Languages\BrazilianPortuguese.isl is missing from Inno Setup
+#endif
+#if !LangRu
+#error Languages\Russian.isl is missing from Inno Setup
+#endif
+#if !LangFr
+#error Languages\French.isl is missing from Inno Setup
+#endif
+#if !LangKo
+#error Languages\Korean.isl is missing from Inno Setup
+#endif
+#if !LangTh
+#error Languages\Thai.isl is missing from Inno Setup
+#endif
+#if !LangVi
+#error Languages\Vietnamese.isl is missing from Inno Setup
+#endif
+#if !LangIt
+#error Languages\Italian.isl is missing from Inno Setup
+#endif
+#if !LangPl
+#error Languages\Polish.isl is missing from Inno Setup
+#endif
+#if !LangUk
+#error Languages\Ukrainian.isl is missing from Inno Setup
+#endif
+#endif
+
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 #if ZhTw
