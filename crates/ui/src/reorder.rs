@@ -169,6 +169,23 @@ pub fn insertion_mark(vertical: bool, before: bool) -> gpui::Div {
     }
 }
 
+/// What follows the pointer while an item of a list that shows where it lands with
+/// [`insertion_mark`] is dragged (Settings > Context menu's rows, the details columns in Settings):
+/// `item`, below and to the right of the pointer, so that the mark is in view; that is half the
+/// item's `height` from the pointer at most. `grabbed`: where in the item the pointer took hold of
+/// it, which GPUI draws the drag's view that far up and left of the pointer.
+pub fn follow_pointer(
+    grabbed: Point<Pixels>,
+    height: Pixels,
+    item: impl gpui::IntoElement,
+) -> gpui::Div {
+    use gpui::{ParentElement as _, div};
+    div()
+        .pl(grabbed.x + crate::theme::s_12())
+        .pt(grabbed.y + height / 2. + crate::theme::s_4())
+        .child(item)
+}
+
 /// Styles an item that drags to reorder: the hand at rest, as on the favorites tiles, and its
 /// place left empty while it is `lifted` (the copy under the pointer stands in for it).
 ///
