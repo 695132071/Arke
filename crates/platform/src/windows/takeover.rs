@@ -2891,7 +2891,7 @@ mod tests {
         assert_eq!(early.take_expected(2, t0), Some(target.clone()));
         assert_eq!(early.take_expected(2, t0), None, "once");
 
-        early.note_expected(target.clone(), t0);
+        early.note_expected(target, t0);
         early.note_created(3);
         let late = t0 + VIEW_TIMEOUT + Duration::from_millis(1);
         assert_eq!(early.take_expected(3, late), None, "too late");
