@@ -219,15 +219,11 @@ fn listing(fs: &dyn Fs, folder: &Path) -> Option<Listing> {
     Some(out)
 }
 
-/// The items of `folder`, in name order; `None` when it can't be read.
-fn items(fs: &dyn Fs, folder: &Path) -> Option<Vec<Entry>> {
-    let mut entries: Vec<Entry> = fs
-        .read_dir(folder)
-        .ok()?
-        .collect::<std::io::Result<_>>()
-        .ok()?;
+/// The items of `folder`, hidden ones too, in name order. Background thread.
+pub(super) fn items(fs: &dyn Fs, folder: &Path) -> std::io::Result<Vec<Entry>> {
+    let mut entries: Vec<Entry> = fs.read_dir(folder)?.collect::<std::io::Result<_>>()?;
     entries.sort_by(|a, b| a.sort_key.cmp(&b.sort_key));
-    Some(entries)
+    Ok(entries)
 }
 
 /// Whether two items of the same name merge: the item is a plain folder (a link being copied or
@@ -235,6 +231,29 @@ fn items(fs: &dyn Fs, folder: &Path) -> Option<Vec<Entry>> {
 /// Users see both as folders, so a link there must not turn the row into a question (#713).
 fn merges(incoming: &Entry, existing: &Entry) -> bool {
     incoming.kind == EntryKind::Dir && existing.is_dir_like()
+}
+
+/// Whether the items of the folder `source` may go into `target`, which holds `existing`: always
+/// for a folder. A link only when where it points is known and is neither `source`, inside it nor
+/// around it: the items would land on themselves or inside themselves.
+fn may_enter(fs: &dyn Fs, source: &Path, target: &Path, existing: &Entry) -> bool {
+    existing.kind == EntryKind::Dir
+        || fs
+            .read_link(target)
+            .is_ok_and(|points| !is_within(&points, source) && !is_within(source, &points))
+}
+
+/// Whether the items of the folder `source` can go into the folder `target`, whose name it was to
+/// get (#2150), as two folders of the same name merge. Only on the disk: a folder on a server or
+/// in an archive isn't taken away once it is empty. Background thread.
+pub(super) fn can_merge(fs: &dyn Fs, source: &Path, target: &Path) -> bool {
+    if off_disk(source) || off_disk(target) {
+        return false;
+    }
+    let (Ok(incoming), Ok(existing)) = (fs.stat(source), fs.stat(target)) else {
+        return false;
+    };
+    merges(&incoming, &existing) && may_enter(fs, source, target, &existing)
 }
 
 /// The scan in progress.
@@ -260,17 +279,6 @@ impl Scanner<'_> {
         }
     }
 
-    /// Whether the items of the folder `source` may go into `target`, which holds `existing`:
-    /// always for a folder. A link only when where it points is known and is neither `source`,
-    /// inside it nor around it: the items would land on themselves or inside themselves.
-    fn may_enter(&self, source: &Path, target: &Path, existing: &Entry) -> bool {
-        existing.kind == EntryKind::Dir
-            || self
-                .fs
-                .read_link(target)
-                .is_ok_and(|points| !is_within(&points, source) && !is_within(source, &points))
-    }
-
     /// `name` is put into `folder` under its own name.
     fn take(&mut self, folder: &Path, name: &str) {
         self.taken
@@ -290,11 +298,10 @@ impl Scanner<'_> {
         folder: &Path,
     ) -> Option<Node> {
         let target = folder.join(&*existing.name);
-        if merges(incoming, existing) && self.may_enter(source, &target, existing) {
+        if merges(incoming, existing) && may_enter(self.fs, source, &target, existing) {
             // Both folders must be read to know what meets what inside; one that can't be read
             // is asked about as a whole instead (kept as both or skipped).
-            if let (Some(there), Some(inside)) = (listing(self.fs, &target), items(self.fs, source))
-            {
+            if let (Some(there), Ok(inside)) = (listing(self.fs, &target), items(self.fs, source)) {
                 self.merges = true;
                 let children = self.merge(source, &target, rel, &there, &inside)?;
                 return Some(Node::Merge {
@@ -456,7 +463,8 @@ pub(crate) fn scan(fs: &dyn Fs, op: &FileOp, cancel: &AtomicBool) -> Option<Scan
 /// Where every item of the scanned operation lands with `choices` (one per conflict, in order;
 /// a missing one, or one a conflict doesn't allow, is Keep both). Keep both names are free in
 /// their folder and unique across the operation. `None` when nothing is left to do (everything
-/// skipped, or a move into its own folder).
+/// skipped, or a move into its own folder); a move of folders with nothing but folders in them,
+/// all there already, still has those to take away.
 pub(crate) fn settle(scan: &Scan, choices: &[Choice]) -> Option<SettledOp> {
     let (FileOp::Copy { sources, dest } | FileOp::Move { sources, dest }) = &scan.op else {
         return Some(SettledOp::plain(scan.op.clone()));
@@ -477,7 +485,7 @@ pub(crate) fn settle(scan: &Scan, choices: &[Choice]) -> Option<SettledOp> {
             kept.insert(path_key(source));
         }
     }
-    if settling.items.is_empty() {
+    if settling.items.is_empty() && (settling.emptied.is_empty() || !scan.conflicts.is_empty()) {
         return None;
     }
     let sources: Vec<PathBuf> = sources
@@ -1062,6 +1070,68 @@ mod tests {
         fs.insert_dir(r"C:\dst\Skill", vec![file("SKILL.md", 1, 10)]);
         let scan = scanned(&fs, &copy(&[r"C:\src\Skill"], r"C:\dst"));
         assert_eq!(rels(&scan), ["Skill"], "where the link points is unknown");
+    }
+
+    /// Which folders a folder can go into when it is given their name (#2150): a folder, or a link
+    /// to one elsewhere; not a file, nothing, a link that leads back, or one off the disk. A link
+    /// and a file go into nothing.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_folder_can_go_into_another_folder_only() {
+        let fs = FakeFs::new();
+        fs.insert_dir(
+            r"C:\r",
+            vec![
+                dir("alpha"),
+                dir("beta"),
+                dir_link("elsewhere"),
+                dir_link("back"),
+                dir_link("around"),
+                dir_link("unknown"),
+                file("file", 1, 1),
+            ],
+        );
+        fs.insert_link(r"C:\r\elsewhere", r"C:\store");
+        fs.insert_link(r"C:\r\back", r"C:\r\alpha\sub");
+        fs.insert_link(r"C:\r\around", r"C:\r");
+        let into = |source: &str, target: &str| {
+            let folder = Path::new(r"C:\r");
+            can_merge(&*fs, &folder.join(source), &folder.join(target))
+        };
+        assert!(into("alpha", "beta"));
+        assert!(into("alpha", "elsewhere"));
+        for target in ["back", "around", "unknown", "file", "nothing"] {
+            assert!(!into("alpha", target), "{target}");
+        }
+        assert!(!into("elsewhere", "beta"), "a link is moved as itself");
+        assert!(!into("file", "beta"));
+        let phone = Path::new("mtp://phone/Internal");
+        fs.insert_dir(phone, vec![dir("a"), dir("b")]);
+        assert!(!can_merge(&*fs, &phone.join("a"), &phone.join("b")));
+    }
+
+    /// A move of a folder that holds only folders which are all there already has nothing to put
+    /// anywhere, and still takes the folders away. Not when something in it was skipped, and a
+    /// copy leaves them.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn folders_with_nothing_to_move_are_taken_away() {
+        let fs = FakeFs::new();
+        fs.insert_dir(r"C:\src\Docs\sub", Vec::new());
+        fs.insert_dir(r"C:\dst\Docs\sub", Vec::new());
+        let settled = settle(&scanned(&fs, &moving(&[r"C:\src\Docs"], r"C:\dst")), &[]).unwrap();
+        assert!(settled.items.is_empty());
+        assert_eq!(
+            settled.emptied,
+            [r"C:\src\Docs\sub", r"C:\src\Docs"].map(PathBuf::from)
+        );
+        let copied = scanned(&fs, &copy(&[r"C:\src\Docs"], r"C:\dst"));
+        assert!(settle(&copied, &[]).is_none());
+
+        fs.insert_dir(r"C:\src\Docs", vec![file("a.txt", 1, 1)]);
+        fs.insert_dir(r"C:\dst\Docs", vec![file("a.txt", 2, 2)]);
+        let clash = scanned(&fs, &moving(&[r"C:\src\Docs"], r"C:\dst"));
+        assert!(settle(&clash, &[Choice::Skip]).is_none());
     }
 
     /// A file on a device or server that dates nothing can still be replaced (#2281): its size
