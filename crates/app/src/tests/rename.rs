@@ -266,7 +266,7 @@ fn a_new_folder_shows_without_a_change_notice(cx: &mut TestAppContext) {
 
 /// Multi-item rename: items keep their extensions and are sent as one operation. A folder, a
 /// .jpg and a .png can all take the name, so none is numbered, as in File Explorer (#1173); the
-/// numbering itself is `ops::batch_names`'s test.
+/// numbering itself is tested in `ops/batch_names.rs`.
 #[gpui::test]
 fn renaming_several_items_names_them_all(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -301,6 +301,52 @@ fn renaming_several_items_names_them_all(cx: &mut TestAppContext) {
             ],
         }]
     );
+}
+
+/// #2150: several items renamed to a name whose numbers are partly taken pass over those without
+/// a question, as in File Explorer; also a number only a hidden item has, which the list doesn't
+/// show.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn renaming_several_items_passes_over_taken_numbers(cx: &mut TestAppContext) {
+    const HIDDEN: u32 = 2;
+    let fs = FakeFs::new();
+    let dir_path = Path::new(r"C:\n");
+    let hidden = Entry::new("new (2).dat", EntryKind::File, 1, None, HIDDEN);
+    fs.insert_dir(
+        dir_path,
+        vec![
+            file("a.dat", 1),
+            file("b.dat", 1),
+            file("new (1).dat", 1),
+            hidden,
+        ],
+    );
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\n");
+    wait_until(cx, &view, "load", loaded(r"C:\n"));
+    wait_watcher(&fs, dir_path);
+    assert_eq!(
+        view.update(cx, |v, _| names(v)),
+        ["a.dat", "b.dat", "new (1).dat"]
+    );
+    cx.simulate_keystrokes("down shift-down f2 ctrl-a");
+    cx.simulate_input("new.dat");
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "renamed", |v| {
+        selected_names(v) == ["new (3).dat", "new (4).dat"]
+    });
+    assert_eq!(
+        shell.ops(),
+        [FileOp::RenameMany {
+            items: vec![
+                (dir_path.join("a.dat"), "new (3).dat".into()),
+                (dir_path.join("b.dat"), "new (4).dat".into()),
+            ],
+        }]
+    );
+    assert_eq!(view.update(cx, |v, _| v.confirm_title()), None);
 }
 
 /// #89: a slow second click on the name of the only selected item renames it once the

@@ -32,6 +32,10 @@ use crate::shell::{
 };
 use crate::text_input::{InputEvent, TextInput};
 
+mod batch_names;
+
+use batch_names::BatchRename;
+
 actions!(
     explorer,
     [
@@ -507,9 +511,28 @@ pub(crate) struct OpFollowUp {
     purge: Vec<PathBuf>,
     /// A rename from the box: if it is refused, the box comes back with what was typed.
     rename_again: Option<Box<RenameAgain>>,
+    /// A rename of several items, for naming them around what the list doesn't show.
+    batch: Option<Box<BatchRename>>,
 }
 
 impl OpFollowUp {
+    /// This follow-up of `op` and `op` itself, with the items of a rename of several named around
+    /// what the list doesn't show ([`BatchRename::names_around_unlisted`]). Background thread.
+    fn around_unlisted(mut self, op: FileOp, fs: &dyn arke_core::Fs) -> (Self, FileOp) {
+        let FileOp::RenameMany { items } = &op else {
+            return (self, op);
+        };
+        let Some(batch) = self.batch.take() else {
+            return (self, op);
+        };
+        let Some(names) = batch.names_around_unlisted(fs, items) else {
+            return (self, op);
+        };
+        self.select = batch.rows(&names);
+        let items = batch.renames(&names);
+        (self, FileOp::RenameMany { items })
+    }
+
     /// A paste of `paths`: their names are what to select once it is done, the first (and how
     /// many) what the job is called.
     fn pasting(&mut self, paths: &[PathBuf]) {
@@ -1065,6 +1088,10 @@ impl JobEnv {
             FileOp::RenameMany { items } => items.iter().map(|(path, _)| path).collect(),
             _ => Vec::new(),
         };
+        if renamed.is_empty() && matches!(op, FileOp::RenameMany { .. }) {
+            // Every item turned out to have its name already.
+            return (Ok(OpOutcome::Done), None);
+        }
         let busy: Vec<PathBuf> = renamed
             .into_iter()
             .filter(|path| crate::op_queue::is_being_filled(&*self.fs, path))
@@ -2996,8 +3023,8 @@ impl Explorer {
     }
 
     /// Multi-item rename like Explorer: the typed name minus extension becomes the stem, and the
-    /// items keep their own extensions, named as [`batch_names`] says in display order. Runs as
-    /// one operation with a single undo.
+    /// items keep their own extensions, named in display order as `ops/batch_names.rs` says. Runs
+    /// as one operation with a single undo.
     fn commit_batch_rename(
         &mut self,
         dir: &Path,
@@ -3006,10 +3033,17 @@ impl Explorer {
         visible: String,
         cx: &mut Context<Self>,
     ) {
-        let Some(view) = self.view() else { return };
-        let edited_is_file = view
+        let (Some(view), Some(model)) = (self.view(), self.model.as_ref()) else {
+            return;
+        };
+        let batch: HashSet<&Arc<str>> = renaming.batch.iter().collect();
+        let entries: std::collections::HashMap<&Arc<str>, &arke_core::Entry> = view
             .iter()
-            .find(|e| e.name == renaming.name)
+            .filter(|e| batch.contains(&e.name))
+            .map(|e| (&e.name, e))
+            .collect();
+        let edited_is_file = entries
+            .get(&renaming.name)
             .is_some_and(|e| !e.is_dir_like());
         let stem = if edited_is_file {
             Path::new(typed)
@@ -3018,39 +3052,32 @@ impl Explorer {
         } else {
             typed.to_owned()
         };
-        let picked: Vec<(&Arc<str>, String)> = renaming
-            .batch
+        let picked = renaming.batch.iter().filter_map(|name| {
+            let is_dir = entries.get(name)?.is_dir_like();
+            let ext = (!is_dir)
+                .then(|| Path::new(&**name).extension())
+                .flatten()
+                .map_or_default(|e| format!(".{}", e.to_string_lossy()));
+            Some((Arc::clone(name), ext, is_dir))
+        });
+        let batch = BatchRename::new(dir, stem, picked);
+        // What a filter leaves out of the view is in the way too; items in expanded folders are
+        // only in the view.
+        let nested = view
             .iter()
-            .filter_map(|name| {
-                let entry = view.iter().find(|e| e.name == *name)?;
-                let ext = (!entry.is_dir_like())
-                    .then(|| Path::new(&**name).extension())
-                    .flatten()
-                    .map_or_default(|e| format!(".{}", e.to_string_lossy()));
-                Some((name, ext))
-            })
-            .collect();
-        let exts: Vec<&str> = picked.iter().map(|(_, ext)| ext.as_str()).collect();
-        let items: Vec<(PathBuf, String)> = picked
-            .iter()
-            .zip(batch_names(&stem, &exts))
-            .filter_map(|((name, _), new_name)| {
-                (new_name != arke_core::tree::leaf(name)).then(|| (dir.join(&***name), new_name))
-            })
-            .collect();
+            .filter(|e| arke_core::tree::parent(&e.name).is_some());
+        let listed = model.entries.iter().chain(nested).map(|e| &*e.name);
+        let names = batch.names_among(listed);
+        let items = batch.renames(&names);
         if items.is_empty() {
             return;
         }
-        // Select the new names where the old ones were (nested tree rows stay in their folder).
-        let select: Vec<Arc<str>> = items
-            .iter()
-            .map(|(path, n)| {
-                let old = path.strip_prefix(dir).ok().and_then(Path::to_str);
-                arke_core::tree::join(old.and_then(arke_core::tree::parent), n)
-            })
-            .collect();
+        let select = batch.rows(&names);
         self.selection.select_names(select.clone());
-        let follow = renaming.follow_up(dir, visible, select);
+        let follow = OpFollowUp {
+            batch: Some(Box::new(batch)),
+            ..renaming.follow_up(dir, visible, select)
+        };
         self.run_op(FileOp::RenameMany { items }, follow, cx);
     }
 
@@ -3856,6 +3883,7 @@ impl Explorer {
         }
         let (job, progress) = self.track_op(op.verb(), op.subject(), op.listed(), cx);
         spawn_thread("file-op", move || {
+            let (follow, op) = follow.around_unlisted(op, &*env.fs);
             if let Some(folder) = &follow.into_new {
                 // Redone: the folder went with the undo. Still there, it stayed.
                 env.make_folder_again(folder);
@@ -4287,32 +4315,6 @@ fn undo_subject(undo: &Undo) -> Option<(String, usize)> {
     Some((first, undo.len()))
 }
 
-/// The names a rename of several items gives them, for `stem` and their extensions (with the
-/// dot; none for a folder), as File Explorer names them (#1173): all `stem` when no two share an
-/// extension, since they can't clash; else every one numbered, from 1 within each extension.
-/// Extensions are told apart as the file system does, ignoring case; folders and files without
-/// one are together, as their names would clash.
-fn batch_names(stem: &str, exts: &[&str]) -> Vec<String> {
-    let keys: Vec<String> = exts.iter().map(|ext| ext.to_lowercase()).collect();
-    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for key in &keys {
-        *counts.entry(key).or_default() += 1;
-    }
-    let numbered = counts.values().any(|&n| n > 1);
-    let mut taken: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    exts.iter()
-        .zip(&keys)
-        .map(|(ext, key)| {
-            if !numbered {
-                return format!("{stem}{ext}");
-            }
-            let n = taken.entry(key).or_default();
-            *n += 1;
-            format!("{stem} ({n}){ext}")
-        })
-        .collect()
-}
-
 /// The file or folder an operation asked to make `asked` made, to put something in it: the one it
 /// reported, since the system gives it another name where `asked` is taken by an item the list
 /// doesn't show, and that one must be left alone.
@@ -4530,28 +4532,6 @@ mod tests {
         fake.insert_dir("mtp://phone/Internal", vec![photo]);
         assert!(!absent(&*fake, Path::new("mtp://phone/Internal/a.jpg")));
         assert!(absent(&*fake, Path::new("mtp://phone/Internal/gone.jpg")));
-    }
-
-    /// Checked against File Explorer on Windows 11 (#1173): a.txt, b.docx and c.png renamed to
-    /// "x" become x.txt, x.docx and x.png; a.txt, b.docx, c.txt and d.png become x (1).txt,
-    /// x (1).docx, x (2).txt and x (1).png.
-    #[test]
-    fn several_items_are_named_as_file_explorer_names_them() {
-        assert_eq!(
-            batch_names("x", &[".txt", ".docx", ".png"]),
-            ["x.txt", "x.docx", "x.png"]
-        );
-        assert_eq!(
-            batch_names("x", &[".txt", ".docx", ".txt", ".png"]),
-            ["x (1).txt", "x (1).docx", "x (2).txt", "x (1).png"]
-        );
-        // The same extension in another case, and a folder with a file without one, would clash.
-        assert_eq!(
-            batch_names("x", &[".TXT", ".txt"]),
-            ["x (1).TXT", "x (2).txt"]
-        );
-        assert_eq!(batch_names("x", &["", ""]), ["x (1)", "x (2)"]);
-        assert_eq!(batch_names("x", &["", ".jpg"]), ["x", "x.jpg"]);
     }
 
     #[test]
