@@ -322,6 +322,10 @@ pub(crate) use super::windows::{long_tempdir, profile_label};
 pub(crate) use super::port::sys::{before_background, before_quit};
 #[cfg(windows)]
 pub(crate) use super::windows::{before_background, before_quit};
+// Whether this Windows can't open Arke's windows (Windows only: elsewhere the package says what
+// it needs)
+#[cfg(windows)]
+pub(crate) use super::windows::too_old_for_windows;
 // The GPU devices while no window is needed: let go once the last window is torn down, and made
 // again as soon as a window is asked for (any thread)
 #[cfg(not(windows))]

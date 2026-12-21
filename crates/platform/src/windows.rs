@@ -419,6 +419,25 @@ pub fn windows_version() -> Option<(u32, u32, u32)> {
         .then_some((info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber))
 }
 
+/// The oldest Windows build Arke is made for: Windows 10 version 1809, which the installer asks
+/// for too (`MinVersion` in installer/arke.iss).
+const OLDEST_BUILD: u32 = 17763;
+
+/// Whether this Windows is older than Arke is made for and lacks what its windows need, so that
+/// opening one would end the program (#2352: Windows Server 2016). The portable exe has no
+/// installer in front of it that says so. A build in between that has it is let through.
+pub fn too_old_for_windows() -> bool {
+    use windows::Win32::Graphics::DirectWrite::{
+        DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory5,
+    };
+    if windows_version().is_none_or(|(_, _, build)| build >= OLDEST_BUILD) {
+        return false;
+    }
+    // SAFETY: a plain creation call. The factory is the one the text system asks for as it starts.
+    let factory = unsafe { DWriteCreateFactory::<IDWriteFactory5>(DWRITE_FACTORY_TYPE_SHARED) };
+    factory.is_err()
+}
+
 /// The HTTP transport WebDAV uses: WinHTTP. `None` when it can't be had (logged): without
 /// winhttp.dll (a stripped Windows) opening it would be a failed delayed load.
 pub fn webdav_transport() -> Option<Arc<dyn arke_remote::dav::Transport>> {

@@ -34,7 +34,7 @@ Rendu par GPU, écrit en Rust, un seul petit exe.</p>
 | **Installateur** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
 | **Portable** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
 
-Vous hésitez ? La plupart des PC sont en x64.
+Vous hésitez ? La plupart des PC sont en x64. Il faut Windows 10 version 1809, Windows Server 2019 ou une version ultérieure.
 
 [Toutes les versions](https://github.com/Koimsurai/Arke/releases) · [Scoop](#installation) · [Préversion pour Linux](#préversion-pour-linux)
 

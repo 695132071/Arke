@@ -47,8 +47,8 @@ pub(crate) use arke_platform::windows::{
     mouse_hover_time, move_cursor_to, network_drive_roots, os_str_to_wide, os_string_from_wide,
     raw_command_line, read_reg_dword, read_reg_string, reg_subkeys, run_elevated, set_dark_frame,
     shutting_down, snap_to_default_button, supports_mica, system_accent, system_display_locale,
-    text_locale, ui_locale, user_locale_name, webdav_transport, wheel_lines_per_notch,
-    windows_front_to_back, windows_version,
+    text_locale, too_old_for_windows, ui_locale, user_locale_name, webdav_transport,
+    wheel_lines_per_notch, windows_front_to_back, windows_version,
 };
 pub(crate) use arke_platform::windows::{
     app_id, bitlocker, cloud, devnotify, disk_seeks, dragimage, e_hook, eject, elevation,

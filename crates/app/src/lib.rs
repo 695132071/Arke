@@ -410,6 +410,17 @@ fn app_main(mut args: Args) {
         }
         return;
     }
+    // Opening a window would end the program without a word (#2352). Before this copy becomes the
+    // resident one, which others would wait for while the message is up.
+    #[cfg(windows)]
+    if platform::sys::too_old_for_windows() {
+        log::error!("this Windows is too old for Arke's windows");
+        if !args.background && !args.embedding {
+            uninstall::message_box(&rust_i18n::t!("start.too_old"), false, true);
+        }
+        crashlog::flush(Duration::from_millis(200));
+        return;
+    }
     // Started by Inno Setup with Windows' RedirectionGuard on (#406): start again through the
     // desktop shell without it, and exit. Here, after the one-shot commands the installer waits for
     // (`--quit` above, `--uninstall` in main), with the log open for why, and before this copy
