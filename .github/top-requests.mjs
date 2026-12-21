@@ -13,7 +13,7 @@ import { all, github } from './close-stale.mjs';
 
 /** The pinned issue this writes to. */
 const PINNED = 1716;
-export const MIN_VOTES = 5;
+export const MIN_VOTES = 3;
 export const MAX_LISTED = 20;
 const MAINTAINERS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const PLANNED = 'Planned / 已排入计划';

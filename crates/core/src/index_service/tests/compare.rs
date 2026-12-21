@@ -252,6 +252,8 @@ fn the_delta_finds_what_a_fresh_build_finds() {
         journal_opts(&cache, &journal),
         || {},
     );
+    // Live as soon as the journal has said what it holds; what it brings again from the saved
+    // positions is put in a moment later, so wait for the changes themselves too.
     wait("started again", || {
         ready(&again) && again.status().live && applied(&again)
     });
