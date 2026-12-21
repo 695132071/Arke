@@ -112,7 +112,9 @@ pub(crate) use dnd::{ListDragStart, decide_for_test, drop_for_test, drop_hover_f
 pub(crate) use facts::fixed_by_path;
 pub(crate) use icons::IconSize;
 // The icon sizes' Ctrl+wheel and pinch steps, which the Recycle Bin's views take too (#1042).
-pub(crate) use icons::{PINCH_PER_STEP, ZoomTarget, take_steps, wheel_notches, zoom as icon_zoom};
+pub(crate) use icons::{
+    PINCH_PER_STEP, ZoomTarget, lines_per_notch, take_steps, wheel_notches, zoom as icon_zoom,
+};
 pub(crate) use layout::{SharedPreview, shared_preview};
 pub(crate) use menu::{app_name, open_in_file_manager_label};
 // The keys of a menu, which the window's own menus (`workspace/sidebar/menu.rs`) answer too.

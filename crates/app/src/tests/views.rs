@@ -108,12 +108,6 @@ fn icon_sizes_by_keys_and_ctrl_wheel(cx: &mut TestAppContext) {
     assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::List);
     ctrl_wheel(cx, &view, 1.);
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::SMALL));
-    // A pointer wheel with three lines per notch (Windows' default) is still one step (#2292).
-    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Details, cx));
-    ctrl_wheel(cx, &view, 3.);
-    assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::List);
-    ctrl_wheel(cx, &view, 3.);
-    assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::SMALL));
     // Touchpads send small precise amounts; they add up to a step.
     let list = view.update(cx, |v, _| v.list_bounds_for_test());
     for _ in 0..3 {

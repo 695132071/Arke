@@ -173,6 +173,11 @@ pub(crate) fn mouse_hover_time() -> Duration {
     Duration::from_millis(400)
 }
 
+/// How many `ScrollDelta::Lines` one wheel notch is worth: here a notch is one line.
+pub(crate) const fn wheel_lines_per_notch() -> f32 {
+    1.
+}
+
 /// Whether the pointer moves to a dialog's default button: not here.
 pub(crate) fn snap_to_default_button() -> bool {
     false
