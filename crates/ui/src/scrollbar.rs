@@ -106,6 +106,13 @@ impl ScrollbarState {
 /// A scrollbar's state, shared between its owner and the element that draws it.
 pub type ScrollbarDrag = Rc<ScrollbarState>;
 
+/// Whether a view `viewport` long that scrolls by `max` at most needs a scrollbar. By less than
+/// half a pixel it doesn't scroll at all: that is what adding up scaled widths leaves over
+/// (with the interface at 90 %, a list that fits kept its bar) (#2210).
+fn scrolls(max: Pixels, viewport: Pixels) -> bool {
+    max >= px(0.5) && viewport > px(0.)
+}
+
 /// Thumb start and length along `axis` in the track, and the scroll range; `None` when no
 /// scrolling is needed.
 fn thumb(
@@ -115,7 +122,7 @@ fn thumb(
 ) -> Option<(Pixels, Pixels, Pixels)> {
     let max = handle.max_offset().along(axis);
     let viewport = handle.bounds().size.along(axis);
-    if max <= px(0.) || viewport <= px(0.) {
+    if !scrolls(max, viewport) {
         return None;
     }
     let room = track.size.along(axis);
@@ -373,7 +380,17 @@ fn bar(handle: ScrollHandle, drag: ScrollbarDrag, axis: Axis) -> gpui::Canvas<Bo
 mod tests {
     use gpui::{Axis, Bounds, point, px, size};
 
-    use super::{always_shown, edge_slack, reach_edge, target_grow, widened};
+    use super::{always_shown, edge_slack, reach_edge, scrolls, target_grow, widened};
+
+    /// What rounding leaves over at 90 % is no scrolling; a pixel is (#2210).
+    #[test]
+    fn a_rounding_error_needs_no_scrollbar() {
+        assert!(!scrolls(px(0.), px(500.)));
+        assert!(!scrolls(px(0.000_06), px(500.)));
+        assert!(!scrolls(px(-3.), px(500.)));
+        assert!(scrolls(px(1.), px(500.)));
+        assert!(!scrolls(px(40.), px(0.)), "not laid out yet");
+    }
 
     /// Maximized, a vertical bar a margin away from the window's right edge reaches it (#1141);
     /// restored, sideways, or with something between it and the edge, it keeps its track.
