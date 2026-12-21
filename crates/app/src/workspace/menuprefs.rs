@@ -229,6 +229,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
         &["menu.go_to_link_target", "menu.open_file_location"],
     ),
     entry("open_with", Icon::OpenWith, &["menu.open_with_menu"]),
+    entry("tags", Icon::Tag, &["tag.list"]),
     entry("shelf", Icon::Shelf, &["menu.add_to_shelf"]),
     entry(
         "cloud",
@@ -431,6 +432,7 @@ mod tests {
         let menu = [
             include_str!("../explorer/menu/build.rs"),
             include_str!("../explorer/menu/open_with.rs"),
+            include_str!("../explorer/menu/tags.rs"),
             include_str!("../explorer/menu.rs"),
             // The rows of a place's menu, and the samples Settings draws.
             include_str!("../explorer/menu/sample.rs"),

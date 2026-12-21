@@ -147,6 +147,7 @@ pub mod selection;
 pub mod service;
 pub mod site;
 pub mod sort;
+pub mod tags;
 pub mod takeover;
 pub mod thumb_cache;
 pub mod thumbs;

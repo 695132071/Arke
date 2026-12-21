@@ -2065,6 +2065,16 @@ impl Shell for WinShell {
         crate::shell_host::release(session);
     }
 
+    fn network_shared(&self, folder: &Path) -> Option<bool> {
+        use arke_platform::windows::network_share;
+        let here = !arke_core::fs::is_network_path(folder) && network_share::can_share();
+        here.then(|| network_share::is_shared(folder))
+    }
+
+    fn share_on_network(&self, folder: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
+        arke_platform::windows::network_share::share_folder(folder, owner).map_err(ShellError::from)
+    }
+
     fn fill_shell_submenu(
         &self,
         session: u64,
@@ -2645,6 +2655,28 @@ impl Shell for WinShell {
     fn program_version(&self, path: &Path) -> Option<crate::shell::ProgramVersion> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         arke_platform::windows::program_version::read(path)
+    }
+
+    fn kept_tags(&self, path: &Path) -> Vec<crate::shell::Mark> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        arke_platform::windows::tag_mark::read(path)
+    }
+
+    fn keep_tags(&self, path: &Path, now: &[crate::shell::Mark], ours: &dyn Fn(&str) -> bool) {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        if let Err(err) = arke_platform::windows::tag_mark::write(path, now, ours) {
+            log::debug!("tags aren't kept with the item itself: {err}");
+        }
+    }
+
+    fn file_id(&self, path: &Path) -> Option<crate::shell::FileId> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        arke_platform::windows::tag_mark::file_id(path)
+    }
+
+    fn locate(&self, id: crate::shell::FileId, last: &Path) -> crate::shell::Whereabouts {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        arke_platform::windows::tag_mark::locate(id, last)
     }
 
     fn mark_sources(&self) -> Vec<crate::shell::MarkSource> {

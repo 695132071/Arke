@@ -700,7 +700,8 @@ fn integrity_level(process: windows::Win32::Foundation::HANDLE) -> Option<u32> {
     })
 }
 
-fn shift_down() -> bool {
+/// Whether Shift is held down now, whichever window has the keyboard. Any thread.
+pub fn shift_down() -> bool {
     // SAFETY: plain Win32 call; reads the key state, installs nothing.
     unsafe { GetAsyncKeyState(i32::from(VK_SHIFT.0)) < 0 }
 }

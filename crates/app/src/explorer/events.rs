@@ -392,6 +392,7 @@ impl Explorer {
             return;
         }
         self.announce_folders(&delta, cx);
+        self.tags_appeared(&delta, cx);
         // With folders expanded, rows above the screen may come and go: keep the view.
         let anchor = self.scroll_anchor(None);
         let Some(model) = self.model.as_mut().filter(|m| m.generation == generation) else {

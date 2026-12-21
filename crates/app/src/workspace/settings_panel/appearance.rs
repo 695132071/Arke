@@ -18,9 +18,7 @@ use super::rows::{
     OptionFont, Ui, card, choice, choice_with, expander, readable, row, row_over, set, sub_row,
     sub_row_with, text_button,
 };
-use super::tiles::{
-    Held, THEME_TILE, mode_tiles, pick, radio_group, swatch, swatch_ring, swatch_size,
-};
+use super::tiles::{Held, THEME_TILE, mode_tiles, pick, radio_group, swatch, swatch_size};
 use super::{Browse, Page, SettingsEvent, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -338,10 +336,6 @@ fn slider_w() -> gpui::Pixels {
     crate::theme::scaled_px(240.)
 }
 
-/// Hue strip step in degrees and number of steps.
-const HUE_STEP: f32 = 10.;
-const HUE_STEPS: usize = 36;
-
 /// Accent color for the hex input; defaults to Arke orange.
 pub(super) fn accent_color(accent: Accent) -> u32 {
     chosen_accent(accent).unwrap_or(theme::ARKE_ACCENT)
@@ -464,13 +458,8 @@ fn accent_body(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
 /// is a color of the user's own.
 fn custom_swatch(open: bool, picked: bool, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let label = t!("settings.custom").into_owned();
-    // Hues, as the strip it opens.
-    let hues = gpui::linear_gradient(
-        135.,
-        gpui::linear_color_stop(theme::accent_preview(theme::accent_from_hue(30.)), 0.),
-        gpui::linear_color_stop(theme::accent_preview(theme::accent_from_hue(270.)), 1.),
-    );
-    let dot = div()
+    let hues = crate::components::hues(theme::accent_preview);
+    let dot = crate::components::swatch_dot(swatch_size(), hues)
         .id(CUSTOM)
         .debug_selector(|| CUSTOM.to_owned())
         .a11y(gpui::Role::Button, label.clone())
@@ -478,16 +467,9 @@ fn custom_swatch(open: bool, picked: bool, cx: &mut Context<SettingsPanel>) -> A
             this.toggle_card(CUSTOM, cx);
         })
         .key_stop()
-        .size(swatch_size())
-        .flex_none()
-        .rounded(theme::R_FULL)
-        .border_1()
-        .border_color(theme::line_strong())
-        .bg(hues)
-        .cursor_pointer()
         .tooltip(crate::workspace::tooltip(label))
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_card(CUSTOM, cx)));
-    swatch_ring(picked, dot.into_any_element()).into_any_element()
+    crate::components::swatch_ring(picked, dot.into_any_element()).into_any_element()
 }
 
 /// The custom accent: the hue strip and the `#RRGGBB` code.
@@ -922,20 +904,10 @@ fn accent_name(name: &str) -> Cow<'static, str> {
 
 /// Hue strip: 36 cells, click to pick that hue.
 fn hue_strip() -> impl IntoElement {
-    div()
-        .flex()
-        .rounded(theme::R_FULL)
-        .overflow_hidden()
-        .children((0..HUE_STEPS).map(|ix| {
-            let color = theme::accent_from_hue(ix as f32 * HUE_STEP);
-            div()
-                .id(("accent-hue", ix))
-                .w(crate::theme::scaled_px(8.))
-                .h(crate::theme::scaled_px(16.))
-                .bg(theme::accent_preview(color))
-                .cursor_pointer()
-                .on_click(move |_, _, cx| set(cx, |s| s.accent = Accent::Color(color)))
-        }))
+    crate::components::hue_strip("accent-hue", theme::accent_preview, |color, _, cx| {
+        set(cx, |s| s.accent = Accent::Color(color));
+    })
+    .w(theme::scaled_px(288.))
 }
 
 impl SettingsPanel {

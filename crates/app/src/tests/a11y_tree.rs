@@ -220,7 +220,7 @@ fn f6_names_each_area(cx: &mut TestAppContext) {
     // only the drive to start on.
     tree_with_here(cx);
     let mut stops = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..6 {
         stops.push(focused(&tree(cx)));
         cx.simulate_keystrokes("f6");
     }
@@ -233,6 +233,7 @@ fn f6_names_each_area(cx: &mut TestAppContext) {
             "TreeItem",
             "TextInput",
             "Button",
+            "TextInput",
             "TextInput",
             "ListBox"
         ],

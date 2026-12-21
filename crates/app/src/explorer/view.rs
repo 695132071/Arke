@@ -35,6 +35,7 @@ pub(super) mod list;
 mod name_text;
 mod photo_scrubber;
 mod photos;
+pub(super) mod tag_marks;
 pub(super) mod toasts;
 
 pub(crate) use photo_scrubber::ScrubberState;
@@ -286,6 +287,8 @@ impl Explorer {
         self.sync_cloud_states(window, cx);
         self.sync_version_marks(cx);
         self.sync_program_marks(cx);
+        self.sync_tags(window, cx);
+        self.sync_menu_tags(window, cx);
     }
 }
 
@@ -369,12 +372,13 @@ impl Render for Explorer {
                                     // The status row under the list (`status_chip.rs`, #528):
                                     // the preview pane beside it runs to the paper's bottom,
                                     // its divider and details with it.
-                                    .children(self.render_status_row(cx)),
+                                    .children(self.render_status_row(window, cx)),
                             )
                             .children(self.render_preview_appearing(window, cx)),
                     )
                     .children((self.pane.split && self.pane.active).then(active_outline))
                     .children(searching.then(search_outline))
+                    .children(self.render_carried_tag(window, cx))
                     .children(self.render_toast_stack(cx)),
             )
             .children(self.render_floating(window, cx))

@@ -5,9 +5,11 @@
 //! - A row of its own under the list (and the preview pane beside it), so it never covers a row:
 //!   the list ends above it. Each pane of a split tab has its own; it doesn't reach the sidebar.
 //! - Quiet: small subtle text on the paper itself, starting where the Name column does; on the
-//!   right only what the mouse rests on (`hover_info.rs`, #865). Only spacing sets it off from the list: a hairline sat right under the list's
-//!   sideways scrollbar and looked cramped, in a split pane most of all. It has no background, so
-//!   the paper's rounded bottom corners stay as they are.
+//!   right only what the mouse rests on (`hover_info.rs`, #865) and the tags' corner
+//!   (`tagging/list.rs`, #312), which a right click on the row turns off. Only spacing sets it off
+//!   from the list: a hairline sat right under the list's sideways scrollbar and looked cramped,
+//!   in a split pane most of all. It has no background, so the paper's rounded bottom corners stay
+//!   as they are.
 //! - The size is what the selection's totals already know (`selection_totals.rs`): files, and
 //!   folders once their size has been computed; nothing is computed for it. Where the list
 //!   doesn't work out folder sizes, it says how many selected folders that leaves out, with
@@ -19,7 +21,9 @@
 //!   the counts then, in a status line of no size.
 
 use arke_core::format::{format_count, format_size};
-use gpui::{AnyElement, App, ClickEvent, Context, div, prelude::*};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, Window, div, prelude::*,
+};
 use rust_i18n::t;
 
 use super::Explorer;
@@ -104,7 +108,12 @@ impl Explorer {
     /// setting is on and a list is shown, also while it has nothing to say yet, so the list
     /// doesn't change height as a folder loads. With the setting off, only a status line for
     /// screen readers.
-    pub(super) fn render_status_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    #[expect(clippy::too_many_lines, reason = "the row's parts, from left to right")]
+    pub(super) fn render_status_row(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let texts = self.status_texts(cx);
         let spoken = crate::a11y::active()
             .then(|| {
@@ -128,6 +137,7 @@ impl Explorer {
             return None;
         }
         let (info, selection) = texts.unwrap_or_default();
+        let corner = self.render_tag_corner(window, cx);
         // A click on the count shows or hides the folder's size; the tooltip says so.
         let toggle = self.status_total_available().then(|| {
             (
@@ -151,10 +161,23 @@ impl Explorer {
                 .gap(theme::s_16())
                 // Where the Name column starts (the list's inset and the row's padding).
                 .pl(theme::list_inset() + super::layout::row_pad_l())
-                .pr(theme::s_16())
+                .pr(if corner.is_some() {
+                    theme::s_8()
+                } else {
+                    theme::s_16()
+                })
                 .overflow_hidden()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_status_menu(event.position, window, cx);
+                        // Else the list takes the keyboard from the menu.
+                        window.prevent_default();
+                    }),
+                )
                 .when(!info.is_empty(), |d| {
                     d.child(
                         div()
@@ -171,14 +194,17 @@ impl Explorer {
                     )
                 })
                 .children(selection.map(|selection| {
+                    // In a narrow pane it is cut short, not the tags' corner pushed out.
                     div()
-                        .flex_none()
+                        .min_w_0()
                         .flex()
                         .items_center()
                         .gap(theme::s_8())
                         .child(
                             div()
                                 .debug_selector(|| "status-row-selection".to_owned())
+                                .min_w_0()
+                                .truncate()
                                 .child(selection),
                         )
                         // Selected folders with no size: worked out on a click (#991).
@@ -200,6 +226,7 @@ impl Explorer {
                         })
                 }))
                 .children(self.render_hover_info())
+                .children(corner)
                 .into_any_element(),
         )
     }

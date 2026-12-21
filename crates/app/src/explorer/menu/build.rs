@@ -13,6 +13,7 @@ use rust_i18n::t;
 use super::access::{Cues, add_rows, own_access};
 use super::archive::{is_archive, zip_stem_for_targets};
 use super::new_types::{NewList, new_rows};
+use super::tags::add_tags_row;
 use super::{
     ContextMenu, EarlyMenu, KEYED, Label, MenuCommand, MenuEntry, MenuItem, OpenContextMenu,
     OpenExtendedContextMenu, OpenWithApp, ShellMenuEvent, action, checked_item, checked_item_if,
@@ -38,7 +39,8 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        if self.renaming.is_some() {
+        // Lets go of the tag the pointer carries, and nothing else.
+        if self.renaming.is_some() || self.stop_sticking(cx) {
             return;
         }
         window.focus(&self.list_focus, cx);
@@ -69,7 +71,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.renaming.is_some() || self.model.is_none() {
+        if self.renaming.is_some() || self.stop_sticking(cx) || self.model.is_none() {
             return;
         }
         self.press.hover_pick = None;
@@ -311,6 +313,7 @@ impl Explorer {
         if let Some(kept) = cloud {
             add_cloud_items(&mut entries, kept);
         }
+        let tags = add_tags_row(&mut entries, &targets, cx);
         add_custom_rows(&mut entries, self.custom_rows(&targets, cx), KEYED);
         let entries = as_set(entries, extended, cx);
         let place = targets
@@ -351,6 +354,7 @@ impl Explorer {
         menu.extended = extended;
         // A server's "New" and a zip's have Arke's own rows only, and keep them.
         menu.new_list = new_list.filter(|_| !off_disk);
+        menu.tags = tags;
         self.add_windows_menu(&mut menu, cx);
         menu.mark("made");
         menu
@@ -1557,7 +1561,8 @@ fn menu_without(entries: Vec<MenuEntry>, left_out: fn(&MenuCommand) -> bool) -> 
                         return None;
                     }
                 }
-                MenuEntry::Submenu { children, .. } => {
+                // The tags' is greyed there, and its rows are no commands to leave out.
+                MenuEntry::Submenu { children, key, .. } if *key != Some(super::tags::TAGS) => {
                     *children = menu_without(std::mem::take(children), left_out);
                     if children.is_empty() {
                         return None;
@@ -1569,7 +1574,7 @@ fn menu_without(entries: Vec<MenuEntry>, left_out: fn(&MenuCommand) -> bool) -> 
                         return None;
                     }
                 }
-                MenuEntry::Item(_) | MenuEntry::Separator => {}
+                MenuEntry::Submenu { .. } | MenuEntry::Item(_) | MenuEntry::Separator => {}
             }
             Some(entry)
         })

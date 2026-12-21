@@ -91,6 +91,14 @@ on_off_row!(
     status_marks
 );
 on_off_row!(
+    tags,
+    Icon::Tag,
+    t!("tag.list"),
+    Some(t!("tag.setting_desc")),
+    "tags",
+    tags_on
+);
+on_off_row!(
     folder_sizes,
     Icon::Drive,
     t!("settings.folder_sizes"),

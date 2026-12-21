@@ -294,6 +294,9 @@ impl Workspace {
         if view.error_toast_held(window) {
             return Region::Notice;
         }
+        if view.tag_list_held(window, cx) {
+            return Region::Tags;
+        }
         match view.typing_in(window, cx) {
             Some(crate::explorer::TypingIn::PathBar) => Region::PathBar,
             Some(crate::explorer::TypingIn::Search) => Region::Search,
@@ -496,7 +499,9 @@ impl Workspace {
         // not drawn (#795). A page's own search box is an area of its own.
         let page = self.page_focus(cx).is_some();
         let error = self.active_view().read(cx).error_toast_shown();
+        let tags = self.active_view().read(cx).tag_corner_shown(cx);
         let drawn = |region: Region| match region {
+            Region::Tags => !page && tags,
             Region::Sidebar => sidebar,
             Region::Toolbar => !page,
             Region::PathBar => !page || self.home_open(),
@@ -559,6 +564,7 @@ impl Workspace {
                     });
                 }
             }
+            Region::Tags => view.update(cx, |e, cx| e.hold_tag_list(window, cx)),
             Region::Notice => {
                 view.update(cx, |e, cx| {
                     e.focus_error_toast(window, cx);
@@ -899,17 +905,20 @@ enum Region {
     /// The pane row's buttons, beside the path bar.
     Toolbar,
     Search,
+    /// The list of tags in the corner of the status row, which opens (#312).
+    Tags,
     /// The error toast's buttons, while one is up (#795).
     Notice,
 }
 
 impl Region {
-    const ORDER: [Self; 6] = [
+    const ORDER: [Self; 7] = [
         Self::List,
         Self::Sidebar,
         Self::PathBar,
         Self::Toolbar,
         Self::Search,
+        Self::Tags,
         Self::Notice,
     ];
 }

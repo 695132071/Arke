@@ -73,6 +73,11 @@
 //!   only while Shift is held ([`Op::HandOut`]) when the drag leaves the window: Windows takes the
 //!   offer then, and keys pressed later don't change it.
 //!
+//! # Tags
+//!
+//! - Files let go on a tag in the list of tags get it ([`Op::AddTag`]) and stay where they are, so
+//!   the keys don't matter there either. Only what is on the disk to stay can have one.
+//!
 //! # Folders
 //!
 //! Every place that shows a folder takes the same drags in the same way: Arke's files, the shelf's,
@@ -351,6 +356,8 @@ pub(crate) enum Target {
     RecycleBin,
     /// The shelf: its sidebar row or the rail's Shelf button.
     Shelf,
+    /// A tag in the list of tags: files let go there get it.
+    Tag,
     /// A pane's split button.
     Split,
     /// Where folders are added to the favorites and nothing else: a gap between favorites, the
@@ -581,6 +588,8 @@ pub(crate) enum Op {
     /// After a confirm.
     DeletePermanently,
     AddToShelf,
+    /// The items get the tag; they stay where they are.
+    AddTag,
     /// The dragged folders open side by side, or the one beside the folder shown.
     OpenBeside,
     /// The program dropped on starts with the files.
@@ -632,6 +641,7 @@ pub(crate) enum Label {
     Shortcut,
     Choose,
     AddToShelf,
+    AddTag,
     AddFavorite,
     Recycle,
     DeletePermanently,
@@ -658,6 +668,7 @@ impl Label {
             Self::Shortcut => "dnd.menu_shortcut",
             Self::Choose => "dnd.will_ask",
             Self::AddToShelf => "menu.add_to_shelf",
+            Self::AddTag => "tag.add",
             Self::AddFavorite => "sidebar.add_favorite",
             Self::Recycle => "op.recycle",
             Self::DeletePermanently => "recycle.purge",
@@ -737,6 +748,7 @@ impl DropDecision {
             }
             | Op::Shell(_)
             | Op::AddToShelf
+            | Op::AddTag
             | Op::OpenBeside
             | Op::OpenWith
             | Op::WaitForShortcut
@@ -805,6 +817,7 @@ fn files(input: &DropInput<'_>) -> DropDecision {
         Target::BrokenShortcut => refused(Some(Label::BrokenShortcut), None),
         Target::RecycleBin => recycle(input),
         Target::Shelf => shelf(input),
+        Target::Tag => add_tag(input),
         Target::Split => open_beside(input),
         Target::Back => refused(Some(Label::NoTarget), Some(spring(SpringAction::Back))),
         Target::MoreLevels => refused(Some(Label::NoTarget), Some(spring(SpringAction::Levels))),
@@ -1097,6 +1110,27 @@ fn shelf(input: &DropInput<'_>) -> DropDecision {
     }
 }
 
+/// Items let go on a tag: they get it, and go nowhere. Not what isn't a file yet, nor one a
+/// program made only for the drag.
+fn add_tag(input: &DropInput<'_>) -> DropDecision {
+    let takes = matches!(
+        input.source,
+        Source::Files | Source::Shelf | Source::External
+    ) && !input.payload.in_temp;
+    let Some(shown) = input.allowed.pick(Transfer::Link).filter(|_| takes) else {
+        return refused(Some(Label::NoTarget), None);
+    };
+    DropDecision {
+        op: Op::AddTag,
+        accepts: true,
+        ole_effect: Some(shown.effect()),
+        highlight: Highlight::AddTo,
+        label: Some(Label::AddTag),
+        keys_matter: false,
+        spring: None,
+    }
+}
+
 /// Folders let go on a pane's split button: as many as there are sides.
 fn open_beside(input: &DropInput<'_>) -> DropDecision {
     let opens = can_pin(input)
@@ -1182,6 +1216,7 @@ fn favorite(target: Target) -> DropDecision {
         | Target::UnreadShortcut
         | Target::BrokenShortcut
         | Target::Shelf
+        | Target::Tag
         | Target::Split
         | Target::Back
         | Target::MoreLevels
@@ -1251,6 +1286,7 @@ mod tests {
     const PHONE_FIXED: &str = "dnd.phone_fixed";
     const ADD_FAVORITE: &str = "sidebar.add_favorite";
     const ADD_TO_SHELF: &str = "menu.add_to_shelf";
+    const ADD_TAG: &str = "tag.add";
     const RECYCLE: &str = "op.recycle";
     const DELETE: &str = "recycle.purge";
     const OPEN_BESIDE: &str = "dnd.open_beside";
@@ -2033,6 +2069,32 @@ mod tests {
             (
                 "the shelf can't point to a shell drop",
                 drag(Shell, Target::Shelf),
+                refuses(Some(NO_TARGET)),
+            ),
+            // A tag.
+            (
+                "a tag is put on files, whatever the keys",
+                drag(Files, Target::Tag).shift(),
+                takes(Op::AddTag, Highlight::AddTo, ADD_TAG),
+            ),
+            (
+                "a tag is put on another program's files",
+                drag(External, Target::Tag),
+                takes(Op::AddTag, Highlight::AddTo, ADD_TAG),
+            ),
+            (
+                "a tag is put on what the shelf holds",
+                drag(Shelf, Target::Tag),
+                takes(Op::AddTag, Highlight::AddTo, ADD_TAG),
+            ),
+            (
+                "virtual files can't have a tag",
+                drag(Virtual, Target::Tag),
+                refuses(Some(NO_TARGET)),
+            ),
+            (
+                "bin items can't have a tag",
+                drag(Recycled, Target::Tag),
                 refuses(Some(NO_TARGET)),
             ),
             // The split button.

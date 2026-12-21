@@ -125,6 +125,31 @@ impl Bench {
         })
     }
 
+    /// A hidden folder of Arke's own in `parent` itself, for what is to be moved into `parent`
+    /// with the names taken there asked about (#1818): on the same drive, so moving is renaming.
+    pub(super) fn inside(parent: &Path, shell: &dyn Shell) -> Result<Self, ArchiveError> {
+        let id = std::process::id();
+        let mut n = 0_u64;
+        let folder = loop {
+            let folder = parent.join(format!(".arke-extract-{id}-{n}"));
+            match std::fs::create_dir(&folder) {
+                Ok(()) => break folder,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+                Err(source) => {
+                    return Err(ArchiveError::Create {
+                        path: folder,
+                        source,
+                    });
+                }
+            }
+        };
+        let _ = shell.set_attributes(std::slice::from_ref(&folder), crate::shell::ATTR_HIDDEN, 0);
+        Ok(Self {
+            folder,
+            parent: Some(parent.to_path_buf()),
+        })
+    }
+
     pub(super) fn folder(&self) -> &Path {
         &self.folder
     }

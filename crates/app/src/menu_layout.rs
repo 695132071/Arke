@@ -44,7 +44,7 @@ use std::rc::Rc;
 /// whole-PC search", `paste` and `undo` (Redo too) the rows of the folder's menu and the empty
 /// space's, which have them in other places, and `move_place` to `secure` and `remove_recent` the
 /// rows only a place's menu in the sidebar or on Home has.
-pub(crate) const ENTRIES: [&str; 43] = [
+pub(crate) const ENTRIES: [&str; 44] = [
     "open",
     "open_as_folder",
     "new_tab",
@@ -76,6 +76,7 @@ pub(crate) const ENTRIES: [&str; 43] = [
     "paste_into",
     "target",
     "open_with",
+    "tags",
     "shelf",
     "cloud",
     "copy_path",
@@ -131,7 +132,7 @@ pub(crate) fn item_of(hidden: &str) -> Option<&str> {
 /// they fit, in groups as there. It draws none of the others just as built; what a layout lacks is
 /// added by it. Only lines every menu with the rows around them has are in it: the one below the
 /// cloud's rows comes with them (`part_cloud_items`).
-pub(crate) const DEFAULT: [&str; 54] = [
+pub(crate) const DEFAULT: [&str; 55] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
@@ -176,6 +177,7 @@ pub(crate) const DEFAULT: [&str; 54] = [
     "paste_into",
     "target",
     "open_with",
+    "tags",
     "shelf",
     "cloud",
     "copy_path",
@@ -1229,15 +1231,15 @@ mod tests {
             tokens.iter().filter(|t| t.key().is_some()).count(),
             ENTRIES.len()
         );
-        // An entry added in a later version (here: shelf, left out): right after the one before
+        // An entry added in a later version (here: tags, left out): right after the one before
         // it in the default, wherever that went.
-        let saved: Vec<&str> = DEFAULT.iter().copied().filter(|t| *t != "shelf").collect();
+        let saved: Vec<&str> = DEFAULT.iter().copied().filter(|t| *t != "tags").collect();
         let tokens = resolve(&texts(&saved), &[]);
         let at = tokens
             .iter()
             .position(|t| *t == Token::Entry("open_with"))
             .unwrap();
-        assert_eq!(tokens[at + 1], Token::Entry("shelf"));
+        assert_eq!(tokens[at + 1], Token::Entry("tags"));
     }
 
     /// The rows that were not entries of their own once (#2240): each went with the row before it.
@@ -1343,7 +1345,7 @@ mod tests {
              - new paste undo search_folder - view \
              - extract - set_background - import_settings - archive move_new_folder - panes \
              - new_window open_split paste_into target open_with pin move_place rename_place hide_place \
-             disconnect eject format cleanup search_network forget secure terminal shelf cloud \
+             disconnect eject format cleanup search_network forget secure terminal tags shelf cloud \
              copy_path relative_path reveal properties - pin:A more_options - remove_recent"
         );
         let built: Vec<&str> = BACKGROUND.iter().map(|(label, _)| *label).collect();

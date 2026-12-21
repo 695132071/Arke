@@ -180,7 +180,10 @@ impl PreviewPane {
             previewer: Previewer::new(),
             dates: std::cell::RefCell::default(),
             look_first: std::cell::RefCell::default(),
-            _redraw: crate::redraw::follow(crate::redraw::Stores::PREFS, cx),
+            _redraw: crate::redraw::follow(
+                crate::redraw::Stores::PREFS | crate::redraw::Stores::TAGS,
+                cx,
+            ),
         }
     }
 
@@ -258,10 +261,10 @@ impl PreviewPane {
     }
 
     /// The details of the item on screen, for screen readers: its name and details.
-    pub(in crate::explorer) fn a11y_description(&self) -> Option<String> {
+    pub(in crate::explorer) fn a11y_description(&self, cx: &gpui::App) -> Option<String> {
         let preview = self.preview.as_ref()?;
         let details: Vec<String> = self
-            .preview_details(preview)
+            .preview_details(preview, cx)
             .into_iter()
             .map(|(key, value)| format!("{key}: {value}"))
             .collect();
@@ -693,7 +696,7 @@ impl PreviewPane {
         let reveal = self.props.search_mode;
         // A folder's size not worked out: its row's value is a link that works it out (#991).
         let size = (self.folder_total() == Some(Total::Ask)).then(|| t!("col.size").into_owned());
-        let rows = self.preview_details(preview);
+        let rows = self.preview_details(preview, cx);
         let label_w = detail_label_w(rows.iter().map(|(key, _)| key.as_str()));
         div()
             .flex()
@@ -820,9 +823,16 @@ impl PreviewPane {
         }
     }
 
-    pub(super) fn preview_details(&self, preview: &Preview) -> Vec<(String, String)> {
+    pub(super) fn preview_details(
+        &self,
+        preview: &Preview,
+        cx: &gpui::App,
+    ) -> Vec<(String, String)> {
         let shell = &self.services.shell;
         let mut rows = vec![(t!("col.type").to_string(), type_label(&preview.entry))];
+        if let Some(tags) = crate::explorer::Explorer::tag_words(&preview.path, cx) {
+            rows.push((t!("tag.list").into_owned(), tags));
+        }
         if let Some(size) = self.size_row(preview) {
             rows.push((t!("col.size").to_string(), size));
         }
@@ -851,33 +861,7 @@ impl PreviewPane {
                 }
             }
         }
-        // A video's or audio file's own details (#574), as File Explorer has them.
-        if let Some(media) = self.media_shown() {
-            if let Some((width, height)) = media.resolution() {
-                rows.push((
-                    t!("preview.dimensions").to_string(),
-                    format!("{width} × {height}"),
-                ));
-            }
-            if let Some(ms) = media.duration_ms {
-                rows.push((
-                    t!("preview.duration").to_string(),
-                    arke_core::media_info::format_duration(ms),
-                ));
-            }
-            if let Some(bitrate) = media.bitrate {
-                rows.push((
-                    t!("preview.bitrate").to_string(),
-                    arke_core::media_info::format_bitrate(bitrate),
-                ));
-            }
-            if let Some(rate) = media.frame_rate {
-                rows.push((
-                    t!("preview.frame_rate").to_string(),
-                    arke_core::media_info::format_frame_rate(rate),
-                ));
-            }
-        }
+        rows.extend(self.media_shown().map(media_rows).into_iter().flatten());
         if let Some(program) = self.program_shown() {
             rows.extend(
                 program_rows(program).map(|(key, value)| (t!(key).into_owned(), value.to_owned())),
@@ -1904,6 +1888,24 @@ pub(super) fn detail_label_w<'a>(labels: impl Iterator<Item = &'a str>) -> gpui:
 /// no-break spaces, so a name like "Project 2026" isn't split at its space.
 pub(super) fn wrappable_path(path: &str) -> String {
     path.replace(' ', "\u{a0}").replace('\\', "\\\u{200b}")
+}
+
+/// A video's or audio file's own details (#574), as File Explorer has them.
+fn media_rows(media: &arke_core::media_info::MediaDetails) -> Vec<(String, String)> {
+    use arke_core::media_info::{format_bitrate, format_duration, format_frame_rate};
+    let size = media.resolution().map(|(w, h)| format!("{w} × {h}"));
+    [
+        ("preview.dimensions", size),
+        ("preview.duration", media.duration_ms.map(format_duration)),
+        ("preview.bitrate", media.bitrate.map(format_bitrate)),
+        (
+            "preview.frame_rate",
+            media.frame_rate.map(format_frame_rate),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| Some((t!(key).into_owned(), value?)))
+    .collect()
 }
 
 /// What a program says of itself, by the name (untranslated) of each detail: what it is, its

@@ -25,6 +25,7 @@ use super::super::drop_policy::Role;
 use super::super::layout;
 use super::super::search_select::rel_entry;
 use super::super::similar::hit_at_row;
+use super::super::tagging::{TagDrag, carried};
 use super::super::{
     DragPreview, DraggedFiles, DropPlace, ErrorAction, Explorer, GoUp, Look, ViewMode,
 };
@@ -227,17 +228,23 @@ impl Explorer {
 
 impl Explorer {
     /// Screen reader name of an item of the folder shown.
-    pub(super) fn item_a11y_label(&self, entry: &Entry) -> String {
+    pub(super) fn item_a11y_label(&self, entry: &Entry, decor: &Decoration) -> String {
         // As it is shown: a folder's localized name (#370), no extension while they are hidden
         // (#880).
-        self.row_a11y_label(&self.shown_name_of(entry), entry, None)
+        self.row_a11y_label(&self.shown_name_of(entry), entry, decor, None)
     }
 
     /// What a screen reader reads of an item, in every view (#1687): its name as shown, what
-    /// version control says of it, then the columns the view has, in their order. The views
-    /// without columns show no more than that, so it is all they read. `hit`: the item is that
-    /// search result, with the location shown.
-    fn row_a11y_label(&self, name: &str, entry: &Entry, hit: Option<(&SearchHit, &str)>) -> String {
+    /// version control says of it, its tags, then the columns the view has, in their order. The
+    /// views without columns show no more than that, so it is all they read. `hit`: the item is
+    /// that search result, with the location shown.
+    fn row_a11y_label(
+        &self,
+        name: &str,
+        entry: &Entry,
+        decor: &Decoration,
+        hit: Option<(&SearchHit, &str)>,
+    ) -> String {
         // The line a content search found is in the Name column, after the name.
         let found = hit
             .and_then(|(hit, _)| hit.snippet.as_deref())
@@ -252,7 +259,12 @@ impl Explorer {
             .of(&entry.name)
             .filter(|_| hit.is_none())
             .map(|status| super::decor::version_words(status).into_owned());
-        let parts: Vec<String> = found.into_iter().chain(version).chain(cells).collect();
+        let parts: Vec<String> = found
+            .into_iter()
+            .chain(version)
+            .chain(decor.spoken_tags())
+            .chain(cells)
+            .collect();
         crate::a11y::item_label(name, &parts)
     }
 
@@ -422,6 +434,8 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let source = cx.entity().downgrade();
+        // While the pointer carries a tag, a press held down sticks it on what it is drawn over.
+        let drags = drags && carried(cx).is_none();
         div()
             .id(ix)
             // Drag: the selected items (or just this one)
@@ -441,6 +455,10 @@ impl Explorer {
                 if std::mem::take(&mut this.press.after_marquee) {
                     return;
                 }
+                // The press stuck a tag on it: it selects and opens nothing.
+                if carried(cx).is_some() {
+                    return;
+                }
                 if this.on_row_click(ix, event, cx) {
                     return;
                 }
@@ -451,6 +469,11 @@ impl Explorer {
             }))
             // Drop: folders, files inside an expanded folder (into that folder), and programs.
             .when_some(place, super::super::dnd::TakesDrops::drop_target)
+            // A tag from the list of tags: onto it, or with it onto all that is selected.
+            .drag_over::<TagDrag>(|s, _, _, _| s.bg(theme::signal_wash()))
+            .on_drop(cx.listener(move |this, tag: &TagDrag, _, cx| {
+                this.drop_tag_on(tag.id, ix, cx);
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -477,6 +500,7 @@ impl Explorer {
                 // Single-click mode: resting on the item selects it (#46).
                 this.on_row_pointer_move(ix, event, window, cx);
                 this.hover_info_moved(ix, event, cx);
+                this.stick_stroke(ix, event, cx);
             }))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if !*hovered {
@@ -510,6 +534,8 @@ impl Explorer {
             Box::new(cx.listener(move |this, _: &gpui::MouseDownEvent, _, _| {
                 this.on_name_pressed(ix);
             }));
+        // The Name column of a split pane, and of the views without columns, is a narrow one.
+        let room = !self.pane.split && self.measured.cols.is_some();
         div()
             .flex_1()
             .min_w_0()
@@ -523,6 +549,7 @@ impl Explorer {
                 RenamePlace::Row,
                 Some(press),
                 rename_box_h(self.row_height()),
+                Self::row_tags(decor, room, cx),
             ))
             .children(super::super::compare::compare_badge(
                 self.compare_mark(&entry.name),
@@ -597,7 +624,7 @@ impl Explorer {
                         d.tooltip(crate::workspace::tooltip(tip))
                     })
                     .a11y_item(ix, is_selected, cursor == Some(ix), || {
-                        self.item_a11y_label(entry)
+                        self.item_a11y_label(entry, &decor)
                     })
                     .map(|row| self.tree_a11y(ix, entry, row, cx))
                     .map(|row| decor.dress(row))
@@ -882,44 +909,56 @@ impl Explorer {
         self.render_tile_rows(rows, row_h, focused, cx)
     }
 
-    /// A tile's name (two lines at most), or its rename box: the whole name on as many lines as
-    /// it takes, over the tiles below (#982).
+    /// A tile's name (two lines at most) after its `tag`, or its rename box: the whole name on as
+    /// many lines as it takes, over the tiles below (#982).
     fn tile_label(
         ix: usize,
         entry: &Entry,
         rename_input: Option<(Entity<TextInput>, Option<NameError>)>,
         shown: NameText,
+        tag: Option<Div>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        match rename_input {
-            Some(rename) => name_cell(
+        if let Some(rename) = rename_input {
+            return name_cell(
                 entry,
                 Some(rename),
                 SharedString::default(),
                 RenamePlace::Tile,
                 None,
                 theme::s_24(),
-            ),
-            None => div()
-                .debug_selector({
-                    let name = Arc::clone(&entry.name);
-                    move || format!("name:{name}")
-                })
+                None,
+            );
+        }
+        let name = div()
+            .debug_selector({
+                let name = Arc::clone(&entry.name);
+                move || format!("name:{name}")
+            })
+            .text_center()
+            .line_clamp(2)
+            // Two lines can't fit (long name with no break points): ellipsize the second line
+            // rather than clipping the sides.
+            .text_ellipsis()
+            .text_size(theme::fs_12())
+            .child(shown)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &gpui::MouseDownEvent, _, _| {
+                    this.on_name_pressed(ix);
+                }),
+            );
+        match tag {
+            Some(tag) => div()
                 .w_full()
-                .text_center()
-                .line_clamp(2)
-                // Two lines can't fit (long name with no break points): ellipsize the second line
-                // rather than clipping the sides.
-                .text_ellipsis()
-                .text_size(theme::fs_12())
-                .child(shown)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &gpui::MouseDownEvent, _, _| {
-                        this.on_name_pressed(ix);
-                    }),
-                )
+                .flex()
+                .items_start()
+                .justify_center()
+                .gap(theme::s_4())
+                .child(tag)
+                .child(name.min_w_0())
                 .into_any_element(),
+            None => name.w_full().into_any_element(),
         }
     }
 
@@ -940,11 +979,17 @@ impl Explorer {
     }
 
     /// What a tile says in its top-right corner: how the item compares with the other folder's,
-    /// what version control says of it, and its cloud state or lock.
-    pub(super) fn corner_marks(&self, ix: usize, entry: &Entry, decor: &Decoration) -> Option<Div> {
+    /// what version control says of it, its cloud state or lock, and on a picture its `tag`.
+    pub(super) fn corner_marks(
+        &self,
+        ix: usize,
+        entry: &Entry,
+        decor: &Decoration,
+        tag: Option<Div>,
+    ) -> Option<Div> {
         let compared = super::super::compare::compare_badge(self.compare_mark(&entry.name));
         let mut states = decor.states_on_tile(ix).peekable();
-        (compared.is_some() || states.peek().is_some()).then(|| {
+        (compared.is_some() || states.peek().is_some() || tag.is_some()).then(|| {
             div()
                 .debug_selector(move || format!("corner-marks-{ix}"))
                 .absolute()
@@ -955,6 +1000,7 @@ impl Explorer {
                 .gap(theme::s_4())
                 .children(compared)
                 .children(states)
+                .children(tag)
         })
     }
 
@@ -1037,8 +1083,9 @@ impl Explorer {
                         let decor = self.decoration(k, entry, &marks);
                         let play = self.play_mark(entry, decor.picture(), tile);
                         let shown = decor.name_text();
-                        let label = Self::tile_label(ix, entry, rename_input, shown, cx);
-                        let corner = self.corner_marks(ix, entry, &decor);
+                        let tag = Self::tile_tag(&decor, tile.image);
+                        let label = Self::tile_label(ix, entry, rename_input, shown, tag, cx);
+                        let corner = self.corner_marks(ix, entry, &decor, None);
                         let check = self.tile_check(ix, is_selected, cx);
                         let drops = (self.drop_dir(ix), self.drop_program(ix, cx));
                         // Where an input method's composition shows (`list_ime.rs`).
@@ -1046,7 +1093,10 @@ impl Explorer {
                             (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
                         Self::item_shell(ix, is_selected, is_cursor, focused, drops, cx)
                             .a11y_item(ix, is_selected, cursor == Some(ix), || {
-                                self.item_a11y_label(entry)
+                                self.item_a11y_label(entry, &decor)
+                            })
+                            .when_some(decor.tip(), |d, tip| {
+                                d.tooltip(crate::workspace::tooltip(tip))
                             })
                             .relative()
                             .group(Self::check_group(ix))
@@ -1077,7 +1127,8 @@ impl Explorer {
                                         tile.icon,
                                         self.measured.ui_scale,
                                     ))
-                                    .children(play),
+                                    .children(play)
+                                    .children(Self::tile_holds(&decor)),
                             )
                             .child(label)
                             // Last: GPUI paints in order, so they cover the thumbnail (#746).
@@ -1225,6 +1276,10 @@ impl Explorer {
                 handle.0.borrow().base_handle.clone(),
                 Rc::clone(&self.scrollbar_drag),
             ))
+            // Where the items lit by a tag are (`tagging/places.rs`).
+            .children(self.lit_marks().map(|marks| {
+                crate::scrollbar::marks(handle.0.borrow().base_handle.clone(), marks)
+            }))
             .into_any_element()
     }
 
@@ -1608,7 +1663,10 @@ impl Explorer {
             .then(|| self.item_checkbox(ix, is_selected, cx));
         self.row_shell(ix, is_selected, is_cursor, focused, cx)
             .a11y_item(ix, is_selected, cursor == Some(ix), || {
-                self.row_a11y_label(&name, entry, Some((hit, location.as_str())))
+                self.row_a11y_label(&name, entry, decor, Some((hit, location.as_str())))
+            })
+            .when_some(decor.tip(), |d, tip| {
+                d.tooltip(crate::workspace::tooltip(tip))
             })
             .map(|row| decor.dress(row))
             // The Name column, as wide as the header's. A content match shows its line
@@ -1642,6 +1700,7 @@ impl Explorer {
                                     .truncate()
                                     .child(decor.name_text()),
                             )
+                            .children(Self::row_tags(decor, false, cx))
                             .children(hit.snippet.clone().map(|line| {
                                 div()
                                     .flex_1()

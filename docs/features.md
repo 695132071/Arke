@@ -104,7 +104,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   command palette and can be given keys.
 - One window by default: folders from other apps, Win+E and starting Arke again add a tab to the
   window you used last. Turn off "Single window" in Settings for a window each. Only a window on the
-  virtual desktop you are on is used: with none there, a new window opens on it.
+  virtual desktop you are on is used: with none there, a new window opens on it. Shift+click on
+  Arke's taskbar button opens a new window, as it does for File Explorer.
 - New windows can open on a folder you choose, and so can new tabs, each on its own (Settings › Tabs
   and windows).
 - With "New windows open to: Last tabs", the windows open when you quit Arke (or Windows shuts
@@ -182,8 +183,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 ## Search
 
 - As you type, in this folder, its subfolders or the whole computer: the names with the words as
-  typed, which are marked in them, then similar ones on request, with filters for type, size and
-  date ([search syntax](search.md)).
+  typed, which are marked in them, then similar ones on request, with filters for type, size, date
+  and tag ([search syntax](search.md)).
 - Whole-computer results keep up by themselves: a file made, deleted, renamed or moved anywhere it
   covers comes or goes within a moment, and the list, the selection and the cursor stay where they
   are.
@@ -203,6 +204,24 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Files and folders you open often come first in whole-computer results. What Arke remembers (what
   you open, the folders you visit, the commands you run) has a switch each in Settings, and Home's
   recent files can be hidden.
+
+## Tags
+
+- Files and folders can have any number of tags, each with a name and a color. Put them on from the
+  menu's "Tags" (type to find one or make it), by dragging a tag onto an item or items onto a tag,
+  or take a tag along (double-click it, or its brush) and click item after item; Space does it from
+  the keyboard, Esc ends it, and it is one step to undo.
+- Every view shows a small bookmark for each beside the name, or the names themselves if you like.
+- The list of tags at the right end of the status row counts the items below the folder shown.
+  Pointing at a tag lights what has it, fades the rest, says on each folder how many are inside, and
+  marks the places along the scrollbar; a click keeps it so while you go from folder to folder, and
+  "List all" finds them.
+- Tags go along with what Arke renames, moves, copies, deletes and brings back. They are also kept
+  with the file itself on NTFS drives and Linux file systems that can, without changing its date, so
+  a file moved by another program is found again. Not in files of sync folders or online-only files:
+  there they are kept in Arke's own list alone.
+- Not in archives or on phones. Turn the feature off by right-clicking the status row or in Settings
+  › Browsing: nothing is lost.
 
 ## Files
 
@@ -243,7 +262,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   downloads, with its name and its mark of the web, not as a link, as in File Explorer.
 - Pasting a picture or text makes a new file of it.
 - A Properties window of its own (Alt+Enter): sizes, where a folder's space goes, attributes, the app
-  a file opens with, SHA-256 and unblocking downloaded files. Windows' own is one click away. A whole
+  a file opens with, SHA-256, unblocking downloaded files, and whether a folder is shared on the
+  network, with Windows' window for sharing it. Windows' own is one click away. A whole
   drive is counted in seconds, from the search index or, with the search service, from the drive's
   file table the way WizTree does.
 
@@ -322,6 +342,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   bytes, the extension only when they say nothing, so a compressed tar called `.tar` opens too.
   Where only administrators may write, compressing and extracting ask for permission before they
   start; the archive itself is read and written without it, and only the result is moved with it.
+  Extracting into the folder itself asks about files whose names are taken there (Keep both,
+  Replace, Skip), as a copy does; the rest comes out without asking.
 
 ## Windows
 
@@ -417,7 +439,7 @@ JAWS should work too. It has been checked with NVDA and with UI Automation tools
 who use a screen reader every day is very welcome, other screen readers included.
 
 What works, from the keyboard and with a screen reader: the file list, the sidebar, tabs, the path
-bar, the toolbar, search, Settings, menus and the Properties window. F6 and Shift+F6 move between the
+bar, the toolbar, search, tags, Settings, menus and the Properties window. F6 and Shift+F6 move between the
 areas. Text on the Welcome page and the lines under Settings' row titles are read as text too.
 "Read status line" in the command palette (no key by default, assignable in Settings › Keyboard
 shortcuts) reads the status line out, also where NVDA+End can't find the window's status bar.

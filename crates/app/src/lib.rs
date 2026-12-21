@@ -162,6 +162,7 @@ mod shell_host;
 mod spring;
 mod startup_wait;
 mod system_look;
+mod tags;
 mod texts;
 #[cfg(windows)]
 mod thumb_host;
@@ -372,6 +373,13 @@ fn app_main(mut args: Args) {
     {
         return;
     }
+    // Shift+click on Arke's taskbar button starts another copy with nothing to open: the Arke
+    // running opens a new window for it, as File Explorer does, not a tab (#1833). Read first,
+    // while the key may still be held.
+    let shift_started = args.path.is_none()
+        && args.page.is_none()
+        && args.search.is_none()
+        && platform::sys::shift_down();
     // Launched by the old version (auto-update): wait for it to exit before taking over residency.
     update::wait_for_previous(&text_args());
     let started_at = Instant::now();
@@ -490,7 +498,7 @@ fn app_main(mut args: Args) {
                 bench_out: args.bench_out.clone(),
                 launched_unix_ms,
                 page: args.page,
-                new_window: args.new_window,
+                new_window: args.new_window || shift_started,
                 from_handler: false,
             })
         };
@@ -640,6 +648,13 @@ fn app_main(mut args: Args) {
             shell: Arc::new(shell.with_archives(archives)),
             remotes,
         };
+        // What is tagged, next to the settings file; benchmarks keep it in memory only
+        if bench.is_some() {
+            tags::TagStore::init(None, None, cx);
+        } else {
+            let disk = (Arc::clone(&services.fs), Arc::clone(&services.shell));
+            tags::TagStore::init(tags::default_path(), Some(disk), cx);
+        }
         // The integration API (`api.rs`): `WM_COPYDATA` to any window, and the resident pipe.
         let api_queue = start_api(cx, &services);
         if bench.is_none() {

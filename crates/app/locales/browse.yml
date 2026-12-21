@@ -4293,6 +4293,70 @@ props.change:
   it: Cambia…
   pl: Zmień…
   uk: Змінити…
+props.network_sharing:
+  en: Network sharing
+  zh-TW: 網路共用
+  zh-CN: 网络共享
+  de: Netzwerkfreigabe
+  es: Uso compartido en red
+  pt-BR: Compartilhamento na rede
+  ja: ネットワーク共有
+  ru: "Общий доступ в сети"
+  fr: "Partage réseau"
+  ko: "네트워크 공유"
+  th: "การแชร์ในเครือข่าย"
+  vi: Chia sẻ qua mạng
+  it: Condivisione in rete
+  pl: Udostępnianie w sieci
+  uk: Спільний доступ у мережі
+props.shared:
+  en: Shared
+  zh-TW: 已共用
+  zh-CN: 已共享
+  de: Freigegeben
+  es: Compartida
+  pt-BR: Compartilhada
+  ja: 共有中
+  ru: "Общий доступ открыт"
+  fr: "Partagé"
+  ko: "공유됨"
+  th: "แชร์อยู่"
+  vi: Đang chia sẻ
+  it: Condivisa
+  pl: Udostępniony
+  uk: Спільний доступ відкрито
+props.not_shared:
+  en: Not shared
+  zh-TW: 未共用
+  zh-CN: 未共享
+  de: Nicht freigegeben
+  es: No compartida
+  pt-BR: Não compartilhada
+  ja: 共有されていません
+  ru: "Нет общего доступа"
+  fr: "Non partagé"
+  ko: "공유되지 않음"
+  th: "ไม่ได้แชร์"
+  vi: Không chia sẻ
+  it: Non condivisa
+  pl: Nieudostępniony
+  uk: Немає спільного доступу
+props.share:
+  en: Share…
+  zh-TW: 共用…
+  zh-CN: 共享…
+  de: Freigeben…
+  es: Compartir…
+  pt-BR: Compartilhar…
+  ja: 共有…
+  ru: "Предоставить доступ…"
+  fr: "Partager…"
+  ko: "공유…"
+  th: "แชร์…"
+  vi: Chia sẻ…
+  it: Condividi…
+  pl: Udostępnij…
+  uk: Надати доступ…
 props.shortcut_target:
   en: Target
   zh-TW: 目標

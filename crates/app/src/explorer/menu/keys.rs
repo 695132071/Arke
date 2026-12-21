@@ -148,6 +148,9 @@ impl Explorer {
         if mods.control || mods.alt || mods.platform || mods.function {
             return;
         }
+        if self.menu_tags_typing(window, cx) {
+            return;
+        }
         let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };

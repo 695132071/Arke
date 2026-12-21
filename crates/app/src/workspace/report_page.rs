@@ -220,7 +220,8 @@ fn settings_summary(s: &Settings) -> String {
     format!(
         "- theme {:?}, material {:?}, file icons {:?}, density {:?}, tabs {:?}\n\
          - view {:?}, sort {:?}{}, folders {:?}, groups {}, per-folder views {}\n\
-         - hidden {}, protected {}, extensions {}, thumbnails {} (network {}), status marks {}, folder sizes {}\n\
+         - hidden {}, protected {}, extensions {}, thumbnails {} (network {}), status marks {}, folder sizes {}, \
+         tags {} ({} made, names {})\n\
          - single click {} (point to select {}), check boxes {}, status chip {}, preview {}, \
          search this PC {}\n\
          - keep running {}, start {:?}\n",
@@ -246,6 +247,9 @@ fn settings_summary(s: &Settings) -> String {
         s.network_thumbnails,
         s.status_marks,
         s.folder_sizes,
+        s.tags_on,
+        s.tags.len(),
+        s.tag_names,
         s.single_click,
         s.point_to_select,
         s.show_checkboxes,

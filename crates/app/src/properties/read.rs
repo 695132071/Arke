@@ -95,6 +95,10 @@ pub(super) fn read_items(
     let blocked = single
         .filter(|r| !r.entry.is_dir_like() && !r.entry.is_cloud_placeholder())
         .is_some_and(|r| shell.is_blocked(&r.path));
+    // A folder of this computer's own; never a drive, which File Explorer shares elsewhere.
+    let shared = single
+        .filter(|r| matches!(r.entry.kind, EntryKind::Dir) && !is_drive_root(&r.path))
+        .and_then(|r| shell.network_shared(&r.path));
     let places = if single.is_some_and(|r| r.entry.is_dir_like()) {
         shell.load_places()
     } else {
@@ -114,6 +118,7 @@ pub(super) fn read_items(
         photo,
         program,
         blocked,
+        shared,
         places,
         archived: None,
     }

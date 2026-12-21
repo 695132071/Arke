@@ -3,8 +3,9 @@
 //! [`Explorer::decoration`] works one [`Decoration`] out from the item, the display settings and
 //! what the view looked up for the items on screen ([`Marks`], once a frame): the name as shown
 //! and the words a search found in it, the icon, the shortcut arrow and the default app's badge,
-//! the cloud state, what version control says of it and what other programs mark it with, whether
-//! the item is dimmed as hidden or faded as cut, and the tooltip of a name cut off. A view places
+//! the cloud state, what version control says of it and what other programs mark it with, its
+//! tags (drawn by `tag_marks.rs`), whether the item is dimmed as hidden or faded as cut or for the
+//! tags lit, and the tooltip of a name cut off. A view places
 //! these parts and decides none of them, so a mark can't be in one view and missing in another.
 //!
 //! One is made for every item drawn, in every frame: it only puts together what is known, and
@@ -32,6 +33,7 @@ use super::super::cloud::States;
 use super::super::details::{link_arrow, with_link_badge};
 use super::super::ops::CutMarks;
 use super::super::program_marks::ProgramMark;
+use super::super::tagging::ItemTags;
 use super::super::version_marks::Statuses;
 use super::cells::{
     entry_icon, file_icon, folder_with_pictures, kind_icon, known_folder_icon, known_glyph,
@@ -75,6 +77,8 @@ pub(in crate::explorer) struct Marks {
     pub(in crate::explorer) locked: Vec<bool>,
     /// The words searched for, to mark in their names; `None` without a search.
     pub(in crate::explorer) words: Option<NameWords>,
+    /// What they show of tags ([`Explorer::tag_marks`]); empty when none does.
+    pub(in crate::explorer) tags: Vec<ItemTags>,
 }
 
 /// Where the items' cloud states come from.
@@ -152,6 +156,7 @@ pub(in crate::explorer) struct Decoration {
     locked: bool,
     hidden: bool,
     cut: bool,
+    tags: ItemTags,
     tip: Option<SharedString>,
 }
 
@@ -174,6 +179,10 @@ impl Explorer {
             images,
             apps,
             targets: self.link_targets(here, entries, items.clone(), cx),
+            tags: here.map_or_default(|here| {
+                let drawn = items.clone().filter_map(|ix| entries.get(ix));
+                self.tag_marks(here, drawn, cx)
+            }),
             known: self.known_folders(here, entries, items, cx),
             programs: self.program_marks_of(names),
             cut: self.cut_flags(names, cx),
@@ -220,6 +229,7 @@ impl Explorer {
                 Statuses::default()
             },
             words: self.searched_words(),
+            tags: self.tag_marks(root, hits.iter(), cx),
             // The icons are too small for an app's badge, as in the other rows.
             ..Marks::default()
         }
@@ -305,6 +315,7 @@ impl Explorer {
                 .map_or(ItemIcon::Type, ItemIcon::Target),
         };
         let cut_off = marks.cut_off.get(k).copied().unwrap_or(false);
+        let tags = marks.tags.get(k).cloned().unwrap_or_default();
         let name = self.shown_name_of(entry);
         let found = marks
             .words
@@ -325,7 +336,8 @@ impl Explorer {
             locked: marks.locked.get(k).copied().unwrap_or(false),
             hidden: entry.dimmed(),
             cut: marks.cut.get(k).copied().unwrap_or(false),
-            tip: cut_off.then(|| whole_name(entry)),
+            tip: tip_of(cut_off.then(|| whole_name(entry)), &tags),
+            tags,
         }
     }
 }
@@ -350,6 +362,15 @@ fn whole_name(entry: &Entry) -> SharedString {
     SharedString::from(&*entry.name)
 }
 
+/// The tooltip of an item: `name`, where the view cuts it off, and what it is tagged with, which
+/// the bookmarks tell by color alone.
+fn tip_of(name: Option<SharedString>, tags: &ItemTags) -> Option<SharedString> {
+    match (name, tags.words()) {
+        (Some(name), Some(tags)) => Some(format!("{name}\n{tags}").into()),
+        (name, tags) => name.or_else(|| tags.map(SharedString::from)),
+    }
+}
+
 impl Decoration {
     #[cfg(test)]
     fn drew(&self, mark: impl Into<String>) {
@@ -364,9 +385,29 @@ impl Decoration {
         cut_off: impl FnOnce(&str) -> bool,
     ) -> Self {
         if cut_off(&self.name) {
-            self.tip = Some(whole_name(entry));
+            self.tip = tip_of(Some(whole_name(entry)), &self.tags);
         }
         self
+    }
+
+    /// What it shows of tags.
+    pub(super) fn tags(&self) -> &ItemTags {
+        #[cfg(test)]
+        {
+            if let Some(words) = self.tags.words() {
+                self.drew(words);
+            }
+            if let Some(holds) = &self.tags.holds {
+                self.drew(format!("holds {}", holds.count));
+            }
+        }
+        &self.tags
+    }
+
+    /// What a screen reader reads of its tags, and of those it is lit for.
+    pub(in crate::explorer) fn spoken_tags(&self) -> Vec<String> {
+        let holds = self.tags.holds.as_ref().map(|holds| holds.text(true));
+        self.tags.words().into_iter().chain(holds).collect()
     }
 
     /// The name as shown: a folder's localized one (#370), without the extension while they are
@@ -405,8 +446,8 @@ impl Decoration {
         self.tip.clone()
     }
 
-    /// `el`, the item's row or tile, in a hidden item's color if it is one, and translucent while
-    /// it is cut.
+    /// `el`, the item's row or tile, in a hidden item's color if it is one, translucent while it
+    /// is cut, and faded while tags it doesn't have are lit.
     pub(in crate::explorer) fn dress<E: Styled>(&self, el: E) -> E {
         #[cfg(test)]
         {
@@ -416,13 +457,21 @@ impl Decoration {
             if self.cut {
                 self.drew("cut");
             }
+            if self.tags.shows.is_some() {
+                self.drew("faded for tags");
+            }
         }
         let el = el.text_color(if self.hidden {
             theme::text_subtle()
         } else {
             theme::text()
         });
-        if self.cut { el.opacity(FADED) } else { el }
+        let cut = self.cut.then_some(FADED);
+        match (cut, self.tags.shows) {
+            (None, None) => el,
+            (Some(shows), None) | (None, Some(shows)) => el.opacity(shows),
+            (Some(cut), Some(shows)) => el.opacity(cut.min(shows)),
+        }
     }
 
     /// `picture`, which fills the item's tile on the photo wall, faded for a hidden item: the name

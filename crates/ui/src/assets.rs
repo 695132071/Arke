@@ -80,6 +80,13 @@ icons![
     VersionUntracked => "version-untracked",
     VersionConflict => "version-conflict",
     Shelf => "shelf",
+    // Tags (#312): the menu's; an item's, a bookmark, which is 10 by 16; and a folder's that
+    // holds tagged items
+    Tag => "tag",
+    TagMark => "tag-mark",
+    TagMarkInside => "tag-mark-inside",
+    // Putting one tag on item after item
+    Brush => "brush",
     // Symlink/junction badge over an item's icon (fill, frame, arrow)
     LinkBadgeFill => "link-badge-fill",
     LinkBadgeFrame => "link-badge-frame",
@@ -301,12 +308,20 @@ mod tests {
         assert!(String::from_utf8_lossy(&long).contains("0 1 1 "));
     }
 
-    /// Every icon is drawn on the same 16-unit grid, so icons line up at any size.
+    /// Every icon is drawn on the same 16-unit grid, so icons line up at any size. A tag's
+    /// bookmark is the one shape drawn at its own proportions (10 by 16), beside a name rather
+    /// than in a row of icons.
     #[test]
     fn icons_share_the_16_unit_grid() {
+        const OWN_SHAPE: [&str; 2] = ["tag-mark", "tag-mark-inside"];
         for (name, bytes) in ICONS {
             let svg = String::from_utf8_lossy(bytes);
-            assert!(svg.contains(r#"viewBox="0 0 16 16""#), "{name}");
+            let grid = if OWN_SHAPE.contains(name) {
+                r#"viewBox="0 0 10 16""#
+            } else {
+                r#"viewBox="0 0 16 16""#
+            };
+            assert!(svg.contains(grid), "{name}");
         }
     }
 }

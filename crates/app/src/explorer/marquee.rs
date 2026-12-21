@@ -106,6 +106,10 @@ impl Explorer {
         if std::mem::take(&mut self.press.row) || !self.marquee_allowed() {
             return;
         }
+        // While a tag is stuck on items, a press beside them is a miss.
+        if super::tagging::carried(cx).is_some() {
+            return;
+        }
         // Presses in the levels above are not the current column's: no marquee, nothing cleared.
         if self.columns_active() && event.position.x < self.marquee_origin().x {
             return;

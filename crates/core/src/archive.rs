@@ -742,6 +742,9 @@ pub struct ExtractOptions<'a> {
     /// by entry on this thread. Other formats always use one. The caller passes more only where
     /// writing in parallel pays (solid-state drives).
     pub workers: usize,
+    /// Told of each file left alone because something by its name was there already, with the
+    /// path it was to have ([`ExtractSummary::skipped_existing`]), from the threads writing.
+    pub taken: Option<&'a (dyn Fn(&Path) + Sync)>,
 }
 
 /// Extracts into `dest`, creating it if needed. Files get the archive's mark of the web, if it has
@@ -1947,7 +1950,12 @@ fn write_new_file(
     // create_new: atomic create-if-absent, never overwrites the user's file.
     let file = match File::options().write(true).create_new(true).open(path) {
         Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(Written::Exists),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            if let Some(taken) = opts.taken {
+                taken(path);
+            }
+            return Ok(Written::Exists);
+        }
         Err(source) => {
             return Err(ArchiveError::Write {
                 path: path.to_path_buf(),
@@ -2490,6 +2498,7 @@ mod tests {
             password: None,
             // Big enough zips take the parallel path (`zip_parallel`).
             workers: 4,
+            taken: None,
         }
     }
 

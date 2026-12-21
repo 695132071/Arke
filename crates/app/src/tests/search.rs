@@ -152,6 +152,7 @@ pub(super) fn filter_name(facet: arke_core::index_query::Facet) -> String {
         Facet::Size => t!("filter.size"),
         Facet::Date => t!("filter.date"),
         Facet::Content => t!("filter.contents"),
+        Facet::Tag => t!("tag.word"),
     }
     .into_owned()
 }

@@ -21,6 +21,10 @@ pub(crate) use crate::platform::error::{EjectError, NetError, PlatformError};
 // What a drive's disc is (`platform/disc.rs`).
 pub(crate) use crate::platform::disc::DiscMedia;
 
+// Where a tagged item went (`platform/tag_mark.rs`, #312), and what is kept with it.
+pub(crate) use crate::platform::tag_mark::Whereabouts;
+pub(crate) use arke_core::tags::{FileId, Mark};
+
 // The file types under "New" (`platform/shell_new.rs`, #735).
 pub(crate) use crate::platform::shell_new::{NewFill, NewType, NewTypes};
 
@@ -1154,6 +1158,18 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = path;
         Err(ShellError::Unsupported)
     }
+    /// Whether `folder` is shared on the network; `None` where it can't be (a file server's, a
+    /// system without sharing). Background thread.
+    fn network_shared(&self, folder: &Path) -> Option<bool> {
+        let _ = folder;
+        None
+    }
+    /// The system's window for choosing who `folder` is shared with on the network, over `owner`;
+    /// returns once it is closed. Background thread.
+    fn share_on_network(&self, folder: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
+        let _ = (folder, owner);
+        Err(ShellError::Unsupported)
+    }
     /// Windows' own Properties window for `paths`, with the pages only Windows has (security,
     /// sharing, previous versions, ...). Background thread.
     fn show_properties(
@@ -1670,6 +1686,31 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn program_version(&self, path: &Path) -> Option<ProgramVersion> {
         let _ = path;
         None
+    }
+
+    /// The tags kept with the item at `path` itself (#312). Background thread.
+    fn kept_tags(&self, path: &Path) -> Vec<Mark> {
+        let _ = path;
+        Vec::new()
+    }
+
+    /// Keeps the `now` tags with the item at `path`, beside those there that aren't `ours`. No
+    /// failure to tell of where that can't be: Arke's own list has them. Background thread.
+    fn keep_tags(&self, path: &Path, now: &[Mark], ours: &dyn Fn(&str) -> bool) {
+        let _ = (path, now, ours);
+    }
+
+    /// The number the file system knows the item at `path` by, which stays when it is moved on
+    /// its drive. Background thread.
+    fn file_id(&self, path: &Path) -> Option<FileId> {
+        let _ = path;
+        None
+    }
+
+    /// Where the item numbered `id` is, which was at `last`. Background thread.
+    fn locate(&self, id: FileId, last: &Path) -> Whereabouts {
+        let _ = (id, last);
+        Whereabouts::Unknown
     }
 
     /// The programs that mark files with something of their own (a sync client's check, the lock

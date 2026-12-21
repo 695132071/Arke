@@ -131,6 +131,9 @@ pub(super) fn keyboard_stop(cx: &mut VisualTestContext) -> String {
             .position(|n| n.id() == holder.id());
         return pane.map_or_else(|| "none".to_owned(), |pane| format!("list{pane}"));
     }
+    if holder.made_as("tag-list") || holder.ancestors().iter().any(|n| n.made_as("tag-list")) {
+        return "tags".to_owned();
+    }
     if holder.role() == "TextInput" {
         let above = holder.ancestors();
         if above.iter().any(|n| n.made_as("path-bar")) {
@@ -152,6 +155,7 @@ pub(super) fn keyboard_region(cx: &mut VisualTestContext) -> &'static str {
         "sidebar" => "sidebar",
         "path" => "path",
         "search" => "search",
+        "tags" => "tags",
         at if at.starts_with("toolbar:") => "toolbar",
         _ => "list",
     }
@@ -161,8 +165,9 @@ fn cursor(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> 
     ws.update(cx, |ws, cx| ws.sidebar().read(cx).cursor())
 }
 
-/// F6 goes from the list to the sidebar, the path bar, the pane row's buttons, the search box and
-/// back; Shift+F6 the other way. In the sidebar the cursor starts on the current folder.
+/// F6 goes from the list to the sidebar, the path bar, the pane row's buttons, the search box, the
+/// list of tags and back; Shift+F6 the other way. In the sidebar the cursor starts on the current
+/// folder.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn f6_goes_round_the_window(cx: &mut TestAppContext) {
@@ -178,7 +183,11 @@ fn f6_goes_round_the_window(cx: &mut TestAppContext) {
     key(cx, "f6");
     assert_eq!(region(&ws, cx), "search");
     key(cx, "f6");
+    assert_eq!(region(&ws, cx), "tags");
+    key(cx, "f6");
     assert_eq!(region(&ws, cx), "list");
+    key(cx, "shift-f6");
+    assert_eq!(region(&ws, cx), "tags");
     key(cx, "shift-f6");
     assert_eq!(region(&ws, cx), "search");
     key(cx, "shift-f6");

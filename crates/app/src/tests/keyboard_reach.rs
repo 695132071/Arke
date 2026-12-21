@@ -459,6 +459,20 @@ const SURFACES: &[Surface] = &[
         sources: &["dialog-role:palette.rs", "list:palette.rs"],
     },
     Surface {
+        name: "list of tags",
+        kind: Kind::Dialog,
+        // As F6 opens it, from the list of files.
+        open: |ws, cx| {
+            on_a_file(ws, cx);
+            let view = view_of(ws, cx);
+            cx.update(|window, cx| view.update(cx, |v, cx| v.hold_tag_list(window, cx)));
+        },
+        sources: &[
+            "dialog-role:explorer/tagging/list.rs",
+            "list:explorer/tagging/list.rs",
+        ],
+    },
+    Surface {
         name: "Quick look",
         kind: Kind::Overlay,
         open: |ws, cx| {
@@ -1086,9 +1100,11 @@ fn check_menu(
             let key = n.json()["aria"]["access_key"].as_str();
             key.filter(|k| !k.is_empty()).map(str::to_owned)
         };
-        // A menu with access keys (a Windows menu's underlined letters) has one on every item.
+        // A menu with access keys (a Windows menu's underlined letters) has one on every item,
+        // but for one whose every letter another row has (`NO_KEY` in `explorer/menu/access.rs`).
+        let keyless = |n: &Node<'_>| n.label() == t!("tag.list");
         if all.iter().any(|n| access(n).is_some()) {
-            for item in all.iter().filter(|n| access(n).is_none()) {
+            for item in all.iter().filter(|n| access(n).is_none() && !keyless(n)) {
                 problems.push(format!("{} tells no access key", desc(item)));
             }
         }
@@ -1099,8 +1115,9 @@ fn check_menu(
             .filter(|n| access(n).is_none())
             .map(desc)
             .collect();
-        (ids(&root), items)
+        (ids(&root), (items, all.len()))
     };
+    let (items, rows) = items;
     match focus_now(cx) {
         Some((id, _)) if inside.contains(&id) => {}
         other => problems.push(format!(
@@ -1109,7 +1126,7 @@ fn check_menu(
         )),
     }
     let mut reached = BTreeSet::new();
-    for _ in 0..items.len() + 2 {
+    for _ in 0..rows + 2 {
         cx.simulate_keystrokes("down");
         cx.run_until_parked();
         if let Some((_, at)) = focus_now(cx) {
@@ -1349,6 +1366,7 @@ keyboard_reach_tests! {
     remove_arke_by_keyboard => "remove Arke",
     reset_settings_by_keyboard => "reset settings",
     command_palette_by_keyboard => "command palette",
+    tag_list_by_keyboard => "list of tags",
     quick_look_by_keyboard => "Quick look",
     sort_flyout_by_keyboard => "sort flyout",
     view_options_by_keyboard => "view options flyout",

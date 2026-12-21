@@ -16,6 +16,7 @@ use super::build::{
 };
 use super::open_with::open_with_submenu;
 use super::submenus::folded;
+use super::tags::{is_tags, tags_submenu};
 use super::{KEYED, MenuCommand, MenuEntry, MenuItem, action, decorate, item, lab, lab_with};
 use crate::assets::Icon;
 use crate::custom_commands::CustomCommand;
@@ -194,7 +195,10 @@ pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     let pinned = &settings.menu_pinned;
     let own = crate::custom_commands::keys(&settings.commands);
     let plan = menu_layout::plan(&settings.menu_layout, &own, pinned);
-    let built = kind.built_with(&settings.commands);
+    let mut built = kind.built_with(&settings.commands);
+    if !settings.tags_on {
+        built.retain(|entry| !is_tags(entry));
+    }
     let layout = if plan.is_some() {
         menu_layout::resolve(&settings.menu_layout, &own, pinned)
     } else {
@@ -552,6 +556,7 @@ fn moving_rows() -> [MenuEntry; 7] {
 fn closing_rows(rows: &mut Vec<MenuEntry>, new_folder: bool, rename: bool) {
     use MenuCommand as C;
     rows.extend([
+        tags_submenu(Vec::new(), true),
         item(lab("shelf", t!("menu.add_to_shelf")), KEYED, C::AddToShelf),
         item(lab("copy_path", t!("menu.copy_path")), None, C::CopyPath),
         item(

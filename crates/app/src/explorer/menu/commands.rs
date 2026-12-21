@@ -32,6 +32,9 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         use MenuCommand as C;
+        if self.run_tag_row(command, cx) {
+            return;
+        }
         if let C::PinPending(ix) = command {
             // Its source is still being read: it runs as soon as it is in (`run_pending_pin`).
             if let Some(menu) = self.context_menu.open.as_mut() {
@@ -392,7 +395,13 @@ impl Explorer {
             C::Side(..) => Self::run_side_row(command, cx),
             C::Custom(key) => self.run_custom(key, &targets, cx),
             // Disabled rows like "Loading..."; never executed.
-            C::DropCancel | C::MoreOptions | C::PinPending(_) | C::Recalled(_) => {}
+            C::TurnTags(on) => self.turn_tags(on, cx),
+            C::DropCancel
+            | C::MoreOptions
+            | C::PinPending(_)
+            | C::Recalled(_)
+            | C::ToggleTag(_)
+            | C::MakeTag => {}
             C::Shell(_) | C::ShellPart { .. } if shares => {
                 self.release_menus(keep.into_iter().chain(others));
                 self.share_files(&targets, cx);

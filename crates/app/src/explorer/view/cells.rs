@@ -14,8 +14,8 @@ use arke_core::filetype::{FileKind, file_kind};
 use arke_core::format::format_size_column;
 use arke_core::path::NameError;
 use gpui::{
-    AnyElement, App, Entity, MouseButton, ObjectFit, Pixels, RenderImage, SharedString, Window,
-    anchored, deferred, div, img, prelude::*, px, svg,
+    AnyElement, App, Div, Entity, MouseButton, ObjectFit, Pixels, RenderImage, SharedString,
+    Window, anchored, deferred, div, img, prelude::*, px, svg,
 };
 
 use super::super::told_highlight;
@@ -169,6 +169,7 @@ pub(super) enum RenamePlace {
 /// see `Explorer::rename_wrap`).
 ///
 /// `on_press`: a press on the name itself (not the space after it), for click-to-rename (#89).
+/// `after`: what stands right after the name, which gives way to it: the item's tags (#312).
 pub(super) fn name_cell(
     entry: &Entry,
     rename: Option<(Entity<TextInput>, Option<NameError>)>,
@@ -176,6 +177,7 @@ pub(super) fn name_cell(
     place: RenamePlace,
     on_press: Option<NamePress>,
     box_h: Pixels,
+    after: Option<Div>,
 ) -> AnyElement {
     match rename {
         Some((input, problem)) => {
@@ -256,6 +258,7 @@ pub(super) fn name_cell(
                         d.on_mouse_down(MouseButton::Left, press)
                     }),
             )
+            .children(after.map(|after| after.pl(theme::s_6())))
             .into_any_element(),
     }
 }

@@ -9,6 +9,7 @@ use rust_i18n::t;
 
 use super::rows::set;
 use crate::a11y::A11yExt as _;
+use crate::components::{SWATCH_RING, swatch_dot, swatch_ring};
 use crate::keynav::KeyStop as _;
 use crate::settings::{DarkShade, Settings, ThemeMode};
 use crate::theme;
@@ -415,25 +416,6 @@ pub(super) fn swatch_size() -> gpui::Pixels {
     theme::scaled_px(26.)
 }
 
-/// The room between a swatch and the ring of the picked one, and that ring's width.
-const SWATCH_RING: f32 = 2.;
-
-/// The ring around a picked swatch, in the text color as the swatch itself is the color: always
-/// there, clear when not `picked`, so nothing moves as the choice does.
-pub(super) fn swatch_ring(picked: bool, dot: AnyElement) -> gpui::Div {
-    div()
-        .flex_none()
-        .p(px(SWATCH_RING))
-        .rounded(theme::R_FULL)
-        .border_2()
-        .border_color(if picked {
-            theme::text()
-        } else {
-            theme::clear()
-        })
-        .child(dot)
-}
-
 /// A round swatch of a color choice (the accent's): `fill` inside a hairline, the picked one
 /// ringed. Its name is its tooltip and what a screen reader reads; while its group has the
 /// keyboard the picked one is read as focused, and by keyboard it shows a second ring outside.
@@ -445,7 +427,7 @@ pub(super) fn swatch(
     (apply, claim, ring): &Pick,
 ) -> AnyElement {
     let apply = Rc::clone(apply);
-    let dot = div()
+    let dot = swatch_dot(swatch_size(), fill)
         .id(id)
         .debug_selector(move || format!("{}-{}", id.0, id.1))
         .a11y_lazy(gpui::Role::RadioButton, || label.clone())
@@ -454,13 +436,6 @@ pub(super) fn swatch(
             *claim,
             gpui::StatefulInteractiveElement::aria_active_descendant,
         )
-        .size(swatch_size())
-        .flex_none()
-        .rounded(theme::R_FULL)
-        .border_1()
-        .border_color(theme::line_strong())
-        .bg(fill)
-        .cursor_pointer()
         .tooltip(crate::workspace::tooltip(label))
         .on_click(move |_, _, cx| {
             let apply = Rc::clone(&apply);

@@ -44,6 +44,9 @@ pub(crate) struct Search {
     /// hits at or below these are left out of every result until the next fresh walk. Across
     /// the PC, until the index finds something there again (`scope.rs`).
     pub(super) gone: Vec<PathBuf>,
+    /// The results are what has the tags asked for (`tagging/search.rs`), not the walk's or the
+    /// index's.
+    pub(super) tagged: Option<super::tagging::TagSearch>,
     /// The keyboard cursor in the results.
     pub(crate) cursor: Option<usize>,
     /// The results list's scroll position.
@@ -63,6 +66,7 @@ impl Search {
             sort: None,
             relevance: None,
             gone: Vec::new(),
+            tagged: None,
             cursor: None,
             scroll: UniformListScrollHandle::new(),
         }
@@ -78,6 +82,7 @@ impl Search {
         self.sort = None;
         self.relevance = None;
         self.gone.clear();
+        self.tagged = None;
         self.cursor = None;
         self.global = false;
     }
@@ -120,6 +125,7 @@ impl Explorer {
         }
         if self.nothing_to_search() {
             // No query means no walk; keep an existing walk so typing again doesn't restart it.
+            self.search.tagged = None;
             self.search.results = None;
             self.search.cursor = None;
             if self.search.root.is_some() {
@@ -128,6 +134,9 @@ impl Explorer {
                     .set_query("", crate::platform::sys::clock());
             }
             cx.notify();
+            return;
+        }
+        if self.search_tagged(super::search_select::Fresh::Query, cx) {
             return;
         }
         let Some(root) = self

@@ -26,7 +26,7 @@ Arke's default shortcuts do not use Insert or Caps Lock, the modifier keys of NV
 
 | Keys | Action |
 | --- | --- |
-| F6 | Go to the next area: file list, sidebar, path bar, toolbar, search box, an error message's buttons while one is shown, then back to the list |
+| F6 | Go to the next area: file list, sidebar, path bar, toolbar, search box, the list of tags while the status row is shown, an error message's buttons while one is shown, then back to the list |
 | Shift+F6 | Go to the previous area |
 | Tab · Shift+Tab | Go to the next · previous stop: each pane's file list (the other pane of a split view is the next stop), the sidebar, the path bar, each button of the toolbar, the search box and its panel, then back to the list. On the Home page each section (favorites, drives, network, recent files) is a stop; Left from its first card goes to its heading, where Left folds the section and Right opens it. Menus, dialogs, rename and the Settings pages keep their own Tab |
 | Ctrl+B | Show or hide the sidebar (F6 skips the sidebar while it is hidden) |
@@ -63,7 +63,7 @@ Opening and navigating:
 | Backspace or Alt+Up | Go up to the parent folder |
 | Alt+Left, Alt+Right · Browser Back, Browser Forward | Back, forward (the keys of a keyboard or gesture software) |
 | F5 or Ctrl+R | Refresh |
-| Space | Quick look (preview) of the selected item; press it again or Esc to close |
+| Space | Quick look (preview) of the selected item; press it again or Esc to close. Give Quick look another key and Space selects the item the keyboard is on, or the first one, as in File Explorer |
 | K | In Quick Look on a video: play or pause |
 | Left, Right | In Quick Look on a video: back or forward 5 seconds (on a PDF or slides: turn pages) |
 | F | In Quick Look on a video: full screen and back (so does a double-click on the picture); Esc leaves full screen first, a second Esc closes Quick Look |
@@ -184,6 +184,27 @@ moved. Once it closes the keyboard goes back to where it was.
 | Delete | Hide the item (it stays where it is, faded) |
 | Enter or Space | Show the hidden item again; pick the choice; press the button |
 | Esc | Close the editor and put everything back as it was |
+
+## Tags
+
+F6 opens the list of tags at the right end of the status row, with the keyboard in its box. To put
+tags on the selected items, open the menu (Shift+F10), go to "Tags" and press Right: typing finds a
+tag or makes one, Enter puts it on or takes it off, and the menu stays open for the next.
+
+In the list:
+
+| Keys | Action |
+| --- | --- |
+| Type a name | Find a tag; what no tag is called is offered as a new one |
+| Up, Down | Previous or next tag |
+| Enter | Keep the tag's items highlighted, or stop; on a new name, make the tag |
+| F2 | The tag's name, color, "Tag one item after another" and Delete |
+| Shift+Alt+Up, Down, Home, End | Move the tag one place, or to the first or last place |
+| Tab, Shift+Tab | The other controls of the list |
+| Esc | Clear the box, then go back to the file list |
+
+After "Tag one item after another" the arrows go from item to item as always, Space puts the tag on what is
+selected or takes it off, and Esc ends it; all of it is one step for Ctrl+Z.
 
 ## Error messages
 

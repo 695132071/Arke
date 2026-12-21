@@ -1492,6 +1492,23 @@ query.dm.thisyear:
   it: questanno,anno
   pl: tenrok,rok
   uk: цьогороку,цейрік
+# The word before the colon in `tag:work`. Commas separate several that are understood.
+query.tag:
+  en: tag,tags
+  zh-TW: 標籤
+  zh-CN: 标签
+  de: tag,tags
+  es: etiqueta,etiquetas
+  pt-BR: etiqueta,etiquetas
+  ja: タグ
+  ru: тег,теги
+  fr: étiquette,etiquette,étiquettes,etiquettes
+  ko: 태그
+  th: แท็ก
+  vi: thẻ
+  it: etichetta,etichette
+  pl: etykieta,etykiety
+  uk: тег,теги
 # ─── Network locations (SMB)
 io.net_not_found:
   en: "Can't find the network path; check the server name and that the server is on"

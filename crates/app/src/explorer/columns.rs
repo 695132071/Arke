@@ -657,6 +657,28 @@ impl Explorer {
         self.side_images(&keys, cx)
     }
 
+    /// What the items `range` of a level showing `dir` are marked with.
+    fn level_marks(
+        &mut self,
+        entries: &Arc<Vec<Entry>>,
+        dir: &Path,
+        range: &Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Marks {
+        Marks {
+            shares: super::view::cells::lists_shares(Some(dir)),
+            images: self.level_images(entries, dir, range.clone(), cx),
+            targets: self.link_targets(Some(dir), entries, range.clone(), cx),
+            known: self.known_folders(Some(dir), entries, range.clone(), cx),
+            // Items cut from the level stay faded here after going into a folder beside them, as
+            // in the list.
+            cut: self.level_cut_flags(entries, dir, range.clone(), cx),
+            tags: self.tag_marks(dir, entries[range.clone()].iter(), cx),
+            // The icons are too small for an app's badge, and the cloud states aren't read here.
+            ..Marks::default()
+        }
+    }
+
     /// Rows `range` of `level`'s column.
     fn render_level_rows(
         &mut self,
@@ -680,17 +702,7 @@ impl Explorer {
         let range = range.start.min(len)..range.end.min(len);
         let dir = listing.model.path.clone();
         let marked = column.marked.clone();
-        let marks = Marks {
-            shares: super::view::cells::lists_shares(Some(&dir)),
-            images: self.level_images(&entries, &dir, range.clone(), cx),
-            targets: self.link_targets(Some(&dir), &entries, range.clone(), cx),
-            known: self.known_folders(Some(&dir), &entries, range.clone(), cx),
-            // Items cut from the level stay faded here after going into a folder beside them, as
-            // in the list.
-            cut: self.level_cut_flags(&entries, &dir, range.clone(), cx),
-            // The icons are too small for an app's badge, and the cloud states aren't read here.
-            ..Marks::default()
-        };
+        let marks = self.level_marks(&entries, &dir, &range, cx);
         let width = self.parent_column_drawn();
         let me = cx.entity();
         let start = range.start;
@@ -730,7 +742,9 @@ impl Explorer {
                 // The folder shown on the right is marked.
                 let told = Told::default();
                 self.level_row(level, ("row", ix), current, &told)
-                    .a11y_item(ix, current, false, || self.shown_name_of(entry).to_string())
+                    .a11y_item(ix, current, false, || {
+                        crate::a11y::item_label(&self.shown_name_of(entry), &decor.spoken_tags())
+                    })
                     // Its item drags like a list row's (#525).
                     .on_drag(
                         DraggedFiles::from_level(me.downgrade(), level, ix),
@@ -749,7 +763,16 @@ impl Explorer {
                         theme::icon(),
                         self.measured.ui_scale,
                     ))
-                    .child(div().flex_1().min_w_0().truncate().child(decor.name_text()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(theme::s_6())
+                            .child(div().min_w_0().truncate().child(decor.name_text()))
+                            .children(Self::row_tags(&decor, false, cx)),
+                    )
                     .when(is_dir, |d| d.child(chevron()))
                     .when_some(shortcut, |d, place| {
                         d.drop_target(place.look(Look::Told(Rc::clone(&told))))

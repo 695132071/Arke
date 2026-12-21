@@ -11,10 +11,13 @@
 //! The accent (signal color) is configurable ([`set_accent`]). Any color keeps its hue and chroma and only
 //! lightness is adjusted so it stays legible in both light and dark themes ([`accent_for`]).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use arke_core::filetype::FileKind;
+use arke_core::tags::TagColor;
 use gpui::{BoxShadow, FontWeight, Hsla, Pixels, Rgba, point, px};
 
 use crate::assets::Icon;
@@ -1908,6 +1911,42 @@ pub fn link_arrow() -> Rgba {
 pub fn synced() -> Rgba {
     p().synced
 }
+/// A tag's color (#312): the set has a shade for each theme, one the user mixed is moved toward
+/// what can be told from the paper, as the accent is.
+pub fn tag(color: TagColor) -> Rgba {
+    use TagColor as T;
+    let (light, dark) = match color {
+        T::Red => (0xd13438, 0xf1707b),
+        T::Orange => (0xd0630a, 0xf09a4c),
+        T::Yellow => (0xb8860b, 0xe5bd3f),
+        T::Green => (0x2e8b3a, 0x6cc073),
+        T::Teal => (0x0e8a8a, 0x45c3c0),
+        T::Blue => (0x0078d4, 0x5fb2f5),
+        T::Purple => (0x8e4ec6, 0xbf94ec),
+        T::Gray => (0x69797e, 0xa3afb4),
+        T::Custom(rgb) => return mixed_tag(rgb),
+    };
+    hex(if is_dark() { dark } else { light })
+}
+
+/// [`tag`] for a color the user mixed, worked out once for each look.
+fn mixed_tag(rgb: u32) -> Rgba {
+    thread_local! {
+        static MIXED: RefCell<HashMap<(u32, bool, bool), Rgba>> = RefCell::default();
+    }
+    let look = (rgb, is_dark(), DARK_GRAY.load(Ordering::Relaxed));
+    MIXED.with_borrow_mut(|mixed| {
+        *mixed
+            .entry(look)
+            .or_insert_with(|| accent_for(hex(rgb), p()).0)
+    })
+}
+
+/// Behind a tag's name written out, in the tag's color.
+pub fn tag_wash(color: TagColor) -> Rgba {
+    alpha(tag(color), 0.24)
+}
+
 /// Folder compare badge for an item only one side has; always a text label, never color alone.
 pub fn diff_unique() -> Rgba {
     p().diff_unique

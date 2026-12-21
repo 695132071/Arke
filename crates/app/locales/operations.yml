@@ -2716,6 +2716,22 @@ op.rename:
   it: Rinomina
   pl: Zmień nazwę
   uk: Перейменувати
+op.tags:
+  en: Tags
+  zh-TW: 標籤
+  zh-CN: 标签
+  de: Tags
+  es: Etiquetas
+  pt-BR: Etiquetas
+  ja: タグ
+  ru: "Метки"
+  fr: "Étiquettes"
+  ko: "태그"
+  th: "แท็ก"
+  vi: Thẻ
+  it: Tag
+  pl: Tagi
+  uk: Мітки
 op.new_folder:
   en: New folder
   zh-TW: 新增資料夾

@@ -27,7 +27,8 @@
 //! - `open_with.rs`: a file's "Open with" submenu and the apps it lists;
 //! - `archive.rs`: compressing and extracting;
 //! - `side.rs`: the menus of folders and files outside the file list (the sidebar, Home, the path
-//!   bar), made as the list's are, and the submenus of the window's own menus.
+//!   bar), made as the list's are, and the submenus of the window's own menus;
+//! - `tags.rs`: "Tags", which puts tags on the items.
 
 use rust_i18n::t;
 use std::cell::RefCell;
@@ -60,6 +61,7 @@ mod render;
 mod sample;
 mod side;
 mod submenus;
+mod tags;
 #[cfg(any(windows, test))]
 mod warmed;
 mod windows_menu;
@@ -317,6 +319,12 @@ pub(crate) enum MenuCommand {
     FreeUpSpace,
     /// Put the targets on the shelf.
     AddToShelf,
+    /// "Tags": put this tag on the targets, or take it off when they all have it (#312).
+    ToggleTag(arke_core::tags::TagId),
+    /// "Tags": make the tag typed, on the targets.
+    MakeTag,
+    /// The status row's menu: tags on or off.
+    TurnTags(bool),
     /// Split view, from the pane row's "⋯": synchronized browsing on or off.
     ToggleSync,
     /// Split view, from the pane row's "⋯": compare the two folders, or stop.
@@ -537,6 +545,8 @@ pub(crate) struct MenuItem {
     /// Windows menu items: the canonical verb, which says where it comes from (a registry
     /// command's verb, a packaged app's command's `{CLSID}`; most extensions' items have none).
     verb: Option<String>,
+    /// A tag's row: its color. It keeps its bookmark while checked, and has the check at the end.
+    tag: Option<arke_core::tags::TagColor>,
 }
 
 #[derive(Clone)]
@@ -580,7 +590,7 @@ impl MenuEntry {
 
     const fn has_mark(&self) -> bool {
         match self {
-            Self::Item(i) => i.icon.is_some() || i.glyph.is_some() || i.checked,
+            Self::Item(i) => i.icon.is_some() || i.glyph.is_some() || i.checked || i.tag.is_some(),
             Self::Submenu { icon, glyph, .. } => icon.is_some() || glyph.is_some(),
             Self::Actions(_) | Self::Separator => false,
         }
@@ -633,6 +643,7 @@ impl MenuEntry {
                     danger: false,
                     pin,
                     verb,
+                    tag: None,
                 })
             }
             ShellMenuEntry::Submenu {
@@ -749,6 +760,7 @@ const fn text_row(
         danger: false,
         pin: None,
         verb: None,
+        tag: None,
     }
 }
 
@@ -952,6 +964,8 @@ pub(crate) struct ContextMenu {
     type_apps: Vec<crate::shell::TypeApp>,
     /// Those apps were asked for.
     type_apps_asked: bool,
+    /// What "Tags" needs to know (#312).
+    tags: tags::TagMenu,
     /// Differs per menu open; used as the animation id so only a new menu replays the entrance.
     serial: u64,
     /// When it was made and what it got to since, for the log, which says how long each part of
@@ -1120,6 +1134,7 @@ impl ContextMenu {
             moved: std::cell::Cell::new(None),
             type_apps: Vec::new(),
             type_apps_asked: false,
+            tags: tags::TagMenu::default(),
             serial,
             timeline: Timeline {
                 serial,

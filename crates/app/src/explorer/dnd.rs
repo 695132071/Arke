@@ -837,6 +837,7 @@ const fn op_icon(op: Op) -> Icon {
         Op::Ask { .. } => Icon::Menu,
         Op::Recycle | Op::DeletePermanently => Icon::Trash,
         Op::AddToShelf => Icon::Shelf,
+        Op::AddTag => Icon::Tag,
         Op::OpenBeside => Icon::Split,
         Op::OpenWith => Icon::OpenWith,
         Op::AddFavorite | Op::MoveFavorite => Icon::Pin,
@@ -1445,8 +1446,10 @@ pub(crate) enum Edges {
 const EDGE_BAND: f32 = 6.;
 
 /// What a place takes into something it owns, which only it can do: dropped files to the shelf,
-/// dragged folders and programs to the favorites, folders to open side by side.
+/// dragged folders and programs to the favorites, folders to open side by side, items to tag.
 pub(crate) enum Added {
+    /// The items to tag.
+    Tagged(Vec<PathBuf>),
     /// The folders, in the order of the list they came from.
     Beside(Vec<PathBuf>),
     /// The paths, each with whether it is a folder (when known).
@@ -2101,6 +2104,11 @@ fn dropped(
             let items = shelf_items(cx);
             add.as_ref()(Added::Shelf(items), window, cx);
         }
+        (Op::AddTag, Some(add)) => {
+            finish_drop(cx);
+            let items = Arc::unwrap_or_clone(drag.paths);
+            add.as_ref()(Added::Tagged(items), window, cx);
+        }
         (Op::OpenBeside, Some(add)) => {
             finish_drop(cx);
             let folders = Arc::unwrap_or_clone(drag.paths);
@@ -2122,7 +2130,7 @@ fn dropped(
                 .collect();
             add.as_ref()(Added::Favorites { items, at }, window, cx);
         }
-        (Op::AddToShelf | Op::AddFavorite | Op::OpenBeside, None) => {}
+        (Op::AddToShelf | Op::AddTag | Op::AddFavorite | Op::OpenBeside, None) => {}
         _ => {
             if let Some(runner) = runner {
                 let dest = dest.as_deref().map(Path::to_path_buf);
@@ -2578,6 +2586,7 @@ pub(crate) fn apply(
         Op::Nothing
         | Op::WaitForShortcut
         | Op::AddToShelf
+        | Op::AddTag
         | Op::OpenBeside
         | Op::AddFavorite
         | Op::MoveFavorite

@@ -1009,7 +1009,7 @@ impl Explorer {
     /// count and the like (`explorer/status_chip.rs`).
     pub(crate) fn info_parts(&self, cx: &App) -> Vec<String> {
         let mut parts: Vec<String> = Vec::new();
-        if self.search.global {
+        if self.search.global && !self.searches_tags() {
             return self.computer_info(cx);
         }
         if self.search.mode {
@@ -1019,6 +1019,10 @@ impl Explorer {
                     s.push_str(&t!("info.showing_first", count = format_count(MAX_HITS)));
                 }
                 parts.push(s);
+                if self.searches_tags() {
+                    // Nothing was looked through for them.
+                    return parts;
+                }
                 let scanned = if r.contents {
                     tn!("info.content_read", r.read as usize).into_owned()
                 } else {

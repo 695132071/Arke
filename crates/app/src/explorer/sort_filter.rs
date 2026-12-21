@@ -5,7 +5,6 @@ use rust_i18n::t;
 use std::path::Path;
 use std::sync::Arc;
 
-use arke_core::filter::filter_by_query;
 use arke_core::index_query::{Clock, Query};
 use arke_core::service::resort;
 use arke_core::{Entry, Gen, GroupKey, SortColumn, SortSpec};
@@ -347,7 +346,7 @@ impl Explorer {
             self.filter.clear();
             return;
         }
-        let (Some(model), Some(key)) = (&self.model, self.filter_key()) else {
+        let (Some(model), Some(key)) = (&self.model, self.filter_key(cx)) else {
             return;
         };
         if self.filter.result.as_ref().is_some_and(|f| f.key == key)
@@ -356,15 +355,16 @@ impl Explorer {
             return;
         }
         let entries = Arc::clone(&model.entries);
-        let query = Query::parse(&self.query, crate::platform::sys::clock());
+        let mut query = Query::parse(&self.query, crate::platform::sys::clock());
+        let among = self.tagged_here(&mut query, cx);
         if query.content_needle().is_some() {
-            self.start_content_filter(key, entries, query, cx);
+            self.start_content_filter(key, entries, query, among, cx);
             return;
         }
         self.filter.content = None;
         let similar = key.4;
         if entries.len() <= INLINE_FILTER_MAX {
-            let found = filter_by_query(&entries, &query, similar).unwrap_or_default();
+            let found = super::tagging::find(&entries, &query, among.as_ref(), similar);
             self.filter.result = Some(Filtered::new(key, &query, found));
             self.filter.inflight = None;
             self.filter.task = None;
@@ -376,13 +376,13 @@ impl Explorer {
             let (query, found) = cx
                 .background_executor()
                 .spawn(async move {
-                    let found = filter_by_query(&entries, &query, similar).unwrap_or_default();
+                    let found = super::tagging::find(&entries, &query, among.as_ref(), similar);
                     (query, found)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.filter.inflight = None;
-                if this.is_filtering() && this.filter_key().as_ref() == Some(&key) {
+                if this.is_filtering() && this.filter_key(cx).as_ref() == Some(&key) {
                     this.filter.result = Some(Filtered::new(key, &query, found));
                     this.drop_filtered_out();
                     this.resolve_cursor();

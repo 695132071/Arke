@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use arke_core::tags::TagColor;
 use gpui::{
     AnimationExt, AnyElement, AnyWindowHandle, App, ClickEvent, Context, ElementId, HighlightStyle,
     InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, SharedString,
@@ -16,6 +17,7 @@ use super::{ContextMenu, LEVEL_STRIDE, LevelPopup, MenuCommand, MenuEntry, MenuI
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::Explorer;
+use crate::explorer::view::tag_marks::tag_mark;
 use crate::media::MenuIcon;
 use crate::settings::SettingsStore;
 use crate::shell::Access;
@@ -171,6 +173,7 @@ impl Explorer {
                     log::info!("menu closes: {:?} button pressed in its window", e.button);
                     this.close_menu(window, cx);
                 }))
+                .children(Self::render_menu_tag_input(menu, cx))
                 .into_any_element(),
         )
     }
@@ -330,7 +333,7 @@ impl Explorer {
             .join(".");
         if let Some(menu) = self.context_menu.open.as_ref().filter(shows) {
             // Fades in; replays when switching submenus.
-            let panel = Self::render_menu_panel(menu, level, &pinned, max_h, cx);
+            let panel = Self::render_menu_panel(menu, level, &pinned, max_h, window, cx);
             return Some(
                 panel
                     .with_animation(
@@ -349,13 +352,39 @@ impl Explorer {
             .filter(shows)?;
         // Dismissed: presses already go to what is below while it fades.
         crate::popup::pass_mouse_through(window);
-        let panel = Self::render_menu_panel(ghost, level, &pinned, max_h, cx);
+        let panel = Self::render_menu_panel(ghost, level, &pinned, max_h, window, cx);
         Some(crate::motion::leave(
             panel,
             ElementId::Name(format!("menu-{serial}-{id}-leave").into()),
             0.,
             0.,
         ))
+    }
+
+    /// The steps of the menu coming up, for the log (#1945): its first frame, its window placed
+    /// and shown, which happens after that, and the first frame with the other programs' items.
+    fn log_menu_drawn(menu: &ContextMenu, level: usize, cx: &Context<Self>) {
+        if level == 0 && !menu.drawn.replace(true) {
+            menu.mark("drawn for the first time");
+        }
+        if level == 0 && menu.popups.first().is_some_and(|p| p.state.on_screen()) {
+            menu.mark_once("on screen");
+        }
+        if menu.whole_request.is_some() {
+            menu.mark_once("drawn with the other programs' items");
+        }
+        menu.moved_seen(|| cx.background_executor().now());
+    }
+
+    /// What `menu` says of pinning is on the screen, and isn't said again in a later one.
+    fn pin_hint_drawn(menu: &ContextMenu, cx: &mut Context<Self>) {
+        if !menu.pin_hint_shown.replace(true) {
+            cx.defer(|cx| {
+                SettingsStore::global(cx).update(cx, |s, cx| {
+                    s.update(|st| st.pin_hint_seen = true, cx);
+                });
+            });
+        }
     }
 
     /// One menu level: frame and rows. Row and frame bounds are recorded in `geometry` after paint
@@ -365,42 +394,18 @@ impl Explorer {
         level: usize,
         pinned: &[String],
         max_h: Pixels,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let entries = menu.level(level);
-        if level == 0 && !menu.drawn.replace(true) {
-            menu.mark("drawn for the first time");
-        }
-        // The steps after it, for the log (#1945): its window placed and shown, which happens
-        // after the first frame, and the first frame with the other programs' items.
-        if level == 0 && menu.popups.first().is_some_and(|p| p.state.on_screen()) {
-            menu.mark_once("on screen");
-        }
-        if menu.whole_request.is_some() {
-            menu.mark_once("drawn with the other programs' items");
-        }
-        menu.moved_seen(|| cx.background_executor().now());
+        Self::log_menu_drawn(menu, level, cx);
         // "More options" showing its one-time line: it doesn't come back.
-        if level == 1
-            && menu.pin_hint
-            && menu.open.first() == menu.shell_slot.as_ref()
-            && !menu.pin_hint_shown.replace(true)
-        {
-            cx.defer(|cx| {
-                SettingsStore::global(cx).update(cx, |s, cx| {
-                    s.update(|st| st.pin_hint_seen = true, cx);
-                });
-            });
+        if level == 1 && menu.pin_hint && menu.open.first() == menu.shell_slot.as_ref() {
+            Self::pin_hint_drawn(menu, cx);
         }
         // The strip about pinning, for the items in the main menu: it doesn't come back.
         let tip = (level == 0 && menu.pin_tip).then(|| {
-            if !menu.pin_hint_shown.replace(true) {
-                cx.defer(|cx| {
-                    SettingsStore::global(cx).update(cx, |s, cx| {
-                        s.update(|st| st.pin_hint_seen = true, cx);
-                    });
-                });
-            }
+            Self::pin_hint_drawn(menu, cx);
             Self::pin_tip_strip(menu, cx)
         });
         let current = level == menu.open.len();
@@ -428,6 +433,16 @@ impl Explorer {
         } else {
             (None, footer)
         };
+        // The tags: a box to type in above them, and the colors for a new one below.
+        let tags = menu.tag_level() == Some(level);
+        let header = if tags {
+            Some(Self::render_menu_tag_box(menu, cx))
+        } else {
+            header.map(IntoElement::into_any_element)
+        };
+        let colors = tags
+            .then(|| Self::render_menu_tag_colors(menu, window, cx))
+            .flatten();
         let geometry = Rc::clone(&menu.geometry);
         // A level taller than the screen is capped at `max_h`: its rows scroll, and the icon
         // buttons above or below them stay in view. One that fits lays out as a plain stack.
@@ -440,6 +455,7 @@ impl Explorer {
             .min_w(theme::menu_min_w())
             .max_w(widest())
             .max_h(max_h)
+            .when(tags, |d| d.w(super::tags::width()))
             .flex()
             .flex_col()
             .py(theme::s_4())
@@ -471,10 +487,12 @@ impl Explorer {
                 div()
                     .id(("context-menu-rows", level))
                     .min_h_0()
+                    .when(tags, |d| d.max_h(super::tags::rows_height()))
                     .overflow_y_scroll()
                     .track_scroll(&menu.scroll(level))
                     .children(rows),
             )
+            .children(colors)
             .children(footer)
     }
 
@@ -755,6 +773,7 @@ impl Explorer {
             command,
             glyph,
             pin,
+            tag,
         }) = RowParts::of(entry)
         else {
             return div()
@@ -770,7 +789,12 @@ impl Explorer {
         let key = level * LEVEL_STRIDE + ix;
         let geometry = Rc::clone(&menu.geometry);
         let popups = menu.group.clone();
-        let mark = marks.then(|| row_mark(icon, glyph, checked));
+        let mark = marks.then(|| match tag {
+            Some(color) => mark_box().child(tag_mark(color, theme::scaled_px(9.))),
+            None => row_mark(icon, glyph, checked),
+        });
+        let end = (tag.is_some() && checked).then(check);
+        let has = super::tags::is_tags(entry).then(|| menu.tag_colors());
         // Chevrons point left when this level's submenu opens to the left, and in a level that
         // itself opened to the left.
         let chevron_left = menu
@@ -889,6 +913,8 @@ impl Explorer {
                     .child(s)
             }))
             .children(pin_button)
+            .children(end)
+            .children(has)
             // Chevron points left when the submenu opens to the left.
             .when(submenu, |d| d.child(submenu_chevron(chevron_left)))
             .into_any_element()
@@ -926,6 +952,8 @@ struct RowParts {
     glyph: Option<Icon>,
     /// Windows menu items: pin key (row shows a pin on the right).
     pin: Option<String>,
+    /// A tag's row: its color.
+    tag: Option<TagColor>,
 }
 
 /// Name of the menu level the keys move in: the context menu, or the submenu open innermost.
@@ -1027,6 +1055,7 @@ impl RowParts {
                 command: Some(it.command),
                 glyph: it.glyph,
                 pin: it.pin.clone(),
+                tag: it.tag,
             }),
             MenuEntry::Submenu {
                 label,
@@ -1049,6 +1078,7 @@ impl RowParts {
                 command: None,
                 glyph: *glyph,
                 pin: pin.clone(),
+                tag: None,
             }),
         }
     }
@@ -1057,12 +1087,7 @@ impl RowParts {
 /// Icon or check mark on the left of a row. If any row in a level has one, the whole level reserves
 /// the space.
 fn row_mark(icon: Option<MenuIcon>, glyph: Option<Icon>, checked: bool) -> gpui::Div {
-    div()
-        .size(theme::icon())
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
+    mark_box()
         .children(icon.map(|icon| img(icon.shown()).size(theme::icon())))
         .children(glyph.filter(|_| !checked).map(|glyph| {
             svg()
@@ -1070,14 +1095,25 @@ fn row_mark(icon: Option<MenuIcon>, glyph: Option<Icon>, checked: bool) -> gpui:
                 .size(theme::icon())
                 .text_color(theme::text_muted())
         }))
-        .when(checked, |d| {
-            d.child(
-                svg()
-                    .path(Icon::Check.path())
-                    .size(theme::icon())
-                    .text_color(theme::text_muted()),
-            )
-        })
+        .when(checked, |d| d.child(check()))
+}
+
+/// The room for a row's icon, bookmark or check.
+fn mark_box() -> gpui::Div {
+    div()
+        .size(theme::icon())
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+}
+
+fn check() -> gpui::Svg {
+    svg()
+        .path(Icon::Check.path())
+        .flex_none()
+        .size(theme::icon())
+        .text_color(theme::text_muted())
 }
 
 /// Chevron at the right of submenu rows; points left when the submenu opens to the left.

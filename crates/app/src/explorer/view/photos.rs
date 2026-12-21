@@ -404,6 +404,7 @@ impl Explorer {
                         RenamePlace::Caption,
                         None,
                         theme::s_24(),
+                        None,
                     ))
                     .into_any_element(),
             ),
@@ -411,7 +412,7 @@ impl Explorer {
             None => Some(tile_name(decor.name_text())),
         };
         let play = (video && picture.is_some()).then(play_mark);
-        let corner = self.corner_marks(ix, entry, decor);
+        let corner = self.corner_marks(ix, entry, decor, Self::picture_tag(decor, icon));
         let check = self.tile_check(ix, state.selected, cx);
         let ime_anchor =
             (state.focused && self.cursor == Some(ix)).then(|| self.ime_anchor_probe());
@@ -419,7 +420,10 @@ impl Explorer {
         Self::item_events(ix, place, cx)
             .debug_selector(move || format!("photo-{ix}"))
             .a11y_item(ix, state.selected, self.cursor == Some(ix), || {
-                self.item_a11y_label(entry)
+                self.item_a11y_label(entry, decor)
+            })
+            .when_some(decor.tip(), |d, tip| {
+                d.tooltip(crate::workspace::tooltip(tip))
             })
             .group(group.clone())
             .absolute()

@@ -61,7 +61,7 @@ pub(crate) struct Filled {
 
 impl ContextMenu {
     /// The entries at `level`, to change.
-    fn level_mut(&mut self, level: usize) -> Option<&mut Vec<MenuEntry>> {
+    pub(super) fn level_mut(&mut self, level: usize) -> Option<&mut Vec<MenuEntry>> {
         let mut entries = &mut self.entries;
         for &ix in self.open.iter().take(level) {
             match entries.get_mut(ix) {

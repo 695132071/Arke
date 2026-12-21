@@ -525,7 +525,7 @@ fn clearing_the_quick_look_key_stops_space_opening_it(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     cx.simulate_keystrokes("space");
-    assert!(!open(cx), "no key: Space does nothing");
+    assert!(!open(cx), "no key: Space only selects");
 
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| {

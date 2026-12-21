@@ -442,9 +442,19 @@ impl PopupState {
         self.placed.get()
     }
 
-    /// Tests: where the panel as last drawn is on the screen (physical pixels): its window's place
-    /// plus its place in the window.
-    #[cfg(any(test, feature = "test-support"))]
+    /// Where the panel as last drawn has its top left corner in `window`, which may be far outside
+    /// it, in the logical pixels of that window.
+    pub fn corner_in(&self, window: &Window) -> Option<Point<Pixels>> {
+        let at = self.drawn_on_screen()?;
+        Some(window_point(
+            content_origin(window),
+            (at.left as f32, at.top as f32),
+            window.scale_factor(),
+        ))
+    }
+
+    /// Where the panel as last drawn is on the screen (physical pixels): its window's place plus
+    /// its place in the window.
     pub(crate) fn drawn_on_screen(&self) -> Option<ScreenRect> {
         let (frame, panel) = (self.frame.get()?, self.panel.get()?);
         let scale = self.monitor.get().scale;

@@ -432,7 +432,9 @@ impl Explorer {
     /// folder's list, for the names wanted now. What the filter has already is kept.
     fn match_names_again(&mut self, cx: &mut Context<Self>) {
         if self.search.mode {
-            if self.search.root.is_some() {
+            if self.searches_tags() {
+                self.search_tagged(super::search_select::Fresh::Changed, cx);
+            } else if self.search.root.is_some() {
                 self.search.service.set_parsed(self.search_query());
             }
             return;

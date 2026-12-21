@@ -276,6 +276,11 @@ pub(crate) fn label_app_window(_window: WindowRef) {}
 /// Takes Arke's taskbar identity for this process: none here.
 pub(crate) fn take_taskbar_identity() {}
 
+/// Whether Shift is held now: never known here.
+pub(crate) const fn shift_down() -> bool {
+    false
+}
+
 /// What the UI thread is busy with: GPUI's message loop keeps no mark here, so never known (and
 /// the stall log doesn't start).
 pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {

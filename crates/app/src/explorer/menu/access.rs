@@ -235,7 +235,13 @@ mod access_tests {
 
     /// No key for these: every letter of their words was taken by something they share a menu
     /// with.
-    const NO_KEY: [(&str, &str); 7] = [
+    const NO_KEY: [(&str, &str); 13] = [
+        ("en", "tags"),
+        ("de", "tags"),
+        ("ru", "tags"),
+        ("vi", "tags"),
+        ("it", "tags"),
+        ("uk", "tags"),
         ("fr", "fav_file_remove"),
         ("es", "copy_rel"),
         ("es", "link"),
@@ -253,49 +259,49 @@ mod access_tests {
     const MENUS: &[(&str, &str)] = &[
         (
             "folder",
-            "open open_tab new search_folder fav_add terminal compress move_new new_window shelf \
-         copy_path reveal props more new_folder cut copy rename delete copy_rel link keep \
+            "open open_tab new search_folder fav_add terminal compress move_new new_window tags \
+         shelf copy_path reveal props more new_folder cut copy rename delete copy_rel link keep \
          free",
         ),
         (
             "folder_rm",
             "open open_tab new search_folder fav_remove terminal compress move_new new_window \
-         shelf copy_path reveal props more new_folder cut copy rename delete copy_rel link \
+         tags shelf copy_path reveal props more new_folder cut copy rename delete copy_rel link \
          keep free",
         ),
         (
             "file_archive",
-            "open compress move_new choose_app fav_file_add shelf copy_path reveal props more cut \
+            "open compress move_new choose_app fav_file_add tags shelf copy_path reveal props more cut \
          copy rename delete extract_to extract_here copy_rel link keep free",
         ),
         (
             "file_archive_rm",
-            "open compress move_new choose_app fav_file_remove shelf copy_path reveal props more \
+            "open compress move_new choose_app fav_file_remove tags shelf copy_path reveal props more \
          cut copy rename delete extract_to extract_here copy_rel link keep free",
         ),
         (
             "files_archives",
-            "open compress move_new shelf copy_path reveal props more cut copy rename delete \
+            "open compress move_new tags shelf copy_path reveal props more cut copy rename delete \
          extract_each extract_here copy_rel keep free",
         ),
         (
             "file_image",
-            "open compress move_new choose_app fav_file_add shelf copy_path reveal props more cut \
+            "open compress move_new choose_app fav_file_add tags shelf copy_path reveal props more cut \
          copy rename delete set_bg copy_rel link keep free",
         ),
         (
             "file_image_rm",
-            "open compress move_new choose_app fav_file_remove shelf copy_path reveal props more \
+            "open compress move_new choose_app fav_file_remove tags shelf copy_path reveal props more \
          cut copy rename delete set_bg copy_rel link keep free",
         ),
         (
             "file_json",
-            "open compress move_new choose_app fav_file_add shelf copy_path reveal props more cut \
+            "open compress move_new choose_app fav_file_add tags shelf copy_path reveal props more cut \
          copy rename delete import copy_rel link keep free",
         ),
         (
             "file_lnk",
-            "open compress move_new choose_app fav_file_add shelf copy_path reveal props more cut \
+            "open compress move_new choose_app fav_file_add tags shelf copy_path reveal props more cut \
          copy rename delete file_location copy_rel link keep free",
         ),
         (
@@ -325,6 +331,9 @@ mod access_tests {
         ),
         ("drop", "drop_move drop_copy drop_shortcut drop_cancel"),
         ("header", "fit_col fit_cols reset_cols"),
+        // The status row's, with tags on and off.
+        ("status", "tags_off"),
+        ("status_off", "tags_on"),
         (
             "background_op",
             "new paste redo_op view sort_by refresh copy_path open_explorer terminal fav_add \
@@ -426,7 +435,7 @@ mod access_tests {
          new_window=menu.open_new_window link=menu.go_to_link_target \
          file_location=menu.open_file_location choose_app=menu.open_with_menu \
          choose_other=menu.choose_another_app \
-         shelf=menu.add_to_shelf copy_path=menu.copy_path copy_rel=menu.copy_relative_path \
+         tags=tag.list tags_off=tag.turn_off tags_on=tag.turn_on shelf=menu.add_to_shelf copy_path=menu.copy_path copy_rel=menu.copy_relative_path \
          reveal=menu.reveal_in_explorer props=menu.properties more=menu.more_options \
          keep=menu.keep_on_device free=menu.free_up_space cut=menu.cut copy=menu.copy \
          copy_item=menu.copy \

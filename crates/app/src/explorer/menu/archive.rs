@@ -292,6 +292,8 @@ impl Explorer {
             env: self.job_env(false, cx),
             job,
         });
+        // Names taken in the folder itself are asked about (#1818).
+        let into_here = (here && !as_admin).then(|| self.job_env(false, cx));
         let claim = folder.as_ref().map(|f| (parent.clone(), f.to_lowercase()));
         self.queue_archive_job(
             ExtractJob {
@@ -316,6 +318,7 @@ impl Explorer {
                     parent,
                     folder,
                     admin,
+                    here: into_here,
                 };
                 run.run(on)
             },

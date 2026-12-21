@@ -1109,7 +1109,7 @@ impl Explorer {
         if self.selection.len() > 1 && !self.search.mode {
             return Some(tn!("preview.selected", self.selection.len()).into_owned());
         }
-        self.preview.read(cx).a11y_description()
+        self.preview.read(cx).a11y_description(cx)
     }
 
     pub(super) fn render_preview_pane(&self) -> Option<AnyElement> {

@@ -1124,6 +1124,8 @@ impl PreviewPane {
             if !still {
                 return;
             }
+            // It may have come with tags nobody told of (`tags/outside.rs`).
+            cx.update(|cx| crate::tags::ask_of(&path, cx));
             spawn_thread("preview", move || {
                 // Search hits come without a creation time; a local stat is cheap, a server
                 // round trip isn't worth it for one row.

@@ -132,6 +132,7 @@ mod tab_drag;
 mod tab_menu;
 mod tab_strip;
 mod tabs;
+mod tags;
 mod taken_name;
 mod tests_columns;
 mod tests_commands;
@@ -398,6 +399,9 @@ struct FakeShell {
     shell_invoked: Mutex<Vec<(u64, u32)>>,
     /// What the share panel was opened for, and the title given to it.
     shared: Mutex<Vec<(Vec<PathBuf>, String)>>,
+    /// The folders shared on the network, where there is sharing; the sharing window shares the
+    /// folder it was opened for.
+    network_shares: Mutex<Option<Vec<PathBuf>>>,
     shell_released: Mutex<Vec<u64>>,
     /// Folders whose background "Show more options" menu was read.
     background_menus: Mutex<Vec<Vec<PathBuf>>>,
@@ -679,6 +683,8 @@ struct FakeShell {
     /// The disk operations work on, where a test needs it (`tests/taken_name.rs`): a rename onto
     /// a name something else has there is refused, and a settled move and its undo are done.
     disk: Mutex<Option<Arc<FakeFs>>>,
+    /// The tags kept with items, and the numbers the file system knows items by.
+    on_items: Mutex<tags::OnItems>,
 }
 
 impl FakeShell {
@@ -1658,6 +1664,26 @@ impl Shell for FakeShell {
         Ok(())
     }
 
+    fn network_shared(&self, folder: &Path) -> Option<bool> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "sharing asked on the UI thread"
+        );
+        let shares = self.network_shares.lock();
+        shares
+            .as_ref()
+            .map(|shared| shared.iter().any(|s| s == folder))
+    }
+
+    fn share_on_network(&self, folder: &Path, _: Option<WindowRef>) -> Result<(), ShellError> {
+        self.network_shares
+            .lock()
+            .as_mut()
+            .ok_or(ShellError::Unsupported)?
+            .push(folder.to_path_buf());
+        Ok(())
+    }
+
     fn release_shell_menu(&self, session: u64) {
         self.shell_released.lock().push(session);
     }
@@ -2207,6 +2233,24 @@ impl Shell for FakeShell {
                 description: "A tool".into(),
                 company: "Toolmakers".into(),
             })
+    }
+
+    fn kept_tags(&self, path: &Path) -> Vec<crate::shell::Mark> {
+        assert!(!arke_core::fs::is_ui_thread(), "tags read on the UI thread");
+        self.on_items.lock().kept(path)
+    }
+
+    fn keep_tags(&self, path: &Path, now: &[crate::shell::Mark], ours: &dyn Fn(&str) -> bool) {
+        assert!(!arke_core::fs::is_ui_thread(), "tags kept on the UI thread");
+        self.on_items.lock().keep(path, now, ours);
+    }
+
+    fn file_id(&self, path: &Path) -> Option<crate::shell::FileId> {
+        self.on_items.lock().number(path)
+    }
+
+    fn locate(&self, id: crate::shell::FileId, _last: &Path) -> crate::shell::Whereabouts {
+        self.on_items.lock().locate(id)
     }
 
     fn mark_sources(&self) -> Vec<crate::shell::MarkSource> {

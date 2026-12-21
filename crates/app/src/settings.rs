@@ -1214,6 +1214,13 @@ pub(crate) struct Settings {
     /// Mark the files Git or Subversion says were changed or are new, and what other programs'
     /// icon overlays say of a file.
     pub(crate) status_marks: bool,
+    /// The tags the user made, in their order (#312). What is tagged with them is not here but in
+    /// a file of its own (`tags.rs`).
+    pub(crate) tags: Vec<arke_core::tags::Tag>,
+    /// Tags are shown and offered. Off, everything of them is hidden and nothing forgotten.
+    pub(crate) tags_on: bool,
+    /// An item's tags are written out after its name, not only drawn.
+    pub(crate) tag_names: bool,
     /// Default sort for new tabs; changes also apply to tabs that have not picked their own sort.
     pub(crate) sort_by: SortBy,
     pub(crate) sort_descending: bool,
@@ -1524,6 +1531,9 @@ impl Default for Settings {
             show_thumbnails: true,
             network_thumbnails: true,
             status_marks: true,
+            tags: Vec::new(),
+            tags_on: true,
+            tag_names: false,
             sort_by: SortBy::default(),
             sort_descending: false,
             folders: FolderOrder::default(),
@@ -2308,6 +2318,11 @@ impl SettingsStore {
         }
     }
 
+    /// Whether the file was read; until then the settings are the defaults.
+    pub(crate) const fn is_loaded(&self) -> bool {
+        self.loaded
+    }
+
     /// Pretends the settings file was read (tests use memory-only settings).
     #[cfg(test)]
     pub(crate) fn mark_loaded(&mut self, cx: &mut Context<Self>) {
@@ -3040,7 +3055,28 @@ impl Settings {
         from.commands.clone_from(&self.commands);
         from.redirection_guard_by_policy = self.redirection_guard_by_policy;
         from.taskbar_pins_id.clone_from(&self.taskbar_pins_id);
+        from.tags = self.with_tags_of(std::mem::take(&mut from.tags));
         from
+    }
+
+    /// This PC's tags with the `imported` ones: what is tagged here refers to them by number, and
+    /// the numbers of another PC are its own. One there is here too takes the imported color, the
+    /// others are added.
+    fn with_tags_of(&self, imported: Vec<arke_core::tags::Tag>) -> Vec<arke_core::tags::Tag> {
+        use arke_core::tags::{Tag, TagId, same_name};
+        let mut tags = self.tags.clone();
+        for new in imported {
+            if let Some(own) = tags.iter_mut().find(|own| same_name(&own.name, &new.name)) {
+                own.color = new.color;
+                continue;
+            }
+            let id = tags.iter().map(|tag| tag.id.0).max().map_or(1, |id| id + 1);
+            tags.push(Tag {
+                id: TagId(id),
+                ..new
+            });
+        }
+        tags
     }
 }
 

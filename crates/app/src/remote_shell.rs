@@ -2148,6 +2148,27 @@ impl Shell for RemoteShell {
         on_disk(path).ok()?;
         self.inner.program_version(path)
     }
+    fn kept_tags(&self, path: &Path) -> Vec<crate::shell::Mark> {
+        if off_disk(path) {
+            return Vec::new();
+        }
+        self.inner.kept_tags(path)
+    }
+    fn keep_tags(&self, path: &Path, now: &[crate::shell::Mark], ours: &dyn Fn(&str) -> bool) {
+        if !off_disk(path) {
+            self.inner.keep_tags(path, now, ours);
+        }
+    }
+    fn file_id(&self, path: &Path) -> Option<crate::shell::FileId> {
+        on_disk(path).ok()?;
+        self.inner.file_id(path)
+    }
+    fn locate(&self, id: crate::shell::FileId, last: &Path) -> crate::shell::Whereabouts {
+        if off_disk(last) {
+            return crate::shell::Whereabouts::Unknown;
+        }
+        self.inner.locate(id, last)
+    }
     fn mark_sources(&self) -> Vec<crate::shell::MarkSource> {
         self.inner.mark_sources()
     }
@@ -2220,6 +2241,14 @@ impl Shell for RemoteShell {
     }
     fn release_shell_menu(&self, session: u64) {
         self.inner.release_shell_menu(session);
+    }
+    fn network_shared(&self, folder: &Path) -> Option<bool> {
+        on_disk(folder).ok()?;
+        self.inner.network_shared(folder)
+    }
+    fn share_on_network(&self, folder: &Path, owner: Option<WindowRef>) -> Result<(), ShellError> {
+        on_disk(folder)?;
+        self.inner.share_on_network(folder, owner)
     }
     fn fill_shell_submenu(
         &self,

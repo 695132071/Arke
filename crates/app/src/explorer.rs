@@ -97,6 +97,7 @@ mod sortopts;
 pub(crate) use sortopts::{GroupPick, SORT_COLUMNS, group_picks};
 mod status_chip;
 mod status_total;
+pub(crate) mod tagging;
 mod toolbar;
 mod top_bar;
 mod tree;
@@ -404,6 +405,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
     scope::bind_keys(cx);
     ops::bind_keys(cx);
     confirm::bind_keys(cx);
+    tagging::bind_keys(cx);
     conflict_dialog::bind_keys(cx);
     menu::bind_keys(cx);
 }
@@ -1287,6 +1289,8 @@ pub(crate) struct Explorer {
     pub(crate) version_marks: version_marks::VersionMarks,
     /// What other programs mark the items shown with (`explorer/program_marks.rs`).
     program_marks: program_marks::ProgramMarks,
+    /// Which tags are lit, and the list of them in the corner (`explorer/tagging.rs`).
+    pub(crate) tagging: tagging::Tagging,
     /// The window, pane, preview and column sizes the last render worked out (`view.rs` keeps
     /// them).
     pub(crate) measured: view::Measured,
@@ -1559,6 +1563,7 @@ impl Explorer {
                 if window.is_window_active() {
                     this.reread_version_marks(cx);
                     this.ask_marks_again(cx);
+                    this.look_for_tagged(cx);
                 } else {
                     this.close_quick_look(cx);
                 }
@@ -1578,7 +1583,8 @@ impl Explorer {
                 | Stores::CUT
                 | Stores::PREFS
                 | Stores::SIZES
-                | Stores::DRIVES,
+                | Stores::DRIVES
+                | Stores::TAGS,
             cx,
         ));
 
@@ -1701,6 +1707,7 @@ impl Explorer {
             cloud: cloud::CloudStates::default(),
             version_marks: version_marks::VersionMarks::default(),
             program_marks: program_marks::ProgramMarks::default(),
+            tagging: tagging::Tagging::default(),
             measured: view::Measured::new(),
             refresh_flash: refresh_flash::RefreshFlash::default(),
             show_loading: false,

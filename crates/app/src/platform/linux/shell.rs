@@ -873,6 +873,27 @@ impl Shell for SystemShell {
         Ok(arke_platform::linux::ffprobe::media_details(path))
     }
 
+    fn kept_tags(&self, path: &Path) -> Vec<crate::shell::Mark> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        arke_platform::linux::tag_mark::read(path)
+    }
+
+    fn keep_tags(&self, path: &Path, now: &[crate::shell::Mark], ours: &dyn Fn(&str) -> bool) {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        if let Err(err) = arke_platform::linux::tag_mark::write(path, now, ours) {
+            log::debug!("tags aren't kept with the item itself: {err}");
+        }
+    }
+
+    fn file_id(&self, path: &Path) -> Option<crate::shell::FileId> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        arke_platform::linux::tag_mark::file_id(path)
+    }
+
+    fn locate(&self, id: crate::shell::FileId, last: &Path) -> crate::shell::Whereabouts {
+        arke_platform::linux::tag_mark::locate(id, last)
+    }
+
     /// In `arke-video-host`, GStreamer's player in a process of its own (`video_host.rs`), when
     /// it is installed next to Arke and no host found GStreamer missing; otherwise Quick Look
     /// shows the poster frame. Reads no file but the first time.

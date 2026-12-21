@@ -31,6 +31,7 @@ use crate::shell::{
     BinAnswer, ClipboardFiles, FileOp, ItemFailure, Landing, OpOutcome, OpProgress, Placed,
     SettledOp, ShellError, Undo,
 };
+use crate::tags::TagUndo;
 use crate::text_input::{InputEvent, TextInput};
 
 mod batch_names;
@@ -123,6 +124,8 @@ pub(crate) struct UndoEntry {
     into_new: Option<PathBuf>,
     /// See [`OpFollowUp::merged`].
     merged: Option<PathBuf>,
+    /// It changed tags, no files (#312): undone and redone by this instead of `undo`.
+    tags: Option<TagUndo>,
     /// It can't be undone. It stays in the history so that Ctrl+Z says so, instead of undoing
     /// the operation before it.
     blocked: bool,
@@ -138,10 +141,14 @@ impl UndoEntry {
             made: None,
             into_new: None,
             merged: None,
+            tags: None,
             blocked: true,
         }
     }
 }
+
+/// What a change of tags is called in the undo history (locale key).
+const TAGS_VERB: &str = "op.tags";
 
 const UNDO_MAX: usize = 30;
 
@@ -170,9 +177,19 @@ impl UndoHistory {
                 made: None,
                 into_new: None,
                 merged: None,
+                tags: None,
                 blocked: false,
             },
         )
+    }
+
+    /// Records a change of tags, undone by `tags`; `fresh` as for [`Self::push`].
+    pub(crate) fn push_tags(cx: &mut App, tags: TagUndo, fresh: bool) -> u64 {
+        let id = Self::push(cx, TAGS_VERB, Undo::Remove(Vec::new()), None, fresh);
+        if let Some(entry) = cx.global_mut::<Self>().entries.last_mut() {
+            entry.tags = Some(tags);
+        }
+        id
     }
 
     /// The operation just recorded moved items into a folder made for them, or took away the one
@@ -264,11 +281,19 @@ pub(crate) struct RedoEntry {
     pub(crate) id: u64,
     /// Original operation (locale key, `op.*`).
     pub(crate) verb: &'static str,
-    op: FileOp,
+    again: Again,
     /// See [`OpFollowUp::into_new`].
     into_new: Option<PathBuf>,
     /// See [`OpFollowUp::merged`].
     merged: Option<PathBuf>,
+}
+
+/// What a redo does.
+enum Again {
+    /// Runs the operation once more.
+    Op(FileOp),
+    /// Changes the tags back (#312).
+    Tags(TagUndo),
 }
 
 impl Global for RedoStack {}
@@ -277,7 +302,7 @@ impl RedoStack {
     fn push(
         cx: &mut App,
         verb: &'static str,
-        op: FileOp,
+        again: Again,
         into_new: Option<PathBuf>,
         merged: Option<PathBuf>,
     ) -> u64 {
@@ -287,7 +312,7 @@ impl RedoStack {
         stack.entries.push(RedoEntry {
             id,
             verb,
-            op,
+            again,
             into_new,
             merged,
         });
@@ -322,6 +347,12 @@ impl RedoStack {
     pub(crate) fn last(cx: &App) -> Option<&RedoEntry> {
         cx.try_global::<Self>()?.entries.last()
     }
+}
+
+/// Carries out `undo`; what undoes that in turn is returned.
+fn change_tags_back(undo: TagUndo, cx: &mut App) -> Option<TagUndo> {
+    let tags = crate::tags::TagStore::global(cx);
+    tags.update(cx, |tags, cx| tags.undo(undo, cx))
 }
 
 /// Cut items, shared by all tabs. Invalid once the clipboard sequence number changes (something
@@ -808,6 +839,8 @@ pub(crate) struct JobEnv {
     external_copy: Option<crate::external::Command>,
     /// See [`OpFollowUp::merged`].
     merged: Option<PathBuf>,
+    /// Told what each operation did: the items' tags go along with them (`tags.rs`).
+    tags: crate::tags::Follower,
 }
 
 /// Whether `op` would add, rename, move or delete a share itself (`\\server\share`) or put
@@ -943,7 +976,11 @@ pub(crate) struct RenameEnd {
 impl JobEnv {
     /// For a rename asked for outside a pane, in the Properties window: one settles no names with
     /// the user, and neither waits for the drive nor goes to another program.
-    pub(crate) fn outside_pane(services: &super::Services, owner: Option<WindowRef>) -> Self {
+    pub(crate) fn outside_pane(
+        services: &super::Services,
+        owner: Option<WindowRef>,
+        cx: &App,
+    ) -> Self {
         let (asks, _) = flume::unbounded();
         Self {
             shell: Arc::clone(&services.shell),
@@ -954,6 +991,7 @@ impl JobEnv {
             verify: false,
             external_copy: None,
             merged: None,
+            tags: crate::tags::Follower::of(cx),
         }
     }
 
@@ -1135,6 +1173,7 @@ impl JobEnv {
             turn.makes(&settled);
         }
         let (result, undo) = self.shell.file_op_settled(&settled, self.owner, progress);
+        self.tell_tags(&settled, &result, undo.as_ref());
         let result = self.verified(&settled, remote, result, undo.as_ref(), progress);
         // Looked into only when items failed: nothing more to do otherwise.
         let lossy = match &result {
@@ -1172,7 +1211,7 @@ impl JobEnv {
             .cloned()
             .collect();
         if busy.is_empty() {
-            return self.shell.file_op_tracked(op, self.owner, progress);
+            return self.in_place_now(op, progress);
         }
         log::info!("not renamed, still being copied into: {busy:?}");
         let rest: Vec<(PathBuf, String)> = match op {
@@ -1186,8 +1225,7 @@ impl JobEnv {
         let (result, undo) = if rest.is_empty() {
             (Ok(OpOutcome::Done), None)
         } else {
-            let rest = FileOp::RenameMany { items: rest };
-            self.shell.file_op_tracked(&rest, self.owner, progress)
+            self.in_place_now(&FileOp::RenameMany { items: rest }, progress)
         };
         let mut failed: Vec<ItemFailure> = busy.into_iter().map(still_busy).collect();
         let result = match result {
@@ -1199,6 +1237,28 @@ impl JobEnv {
             other => other,
         };
         (result, undo)
+    }
+
+    /// Runs `op`, neither a copy nor a move. Background thread.
+    fn in_place_now(
+        &self,
+        op: &FileOp,
+        progress: &Arc<OpProgress>,
+    ) -> (Result<OpOutcome, ShellError>, Option<Undo>) {
+        let (result, undo) = self.shell.file_op_tracked(op, self.owner, progress);
+        self.tell_tags(&SettledOp::plain(op.clone()), &result, undo.as_ref());
+        (result, undo)
+    }
+
+    /// The items' tags follow what `op` did to them.
+    fn tell_tags(
+        &self,
+        op: &SettledOp,
+        result: &Result<OpOutcome, ShellError>,
+        undo: Option<&Undo>,
+    ) {
+        let copies = |created: &[PathBuf]| settled_copies(op, created);
+        self.tags.done(op, result, undo, copies);
     }
 
     /// `result` of a settled copy, with the copies read back and compared with their sources
@@ -1238,6 +1298,7 @@ impl JobEnv {
             turn.makes(settled);
             let remote = op_paths(&settled.op).iter().any(|p| off_disk(p));
             let (result, undo) = self.shell.file_op_settled(settled, self.owner, progress);
+            self.tell_tags(settled, &result, undo.as_ref());
             let result = self.verified(settled, remote, result, undo.as_ref(), progress);
             (result, undo)
         }))
@@ -1269,9 +1330,29 @@ impl JobEnv {
             };
             turn.makes(&settled);
             let result = self.shell.file_op_elevated(&settled, self.owner, progress);
+            self.tell_tags(&settled, &result, None);
             (result, Some(landed(&settled, &[])))
         }))
         .unwrap_or_else(|_| (Err(job_crashed()), None))
+    }
+
+    /// Moves what a job made in a folder of its own into where it is for, as the user, with the
+    /// names taken there asked about as for any move (#1818). Background thread.
+    pub(super) fn move_in(
+        &self,
+        op: &FileOp,
+        progress: &Arc<OpProgress>,
+    ) -> Result<OpOutcome, ShellError> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let settled = match self.settle(op, progress, &[]) {
+                Ok(settled) => settled,
+                Err(outcome) => return Ok(outcome),
+            };
+            let (result, undo) = self.shell.file_op_settled(&settled, self.owner, progress);
+            self.tell_tags(&settled, &result, undo.as_ref());
+            result
+        }))
+        .unwrap_or_else(|_| Err(job_crashed()))
     }
 
     /// Takes away the folder "Move to new folder" made, after an undo took the items out of it:
@@ -1317,7 +1398,9 @@ impl JobEnv {
                 Ok(turn) => turn,
                 Err(outcome) => return Ok(outcome),
             };
-            self.shell.undo_tracked(undo, self.owner, progress)
+            let result = self.shell.undo_tracked(undo, self.owner, progress);
+            self.tags.undone(undo, &result);
+            result
         }))
         .unwrap_or_else(|_| Err(job_crashed()))
     }
@@ -1957,6 +2040,7 @@ impl Explorer {
     /// Settings for a job thread. `transfer`: a copy or move the user started, which may go to
     /// the external copy program (undo and redo never do).
     pub(super) fn job_env(&self, transfer: bool, cx: &mut App) -> JobEnv {
+        let tags = crate::tags::Follower::of(cx);
         let settings = &crate::settings::SettingsStore::global(cx).read(cx).settings;
         JobEnv {
             shell: Arc::clone(&self.services.shell),
@@ -1969,6 +2053,7 @@ impl Explorer {
                 .then(|| external_copy(&settings.external_copy))
                 .flatten(),
             merged: None,
+            tags,
         }
     }
 
@@ -3567,8 +3652,17 @@ impl Explorer {
             cx.notify();
             return;
         };
+        let op = match entry.again {
+            Again::Op(op) => op,
+            Again::Tags(tags) => {
+                if let Some(undo) = change_tags_back(tags, cx) {
+                    UndoHistory::push_tags(cx, undo, false);
+                }
+                return;
+            }
+        };
         // Select what the redo leaves here: the new name of a rename, a new folder.
-        let (dest, select): (Option<PathBuf>, Vec<Arc<str>>) = match &entry.op {
+        let (dest, select): (Option<PathBuf>, Vec<Arc<str>>) = match &op {
             FileOp::Rename { path, new_name } => (
                 path.parent().map(Path::to_path_buf),
                 vec![Arc::from(new_name.as_str())],
@@ -3586,7 +3680,7 @@ impl Explorer {
             merged: entry.merged,
             ..OpFollowUp::default()
         };
-        self.run_op(entry.op, follow, cx);
+        self.run_op(op, follow, cx);
     }
 
     /// "Undo" on a notice or in the progress center: undoes that operation (if it still can be),
@@ -3606,6 +3700,14 @@ impl Explorer {
             cx.notify();
             return;
         };
+        if let Some(tags) = entry.tags {
+            if let Some(again) = change_tags_back(tags, cx) {
+                RedoStack::push(cx, entry.verb, Again::Tags(again), None, None);
+            }
+            self.notice.text = None;
+            cx.notify();
+            return;
+        }
         let select: Vec<Arc<str>> = match &entry.undo {
             Undo::PutBack(items) => items.iter().map(|i| Arc::from(i.name.as_str())).collect(),
             Undo::Remove(_) => Vec::new(),
@@ -4166,7 +4268,7 @@ impl Explorer {
         if let (Some(redo), Ok(OpOutcome::Done)) = (follow.redo.clone(), &result) {
             let (original, op) = *redo;
             let (into_new, merged) = (follow.into_new.clone(), follow.merged.clone());
-            let redo_id = RedoStack::push(cx, original, op, into_new, merged);
+            let redo_id = RedoStack::push(cx, original, Again::Op(op), into_new, merged);
             if let Some(job) = follow.job {
                 crate::op_center::OpCenter::set_redo(cx, job, redo_id);
             }

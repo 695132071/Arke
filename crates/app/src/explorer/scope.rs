@@ -740,6 +740,13 @@ impl Explorer {
     /// where it is: the cursor and the selection on their hits, the scroll position, the header's
     /// order, and similar results listed or not. Its results that are the same change nothing.
     fn query_pc(&mut self, ask: Ask, cx: &mut Context<Self>) {
+        let why = match ask {
+            Ask::Typed => Fresh::Query,
+            Ask::Changed => Fresh::Changed,
+        };
+        if self.search_tagged(why, cx) {
+            return;
+        }
         self.watch_global(cx);
         self.join_open_searches(cx);
         self.pc_query.cancel();
@@ -796,10 +803,6 @@ impl Explorer {
                     full(found.similar.as_ref().map_or(0, Vec::len)),
                 );
                 let results = to_results(found, this.search.service.current_gen());
-                let why = match ask {
-                    Ask::Typed => Fresh::Query,
-                    Ask::Changed => Fresh::Changed,
-                };
                 if this.show_search_results(results, why) {
                     cx.notify();
                 }
@@ -981,7 +984,8 @@ impl Explorer {
     /// incomplete ([`index_incomplete`]) and nothing has been found yet (a search that finished
     /// empty would otherwise read as "no matches").
     pub(crate) fn shows_building_state(&self, cx: &App) -> bool {
-        index_incomplete(cx)
+        !self.searches_tags()
+            && index_incomplete(cx)
             && self
                 .search
                 .results
@@ -992,7 +996,8 @@ impl Explorer {
     /// Placeholder for "this PC" when there's nothing to list yet (off, no text, still indexing);
     /// `None` once there are results.
     pub(super) fn computer_placeholder(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !Self::computer_enabled(cx) {
+        // What has a tag is known without the index.
+        if !Self::computer_enabled(cx) && !self.searches_tags() {
             return Some(Self::computer_off_state(cx));
         }
         if iq::has_content_term(&self.query) {

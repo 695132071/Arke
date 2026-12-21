@@ -898,7 +898,12 @@ fn place_staged(
         };
         match fs::symlink_metadata(&target) {
             Ok(there) if written(&there) => summary.files += 1,
-            Ok(_) => summary.skipped_existing += 1,
+            Ok(_) => {
+                summary.skipped_existing += 1;
+                if let Some(taken) = opts.taken {
+                    taken(&target);
+                }
+            }
             Err(_) => {
                 // Before it moves, so it is never in the destination without its mark.
                 into.mark().put_keeping_date(&from);
@@ -1054,6 +1059,7 @@ mod tests {
             local_time: &|_| None,
             password: None,
             workers: 1,
+            taken: None,
         }
     }
 

@@ -1002,6 +1002,75 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
     );
 }
 
+/// Extracting into the folder itself asks about the names taken there, as a copy does (#1818):
+/// what is free comes out, and only the files whose names are taken are asked about and moved in
+/// as the dialog was answered, from a folder of Arke's own that goes afterwards.
+#[gpui::test]
+fn extract_here_asks_about_names_taken(cx: &mut TestAppContext) {
+    use std::io::Write as _;
+    let tmp_dir = tempfile::tempdir().unwrap();
+    let sandbox = tmp_dir.path().to_path_buf();
+    {
+        let file = std::fs::File::create(sandbox.join("notes.zip")).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        for (name, body) in [("readme.txt", "new"), ("docs/other.txt", "other")] {
+            zip.start_file(name, opts).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    std::fs::write(sandbox.join("readme.txt"), "user").unwrap();
+    let shell = Arc::new(FakeShell::default());
+    let services = Services {
+        fs: Arc::new(arke_core::RealFs),
+        shell: Arc::clone(&shell) as Arc<dyn Shell>,
+        remotes: crate::remote_shell::test_remotes(),
+    };
+    let shown = sandbox.to_string_lossy().into_owned();
+    let (ws, cx) = setup_workspace_services(cx, services, sandbox.clone());
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(&shown));
+
+    let zip_row = view.update(cx, |v, _| {
+        view_names(v).iter().position(|n| n == "notes.zip")
+    });
+    right_click(&view, cx, zip_row);
+    run_command(&view, cx, MenuCommand::ExtractHere);
+    wait_until(cx, &view, "asks about readme.txt alone", |v| {
+        v.conflict_rows()
+            .is_some_and(|rows| rows.len() == 1 && rows[0].0 == "readme.txt")
+    });
+    // What was free is out already.
+    assert_eq!(
+        std::fs::read_to_string(sandbox.join("docs").join("other.txt")).unwrap(),
+        "other"
+    );
+    // Replace.
+    cx.simulate_keystrokes("2 enter");
+    wait_until_ticking(cx, &view, "extracted", |v| v.archives.jobs.is_empty());
+    let settled = shell.settled.lock().clone();
+    let [moved] = settled.as_slice() else {
+        panic!("one move: {settled:?}");
+    };
+    let FileOp::Move { sources, dest } = &moved.op else {
+        panic!("a move: {moved:?}");
+    };
+    assert_eq!(dest, &sandbox);
+    assert_eq!(sources.len(), 1, "{sources:?}");
+    assert_eq!(sources[0].file_name().unwrap(), "readme.txt");
+    assert_eq!(moved.replaced.len(), 1, "the user chose to replace it");
+    // The folder it came from is gone, with what the fake shell didn't move.
+    let left: Vec<String> = std::fs::read_dir(&sandbox)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        left.iter().all(|name| !name.starts_with(".arke-extract")),
+        "{left:?}"
+    );
+}
+
 /// An archive that is one folder named like itself doesn't end up as `album\album\` (#450).
 #[gpui::test]
 fn extract_single_top_level_folder_is_not_wrapped_again(cx: &mut TestAppContext) {
