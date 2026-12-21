@@ -132,7 +132,11 @@ pub(super) fn takeover(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElem
     // Greyed with its choice kept while Arke doesn't stay in the background (#2233): it can't
     // answer then, so nothing is registered, and the lines below have nothing to say.
     let usable = p.s.keep_running;
-    let active = p.s.folders_open_in_arke();
+    // A portable copy never opens folders in Arke, whatever its settings file says (one copied
+    // from a copy that wasn't portable may say on): shown off, so the dimmed switch never looks
+    // on with no way to turn it off.
+    let portable = crate::paths::is_portable();
+    let active = p.s.folders_open_in_arke() && !portable;
     let row = card(
         Icon::Folder,
         t!("settings.takeover"),
@@ -141,9 +145,14 @@ pub(super) fn takeover(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElem
         } else {
             t!("settings.needs_keep_running")
         }),
-        switch_usable("takeover", p.s.open_folders_in_arke, usable, |st| {
-            st.open_folders_in_arke = !st.open_folders_in_arke;
-        }),
+        switch_usable(
+            "takeover",
+            p.s.open_folders_in_arke && !portable,
+            usable,
+            |st| {
+                st.open_folders_in_arke = !st.open_folders_in_arke;
+            },
+        ),
     );
     unless_portable(icon_line(
         admin_line(row, active, cx),
@@ -212,7 +221,7 @@ pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement 
         // (#34). The choice is kept for when folders open in Arke again.
         switch_usable(
             "win-e",
-            p.s.win_e_opens_arke && p.s.open_folders_in_arke,
+            p.s.win_e_opens_arke && p.s.open_folders_in_arke && !crate::paths::is_portable(),
             usable,
             |st| {
                 st.win_e_opens_arke = !(st.win_e_opens_arke && st.open_folders_in_arke);

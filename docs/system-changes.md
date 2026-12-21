@@ -56,6 +56,12 @@ restarts it keeps the registration. While Arke runs, renaming its exe or moving 
 of the same drive is followed: the registration names the new place at once. Programs running as
 administrator need the approval again for that place ("Fix" under the setting).
 
+**A portable copy** (with a `data` folder or a `portable` file next to it) never registers anything,
+and shows the setting off. When it starts and finds folders registered to an Arke exe that is gone,
+or to itself (registered before it was made portable), it puts back what was there before, as
+`arke --restore-explorer` does, and turns that copy's setting off; another program's values and
+another copy of Arke that is still there are left alone.
+
 Arke also keeps watching for new File Explorer windows for the cases the registration can't reach,
 such as `explorer.exe /select,...`. On PCs where Windows sends Win+E straight to File Explorer without
 asking the registration (a change Windows has been rolling out since late 2026), Arke takes Win+E with
