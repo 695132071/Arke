@@ -1084,7 +1084,11 @@ fn said_on_request(cx: &mut VisualTestContext) -> Vec<(accesskit::NodeId, String
     let screen = screen::Screen::read(cx);
     screen
         .with_role("Status")
-        .filter(|n| !n.made_as("window-status") && !n.made_as("status-row-a11y"))
+        .filter(|n| {
+            ["window-status", "status-row", "status-row-a11y"]
+                .iter()
+                .all(|id| !n.made_as(id))
+        })
         .map(|n| (n.id(), n.label().to_owned()))
         .collect()
 }
