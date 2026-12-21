@@ -129,6 +129,8 @@ impl IExecuteCommand_Impl for FolderOpen_Impl {
     }
     fn Execute(&self) -> windows::core::Result<()> {
         touch();
+        // For the log line of a hidden shell window shown right after (#2324).
+        crate::platform::windows::takeover::note_folder_request();
         let Some(items) = self.selection.lock().clone() else {
             return Err(E_FAIL.into());
         };

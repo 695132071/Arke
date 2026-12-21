@@ -57,7 +57,12 @@ of the same drive is followed: the registration names the new place at once. Pro
 administrator need the approval again for that place ("Fix" under the setting).
 
 Arke also keeps watching for new File Explorer windows for the cases the registration can't reach,
-such as `explorer.exe /select,...`. On PCs where Windows sends Win+E straight to File Explorer without
+such as `explorer.exe /select,...`. It hides such a window, opens its folder in Arke and closes the
+window, or shows it again if Arke can't open the folder; when a program running as administrator
+asked for it, the window is hidden the moment it appears. Clicking the taskbar's File Explorer icon
+can make Windows show one of its own windows that is otherwise always hidden, named
+`MS_WebcheckMonitor`; Arke hides that one again. The log names each window Arke acts on and its
+process. On PCs where Windows sends Win+E straight to File Explorer without
 asking the registration (a change Windows has been rolling out since late 2026), Arke takes Win+E with
 a keyboard hook while it runs in the background: it only reacts to E while a Windows key is held and
 never records what you type. When File Explorer opens at Home or This PC anyway, the log gets one line
