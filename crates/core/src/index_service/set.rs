@@ -628,6 +628,7 @@ impl SetInner {
             max_items: o.max_items,
             incremental: o.incremental,
             private_bytes: o.private_bytes,
+            searches: Arc::clone(&o.searches),
         }
     }
 }

@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use super::open::{Told, What, is_folder, mark};
 use super::{
     CHANGES_PER_LOCK, NEEDLESS_REMOVALS_EVERY, RELIST_COST_FACTOR, RELIST_KEPT, RELIST_WAIT_MAX,
     RESCAN_MIN_GAP, Rebuild, SETTLE, Shared, spawn,
@@ -414,7 +415,9 @@ impl Shared {
             // their two paths.
             let (mut paths, renames) = split_renames(queued);
             let renames = self.renames_left_out(renames, &mut paths);
-            paths.extend(self.record_renames(renames));
+            // What this batch did, for the searches on screen; empty when there are none.
+            let mut told: Vec<Told> = Vec::new();
+            paths.extend(self.record_renames(renames, &mut told));
             paths.sort_unstable();
             // One record per path; if any was a move-in it counts as one (after sorting, true comes
             // last).
@@ -475,9 +478,12 @@ impl Shared {
                     self.request_build(Rebuild::LargeMoveIn(self.burst_limit()));
                 }
             }
-            self.record_changes(&changes);
+            self.record_changes(&changes, &mut told);
             drop(changes);
-            self.forget_what_is_gone(&dirs, &listed);
+            self.forget_what_is_gone(&dirs, &listed, &mut told);
+            // All of it is in the delta now, so a search asked again finds it.
+            self.opts.searches.tell(&told);
+            drop(told);
             self.applied_up_to(positions);
             self.drop_needless_removals();
             self.merge_if_due();
@@ -543,10 +549,10 @@ impl Shared {
     /// with everything below it, nothing listed. The ones that can't be (not in the index where
     /// they were, gone since, a folder the rules leave out by its own name, while a merge or a
     /// rebuild makes the next index) come back as their two paths: the old one to take out, the
-    /// new one to list.
+    /// new one to list. What was moved goes into `told`.
     ///
     /// [`Delta::record_move`]: crate::index::Delta::record_move
-    fn record_renames(&self, renames: Vec<Rename>) -> Vec<(PathBuf, bool)> {
+    fn record_renames(&self, renames: Vec<Rename>, told: &mut Vec<Told>) -> Vec<(PathBuf, bool)> {
         let mut by_path = Vec::new();
         if renames.is_empty() {
             return by_path;
@@ -582,6 +588,7 @@ impl Shared {
             .map(Arc::make_mut);
         let mut unsaved = self.unsaved.lock();
         let mut moved: Vec<u32> = Vec::new();
+        let telling = self.opts.searches.any();
         for ((from, to, now), seen) in renames.into_iter().zip(seen) {
             let recorded = match (delta.as_deref_mut(), seen.as_ref()) {
                 (Some(delta), Some(seen)) => delta.record_move(&from, &to, seen),
@@ -590,6 +597,12 @@ impl Shared {
             if let Recorded::Moved { id, .. } = recorded {
                 moved.push(id);
                 unsaved.note(&recorded, seen.as_ref());
+                if let Some(seen) = seen.filter(|_| telling) {
+                    told.push(Told {
+                        path: from,
+                        what: What::Moved(now, seen),
+                    });
+                }
                 continue;
             }
             by_path.push((from, false));
@@ -636,11 +649,11 @@ impl Shared {
     /// log and, while a merge or a rebuild makes the next index, keeping it by path for that
     /// one ([`Shared::replay`]). A change whose folder is in neither the index nor the delta
     /// (its own change never came, or was lost) gets the folders missing on the way stat'ed,
-    /// outside the lock, and recorded before it.
-    fn record_changes(&self, changes: &[Change]) {
+    /// outside the lock, and recorded before it. What changed goes into `told`.
+    fn record_changes(&self, changes: &[Change], told: &mut Vec<Told>) {
         let mut waiting: Vec<Change> = Vec::new();
         for part in changes.chunks(CHANGES_PER_LOCK) {
-            waiting.extend(self.record_part(part, false));
+            waiting.extend(self.record_part(part, false, told));
         }
         if waiting.is_empty() {
             return;
@@ -661,7 +674,8 @@ impl Shared {
             })
             .collect();
         filled.sort_by(|a, b| a.0.cmp(&b.0));
-        let lost = self.record_part(&filled, true).len() + self.record_part(&waiting, false).len();
+        let lost = self.record_part(&filled, true, told).len()
+            + self.record_part(&waiting, false, told).len();
         if lost > 0 {
             log::debug!("global search: {lost} changes whose folder is gone, not recorded");
         }
@@ -669,8 +683,9 @@ impl Shared {
 
     /// Records `part` into the delta under one hold of its lock (see [`Self::record_changes`]);
     /// returns the changes whose folder it doesn't have. `fill`: these are folders on the way
-    /// to such changes, recorded only where missing.
-    fn record_part(&self, part: &[Change], fill: bool) -> Vec<Change> {
+    /// to such changes, recorded only where missing. While a search is on screen, what each did
+    /// goes into `told`.
+    fn record_part(&self, part: &[Change], fill: bool, told: &mut Vec<Told>) -> Vec<Change> {
         let mut no_folder = Vec::new();
         // In this order everywhere: the delta's lock, the changes kept by path, the log's.
         let mut current = self.delta.write();
@@ -683,14 +698,25 @@ impl Shared {
             return no_folder;
         };
         let mut unsaved = self.unsaved.lock();
+        // Looked at in the delta's lock ([`OpenSearches::any`]).
+        //
+        // [`OpenSearches::any`]: super::OpenSearches::any
+        let telling = self.opts.searches.any();
         for (path, seen) in part {
             if fill && delta.find(path).is_some() {
                 continue;
             }
+            let before = mark(delta);
             let recorded = delta.record(path, seen.as_ref());
             if recorded == Recorded::NoFolder {
                 no_folder.push((path.clone(), *seen));
                 continue;
+            }
+            if telling && let Some(what) = What::of(&recorded, seen.as_ref(), delta, before) {
+                told.push(Told {
+                    path: path.clone(),
+                    what,
+                });
             }
             unsaved.note(&recorded, seen.as_ref());
             if let Some(replay) = replay.as_mut() {
@@ -873,11 +899,12 @@ impl Shared {
     /// For folders that changed: whatever the index or the delta still has inside one of them
     /// that's no longer there is taken out. A folder deleted and made again (or replaced by one
     /// moved in) is reported only as the folder itself, so this is where its old contents go.
-    /// Folders that can't be listed are left as they are.
+    /// Folders that can't be listed are left as they are. What is taken out goes into `told`.
     fn forget_what_is_gone(
         self: &Arc<Self>,
         dirs: &[PathBuf],
         listed: &HashMap<PathBuf, HashSet<String>>,
+        told: &mut Vec<Told>,
     ) {
         if dirs.is_empty() {
             return;
@@ -959,10 +986,19 @@ impl Shared {
         };
         let mut replay = self.replay.lock();
         let mut unsaved = self.unsaved.lock();
+        let telling = self.opts.searches.any();
         for id in gone {
             // Taken out meanwhile (with a folder above it).
             if !delta.is_there(id) {
                 continue;
+            }
+            if telling {
+                told.push(Told {
+                    path: delta.path_of(id),
+                    what: What::Gone {
+                        folder: is_folder(delta, id),
+                    },
+                });
             }
             if let Some(replay) = replay.as_mut() {
                 replay.push((delta.path_of(id), None));

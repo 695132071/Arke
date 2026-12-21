@@ -36,6 +36,9 @@
 //!   happened, so one that changed is walked (once: that walk counts until it changes again).
 //!   Other folders the index has no contents for are walked.
 //!
+//! - **Open searches** ([`OpenSearches`]): a search whose results are on screen is told when a
+//!   change that can alter them has been recorded, and only then.
+//!
 //! - **Drives** ([`IndexSet`]): the local drives' index is a service per drive, each with a
 //!   saved file of its own, searched as one: adding a drive builds only it, a merge or a journal
 //!   gap rewrites only its drive.
@@ -68,10 +71,12 @@ mod hot;
 mod journal;
 mod left_out;
 mod merge_policy;
+mod open;
 mod rebuild;
 mod search;
 mod set;
 
+pub use open::{Listed, OpenSearch, OpenSearches};
 pub use set::IndexSet;
 
 /// The delta is made again without the items taken out again once this many more have piled up
@@ -263,6 +268,9 @@ pub struct IndexOptions {
     /// This process's private memory now, in bytes, where the system tells: each merge logs it
     /// before and at its height (the platform layer has it; `|| None` where it doesn't).
     pub private_bytes: fn() -> Option<u64>,
+    /// The searches on screen, told of the changes that concern them: one list for all the
+    /// services an app has.
+    pub searches: Arc<OpenSearches>,
 }
 
 impl IndexOptions {
@@ -795,6 +803,9 @@ impl IndexService {
                 shared.load_cache();
                 shared.step("start: reading the log of changes");
                 shared.load_checkpoint();
+                if shared.index.read().is_some() {
+                    shared.opts.searches.all_changed();
+                }
                 if shared.opts.passive {
                     shared.building.store(false, Ordering::Release);
                     (shared.on_change)();

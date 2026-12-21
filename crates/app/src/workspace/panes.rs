@@ -4,11 +4,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use gpui::{AnyElement, Context, MouseDownEvent, MouseMoveEvent, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Entity, MouseDownEvent, MouseMoveEvent, Window, div, prelude::*, px,
+};
 use rust_i18n::t;
 
 use super::{DraggedTab, Tab, Workspace};
-use crate::explorer::PaneInfo;
+use crate::explorer::{Explorer, PaneInfo};
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
 
@@ -259,6 +261,35 @@ impl Workspace {
             pane.view.update(cx, |e, cx| e.set_pane_info(info, cx));
         }
         self.shared_preview = shared;
+        self.note_panes_drawn(cx);
+    }
+
+    /// Tells the panes that came to the front since the last frame, and the ones now behind
+    /// another tab, so what those keep up to date waits until they are back. One that went to
+    /// another window hears from that one.
+    fn note_panes_drawn(&mut self, cx: &mut Context<Self>) {
+        let panes = &self.tabs[self.active].panes;
+        let same = panes.len() == self.panes_drawn.len()
+            && panes
+                .iter()
+                .zip(&self.panes_drawn)
+                .all(|(pane, drawn)| pane.view.entity_id() == drawn.entity_id());
+        if same {
+            return;
+        }
+        let now: Vec<Entity<Explorer>> = panes.iter().map(|p| p.view.clone()).collect();
+        let before = std::mem::replace(
+            &mut self.panes_drawn,
+            now.iter().map(Entity::downgrade).collect(),
+        );
+        for view in before.iter().filter_map(gpui::WeakEntity::upgrade) {
+            if !now.contains(&view) && self.locate(&view).is_some() {
+                view.update(cx, |e, cx| e.set_tab_behind(true, cx));
+            }
+        }
+        for view in now {
+            view.update(cx, |e, cx| e.set_tab_behind(false, cx));
+        }
     }
 
     /// The divider between the panes moved: they share what the tab's preview leaves at that

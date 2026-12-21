@@ -1498,6 +1498,9 @@ impl Explorer {
                     this.close_quick_look(cx);
                 }
             }),
+            cx.observe_window_visibility(window, |this, visibility, _, cx| {
+                this.set_window_hidden(!visibility.is_visible(), cx);
+            }),
         ];
         // The rest of the shared state the list draws from: the progress center (start, finish,
         // the periodic poll: the top bar's ring and overlay), Undo and Redo, the items cut to the
@@ -1574,7 +1577,7 @@ impl Explorer {
             panel: scope::SearchPanel::new(cx.focus_handle()),
             search_pick: search_select::SearchPick::default(),
             similar: similar::Similar::new(),
-            pc_query: scope::PcQuery::new(),
+            pc_query: scope::PcQuery::default(),
             typeahead: TypeAhead::default(),
             list_ime: list_ime::ListIme::default(),
             // The grid scroll benchmark starts in large icons.

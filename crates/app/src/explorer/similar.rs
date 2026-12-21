@@ -418,8 +418,7 @@ impl Explorer {
                     self.filter.drop_similar();
                 }
                 if self.search.global {
-                    // A query in flight would bring them back.
-                    self.pc_query.cancel();
+                    self.pc_similar_closed(cx);
                 } else {
                     self.match_names_again(cx);
                 }

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use arke_core::{SearchHit, SearchResults, SearchService, SearchSort};
 use gpui::{Context, ScrollStrategy, UniformListScrollHandle};
 
+use super::search_select::Fresh;
 use super::{Explorer, similar};
 
 /// A pane's search: its mode, the walk and what it found. The search ends with
@@ -40,7 +41,8 @@ pub(crate) struct Search {
     /// to relevance doesn't search again).
     pub(super) relevance: Option<Arc<Vec<Arc<SearchHit>>>>,
     /// Deleted or moved away since the walk started: the walk doesn't watch for changes, so
-    /// hits at or below these are left out of every result until the next fresh walk.
+    /// hits at or below these are left out of every result until the next fresh walk. Across
+    /// the PC, until the index finds something there again (`scope.rs`).
     pub(super) gone: Vec<PathBuf>,
     /// The keyboard cursor in the results.
     pub(crate) cursor: Option<usize>,
@@ -100,7 +102,7 @@ impl Explorer {
         } else {
             self.search.end();
             self.reset_search_pick();
-            self.pc_query.cancel();
+            self.pc_query.close();
         }
         self.ensure_filtered(cx);
         self.resolve_cursor();
@@ -188,15 +190,13 @@ impl Explorer {
             cx.notify();
             return;
         }
-        let results = self.without_gone(results);
-        let results = self.arrange_results(results);
-        self.show_search_results(results);
+        self.show_search_results(results, Fresh::Query);
         cx.notify();
     }
 
     /// Fresh results in the order the header chose (they arrive in relevance order). Sorting a
     /// few thousand hits takes about a millisecond, and only happens once a header was clicked.
-    pub(crate) fn arrange_results(&mut self, mut results: SearchResults) -> SearchResults {
+    pub(super) fn arrange_results(&mut self, mut results: SearchResults) -> SearchResults {
         self.search.relevance = None;
         if let Some(sort) = self.search.sort {
             self.search.relevance = Some(Arc::clone(&results.hits));
@@ -245,6 +245,7 @@ impl Explorer {
         } else {
             self.search.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
+        self.pc_results_listed();
         cx.notify();
     }
 
@@ -292,6 +293,7 @@ impl Explorer {
             return;
         }
         self.search.gone.extend(removed.iter().cloned());
+        self.pc_query.leave_out(removed);
         if let Some(results) = self.search.results.take() {
             let results = self.without_gone(results);
             // The relevance order loses them too.

@@ -482,6 +482,8 @@ pub(crate) struct Workspace {
     window_title: String,
     /// The active tab's shared preview at the last render (split view with the preview on).
     shared_preview: Option<crate::explorer::SharedPreview>,
+    /// The panes drawn last frame ([`Self::sync_panes`]): one that isn't any more is told so.
+    panes_drawn: Vec<gpui::WeakEntity<Explorer>>,
     /// What the active tab showed last frame, as the place that takes the keyboard there (the
     /// page's, or the list's): when it gives way to another with the keyboard on it, the
     /// keyboard follows ([`Self::keys_follow_content`]).
@@ -730,6 +732,7 @@ impl Workspace {
             last_viewport_width: crate::theme::scaled_px(1200.),
             window_title: String::new(),
             shared_preview: None,
+            panes_drawn: Vec::new(),
             content_keys: None,
             _appearance: appearance,
             _activation: activation,
