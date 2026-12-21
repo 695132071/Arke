@@ -182,6 +182,15 @@ pub(crate) fn is_preview(image: &RenderImage) -> bool {
     !previews.is_empty() && previews.contains(&image.id)
 }
 
+/// What a view draws for an item once it is loaded.
+#[derive(Clone)]
+pub(crate) struct ItemPicture {
+    pub(crate) image: Arc<RenderImage>,
+    /// It is the file's own icon (a program's, a shortcut's), which fills a tile as a thumbnail
+    /// does (#2315); the icon of a type or of a folder keeps the size of Arke's icons.
+    pub(crate) own_icon: bool,
+}
+
 /// File path plus mtime and size: an edited file gets a new key and never a stale thumbnail.
 /// Thumbnails also carry the size they are decoded at (one of [`SOURCE_SIZES`]).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -855,6 +864,19 @@ impl MediaKey {
             !matches!(kind, FileKind::Folder | FileKind::Executable) && !wants_type_icon(entry);
         (arke_icon && !wants_system_icon(entry) && !entry.extension().is_empty())
             .then(|| Self::of_type(entry.extension(), MediaKind::AppBadge, px))
+    }
+
+    /// An icon read from the file itself: a program's, a shortcut's, an icon file's. Not one that
+    /// every file of a type shares.
+    fn is_own_icon(&self) -> bool {
+        self.kind == MediaKind::SystemIcon && self.type_icon_extension().is_none()
+    }
+
+    /// [`Self::with_icon_px`] for a view that draws a file's own icon as big as a thumbnail
+    /// ([`ItemPicture::own_icon`]): that one at `own` physical pixels, other icons at `icon`.
+    pub(crate) fn with_icon_sizes(self, icon: u32, own: u32) -> Self {
+        let px = if self.is_own_icon() { own } else { icon };
+        self.with_icon_px(px)
     }
 
     /// A system icon key that wants its icon at `px` physical pixels (see [`icon_source_px`]), so
@@ -2141,6 +2163,14 @@ impl MediaStore {
             return self.get(key);
         }
         self.stand_in(key).and_then(|other| self.get(&other))
+    }
+
+    /// [`Self::get_or_nearby`], with what kind of picture it is.
+    pub(crate) fn picture(&self, key: &MediaKey) -> Option<ItemPicture> {
+        Some(ItemPicture {
+            image: self.get_or_nearby(key)?,
+            own_icon: key.is_own_icon(),
+        })
     }
 
     /// For a picture not loaded at its own size: the key of the same file's picture at the closest

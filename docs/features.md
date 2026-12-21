@@ -140,6 +140,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - In the icons view a shortcut to a picture or video shows the target's thumbnail with the
   shortcut arrow, as File Explorer does. Only targets on fixed local disks are looked at: one on a
   server, a removable drive or online-only keeps the shortcut's icon.
+- The icons of programs and shortcuts are as big as thumbnails in the icons view, as in File
+  Explorer, and as big as their name leaves room for in the photos view.
 - In the icons view a folder shows the pictures it holds on its icon, or frames of its videos (on
   local drives).
 - Quick Look zooms text, documents and PDF pages (Ctrl+wheel), and Space can go to another preview

@@ -38,7 +38,7 @@ use super::decor::{Decoration, Marks};
 use super::name_text::NameText;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::media::MediaKey;
+use crate::media::{ItemPicture, MediaKey};
 use crate::prefs::Col;
 use crate::press_guard::is_double_click;
 use crate::shell::KnownFolder;
@@ -630,7 +630,7 @@ impl Explorer {
         range: Range<usize>,
         thumbnails: bool,
         cx: &mut Context<Self>,
-    ) -> Vec<Option<Arc<RenderImage>>> {
+    ) -> Vec<Option<ItemPicture>> {
         self.folder_sizes_shown(entries, range.clone(), cx);
         self.cloud_items_shown(entries, range.clone(), cx);
         let Some(dir) = self.current_path().map(Path::to_path_buf) else {
@@ -648,15 +648,17 @@ impl Explorer {
         // Known folders (Desktop, Downloads...) show their own icon instead (#915). Those found by
         // their desktop.ini are marked folders, which show none anyway.
         let known = folder_px.map(|_| KnownHere::new(&dir, &self.known));
-        // System icons come at the size they are drawn at, so they map 1:1 onto screen pixels.
-        let icon_px = crate::media::icon_source_px(
-            f32::from(if thumbnails {
-                self.tile().icon
-            } else {
-                theme::icon()
-            }),
-            self.measured.ui_scale,
-        );
+        // System icons come at the size they are drawn at, so they map 1:1 onto screen pixels: a
+        // program's or a shortcut's own as big as a thumbnail (#2315).
+        let (icon, own) = if thumbnails {
+            let tile = self.tile();
+            (tile.icon, tile.image)
+        } else {
+            (theme::icon(), theme::icon())
+        };
+        let source_px =
+            |side| crate::media::icon_source_px(f32::from(side), self.measured.ui_scale);
+        let (icon_px, own_px) = (source_px(icon), source_px(own));
         // A shortcut to a picture shows the picture's thumbnail (#1660): only the shortcuts among
         // the items wanted are looked at, and the files read only where thumbnails are.
         let wanted_span =
@@ -678,7 +680,7 @@ impl Explorer {
                 } else {
                     MediaKey::unread(&dir, e, thumb_px.is_some())
                 };
-                key.map(|k| k.with_icon_px(icon_px))
+                key.map(|k| k.with_icon_sizes(icon_px, own_px))
             })
         };
         let keys: Vec<Option<MediaKey>> = range.clone().map(key).collect();
@@ -697,7 +699,7 @@ impl Explorer {
         let media = self.media.read(cx);
         // A thumbnail decoded for another icon size stands in until this size's arrives.
         keys.iter()
-            .map(|k| k.as_ref().and_then(|k| media.get_or_nearby(k)))
+            .map(|k| k.as_ref().and_then(|k| media.picture(k)))
             .collect()
     }
 
@@ -776,7 +778,7 @@ impl Explorer {
         &mut self,
         entries: &[Entry],
         items: impl Iterator<Item = usize>,
-        images: &[Option<Arc<RenderImage>>],
+        images: &[Option<ItemPicture>],
         icon: Pixels,
         cx: &mut Context<Self>,
     ) -> Vec<Option<Arc<RenderImage>>> {

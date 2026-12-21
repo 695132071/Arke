@@ -37,6 +37,58 @@ fn a_disk_plugged_in_later_gets_thumbnails(cx: &mut TestAppContext) {
     wait_for(cx, (true, false), "asked again once a disk came");
 }
 
+/// A program's or a shortcut's own icon is as big as a thumbnail in the icons view, and as big as
+/// its name leaves room for on the photo wall (#2315); a shortcut's has no second arrow.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_files_own_icon_fills_its_tile(cx: &mut TestAppContext) {
+    for name in ["app.exe", "game.lnk"] {
+        let fs = FakeFs::new();
+        fs.insert_dir(r"C:\x", vec![file(name, 1)]);
+        let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\x");
+        wait_until(cx, &view, "load", loaded(r"C:\x"));
+        let icon = |cx: &mut VisualTestContext| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                crate::explorer::drawn::take();
+                cx.update(|window, _| window.refresh());
+                cx.run_until_parked();
+                if let Some(icon) = cx.debug_bounds("file-icon") {
+                    let drawn = crate::explorer::drawn::take();
+                    assert!(
+                        drawn.iter().all(|(_, marks)| !marks.contains("link arrow")),
+                        "{name}: {drawn:?}"
+                    );
+                    break icon;
+                }
+                assert!(Instant::now() < deadline, "{name}: its icon is drawn");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        view.update(cx, |v, cx| {
+            v.pick_view_mode(crate::explorer::ViewMode::Icons, cx);
+        });
+        let shown = icon(cx);
+        let tile = cx.debug_bounds("tile-visual-0").expect("the tile");
+        assert_eq!(shown, tile, "{name}");
+
+        view.update(cx, |v, cx| {
+            v.pick_view_mode(crate::explorer::ViewMode::Photos, cx);
+        });
+        cx.run_until_parked();
+        let shown = icon(cx);
+        let tile = cx.debug_bounds("photo-0").expect("the tile");
+        assert!(
+            shown.size.width > tile.size.width / 2.,
+            "{name}: {shown:?} on {tile:?}"
+        );
+        assert!(
+            tile.contains(&shown.origin) && tile.contains(&shown.bottom_right()),
+            "{name}: {shown:?} on {tile:?}"
+        );
+    }
+}
+
 /// Types the theme has no icon for (a CAD drawing) get Windows' icon for the type, asked once
 /// per extension and also on a network share, where file icons and thumbnails aren't loaded.
 /// Types no program registered keep the theme icon; known ones never ask.

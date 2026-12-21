@@ -29,12 +29,12 @@ use super::super::cloud::States;
 use super::super::details::{link_arrow, with_link_badge};
 use super::super::ops::CutMarks;
 use super::cells::{
-    entry_icon, folder_with_pictures, is_system_icon_image, known_folder_icon, known_glyph,
-    lists_shares, own_visual, with_app_badge,
+    entry_icon, file_icon, folder_with_pictures, known_folder_icon, known_glyph, lists_shares,
+    own_visual, with_app_badge,
 };
 use super::name_text::NameText;
 use crate::assets::Icon;
-use crate::media::MediaKey;
+use crate::media::{ItemPicture, MediaKey};
 use crate::shell::KnownFolder;
 use crate::theme;
 
@@ -47,7 +47,7 @@ pub(in crate::explorer) struct Marks {
     /// The folder is a server, and its items are its shares.
     pub(in crate::explorer) shares: bool,
     /// Their thumbnails and own icons, once loaded.
-    pub(in crate::explorer) images: Vec<Option<Arc<RenderImage>>>,
+    pub(in crate::explorer) images: Vec<Option<ItemPicture>>,
     /// The icons of the apps that open them ([`Explorer::badges_for`]); none where the icons are
     /// too small to carry one.
     pub(in crate::explorer) apps: Vec<Option<Arc<RenderImage>>>,
@@ -107,9 +107,11 @@ enum ItemIcon {
     Pictures(Arc<RenderImage>),
     /// One of the user's own folders (Desktop, Downloads...), with Arke's icon for it (#915).
     Known(KnownFolder),
-    /// A thumbnail, or an icon of its own: a program's, the one Windows has for its type, the one
-    /// the user gave the folder.
+    /// A thumbnail, the icon Windows has for its type, or the one the user gave the folder.
     Own(Arc<RenderImage>),
+    /// The icon in the file itself, a program's or a shortcut's, drawn as big as a thumbnail
+    /// (#2315).
+    OwnIcon(Arc<RenderImage>),
     /// Arke's icon for the type of what a symbolic link leads to (#1854).
     Target(Entry),
     /// Arke's icon for its type.
@@ -150,7 +152,7 @@ impl Explorer {
         entries: &[Entry],
         names: &[Arc<str>],
         items: impl Iterator<Item = usize> + Clone,
-        images: Vec<Option<Arc<RenderImage>>>,
+        images: Vec<Option<ItemPicture>>,
         icon: Pixels,
         cx: &mut Context<Self>,
     ) -> Marks {
@@ -212,7 +214,7 @@ impl Explorer {
         root: &Path,
         hits: &[Entry],
         cx: &mut Context<Self>,
-    ) -> Vec<Option<Arc<RenderImage>>> {
+    ) -> Vec<Option<ItemPicture>> {
         let icon_px =
             crate::media::icon_source_px(f32::from(theme::icon()), self.measured.ui_scale);
         // Hits of a search of the whole PC (no root) are on any drive, the others on one.
@@ -239,7 +241,7 @@ impl Explorer {
         self.media.update(cx, |m, cx| m.want(view, wanted, cx));
         let media = self.media.read(cx);
         keys.iter()
-            .map(|key| key.as_ref().and_then(|key| media.get(key)))
+            .map(|key| key.as_ref().and_then(|key| media.picture(key)))
             .collect()
     }
 
@@ -272,9 +274,10 @@ impl Explorer {
             // A plain folder only gets an image for its pictures: a custom icon makes it another
             // kind of folder, and a known folder shows its own icon.
             (Some(pictures), None) if MediaKey::shows_pictures(entry) => {
-                ItemIcon::Pictures(pictures)
+                ItemIcon::Pictures(pictures.image)
             }
-            (Some(own), _) => ItemIcon::Own(own),
+            (Some(own), _) if own.own_icon => ItemIcon::OwnIcon(own.image),
+            (Some(own), _) => ItemIcon::Own(own.image),
             (None, Some(kind)) if known_glyph(kind).is_some() => ItemIcon::Known(kind),
             (None, _) => marks
                 .targets
@@ -429,6 +432,11 @@ impl Decoration {
         })
     }
 
+    /// Whether it shows the icon in the file itself ([`ItemIcon::OwnIcon`]).
+    pub(super) const fn shows_own_icon(&self) -> bool {
+        matches!(self.icon, ItemIcon::OwnIcon(_))
+    }
+
     /// The item's own picture, if that is what it shows ([`ItemIcon::Own`]).
     pub(super) fn picture(&self) -> Option<&Arc<RenderImage>> {
         if let ItemIcon::Own(image) = &self.icon {
@@ -448,19 +456,25 @@ impl Decoration {
         icon: Pixels,
         scale: f32,
     ) -> AnyElement {
-        let arrow = self.link || self.shows_target(icon, scale);
+        let arrow = self.link || self.shows_target();
         #[cfg(test)]
         self.drew_icon(icon, arrow);
+        // How wide it is drawn, for the arrow in its corner.
+        let side = match &self.icon {
+            ItemIcon::OwnIcon(_) => image,
+            _ => icon,
+        };
         let visual = match &self.icon {
             ItemIcon::Share => crate::assets::tinted(Icon::NetDrive, icon, theme::text_muted()),
             ItemIcon::Pictures(pictures) => folder_with_pictures(Arc::clone(pictures), icon),
             ItemIcon::Known(kind) => known_visual(entry, *kind, icon),
             ItemIcon::Own(own) => own_visual(Arc::clone(own), image, icon, scale),
+            ItemIcon::OwnIcon(own) => file_icon(Arc::clone(own), image),
             ItemIcon::Target(target) => entry_icon(target, icon),
             ItemIcon::Type => entry_icon(entry, icon),
         };
         let visual = if arrow {
-            with_link_badge(visual, icon)
+            with_link_badge(visual, side)
         } else {
             visual
         };
@@ -468,15 +482,9 @@ impl Decoration {
     }
 
     /// Whether the item is a shortcut that shows its target's thumbnail (#1660) rather than its own
-    /// icon: a picture bigger than a system icon of `icon`'s size on a display scaled by `scale`
-    /// ([`is_system_icon_image`]). The shortcut's icon has the arrow in it; the thumbnail gets it
-    /// drawn over it.
-    fn shows_target(&self, icon: Pixels, scale: f32) -> bool {
-        self.shortcut
-            && matches!(&self.icon, ItemIcon::Own(own) if {
-                let frame = own.size(0);
-                !is_system_icon_image(frame.width.0, frame.height.0, icon, scale)
-            })
+    /// icon. The shortcut's icon has the arrow in it; the thumbnail gets it drawn over it.
+    const fn shows_target(&self) -> bool {
+        self.shortcut && matches!(&self.icon, ItemIcon::Own(_))
     }
 
     #[cfg(test)]
@@ -485,7 +493,7 @@ impl Decoration {
             ItemIcon::Share => self.drew("icon: share"),
             ItemIcon::Pictures(_) => self.drew("icon: pictures"),
             ItemIcon::Known(kind) => self.drew(format!("icon: {kind:?}")),
-            ItemIcon::Own(_) => self.drew("icon: own"),
+            ItemIcon::Own(_) | ItemIcon::OwnIcon(_) => self.drew("icon: own"),
             ItemIcon::Target(target) => self.drew(format!("icon: as {}", target.name)),
             ItemIcon::Type => self.drew("icon: type"),
         }

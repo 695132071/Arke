@@ -66,7 +66,7 @@ use crate::explorer::{
     wheel_notches,
 };
 use crate::folder_views::{FolderView, FolderViewStore, Picked};
-use crate::media::MediaKey;
+use crate::media::{ItemPicture, MediaKey};
 use crate::op_center::OpCenter;
 use crate::page_filter::{FilterItems, FilterPage, FilterTarget, ItemFilter, SearchBox};
 use crate::scrollbar::ScrollbarDrag;
@@ -2807,7 +2807,7 @@ impl RecycleBin {
         row: usize,
         ix: usize,
         item: &RecycledItem,
-        image: Option<Arc<gpui::RenderImage>>,
+        image: Option<ItemPicture>,
         faded: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2867,8 +2867,8 @@ impl RecycleBin {
 
     /// The thumbnails and icons of the items at `range` of the list (once loaded; `None` where one
     /// has only its kind icon), asked of the shared media cache like a file list's visible items:
-    /// thumbnails `image` wide (a row's icon, or a tile's picture, #1042), system icons `icon`
-    /// wide. The `$R` file is what is read, in the background and only on a local disk, so
+    /// thumbnails and files' own icons `image` wide (a row's icon, or a tile's picture, #1042),
+    /// other system icons `icon` wide. The `$R` file is what is read, in the background and only on a local disk, so
     /// nothing waits on it (#372); nothing is written into the bin.
     fn row_images(
         &self,
@@ -2876,7 +2876,7 @@ impl RecycleBin {
         image: Pixels,
         icon: Pixels,
         cx: &mut Context<Self>,
-    ) -> Vec<Option<Arc<gpui::RenderImage>>> {
+    ) -> Vec<Option<ItemPicture>> {
         let Some(media) = self.media.clone() else {
             return Vec::new();
         };
@@ -2884,8 +2884,9 @@ impl RecycleBin {
             .read(cx)
             .settings
             .show_thumbnails;
-        let icon_px = crate::media::icon_source_px(f32::from(icon), self.scale);
         let edge = f32::from(image);
+        let icon_px = crate::media::icon_source_px(f32::from(icon), self.scale);
+        let own_px = crate::media::icon_source_px(edge, self.scale);
         let thumb_px = thumbnails.then(|| arke_core::thumbs::source_size(edge, self.scale.max(1.)));
         let keys: Vec<Option<MediaKey>> = range
             .clone()
@@ -2901,7 +2902,7 @@ impl RecycleBin {
                 } else {
                     MediaKey::type_icon(&entry)
                 };
-                key.map(|key| key.with_icon_px(icon_px))
+                key.map(|key| key.with_icon_sizes(icon_px, own_px))
             })
             .collect();
         let view = cx.entity_id();
@@ -2909,7 +2910,7 @@ impl RecycleBin {
         media.update(cx, |m, cx| m.want(view, wanted, cx));
         let media = media.read(cx);
         keys.iter()
-            .map(|key| key.as_ref().and_then(|key| media.get_or_nearby(key)))
+            .map(|key| key.as_ref().and_then(|key| media.picture(key)))
             .collect()
     }
 
