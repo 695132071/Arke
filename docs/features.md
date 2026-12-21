@@ -198,6 +198,11 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   button or drop with Alt held.
 - A rename the system refuses (a name taken, a file in use) brings the rename box back with what you
   typed, unless you have gone on to something else.
+- Renaming a file to a name another file has asks whether to use the first free number instead
+  ("two (2).txt"). Renaming a folder to a name another folder has asks whether to merge them: files
+  of the same name inside are asked about as in any move, what you skip stays in the old folder, and
+  Ctrl+Z brings the old folder back. Both as in File Explorer; renaming several items at once skips
+  the numbers already taken.
 - Files dragged in from FTP and SFTP programs that download them themselves once they know where
   they were let go are downloaded into that folder, as in File Explorer.
 - A mail attachment or other file dragged out of a web page is saved as the file the browser
