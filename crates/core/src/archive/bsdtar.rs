@@ -577,7 +577,7 @@ fn crc_of(path: &Path, opts: &ExtractOptions<'_>) -> io::Result<Option<u32>> {
 }
 
 /// How a file that is none of the archive's differs from them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Mismatch {
     /// The archive has no file of this size: cut short or grown.
     Size,
@@ -777,10 +777,10 @@ fn staged_try(
         if since_room >= ROOM_EVERY {
             since_room = 0;
             if !super::has_room(&staging.0, 0) {
-                return Err(ArchiveError::Write {
+                return Err(Failure::Other(ArchiveError::Write {
                     path: staging.0.clone(),
                     source: super::disk_full(),
-                });
+                }));
             }
         }
         progress.done = position_of(&decoder.position);
