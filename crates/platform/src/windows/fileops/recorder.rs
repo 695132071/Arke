@@ -152,6 +152,19 @@ fn item_path(item: &IShellItem) -> Option<PathBuf> {
     item_name(item, SIGDN_FILESYSPATH).map(PathBuf::from)
 }
 
+/// The engine's report of its work, in its own units (shown as a count while nothing is done).
+/// Having done more than twice what it said there was, it had the total wrong (an item it took for
+/// empty, #1332): there is none to go by then, rather than a bar that is full from the start. A
+/// little past the end is the end.
+pub(super) fn engine_work(total: u32, so_far: u32) -> crate::types::Work {
+    let believable = so_far / 2 <= total;
+    crate::types::Work {
+        done: u64::from(so_far),
+        total: if believable { u64::from(total) } else { 0 },
+        in_bytes: false,
+    }
+}
+
 impl Recorder {
     /// Called before each item. Paused, the engine waits here before the item starts. Returning
     /// an error after cancel makes Windows stop this item and all remaining ones.
@@ -471,12 +484,7 @@ impl IFileOperationProgressSink_Impl for Recorder_Impl {
     }
     fn UpdateProgress(&self, total: u32, so_far: u32) -> windows::core::Result<()> {
         if let Some(p) = &self.progress {
-            // Windows' own units, shown as a count while nothing is done.
-            p.set_work(crate::types::Work {
-                done: u64::from(so_far),
-                total: u64::from(total),
-                in_bytes: false,
-            });
+            p.set_work(engine_work(total, so_far));
             // The engine reports on the thread doing the work: paused, it waits here, in the
             // middle of an item too.
             p.wait_if_paused();
