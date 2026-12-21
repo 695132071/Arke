@@ -772,13 +772,25 @@ pub(crate) fn release_minimized_surface(window: WindowRef) -> bool {
 }
 
 /// Re-reads the Windows settings the widgets follow: "Animation effects", "Always show
-/// scrollbars" and the text size. Tests keep the defaults of the last two (dynamic, 100%).
+/// scrollbars" and the text size. Tests keep the defaults of the last two (dynamic, 100%), and
+/// Windows 11's font.
 pub(crate) fn refresh_ui_settings() {
     crate::motion::set_system_setting(animations_enabled());
     if !cfg!(test) {
         crate::scrollbar::set_system_setting(always_show_scrollbars());
         crate::theme::set_system_text_size(system_text_size());
+        crate::theme::set_system_fonts(windows10_ui_font(), None);
     }
+}
+
+/// The UI font on Windows 10, which has no Segoe UI Variable (Windows 11 brought it): Segoe UI,
+/// which text fell back to anyway, but named, so the weight chosen in Settings is drawn and the
+/// weights offered are its own. A fallback font is drawn at its regular weight (#1408).
+fn windows10_ui_font() -> Option<&'static str> {
+    static WINDOWS_10: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    WINDOWS_10
+        .get_or_init(|| !supports_mica())
+        .then_some("Segoe UI")
 }
 
 /// [`refresh_ui_settings`], and the animation setting applied to GPUI, so every `with_animation`
