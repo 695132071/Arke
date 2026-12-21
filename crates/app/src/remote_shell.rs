@@ -2198,6 +2198,9 @@ impl Shell for RemoteShell {
     fn packaged_item_types(&self, clsid: &str) -> Vec<String> {
         self.inner.packaged_item_types(clsid)
     }
+    fn com_class_registered(&self, clsid: &str) -> bool {
+        self.inner.com_class_registered(clsid)
+    }
     fn packaged_commands(&self, kind: &str) -> Vec<String> {
         self.inner.packaged_commands(kind)
     }

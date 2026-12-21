@@ -22,6 +22,8 @@ use gpui::{
 
 mod menu;
 #[cfg(test)]
+pub(crate) use menu::forget_absent as forget_absent_pins;
+#[cfg(test)]
 pub(crate) use menu::{ContextMenu as ContextMenuForTest, MenuEntry as MenuEntryForTest};
 pub(crate) mod ahead;
 mod asked_sizes;

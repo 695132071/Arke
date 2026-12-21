@@ -47,6 +47,16 @@ pub fn item_types(clsid: &str) -> Vec<String> {
     manifest_of(clsid).map_or_default(|xml| manifest_item_types(&xml, clsid))
 }
 
+/// Whether the COM class `clsid` (`{...}`) is registered on this PC: by a package (a packaged
+/// app's command or extension, `PackagedCom\ClassIndex`) or the classic way (a DLL's `CLSID` key).
+/// An uninstalled program takes both away. A key that can't be read counts as registered: a
+/// program that is there must not lose its row over a failed read. Two registry keys, read only.
+/// Background thread.
+pub fn class_registered(clsid: &str) -> bool {
+    let gone = |key: String| crate::windows::reg_known_empty(HKEY_CLASSES_ROOT, &key);
+    !(gone(format!(r"PackagedCom\ClassIndex\{clsid}")) && gone(format!(r"CLSID\{clsid}")))
+}
+
 fn manifest_of(clsid: &str) -> Option<String> {
     let index = format!(r"PackagedCom\ClassIndex\{clsid}");
     let packages = crate::windows::reg_subkeys(HKEY_CLASSES_ROOT, &index);
@@ -357,6 +367,13 @@ mod tests {
     use std::fmt::Write as _;
 
     use super::*;
+
+    /// #2298: Windows' own shortcut class is registered on every PC; a made-up one on none.
+    #[test]
+    fn tells_a_registered_class_from_one_that_is_not() {
+        assert!(class_registered("{00021401-0000-0000-C000-000000000046}"));
+        assert!(!class_registered("{A7C3E1D2-0000-4B1E-9F00-2298229822AA}"));
+    }
 
     /// Every command a manifest registers, with its item types, as NanaZip registers its own
     /// (one class for files, folders and drives, under three namespaces) (#283).

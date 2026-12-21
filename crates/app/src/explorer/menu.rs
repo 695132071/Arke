@@ -66,6 +66,8 @@ use access::{button_key, button_text_access, drawn_text};
 pub(crate) use archive::Archives;
 pub(super) use keys::SUBMENU_DELAY;
 pub(crate) use parts::ShellMenuEvent;
+#[cfg(test)]
+pub(crate) use parts::forget_absent;
 use render::footer_start;
 pub(crate) use render::{
     access_key_text, access_text, action_label, action_room, submenu_chevron, widest,

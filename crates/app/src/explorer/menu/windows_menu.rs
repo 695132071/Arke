@@ -41,6 +41,18 @@ impl ContextMenu {
         gone
     }
 
+    /// The program of the pinned commands `keys` is not on this PC any more: their rows go, not
+    /// greyed as one of a program that is there but adds nothing for these items. One the whole
+    /// Windows menu has is still shown ([`Self::read_pin`]). The pinned setting is not touched.
+    pub(super) fn drop_absent(&mut self, keys: &[String]) {
+        self.coming.retain(|key| !keys.contains(key));
+        self.apart.retain(|key| !keys.contains(key));
+        self.gone_pins.retain(|key| !keys.contains(key));
+        if self.pending.as_ref().is_some_and(|key| keys.contains(key)) {
+            self.pending = None;
+        }
+    }
+
     /// The row of pinned command `key` as read: from the whole Windows menu once it's in, until
     /// then from the sources read on their own.
     pub(super) fn read_pin(&self, key: &str) -> Option<&MenuEntry> {

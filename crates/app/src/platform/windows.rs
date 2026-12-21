@@ -2037,6 +2037,11 @@ impl Shell for WinShell {
         crate::platform::windows::packaged::item_types(clsid)
     }
 
+    fn com_class_registered(&self, clsid: &str) -> bool {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::packaged::class_registered(clsid)
+    }
+
     fn packaged_commands(&self, kind: &str) -> Vec<String> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::packaged::commands_kept()
