@@ -32,7 +32,7 @@ use super::{Explorer, Step, ViewList, ViewMode};
 
 /// The narrowest cell an item takes (icon, a short name and the row's padding).
 pub(super) fn min_cell() -> Pixels {
-    crate::theme::scaled_px(140.)
+    crate::theme::width_for_text(140.)
 }
 
 /// The widest a column gets: the list's width (`view_w`) less the blank before the first column

@@ -4,12 +4,15 @@
 //! copy writes nothing outside its folder, so what would is dimmed there (#345).
 
 use std::borrow::Cow;
+use std::path::Path;
 
-use gpui::{AnyElement, App, Context, div, prelude::*};
+use gpui::{AnyElement, App, ClickEvent, Context, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{card, choice, needs, sub_row, sub_row_with, switch, switch_usable};
-use super::{Page, SettingsPanel};
+use super::rows::{
+    Ui, card, choice_with, needs, set, sub_row, sub_row_with, switch, switch_usable, text_button,
+};
+use super::{Browse, Page, SettingsEvent, SettingsPanel};
 use crate::assets::Icon;
 use crate::settings::{Settings, StartLocation};
 
@@ -84,6 +87,7 @@ pub(super) fn start_options(home: bool) -> Vec<(StartLocation, Cow<'static, str>
         (StartLocation::Home, t!("settings.start_home")),
         (StartLocation::LastFolder, t!("settings.start_last")),
         (StartLocation::LastSession, t!("settings.start_session")),
+        (StartLocation::Folder, t!("settings.chosen_folder")),
     ];
     if home {
         options.insert(0, (StartLocation::HomePage, t!("home.title")));
@@ -104,13 +108,70 @@ pub(super) fn start_location(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> An
         Icon::WindowStart,
         t!("settings.start"),
         None,
-        choice(
+        choice_with(
             "start",
             &start_options(p.s.home_on()),
             start_shown(p.s),
-            |st, v| st.start_location = v,
+            unless_folder(
+                (StartLocation::Folder, p.s.start_folder.is_some()),
+                Browse::StartFolder,
+                |st, v| st.start_location = v,
+                p.ui,
+            ),
+            None,
             p.ui,
         ),
+    )
+}
+
+/// Picking an option of a dropdown whose `folder` is "a folder of your choice": it applies like
+/// any other once a folder was chosen before (`known`), else it asks for one first, and changes
+/// nothing when none is chosen ([`Browse`] sets both).
+pub(super) fn unless_folder<T: Copy + PartialEq + 'static>(
+    (folder, known): (T, bool),
+    ask: Browse,
+    apply: impl Fn(&mut Settings, T) + Clone + 'static,
+    ui: &Ui,
+) -> impl Fn(T, &mut App) + Clone + 'static {
+    let view = ui.view.clone();
+    move |value, cx| {
+        if value == folder && !known {
+            // Picked with the keyboard, the page is being updated right now.
+            let view = view.clone();
+            cx.defer(move |cx| {
+                let _ = view.update(cx, |_, cx| cx.emit(SettingsEvent::Browse(ask)));
+            });
+            return;
+        }
+        let apply = apply.clone();
+        set(cx, move |st| apply(st, value));
+    }
+}
+
+/// The line under such a dropdown: the folder, and Browse to choose another.
+pub(super) fn folder_row(
+    id: &'static str,
+    folder: Option<&Path>,
+    ask: Browse,
+    cx: &Context<SettingsPanel>,
+) -> AnyElement {
+    sub_row_with(
+        t!("settings.folder_to_open"),
+        folder.map(|f| Cow::Owned(arke_core::path::shown_text(f))),
+        text_button(
+            id,
+            t!("settings.browse"),
+            cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Browse(ask))),
+        ),
+    )
+}
+
+pub(super) fn start_folder(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    folder_row(
+        "start-folder",
+        p.s.start_folder.as_deref(),
+        Browse::StartFolder,
+        cx,
     )
 }
 

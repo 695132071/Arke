@@ -91,6 +91,7 @@ mod custom_commands;
 mod demo_phone;
 mod disk_turns;
 mod drive_check;
+mod drive_looks;
 mod droppable;
 mod explorer;
 mod external;
@@ -112,7 +113,6 @@ mod layout;
 #[cfg(windows)]
 mod legacy_tools;
 mod localized;
-mod locked_drives;
 mod low_memory;
 mod media;
 mod media_budget;
@@ -164,6 +164,7 @@ mod texts;
 mod thumb_host;
 mod touch_hold;
 mod tray;
+mod type_facts;
 mod ui_stall;
 #[cfg(windows)]
 mod uninstall;

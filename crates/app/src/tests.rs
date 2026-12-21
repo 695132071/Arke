@@ -46,6 +46,7 @@ mod dialog_keys;
 mod dividers;
 mod drag_threshold;
 mod drive_check;
+mod drive_icons;
 mod edit_layout;
 mod elevate;
 mod expanded_more_options;
@@ -594,6 +595,10 @@ struct FakeShell {
     /// BitLocker drives that are locked; asking to unlock one (`unlock_drive`) lists it as asked
     /// and unlocks it.
     pub(crate) locked_drives: Mutex<Vec<PathBuf>>,
+    /// What drives are, but for the plain ones (#2421).
+    drive_looks: Mutex<Vec<(PathBuf, crate::drive_looks::DriveLook)>>,
+    /// The icons drives were given in Windows (#1882).
+    drive_icons: Mutex<Vec<(PathBuf, PathBuf)>>,
     /// The drives `unlock_drive` was asked for.
     pub(crate) unlocks_asked: Mutex<Vec<PathBuf>>,
     /// Drives that can't be read, and why (#1516).
@@ -1868,6 +1873,9 @@ impl Shell for FakeShell {
         Ok(())
     }
 
+    fn add_to_start(&self, sources: &[PathBuf]) -> Result<Vec<PathBuf>, ShellError> {
+        self.create_shortcuts(sources, Path::new(r"C:\Start"))
+    }
     fn create_shortcuts(
         &self,
         sources: &[PathBuf],
@@ -1932,6 +1940,32 @@ impl Shell for FakeShell {
 
     fn is_optical(&self, root: &Path) -> bool {
         self.blank_discs.lock().iter().any(|d| d == root)
+    }
+
+    fn drive_look(&self, root: &Path) -> crate::drive_looks::DriveLook {
+        assert!(!arke_core::fs::is_ui_thread());
+        self.drive_looks
+            .lock()
+            .iter()
+            .find(|(d, _)| d == root)
+            .map_or_default(|(_, look)| *look)
+    }
+
+    fn drive_icon(&self, root: &Path, _read_drive: bool) -> Option<(PathBuf, i32)> {
+        assert!(!arke_core::fs::is_ui_thread());
+        self.drive_icons
+            .lock()
+            .iter()
+            .find(|(d, _)| d == root)
+            .map(|(_, file)| (file.clone(), 0))
+    }
+
+    /// Every font but "Plain", which has one weight, comes in three.
+    fn font_weights(&self, family: &str, _locale: &str) -> Vec<(u16, String)> {
+        assert!(!arke_core::fs::is_ui_thread());
+        let all = [(300, "Light"), (400, "Regular"), (600, "Semibold")];
+        let of = if family == "Plain" { &all[1..2] } else { &all };
+        of.iter().map(|(w, name)| (*w, (*name).into())).collect()
     }
 
     fn is_drive_locked(&self, root: &Path) -> bool {
@@ -2108,6 +2142,19 @@ impl Shell for FakeShell {
                 .push((path.to_path_buf(), id.to_owned()));
         }
         Ok(offered)
+    }
+
+    fn program_version(&self, path: &Path) -> Option<crate::shell::ProgramVersion> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "a version read on the UI thread"
+        );
+        path.ends_with("tool.exe")
+            .then(|| crate::shell::ProgramVersion {
+                version: "7.2.0.1".into(),
+                description: "A tool".into(),
+                company: "Toolmakers".into(),
+            })
     }
 
     fn file_details(&self, _: &Path) -> crate::shell::FileDetails {

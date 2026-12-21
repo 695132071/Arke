@@ -32,7 +32,7 @@ use crate::workspace::TooltipBelowExt as _;
 
 /// Wide enough for the five layouts' names side by side.
 fn panel_w() -> gpui::Pixels {
-    crate::theme::scaled_px(320.)
+    crate::theme::width_for_text(320.)
 }
 
 /// The layouts, in the order the flyout and the view switcher show them.

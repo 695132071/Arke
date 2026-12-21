@@ -2131,6 +2131,10 @@ impl Shell for RemoteShell {
         }
         self.inner.media_details(path)
     }
+    fn program_version(&self, path: &Path) -> Option<crate::shell::ProgramVersion> {
+        on_disk(path).ok()?;
+        self.inner.program_version(path)
+    }
     fn open_video(&self, path: &Path, max: (u32, u32)) -> Option<crate::video_host::VideoSession> {
         if off_disk(path) {
             return None;
@@ -2340,6 +2344,10 @@ impl Shell for RemoteShell {
         all_on_disk(sources)?;
         self.inner.create_shortcuts(sources, dest)
     }
+    fn add_to_start(&self, sources: &[PathBuf]) -> Result<Vec<PathBuf>, ShellError> {
+        all_on_disk(sources)?;
+        self.inner.add_to_start(sources)
+    }
     fn recent_files(&self, limit: usize) -> Vec<crate::home::RecentFile> {
         self.inner.recent_files(limit)
     }
@@ -2366,6 +2374,21 @@ impl Shell for RemoteShell {
     }
     fn eject_with_windows(&self, root: &Path) -> Result<(), ShellError> {
         self.inner.eject_with_windows(root)
+    }
+    fn drive_look(&self, root: &Path) -> crate::drive_looks::DriveLook {
+        if off_disk(root) {
+            return crate::drive_looks::DriveLook::default();
+        }
+        self.inner.drive_look(root)
+    }
+    fn drive_icon(&self, root: &Path, read_drive: bool) -> Option<(PathBuf, i32)> {
+        if off_disk(root) {
+            return None;
+        }
+        self.inner.drive_icon(root, read_drive)
+    }
+    fn font_weights(&self, family: &str, locale: &str) -> Vec<(u16, String)> {
+        self.inner.font_weights(family, locale)
     }
     fn is_drive_locked(&self, root: &Path) -> bool {
         !off_disk(root) && self.inner.is_drive_locked(root)

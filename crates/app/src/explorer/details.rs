@@ -681,9 +681,9 @@ impl Explorer {
             widths.push(if col == Col::Name {
                 let depth = tree.then(|| self.tree_row(ix).depth);
                 // Room for a compare badge ("Only here", "Newer"…) after the name.
-                let badge = self
-                    .compare_mark(&entry.name)
-                    .map_or(px(0.), |_| theme::s_12() + crate::theme::scaled_px(64.));
+                let badge = self.compare_mark(&entry.name).map_or(px(0.), |_| {
+                    theme::s_12() + crate::theme::width_for_text(64.)
+                });
                 self.name_lead(depth) + self.cell_text_width(col, entry, text_w) + badge
             } else {
                 self.cell_text_width(col, entry, text_w)

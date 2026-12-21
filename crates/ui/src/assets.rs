@@ -1,9 +1,9 @@
 //! Embedded UI icons (simple SVGs drawn for this project).
 //!
 //! Each SVG is a single-color shape; GPUI draws it as a mask and `theme` picks the color.
-//! Multi-color icons are stacked layers: folders (see `explorer::kind_icon`) and colored place
-//! icons, a tinted fill under the line (see [`Icon::tint_layer`]; the app's `assets::tinted` draws
-//! them). File type icons are pictures in full color instead ([`crate::file_art`]).
+//! Folders are stacked layers of those (see `explorer::kind_icon`). Places and file types are
+//! pictures in full color instead ([`crate::place_art`], [`crate::file_art`]); a place's icon here
+//! is the plain line menus and settings show for it.
 
 use std::borrow::Cow;
 
@@ -19,7 +19,7 @@ macro_rules! icons {
             &[$(($name, include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*];
 
         /// An icon, one per SVG in `assets/icons` (each variant names its file).
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[expect(missing_docs, reason = "each variant is named after its SVG file")]
         pub enum Icon {
             $($variant),*
@@ -107,20 +107,15 @@ icons![
     KfMusic => "kf-music",
     KfVideos => "kf-videos",
     Folder => "folder",
-    // Tint layers under colored place icons (`theme::place_tint`), see `tinted`
-    KfHomeFill => "kf-home-fill",
-    KfUserFill => "kf-user-fill",
-    KfDesktopFill => "kf-desktop-fill",
-    KfDownloadFill => "kf-download-fill",
-    KfDocumentsFill => "kf-documents-fill",
-    KfPicturesFill => "kf-pictures-fill",
-    KfMusicFill => "kf-music-fill",
-    KfVideosFill => "kf-videos-fill",
-    CloudFill => "cloud-fill",
-    DriveFill => "drive-fill",
-    NetDriveFill => "net-drive-fill",
-    TerminalFill => "terminal-fill",
-    PhoneFill => "phone-fill",
+    // Kinds of drives and servers, told apart by their pictures (`place_art`); as a plain line they
+    // are a drive and a network drive
+    DriveUsb => "drive",
+    DriveStick => "drive",
+    Disc => "drive",
+    DiscEmpty => "drive",
+    NetSftp => "net-drive",
+    NetWebdav => "net-drive",
+    NetFtp => "net-drive",
     // Known folders' glyphs on the folder's front in the file list (#915), solid so they read at
     // 16 px (`theme::folder_glyph_color`)
     KfGlyphDesktop => "kf-glyph-desktop",
@@ -197,26 +192,6 @@ icons![
 ];
 
 impl Icon {
-    /// The fill drawn under a colored place icon, if it has one.
-    pub const fn tint_layer(self) -> Option<Self> {
-        Some(match self {
-            Self::KfHome => Self::KfHomeFill,
-            Self::KfUser => Self::KfUserFill,
-            Self::KfDesktop => Self::KfDesktopFill,
-            Self::KfDownload => Self::KfDownloadFill,
-            Self::KfDocuments => Self::KfDocumentsFill,
-            Self::KfPictures => Self::KfPicturesFill,
-            Self::KfMusic => Self::KfMusicFill,
-            Self::KfVideos => Self::KfVideosFill,
-            Self::Cloud => Self::CloudFill,
-            Self::Drive => Self::DriveFill,
-            Self::NetDrive => Self::NetDriveFill,
-            Self::Terminal => Self::TerminalFill,
-            Self::Phone => Self::PhoneFill,
-            _ => return None,
-        })
-    }
-
     /// The glyph a known folder's place icon wears on the folder's front in the file list
     /// (#915), if it has one.
     pub const fn folder_glyph(self) -> Option<Self> {
@@ -301,7 +276,6 @@ impl AssetSource for Assets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme;
 
     /// The progress ring's layers load for every length it can be drawn with, and nothing else.
     #[test]
@@ -328,34 +302,6 @@ mod tests {
         for (name, bytes) in ICONS {
             let svg = String::from_utf8_lossy(bytes);
             assert!(svg.contains(r#"viewBox="0 0 16 16""#), "{name}");
-        }
-    }
-
-    /// A place gets a color exactly when it has a fill layer to show it with.
-    #[test]
-    fn tinted_places_have_a_fill_layer() {
-        let places = [
-            Icon::KfHome,
-            Icon::KfUser,
-            Icon::KfDesktop,
-            Icon::KfDownload,
-            Icon::KfDocuments,
-            Icon::KfPictures,
-            Icon::KfMusic,
-            Icon::KfVideos,
-            Icon::Cloud,
-            Icon::Drive,
-            Icon::NetDrive,
-            Icon::Terminal,
-            Icon::Folder,
-            Icon::Copy,
-        ];
-        for icon in places {
-            assert_eq!(
-                theme::place_tint(icon).is_some(),
-                icon.tint_layer().is_some(),
-                "{icon:?}"
-            );
         }
     }
 }

@@ -225,7 +225,7 @@ fn is_file_explorer(app: &Path) -> bool {
 
 /// `"C:\app\app.exe",-101` as its file (unquoted) and index; a reference without an index is
 /// the file's first icon.
-fn split_icon_reference(reference: &str) -> (&str, i32) {
+pub(crate) fn split_icon_reference(reference: &str) -> (&str, i32) {
     let reference = reference.trim();
     let (file, index) = match reference.rsplit_once(',') {
         Some((file, index)) => match index.trim().parse::<i32>() {

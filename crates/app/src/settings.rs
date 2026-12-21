@@ -261,6 +261,8 @@ pub(crate) enum NewTabAction {
     Home,
     /// A new tab on the current folder, as in File Explorer.
     CurrentFolder,
+    /// A new tab on a folder of the user's choice, `Settings::new_tab_folder` (#781).
+    Folder,
 }
 
 /// What closing the last tab does (#253, #255).
@@ -440,6 +442,8 @@ pub(crate) enum StartLocation {
     LastSession,
     /// Home page (recent files, drives, network locations).
     HomePage,
+    /// A folder of the user's choice, `Settings::start_folder` (#1841).
+    Folder,
 }
 
 /// A saved tab: the folder of each of its one or two panes.
@@ -1001,6 +1005,8 @@ pub(crate) struct Settings {
     pub(crate) double_click_closes_tab: bool,
     /// What Ctrl+T does (#90).
     pub(crate) new_tab: NewTabAction,
+    /// The folder of [`NewTabAction::Folder`]; kept while another action is chosen.
+    pub(crate) new_tab_folder: Option<PathBuf>,
     /// What closing the last tab does (#253, #255).
     pub(crate) last_tab: LastTabAction,
     pub(crate) density: Density,
@@ -1124,6 +1130,10 @@ pub(crate) struct Settings {
     pub(crate) material: Material,
     /// UI font name; empty means default.
     pub(crate) font: String,
+    /// The weight of ordinary text (400 is regular), one the font has.
+    pub(crate) font_weight: u16,
+    /// Text size in percent, the text alone; `None` follows the system's.
+    pub(crate) text_size: Option<u32>,
     /// Image drawn under the file list.
     pub(crate) background_image: Option<PathBuf>,
     /// Background image opacity in percent.
@@ -1138,6 +1148,8 @@ pub(crate) struct Settings {
     /// Show hidden items (Ctrl+H, applies to all tabs).
     pub(crate) show_hidden: bool,
     pub(crate) start_location: StartLocation,
+    /// The folder of [`StartLocation::Folder`]; kept while another place is chosen.
+    pub(crate) start_folder: Option<PathBuf>,
     /// Show file extensions. When off the list shows only the stem; rename still edits the full name.
     pub(crate) show_extensions: bool,
     /// Thumbnails for images in grid view; type icons when off.
@@ -1393,6 +1405,7 @@ impl Default for Settings {
             one_tab_per_folder: true,
             double_click_closes_tab: false,
             new_tab: NewTabAction::default(),
+            new_tab_folder: None,
             last_tab: LastTabAction::default(),
             density: Density::default(),
             preview_pane: false,
@@ -1441,6 +1454,8 @@ impl Default for Settings {
             nav_pane_bar: Vec::new(),
             layout_tip_seen: false,
             font: String::new(),
+            font_weight: 400,
+            text_size: None,
             background_image: None,
             background_opacity: 20,
             ui_scale: 100,
@@ -1448,6 +1463,7 @@ impl Default for Settings {
             sidebar_split: 0.,
             show_hidden: false,
             start_location: StartLocation::default(),
+            start_folder: None,
             show_extensions: true,
             show_thumbnails: true,
             network_thumbnails: true,
@@ -2408,8 +2424,9 @@ pub(crate) fn load(path: &Path) -> Option<Settings> {
 
 /// Reads the settings file at startup, off the UI thread: the settings, and whether there was no
 /// file (a first run). A file that is there but can't be read is not a first run: defaults are
-/// used, as before, but the file is copied aside first ([`keep_unreadable`]), since the next change
-/// saves the defaults over it. This runs once per start, so a start makes at most one copy.
+/// used, for all of it or for the settings in it that can't be read, but the file is copied aside
+/// first ([`keep_unreadable`]), since the next change saves the defaults over it. This runs once
+/// per start, so a start makes at most one copy.
 #[cfg(test)]
 fn read_at_start(path: &Path) -> (Settings, bool) {
     let (settings, first_run, _) = read_settings_at_start(path);
@@ -2420,8 +2437,11 @@ fn read_at_start(path: &Path) -> (Settings, bool) {
 /// of the session in it is moved out from them, `session_state.rs`).
 fn read_settings_at_start(path: &Path) -> (Settings, bool, Option<Vec<u8>>) {
     if let Ok(bytes) = std::fs::read(path)
-        && let Some(settings) = parse_settings(&bytes, path)
+        && let Some((settings, unread)) = parse_noting(&bytes, path)
     {
+        if !unread.is_empty() {
+            keep_unreadable(path);
+        }
         return (settings, false, Some(bytes));
     }
     if !path.exists() {
@@ -2431,8 +2451,8 @@ fn read_settings_at_start(path: &Path) -> (Settings, bool, Option<Vec<u8>>) {
     (Settings::default(), false, None)
 }
 
-/// Copies a settings file this version can't read (broken JSON, not an object, a field of a type
-/// it doesn't expect) to `settings.json.unreadable-<unix seconds>` beside it: it holds the user's
+/// Copies a settings file this version can't read (broken JSON, not an object), or not all of (a
+/// field of a type it doesn't expect), to `settings.json.unreadable-<unix seconds>` beside it: it holds the user's
 /// settings, perhaps a later version's, and the defaults used instead are saved over it at the
 /// next change. Returns where the copy went.
 fn keep_unreadable(path: &Path) -> Option<PathBuf> {
@@ -2445,7 +2465,7 @@ fn keep_unreadable(path: &Path) -> Option<PathBuf> {
     match std::fs::copy(path, &copy) {
         Ok(_) => {
             log::warn!(
-                "settings file {} can't be read, using defaults; it was copied to {}",
+                "settings file {} can't be read in full; it was copied to {}",
                 path.display(),
                 copy.display()
             );
@@ -2453,7 +2473,7 @@ fn keep_unreadable(path: &Path) -> Option<PathBuf> {
         }
         Err(err) => {
             log::error!(
-                "settings file {} can't be read, using defaults; copying it to {} failed: {err}",
+                "settings file {} can't be read in full; copying it to {} failed: {err}",
                 path.display(),
                 copy.display()
             );
@@ -2462,12 +2482,18 @@ fn keep_unreadable(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Parses the settings file. Strips a leading BOM first: Notepad and PowerShell add one for UTF-8 and
-/// serde_json rejects it, which would fall back to defaults and overwrite the user's settings on next save.
+/// Parses the settings file ([`parse_noting`]).
 fn parse_settings(bytes: &[u8], path: &Path) -> Option<Settings> {
+    parse_noting(bytes, path).map(|(settings, _)| settings)
+}
+
+/// Parses the settings file: the settings, and the keys of the ones that can't be read. Strips a
+/// leading BOM first: Notepad and PowerShell add one for UTF-8 and serde_json rejects it, which
+/// would fall back to defaults and overwrite the user's settings on next save.
+fn parse_noting(bytes: &[u8], path: &Path) -> Option<(Settings, Vec<String>)> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    match decode(bytes) {
-        Ok(settings) => Some(settings),
+    match decode_noting(bytes) {
+        Ok(read) => Some(read),
         Err(err) => {
             // A broken file must not stop startup: keep it for the user and use defaults.
             log::warn!(
@@ -2496,7 +2522,12 @@ const MIGRATIONS: [fn(&mut Settings, &[u8]); SETTINGS_VERSION as usize] = [
 /// Reads a settings file's contents (without a BOM): the fields, leniently, then the migrations
 /// from the file's version up to this one. Shared by the settings file and imported backups.
 fn decode(bytes: &[u8]) -> serde_json::Result<Settings> {
-    let mut settings: Settings = serde_json::from_slice(bytes)?;
+    decode_noting(bytes).map(|(settings, _)| settings)
+}
+
+/// [`decode`], and the keys of the settings that can't be read.
+fn decode_noting(bytes: &[u8]) -> serde_json::Result<(Settings, Vec<String>)> {
+    let (mut settings, unread) = read::from_slice(bytes)?;
     // Not a migration: every version writes Acrylic this way, for 0.10's sake.
     settings.read_backdrop(bytes);
     let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
@@ -2509,7 +2540,7 @@ fn decode(bytes: &[u8]) -> serde_json::Result<Settings> {
     // are written as it understands them: a later version's migration must not change what an
     // existing key means, only move it to a new key.
     settings.version = settings.version.max(SETTINGS_VERSION);
-    Ok(settings)
+    Ok((settings, unread))
 }
 
 fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
@@ -2725,6 +2756,20 @@ impl Settings {
     /// the choice of this one.
     pub(crate) fn win_e_opens_arke_now(&self) -> bool {
         self.folders_open_in_arke() && self.win_e_opens_arke
+    }
+
+    /// The folder a new window opens on when `start` names one, `last` being the last visited.
+    /// `None`: it names none, or there is none yet.
+    pub(crate) fn start_path(
+        &self,
+        start: StartLocation,
+        last: Option<&PathBuf>,
+    ) -> Option<PathBuf> {
+        match start {
+            StartLocation::LastFolder => last.cloned(),
+            StartLocation::Folder => self.start_folder.clone(),
+            StartLocation::Home | StartLocation::HomePage | StartLocation::LastSession => None,
+        }
     }
 
     /// Whether there is a Home at all. Hidden in the sidebar, or with every part taken off it,
@@ -4594,17 +4639,24 @@ mod tests {
                 })
                 .collect()
         };
-        let broken: [&[u8]; 4] = [
-            b"{ broken",
-            b"[1, 2]",
-            b"null",
-            br#"{"show_hidden": "yes", "pinned": ["D:\\x"]}"#,
+        // A value of another type costs only its own setting.
+        let rest = Settings {
+            pinned: vec![PathBuf::from(r"D:\x")],
+            show_extensions: false,
+            ..Settings::default()
+        };
+        let some = br#"{"version": 4, "show_hidden": "yes", "pinned": ["D:\\x"], "show_extensions": false}"#;
+        let broken: [(&[u8], &Settings); 4] = [
+            (b"{ broken", &Settings::default()),
+            (b"[1, 2]", &Settings::default()),
+            (b"null", &Settings::default()),
+            (some, &rest),
         ];
-        for bytes in broken {
+        for (bytes, expected) in broken {
             std::fs::write(&path, bytes).unwrap();
             let (settings, first_run) = read_at_start(&path);
             assert!(!first_run, "a broken file is not a first run");
-            assert_eq!(settings, Settings::default());
+            assert_eq!(settings, *expected);
             let copies = copies();
             assert_eq!(copies.len(), 1, "one copy");
             assert_eq!(std::fs::read(&copies[0]).unwrap(), bytes);

@@ -91,7 +91,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
 fn row_h() -> gpui::Pixels {
     // The name and two detail lines, with room above and below so that a row's last line
     // doesn't read as the first of the next.
-    theme::scaled_px(76.)
+    theme::height_for_text(76., 3., 12.)
 }
 
 /// A button of the dialog, as the keyboard presses it.
@@ -618,7 +618,7 @@ impl Explorer {
                 this.choose_all(Choice::Skip, window, cx);
             }))
             // Wider than a form: each row has its name, both sides' details and its choices.
-            .w(theme::scaled_px(640.))
+            .w(theme::width_for_text(640.))
             .max_w(viewport.width - margin * 2.)
             .max_h(viewport.height - margin * 2.)
             .child(

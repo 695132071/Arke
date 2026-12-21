@@ -59,7 +59,7 @@ pub(in crate::workspace) const TILE_LIFT: f32 = 1.1;
 
 /// A favorite tile's height: the large ones (three a row) are taller.
 pub(super) fn tile_height(large: bool) -> Pixels {
-    theme::scaled_px(if large { 56. } else { 48. })
+    theme::height_for_text(if large { 56. } else { 48. }, 1., 12.)
 }
 
 /// A favorite tile's icon size: the large ones have the larger icon.
@@ -602,7 +602,7 @@ const TILE_NAME_MIN: f32 = 56.;
 /// whole path. (Up to 0.8 such a favorite was drawn as a row instead, #174, which looked like the
 /// list but wasn't.)
 fn split_tiles(list: Pixels, count: usize) -> TileLayout {
-    let min = theme::scaled_px(TILE_NAME_MIN);
+    let min = theme::width_for_text(TILE_NAME_MIN);
     let per_row = match [4, 3]
         .into_iter()
         .find(|&n| tile_text_width(list, n) >= min)

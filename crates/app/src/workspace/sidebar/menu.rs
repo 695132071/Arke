@@ -15,7 +15,7 @@ use rust_i18n::t;
 
 use super::submenu::{HoverWait, RowBounds, opens_submenu};
 use super::tree::place_default_name;
-use super::{SidebarAction, SidebarRow, folder_or_root, root_icon, row};
+use super::{Root, SidebarAction, SidebarRow, folder_or_root, row};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{
@@ -1347,7 +1347,7 @@ impl Workspace {
             let history = match &action {
                 SidebarAction::HistoryJump { loc, .. }
                 | SidebarAction::TimelineStep { loc, .. } => {
-                    Some(loc.as_folder().and_then(|path| root_icon(path, &places)))
+                    Some(loc.as_folder().and_then(|path| Root::of(path, &places)))
                 }
                 _ => None,
             };
@@ -1371,7 +1371,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .children(history.map(folder_or_root))
+                .children(history.as_ref().map(|root| folder_or_root(root.as_ref())))
                 .children(glyph.map(|glyph| {
                     svg()
                         .path(glyph.path())
@@ -1426,7 +1426,7 @@ impl Workspace {
                         d.child(
                             div()
                                 .min_w_0()
-                                .max_w(crate::theme::scaled_px(320.))
+                                .max_w(crate::theme::width_for_text(320.))
                                 .truncate()
                                 .text_size(theme::fs_12())
                                 .text_color(theme::text_muted())
@@ -1495,7 +1495,7 @@ impl Workspace {
                 .role(gpui::Role::Menu)
                 .occlude()
                 // As wide as the file list's menu at least.
-                .min_w(crate::theme::scaled_px(240.))
+                .min_w(theme::menu_min_w())
                 .max_h(max_h)
                 .overflow_y_scroll()
                 .py(theme::s_4())

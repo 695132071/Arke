@@ -13,8 +13,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::Workspace;
-use super::sidebar::{folder_or_root, root_icon};
-use crate::assets::Icon;
+use super::sidebar::{Root, folder_or_root};
 use crate::theme::{self, UiFont as _};
 
 /// The dragged tab beside the pointer, while it is outside the window.
@@ -108,7 +107,11 @@ impl Workspace {
                     return None;
                 }
                 crate::popup::pass_mouse_through(window);
-                Some(ghost_chip(title.clone(), root, hint.borrow().clone()))
+                Some(ghost_chip(
+                    title.clone(),
+                    root.as_ref(),
+                    hint.borrow().clone(),
+                ))
             })
         };
         SHOWN.with(|s| s.set(true));
@@ -187,20 +190,20 @@ impl Workspace {
             .into()
     }
 
-    /// The icon of the drive or server a tab's active side is on, if it is on one.
-    fn dragged_tab_root(&self, ix: usize, cx: &App) -> Option<Icon> {
+    /// The drive or server a tab's active side is on, if it is on one.
+    fn dragged_tab_root(&self, ix: usize, cx: &App) -> Option<Root> {
         let view = self.tabs.get(ix)?.view();
         if self.page_title(view.entity_id()).is_some() {
             return None;
         }
         let places = &self.active_view().read(cx).places;
-        root_icon(view.read(cx).display_path()?, places)
+        Root::of(view.read(cx).display_path()?, places)
     }
 }
 
 /// The dragged tab as drawn beside the pointer: like the drag image inside the window (`root`: the
-/// icon of the drive or server it is on), with what letting go there does under it.
-fn ghost_chip(title: SharedString, root: Option<Icon>, hint: SharedString) -> AnyElement {
+/// drive or server it is on), with what letting go there does under it.
+fn ghost_chip(title: SharedString, root: Option<&Root>, hint: SharedString) -> AnyElement {
     div()
         .flex()
         .flex_col()

@@ -1200,6 +1200,7 @@ impl NetDialog {
             .filter(|p| !p.as_os_str().is_empty())
             .map(PathBuf::from);
         let request = crate::shell::PickRequest {
+            folders: false,
             title: t!("net.key_pick_title").into_owned(),
             filter_name: t!("net.key_pick_filter").into_owned(),
             patterns: "*.*".to_owned(),
@@ -1281,7 +1282,7 @@ impl NetDialog {
                                     None => field(&self.port, window, cx),
                                 },
                             )
-                            .w(crate::theme::scaled_px(80.)),
+                            .w(crate::theme::width_for_text(80.)),
                         ),
                 )
                 .child(labeled(

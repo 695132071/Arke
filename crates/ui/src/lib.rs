@@ -30,6 +30,7 @@ mod linux_popup;
 pub mod motion;
 #[cfg(not(any(windows, target_os = "linux")))]
 mod other_popup;
+pub mod place_art;
 pub mod popup;
 pub mod press;
 pub mod reorder;

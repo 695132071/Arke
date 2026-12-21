@@ -188,6 +188,29 @@ fn commands_run_from_the_palette_and_a_shortcut(cx: &mut TestAppContext) {
     assert_eq!(shell.program_runs.lock().len(), 2);
 }
 
+/// The form opened at the lower edge of a small window: the page scrolls to all of it, Save too.
+#[gpui::test]
+fn the_form_opens_with_its_buttons_in_view(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\w");
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.context_menu"));
+    let add = cx.debug_bounds("owncmd-add").expect("the row to add one");
+    let height = (add.bottom() + gpui::px(60.)).max(gpui::px(560.));
+    cx.simulate_resize(gpui::size(gpui::px(1000.), height));
+    click(cx, "owncmd-add");
+    cx.run_until_parked();
+    // The page moves in the frame after the one the form was laid out in.
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let form = cx.debug_bounds("owncmd-form").expect("the form");
+    let save = cx.debug_bounds("owncmd-save").expect("its Save");
+    assert!(form.top() > gpui::px(0.), "{form:?}");
+    assert!(save.bottom() < height, "{save:?} in {height:?}");
+}
+
 /// Settings › Context menu: a command is written in the form, saved with Enter, edited in its
 /// row's place, removed and put back.
 #[gpui::test]

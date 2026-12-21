@@ -297,17 +297,17 @@ fn page_max_w() -> gpui::Pixels {
 }
 /// Quick access card size.
 fn quick_w() -> gpui::Pixels {
-    crate::theme::scaled_px(132.)
+    crate::theme::width_for_text(132.)
 }
 fn quick_h() -> gpui::Pixels {
-    crate::theme::scaled_px(88.)
+    crate::theme::height_for_text(88., 1., 14.)
 }
 /// Drive and network card size.
 fn place_w() -> gpui::Pixels {
-    crate::theme::scaled_px(260.)
+    crate::theme::width_for_text(260.)
 }
 fn place_h() -> gpui::Pixels {
-    crate::theme::scaled_px(72.)
+    crate::theme::height_for_text(72., 2., 13.)
 }
 /// Large icons on the cards.
 pub(crate) fn card_icon() -> gpui::Pixels {
@@ -319,7 +319,7 @@ fn usage_h() -> gpui::Pixels {
 }
 /// Recent file row height (name over folder).
 fn recent_row_h() -> gpui::Pixels {
-    crate::theme::scaled_px(48.)
+    crate::theme::height_for_text(48., 2., 13.)
 }
 /// A favorite as the sidebar shows it: folder, its name (a name of its own first) and icon.
 pub(crate) type Favorite = (PathBuf, String, Icon);
@@ -733,7 +733,10 @@ impl HomePage {
             reveal: Rc::new(Cell::new(false)),
             search,
             _search: searched,
-            _redraw: crate::redraw::follow(crate::redraw::Stores::SETTINGS, cx),
+            _redraw: crate::redraw::follow(
+                crate::redraw::Stores::SETTINGS | crate::redraw::Stores::DRIVES,
+                cx,
+            ),
             drop_tab: None,
             cards_origin: None,
             said: None,
@@ -1545,22 +1548,22 @@ impl HomePage {
                 .into_owned()
             })
             .or(detail);
-        let used = space.map(|(free, total)| {
-            if total == 0 {
-                0.
-            } else {
-                1. - free as f32 / total as f32
-            }
-        });
-        // A locked BitLocker drive wears a lock (#623).
-        let visual = match (&menu_path, icon) {
-            (Some(root), Icon::Drive) => {
-                crate::assets::drive_icon(icon, card_icon(), theme::text_muted(), root)
-            }
-            (Some(path), _) => {
-                crate::assets::place_visual(path, icon, card_icon(), theme::text_muted())
-            }
-            (None, _) => crate::assets::tinted(icon, card_icon(), theme::text_muted()),
+        // A finished disc is always full: no bar, which would be red.
+        let disc = menu_path
+            .as_deref()
+            .is_some_and(|path| crate::drive_looks::kind(path).is_disc());
+        let used = space
+            .filter(|&(free, _)| !(disc && free == 0))
+            .map(|(free, total)| {
+                if total == 0 {
+                    0.
+                } else {
+                    1. - free as f32 / total as f32
+                }
+            });
+        let visual = match &menu_path {
+            Some(path) => crate::assets::place_visual(path, icon, card_icon(), theme::text_muted()),
+            None => crate::assets::tinted(icon, card_icon(), theme::text_muted()),
         };
         let card = div()
             .id(id)
@@ -2109,15 +2112,10 @@ impl Render for HomePage {
                 let id = ("home-drive", ix);
                 let path = p.path.clone();
                 // The sidebar's icon and name for a phone.
-                let icon = if p.kind == PlaceKind::Phone {
-                    Icon::Phone
-                } else {
-                    Icon::Drive
-                };
                 let card = Self::place_card(
                     id,
                     self.card_picked(id),
-                    icon,
+                    crate::workspace::place_icon(p.kind),
                     CardName::Text(p.label.clone()),
                     None,
                     space,

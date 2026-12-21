@@ -80,7 +80,7 @@ use crate::theme;
 // The Length column reads lengths the way the preview's details do (`explorer/length.rs`).
 pub(super) use load::media_details_of;
 pub(super) use pane::preview_frame;
-pub(crate) use pane::{PreviewEvent, PreviewIcon, PreviewPane, PreviewProps};
+pub(crate) use pane::{PreviewEvent, PreviewIcon, PreviewPane, PreviewProps, program_rows};
 pub(crate) use pdf_pane::RenderedPage;
 pub(super) use select::{TextSelect, select_runs, text_piece};
 use text::TextHead;
@@ -690,6 +690,10 @@ impl Explorer {
                 generation,
                 details,
             } => p.handle_preview_media(generation, details, cx),
+            AppEvent::PreviewProgram {
+                generation,
+                program,
+            } => p.handle_preview_program(generation, program, cx),
             AppEvent::PreviewImages { generation, images } => {
                 p.handle_preview_images(generation, images, cx);
             }

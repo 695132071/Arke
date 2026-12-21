@@ -196,6 +196,70 @@ pub(super) fn font(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     font_card(p.s, &p.panel.fonts, p.ui)
 }
 
+/// The weights ordinary text can have in the chosen font (#1408): the font's own, up to the
+/// weight of emphasized text.
+fn text_weights(p: &Page<'_>) -> Vec<(u16, Cow<'static, str>)> {
+    p.panel
+        .font_weights
+        .1
+        .iter()
+        .filter(|(weight, _)| *weight <= theme::TEXT_WEIGHT_MAX)
+        .map(|(weight, name)| {
+            let name = if name.is_empty() {
+                weight.to_string()
+            } else {
+                name.clone()
+            };
+            (*weight, Cow::Owned(name))
+        })
+        .collect()
+}
+
+/// Whether the font leaves a choice of weight.
+pub(super) fn has_text_weights(p: &Page<'_>) -> bool {
+    text_weights(p).len() > 1
+}
+
+pub(super) fn font_weight(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    let options = text_weights(p);
+    // A weight the font doesn't have is drawn in its nearest one.
+    let drawn = options
+        .iter()
+        .map(|(weight, _)| *weight)
+        .min_by_key(|weight| weight.abs_diff(p.s.font_weight))
+        .unwrap_or(p.s.font_weight);
+    sub_row(
+        t!("settings.font_weight"),
+        choice(
+            "font-weight",
+            &options,
+            drawn,
+            |st, v| st.font_weight = v,
+            p.ui,
+        ),
+    )
+}
+
+/// The text's size alone (#329, #1413): the system's, or one chosen here.
+pub(super) fn text_size(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    let system = t!(
+        "settings.text_size_system",
+        percent = theme::system_text_size_pct()
+    );
+    let mut options = vec![(None, system)];
+    options.extend(theme::TEXT_SIZES.map(|pct| (Some(pct), Cow::Owned(format!("{pct}%")))));
+    sub_row(
+        t!("settings.text_size"),
+        choice(
+            "text-size",
+            &options,
+            p.s.text_size,
+            |st, v| st.text_size = v,
+            p.ui,
+        ),
+    )
+}
+
 /// The interface's size; the list's density is a line under it (#230).
 pub(super) fn ui_scale(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
@@ -408,7 +472,7 @@ fn custom_editor(input: &Entity<TextInput>, window: &Window, cx: &App) -> AnyEle
     // A short code beside the strip: a field at a small button's height and text size.
     let code = crate::components::field(input, window, cx)
         .debug_selector(|| "accent-code".to_owned())
-        .w(crate::theme::scaled_px(96.))
+        .w(crate::theme::width_for_text(96.))
         .h(theme::h_ctl_sm())
         .text_size(theme::fs_12());
     div()
@@ -482,6 +546,8 @@ fn font_card(s: &Settings, fonts: &std::rc::Rc<Vec<SharedString>>, ui: &Ui) -> A
             move |ix: usize, cx| {
                 let fonts = Rc::clone(&fonts);
                 set(cx, move |st| {
+                    // The weight was chosen among the other font's.
+                    st.font_weight = Settings::default().font_weight;
                     if ix == 0 {
                         st.font.clear();
                     } else if let Some(name) = fonts.get(ix - 1) {
@@ -527,7 +593,7 @@ fn background_summary(s: &Settings, page: &SettingsPanel) -> AnyElement {
         }))
         .child(
             div()
-                .max_w(crate::theme::scaled_px(220.))
+                .max_w(crate::theme::width_for_text(220.))
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
@@ -734,7 +800,7 @@ fn background_body(
                         .child(opacity_slider(opacity, Rc::clone(&page.slider_drag)))
                         .child(
                             div()
-                                .w(crate::theme::scaled_px(40.))
+                                .w(crate::theme::width_for_text(40.))
                                 .text_color(theme::text_muted())
                                 .child(format!("{opacity}%")),
                         ),

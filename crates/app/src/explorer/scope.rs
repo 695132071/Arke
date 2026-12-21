@@ -1261,7 +1261,7 @@ impl Explorer {
                 .when(!always, |d| d.child(self.scope_chip_label()))
                 // In the path box a long folder name is cut short, so the query keeps its room.
                 .when(always, |d| {
-                    d.max_w(crate::theme::scaled_px(160.))
+                    d.max_w(crate::theme::width_for_text(160.))
                         .child(
                             div()
                                 .min_w_0()

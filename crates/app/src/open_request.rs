@@ -447,8 +447,11 @@ pub(crate) fn open_fresh(cx: &mut App, services: &Services, received: Instant) -
     if let Some(host) = tab_host(cx) {
         let target = {
             let store = settings::SettingsStore::global(cx).read(cx);
-            let last = store.state.get().recent.first().cloned();
-            fresh_tab(store.settings.start_location, last, home_folder())
+            let start = store.settings.start_location;
+            let folder = store
+                .settings
+                .start_path(start, store.state.get().recent.first());
+            fresh_tab(start, folder, home_folder())
         };
         if show_in_tab(cx, host, target, Vec::new(), None) {
             return true;
@@ -458,13 +461,15 @@ pub(crate) fn open_fresh(cx: &mut App, services: &Services, received: Instant) -
 }
 
 /// What a tab opened with no folder shows, after "New windows open to": the last tabs are open
-/// already, so that one shows Home, as a second window does (#178).
-fn fresh_tab(start: settings::StartLocation, last: Option<PathBuf>, home: PathBuf) -> Target {
+/// already, so that one shows Home, as a second window does (#178). `folder`: the one the setting
+/// names (`Settings::start_path`).
+fn fresh_tab(start: settings::StartLocation, folder: Option<PathBuf>, home: PathBuf) -> Target {
     use settings::StartLocation;
     match start {
         StartLocation::HomePage | StartLocation::LastSession => Target::Home,
-        StartLocation::Home => Target::Folder(home),
-        StartLocation::LastFolder => Target::Folder(last.unwrap_or(home)),
+        StartLocation::Home | StartLocation::LastFolder | StartLocation::Folder => {
+            Target::Folder(folder.unwrap_or(home))
+        }
     }
 }
 
@@ -756,16 +761,15 @@ mod tests {
             Target::Home
         );
         assert_eq!(
-            fresh_tab(StartLocation::Home, last.clone(), home()),
+            fresh_tab(StartLocation::Home, None, home()),
             Target::Folder(home())
         );
-        assert_eq!(
-            fresh_tab(StartLocation::LastFolder, last, home()),
-            Target::Folder(PathBuf::from(r"C:\last"))
-        );
-        assert_eq!(
-            fresh_tab(StartLocation::LastFolder, None, home()),
-            Target::Folder(home())
-        );
+        for start in [StartLocation::LastFolder, StartLocation::Folder] {
+            assert_eq!(
+                fresh_tab(start, last.clone(), home()),
+                Target::Folder(PathBuf::from(r"C:\last"))
+            );
+            assert_eq!(fresh_tab(start, None, home()), Target::Folder(home()));
+        }
     }
 }

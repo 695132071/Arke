@@ -18,7 +18,7 @@ use super::{
     own_commands, reset, search, search_page, shortcuts, sorting, startup, tabs_sidebar,
 };
 use crate::assets::Icon;
-use crate::settings::{HomePart, Settings};
+use crate::settings::{HomePart, NewTabAction, Settings, StartLocation};
 use crate::theme;
 
 use GroupId as G;
@@ -661,6 +661,33 @@ pub(super) static ROWS: &[Row] = &[
         Cow::Owned(s.font.clone())
     })),
     Row::new(
+        (P::Appearance, G::Type, 11),
+        "font-weight",
+        "settings.font_weight",
+        appearance::font_weight,
+    )
+    .sub()
+    .when(appearance::has_text_weights)
+    .words(&["bold", "semibold", "light", "thickness"])
+    .holds(plain!(font_weight, |s| Cow::Owned(
+        s.font_weight.to_string()
+    ))),
+    Row::new(
+        (P::Appearance, G::Type, 12),
+        "text-size",
+        "settings.text_size",
+        appearance::text_size,
+    )
+    .sub()
+    .words(&["font size", "bigger text", "larger"])
+    .holds(plain!(text_size, |s| s.text_size.map_or_else(
+        || t!(
+            "settings.text_size_system",
+            percent = theme::system_text_size_pct()
+        ),
+        |pct| Cow::Owned(format!("{pct}%"))
+    ))),
+    Row::new(
         (P::Appearance, G::Type, 20),
         "ui-scale",
         "settings.ui_scale",
@@ -1031,6 +1058,15 @@ pub(super) static ROWS: &[Row] = &[
         &s.new_tab
     ))),
     Row::new(
+        (P::TabsWindows, G::Tabs, 31),
+        "new-tab-folder",
+        "settings.folder_to_open",
+        tabs_sidebar::new_tab_folder,
+    )
+    .sub()
+    // Belongs to the row above, which is what differs from the default and is put back.
+    .when(|p| p.s.new_tab == NewTabAction::Folder),
+    Row::new(
         (P::TabsWindows, G::Tabs, 40),
         "last-tab",
         "settings.last_tab",
@@ -1051,6 +1087,14 @@ pub(super) static ROWS: &[Row] = &[
         &startup::start_options(s.home_on()),
         &startup::start_shown(s)
     ))),
+    Row::new(
+        (P::TabsWindows, G::Windows, 11),
+        "start-folder",
+        "settings.folder_to_open",
+        startup::start_folder,
+    )
+    .sub()
+    .when(|p| p.s.start_location == StartLocation::Folder),
     Row::new(
         (P::TabsWindows, G::Windows, 20),
         "single-window",

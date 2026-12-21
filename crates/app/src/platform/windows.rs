@@ -31,7 +31,7 @@ use windows::Win32::System::Time::{
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_NetHood,
-    FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_Videos, KF_FLAG_DONT_VERIFY,
+    FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_Programs, FOLDERID_Videos, KF_FLAG_DONT_VERIFY,
     SEE_MASK_FLAG_HINST_IS_SITE, SEE_MASK_FLAG_LOG_USAGE, SEE_MASK_INVOKEIDLIST, SEE_MASK_NOASYNC,
     SHARD_PATHW, SHARD_PIDL, SHAddToRecentDocs, SHELLEXECUTEINFOW, SHGetKnownFolderPath,
     ShellExecuteExW,
@@ -47,16 +47,16 @@ pub(crate) use arke_platform::windows::{
     mouse_hover_time, move_cursor_to, network_drive_roots, os_str_to_wide, os_string_from_wide,
     raw_command_line, read_reg_dword, read_reg_string, reg_subkeys, run_elevated, set_dark_frame,
     shutting_down, snap_to_default_button, supports_mica, system_accent, system_display_locale,
-    text_locale, too_old_for_windows, ui_locale, user_locale_name, webdav_transport,
-    wheel_lines_per_notch, windows_front_to_back, windows_version,
+    system_text_size, text_locale, too_old_for_windows, ui_locale, user_locale_name,
+    webdav_transport, wheel_lines_per_notch, windows_front_to_back, windows_version,
 };
 pub(crate) use arke_platform::windows::{
-    app_id, bitlocker, cloud, devnotify, disk_seeks, dragimage, e_hook, eject, elevation,
-    external_pipe, fast_copy, fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist,
-    long_path, menu, menu_parts, net, open_together, open_with, openinfolder, optical, packaged,
-    pdf, picker, process, program_drop, quick_access, recycle, redirection_guard, registry,
-    run_command, shell_drop, shell_new, shell_notify, takeover, taskbar_progress, text,
-    to_explorer, tray, viewsite, virtual_desktop, virtual_drop,
+    app_id, bitlocker, cloud, devnotify, disk_seeks, dragimage, drive_look, e_hook, eject,
+    elevation, external_pipe, fast_copy, fast_recycle, fileops, folder_visit, fonts, hotkey, http,
+    icons, jumplist, long_path, menu, menu_parts, net, open_together, open_with, openinfolder,
+    optical, packaged, pdf, picker, process, program_drop, quick_access, recycle,
+    redirection_guard, registry, run_command, shell_drop, shell_new, shell_notify, takeover,
+    taskbar_progress, text, to_explorer, tray, viewsite, virtual_desktop, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
@@ -757,12 +757,13 @@ pub(crate) fn release_minimized_surface(window: WindowRef) -> bool {
     gpui_windows::release_minimized_surface(window.raw())
 }
 
-/// Re-reads the Windows settings the widgets follow: "Animation effects" and "Always show
-/// scrollbars". Tests keep the scrollbars' default (dynamic).
+/// Re-reads the Windows settings the widgets follow: "Animation effects", "Always show
+/// scrollbars" and the text size. Tests keep the defaults of the last two (dynamic, 100%).
 pub(crate) fn refresh_ui_settings() {
     crate::motion::set_system_setting(animations_enabled());
     if !cfg!(test) {
         crate::scrollbar::set_system_setting(always_show_scrollbars());
+        crate::theme::set_system_text_size(system_text_size());
     }
 }
 
@@ -967,14 +968,16 @@ fn fault_of(space: windows::core::Result<Option<(u64, u64)>>) -> Option<crate::s
 /// that spins up slowly just shows no free space instead of holding up the list (#647).
 const OPTICAL_SPACE_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// Free and total bytes of the disc in an optical drive; `None` for an empty drive, a disc that
-/// answers nothing, or a drive that takes longer than [`OPTICAL_SPACE_WAIT`] (the query then
-/// finishes by itself on its thread). Never shows the "insert a disk" prompt.
-fn optical_space(root: &[u16]) -> Option<(u64, u64)> {
+/// Free and total bytes of the disc in an optical drive, and its name (#2317); `None` for an empty
+/// drive, a disc that answers nothing, or a drive that takes longer than [`OPTICAL_SPACE_WAIT`]
+/// (the query then finishes by itself on its thread). Never shows the "insert a disk" prompt.
+fn optical_disc(root: &[u16]) -> Option<((u64, u64), Option<String>)> {
     let root = root.to_vec();
     let (tx, rx) = std::sync::mpsc::channel();
     crate::platform::spawn_thread("optical-space", move || {
-        let _ = tx.send(media_space(&root));
+        // Named only once it answered, so an empty drive is asked for nothing more.
+        let disc = media_space(&root).map(|space| (space, volume_label(&root)));
+        let _ = tx.send(disc);
     });
     rx.recv_timeout(OPTICAL_SPACE_WAIT).ok().flatten()
 }
@@ -1252,9 +1255,14 @@ impl Shell for WinShell {
             } else {
                 None
             };
+            let (disc_space, disc_label) = match space_read(drive_type) {
+                SpaceRead::Optical => optical_disc(&root_w),
+                SpaceRead::Direct | SpaceRead::Skip => None,
+            }
+            .map_or((None, None), |(space, label)| (Some(space), label));
             // Labels for fixed drives, and for removable ones that just answered with their media
-            // (an empty slot was left out above, so reading it asks for nothing, #315); network
-            // or optical drives can block or ask for media.
+            // (an empty slot was left out above, so reading it asks for nothing, #315); a disc's
+            // came with its space. Network drives can block.
             let (label, remote) = match drive_type {
                 DRIVE_REMOVABLE if floppy => (t!("drive.floppy").into_owned(), false),
                 DRIVE_FIXED => (
@@ -1275,12 +1283,15 @@ impl Shell for WinShell {
                     volume_label(&root_w).unwrap_or_else(|| t!("drive.removable").into_owned()),
                     false,
                 ),
-                DRIVE_CDROM => (t!("drive.cdrom").into_owned(), false),
+                DRIVE_CDROM => (
+                    disc_label.unwrap_or_else(|| t!("drive.cdrom").into_owned()),
+                    false,
+                ),
                 _ => (t!("drive.other").into_owned(), false),
             };
             let space = match space_read(drive_type) {
                 SpaceRead::Direct => disk_space(&root_w),
-                SpaceRead::Optical => optical_space(&root_w),
+                SpaceRead::Optical => disc_space,
                 SpaceRead::Skip => None,
             }
             .or(removable_space);
@@ -2289,6 +2300,21 @@ impl Shell for WinShell {
             .map_err(|e| ShellError::Host(e.to_string()))
     }
 
+    fn drive_look(&self, root: &Path) -> crate::drive_looks::DriveLook {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        drive_look::look(root)
+    }
+
+    fn drive_icon(&self, root: &Path, read_drive: bool) -> Option<(PathBuf, i32)> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        drive_look::own_icon(root, read_drive)
+    }
+
+    fn font_weights(&self, family: &str, locale: &str) -> Vec<(u16, String)> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        fonts::weights(family, locale)
+    }
+
     fn is_drive_locked(&self, root: &Path) -> bool {
         debug_assert!(
             !arke_core::fs::is_ui_thread(),
@@ -2585,6 +2611,11 @@ impl Shell for WinShell {
         read_shortcut_record(path)
     }
 
+    fn program_version(&self, path: &Path) -> Option<crate::shell::ProgramVersion> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        arke_platform::windows::program_version::read(path)
+    }
+
     fn file_details(&self, path: &Path) -> crate::shell::FileDetails {
         use std::os::windows::fs::MetadataExt;
         debug_assert!(!arke_core::fs::is_ui_thread());
@@ -2716,9 +2747,6 @@ impl Shell for WinShell {
         sources: &[PathBuf],
         dest: &Path,
     ) -> Result<Vec<PathBuf>, ShellError> {
-        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
-        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
-        use windows::core::Interface;
         debug_assert!(
             !arke_core::fs::is_ui_thread(),
             "create_shortcuts on the UI thread"
@@ -2730,23 +2758,7 @@ impl Shell for WinShell {
         let mut told = shell_notify::Pending::default();
         for source in sources {
             let path = crate::shell::shortcut_path(source, dest, Path::exists);
-            let target = wide(source.as_os_str());
-            let link_path = wide(path.as_os_str());
-            // SAFETY: COM is initialized on this thread. ShellLink is a built-in Windows component.
-            let link: IShellLinkW =
-                unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }?;
-            // SAFETY: a plain call on a valid link; target is NUL-terminated and outlives it.
-            unsafe { link.SetPath(PCWSTR(target.as_ptr())) }?;
-            if let Some(dir) = source.parent() {
-                let dir = wide(dir.as_os_str());
-                // Ignored: the working directory is a convenience; the shortcut opens its target
-                // without one, as the user asked.
-                // SAFETY: as above, with dir.
-                let _ = unsafe { link.SetWorkingDirectory(PCWSTR(dir.as_ptr())) };
-            }
-            let file: IPersistFile = link.cast()?;
-            // SAFETY: a plain call on a valid object; link_path is NUL-terminated and outlives it.
-            unsafe { file.Save(PCWSTR(link_path.as_ptr()), true) }?;
+            save_shortcut(source, &path)?;
             told.push(shell_notify::Change::Created {
                 path: path.clone(),
                 is_dir: false,
@@ -2754,6 +2766,15 @@ impl Shell for WinShell {
             made.push(path);
         }
         Ok(made)
+    }
+
+    fn add_to_start(&self, sources: &[PathBuf]) -> Result<Vec<PathBuf>, ShellError> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "add_to_start on the UI thread"
+        );
+        let programs = known_folder(&FOLDERID_Programs).ok_or(ShellError::Unsupported)?;
+        add_to_apps(sources, &programs)
     }
 
     fn set_cloud_pin(&self, paths: &[PathBuf], pin: CloudPin) -> Result<(), ShellError> {
@@ -3579,7 +3600,7 @@ mod tests {
     fn a_missing_optical_drive_does_not_hold_the_list_up() {
         // A drive that doesn't exist answers "not ready" or "not found" at once.
         let started = std::time::Instant::now();
-        assert_eq!(optical_space(&wide(r"Q:\")), None);
+        assert_eq!(optical_disc(&wide(r"Q:\")), None);
         assert!(started.elapsed() < OPTICAL_SPACE_WAIT + Duration::from_millis(500));
     }
 
@@ -3644,6 +3665,41 @@ mod tests {
         );
         assert!(first[0].exists() && second[0].exists());
         assert_eq!(shell.shortcut_target(&first[0]), Some((target, false)));
+    }
+
+    /// Real shortcuts, in a temp folder in the Start menu's place: named like the item, once
+    /// each, a shortcut as it is, and another item of the same name beside it.
+    #[test]
+    fn an_app_is_added_once() {
+        let tmp_dir = crate::platform::windows::long_tempdir("arke-start-");
+        let dir = tmp_dir.path();
+        let programs = dir.join("Programs");
+        let other = dir.join("other");
+        std::fs::create_dir_all(&programs).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let (tool, twin) = (dir.join("工具.v2.exe"), other.join("工具.v2.exe"));
+        std::fs::write(&tool, "x").unwrap();
+        std::fs::write(&twin, "x").unwrap();
+        let add = |source: &Path| add_to_apps(&[source.to_path_buf()], &programs).unwrap();
+        let made = add(&tool);
+        assert_eq!(made, [programs.join("工具.v2.lnk")]);
+        assert_eq!(read_shortcut(&made[0]), Some((tool.clone(), false)));
+        assert!(add(&tool).is_empty(), "it is there already");
+        assert_eq!(add(&twin), [programs.join("工具.v2 (2).lnk")]);
+        assert!(add(&twin).is_empty(), "so is this one");
+        assert!(add(&made[0]).is_empty(), "one from the list itself");
+        assert_eq!(add(&other), [programs.join("other.lnk")]);
+        let link = WinShell
+            .create_shortcuts(&[tool], &other)
+            .unwrap()
+            .remove(0);
+        let copied = add(&link);
+        assert_eq!(copied[0].file_name(), link.file_name());
+        assert_eq!(
+            std::fs::read(&copied[0]).unwrap(),
+            std::fs::read(&link).unwrap()
+        );
+        assert!(add(&link).is_empty());
     }
 
     #[test]
@@ -4322,6 +4378,72 @@ fn shortcut_server(link: &windows::Win32::UI::Shell::IShellLinkW) -> Option<Path
     arke_core::net::share_server(&path)
         .is_some()
         .then_some(path)
+}
+
+/// Writes a shortcut to `source` at `path`, over one that is there. COM must be initialized on this
+/// thread.
+fn save_shortcut(source: &Path, path: &Path) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    let target = wide(source.as_os_str());
+    let link_path = wide(path.as_os_str());
+    // SAFETY: COM is initialized on this thread. ShellLink is a built-in Windows component.
+    let link: IShellLinkW = unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: a plain call on a valid link; target is NUL-terminated and outlives it.
+    unsafe { link.SetPath(PCWSTR(target.as_ptr())) }?;
+    if let Some(dir) = source.parent() {
+        let dir = wide(dir.as_os_str());
+        // Ignored: the working directory is a convenience; the shortcut opens its target
+        // without one, as the user asked.
+        // SAFETY: as above, with dir.
+        let _ = unsafe { link.SetWorkingDirectory(PCWSTR(dir.as_ptr())) };
+    }
+    let file: IPersistFile = link.cast()?;
+    // SAFETY: a plain call on a valid object; link_path is NUL-terminated and outlives it.
+    unsafe { file.Save(PCWSTR(link_path.as_ptr()), true) }
+}
+
+/// [`Shell::add_to_start`] into `programs`, the folder the Start menu lists. A shortcut goes in as
+/// it is, with its arguments and icon.
+fn add_to_apps(sources: &[PathBuf], programs: &Path) -> Result<Vec<PathBuf>, ShellError> {
+    let _com = crate::platform::windows::fileops::Com::init()?;
+    let mut made = Vec::new();
+    let mut told = shell_notify::Pending::default();
+    for source in sources {
+        // Listed there already, maybe in a program's own folder.
+        if source.starts_with(programs) {
+            continue;
+        }
+        let is_link = is_lnk(source);
+        let same = |there: &Path| {
+            if is_link {
+                matches!((std::fs::read(source), std::fs::read(there)), (Ok(a), Ok(b)) if a == b)
+            } else {
+                read_shortcut(there).is_some_and(|(target, _)| target == *source)
+            }
+        };
+        let is_dir = source.is_dir();
+        let path = crate::shell::shortcut_path_named(
+            source,
+            programs,
+            |name| crate::shell::app_name(name, is_dir),
+            |path| path.exists() && !same(path),
+        );
+        if path.exists() {
+            continue;
+        }
+        if is_link {
+            std::fs::copy(source, &path)?;
+        } else {
+            save_shortcut(source, &path)?;
+        }
+        told.push(shell_notify::Change::Created {
+            path: path.clone(),
+            is_dir: false,
+        });
+        made.push(path);
+    }
+    Ok(made)
 }
 
 /// What the shortcut at `path` points to, and whether that is a folder. Reads the `.lnk` only.

@@ -2343,7 +2343,7 @@ fn closing_a_page_tab_returns_to_the_tab_it_came_from(cx: &mut TestAppContext) {
 fn a_new_window_follows_startup_when_settings_are_already_read(cx: &mut TestAppContext) {
     use crate::settings::{SettingsStore, StartLocation};
     let fs = FakeFs::new();
-    for dir in [r"C:\Users\me", r"C:\last"] {
+    for dir in [r"C:\Users\me", r"C:\last", r"C:\mine"] {
         fs.insert_many(dir, 1);
     }
     arke_core::fs::mark_ui_thread();
@@ -2358,12 +2358,15 @@ fn a_new_window_follows_startup_when_settings_are_already_read(cx: &mut TestAppC
     for (start, expect_page, expect_folder) in [
         (StartLocation::HomePage, Some(home.clone()), r"C:\Users\me"),
         (StartLocation::LastFolder, None, r"C:\last"),
+        // A folder of the user's choice (#1841).
+        (StartLocation::Folder, None, r"C:\mine"),
         // Last tabs, with other windows open: Home, not the tabs again or the profile (#178).
         (StartLocation::LastSession, Some(home), r"C:\Users\me"),
     ] {
         cx.update(|cx| {
             SettingsStore::global(cx).update(cx, |s, cx| {
                 s.settings.start_location = start;
+                s.settings.start_folder = Some(p(r"C:\mine"));
                 s.last_session_folder = Some(p(r"C:\last"));
                 s.mark_loaded(cx);
             });
@@ -3466,6 +3469,18 @@ fn ctrl_t_does_what_settings_say(cx: &mut TestAppContext) {
         assert_eq!(ws.active, 2);
     });
     assert_eq!(shown_page(cx), Some(home));
+
+    // A new tab on the folder chosen for them (#781).
+    change(cx, |s| {
+        s.new_tab = NewTabAction::Folder;
+        s.new_tab_folder = Some(p(r"C:\b"));
+    });
+    cx.simulate_keystrokes("ctrl-t");
+    cx.run_until_parked();
+    ws.update(cx, |ws, cx| {
+        assert_eq!(tab_paths(ws, cx).last(), Some(&Some(p(r"C:\b"))));
+        assert_eq!(ws.active, 3);
+    });
 }
 
 /// The window's title follows the active tab, also back to a tab that had the title before

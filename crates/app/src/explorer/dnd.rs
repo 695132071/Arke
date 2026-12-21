@@ -1096,8 +1096,8 @@ fn into_itself(sources: &[PathBuf], dest: &Path) -> bool {
 
 /// Whether an item named `name` (not a folder) opens files dropped on it, as File Explorer has
 /// a program, a batch script or a shortcut do (#458): the drop policy's [`Target::Program`]
-/// (unless the shortcut leads to a folder, which only reading it tells). Not a PowerShell script,
-/// which File Explorer doesn't run on a drop either.
+/// (unless the shortcut leads to a folder, which only reading it tells). Known without asking the
+/// system; scripts that need a program of their own are in `type_facts::TAKES_FILES`.
 pub(crate) fn runs_dropped_files(name: &str) -> bool {
     Path::new(name)
         .extension()

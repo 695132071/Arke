@@ -479,9 +479,9 @@ pub(crate) use super::windows::update_jump_list;
 // What the system calls a file type, and the icon it registered for it
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
-    has_thumbnail_handler, registered_default_icon, registered_type_name,
+    has_thumbnail_handler, registered_default_icon, registered_type_name, runs_with_dropped_files,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::dragimage::{
-    has_thumbnail_handler, registered_default_icon, registered_type_name,
+    has_thumbnail_handler, registered_default_icon, registered_type_name, runs_with_dropped_files,
 };

@@ -297,6 +297,68 @@ fn a_video_previews_a_frame(cx: &mut TestAppContext) {
     assert_eq!(shown, ["1920 × 1080"], "{rows:?}");
 }
 
+/// Files of types Arke doesn't know (#1037, #365): the picture a program registered for the type
+/// makes comes first, without a size it isn't the file's; else a text shows as text, and anything
+/// that isn't one shows nothing, also when only its end isn't.
+#[gpui::test]
+fn types_arke_does_not_know_preview_what_they_hold(cx: &mut TestAppContext) {
+    crate::type_facts::THUMBNAILS.start(|ext| ext == "cdr9", || {});
+    let dir = r"C:\unknown";
+    let words = "; keys\r\n".repeat(200);
+    let mut turns = words.clone().into_bytes();
+    turns.extend([1, 2, 3]);
+    let contents = [
+        ("a.cdr9", b"plain words, as it happens".to_vec()),
+        ("b.ahk9", words.into_bytes()),
+        ("c.sav9", vec![0x9c, 0x11, 0xf3, 0x07, 0x88]),
+        ("d.sav9", turns),
+        ("broken.cdr9", b"words again".to_vec()),
+    ];
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        dir,
+        contents
+            .iter()
+            .map(|(name, content)| file(name, content.len() as u64))
+            .collect(),
+    );
+    for (name, content) in contents {
+        fs.set_content(Path::new(dir).join(name), content);
+    }
+    let (view, cx) = setup(cx, fs, Arc::default(), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    let dimensions = t!("preview.dimensions").to_string();
+    for (name, shows) in [
+        ("a.cdr9", "picture"),
+        ("b.ahk9", "text"),
+        ("broken.cdr9", "text"),
+        ("c.sav9", "nothing"),
+        ("d.sav9", "nothing"),
+    ] {
+        cx.simulate_keystrokes("down");
+        wait_until_app(cx, &view, name, |v, cx| {
+            previewed(v, cx)
+                && v.preview
+                    .read(cx)
+                    .shown()
+                    .is_some_and(|p| &*p.entry.name == name)
+        });
+        let body = view.update(cx, |v, cx| match &v.preview.read(cx).shown()?.body {
+            PreviewBody::Image { .. } => Some("picture"),
+            PreviewBody::Text { .. } => Some("text"),
+            PreviewBody::Nothing => Some("nothing"),
+            _ => None,
+        });
+        assert_eq!(body, Some(shows), "{name}");
+        let rows = info_rows(cx);
+        assert!(rows.iter().all(|(key, _)| *key != dimensions), "{rows:?}");
+    }
+}
+
 /// A HEIC picture, which Arke can't decode, previews the picture Windows' provider for it makes
 /// (#1392), and shows no dimensions (the picture's size isn't the file's).
 #[gpui::test]

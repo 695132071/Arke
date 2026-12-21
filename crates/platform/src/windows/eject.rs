@@ -152,7 +152,7 @@ pub(crate) fn bus_type(handle: &Handle) -> Option<STORAGE_BUS_TYPE> {
 }
 
 /// External bus (USB, 1394, SD/MMC). Explorer offers Eject for fixed disks on these too.
-fn is_external_bus(bus: STORAGE_BUS_TYPE) -> bool {
+pub(crate) fn is_external_bus(bus: STORAGE_BUS_TYPE) -> bool {
     [BusTypeUsb, BusType1394, BusTypeSd, BusTypeMmc].contains(&bus)
 }
 

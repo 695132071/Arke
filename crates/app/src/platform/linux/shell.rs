@@ -438,6 +438,11 @@ fn shell_entries(
 }
 
 impl Shell for SystemShell {
+    fn font_weights(&self, family: &str, _locale: &str) -> Vec<(u16, String)> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        arke_platform::linux::desktop::font_weights(family)
+    }
+
     fn format_time(&self, time: SystemTime) -> String {
         local(time).map_or_default(|t| {
             format!(
@@ -1157,6 +1162,7 @@ impl Shell for SystemShell {
     ) -> Result<Option<PathBuf>, ShellError> {
         Ok(arke_platform::linux::file_chooser::pick(
             &arke_platform::linux::file_chooser::Request {
+                folders: request.folders,
                 title: &request.title,
                 filter_name: &request.filter_name,
                 patterns: &request.patterns,

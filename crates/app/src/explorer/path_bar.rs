@@ -79,11 +79,11 @@ const CRUMBS_GIVE_WAY: f32 = 1000.;
 const MAX_SUGGESTIONS: usize = 8;
 /// Folder menu width
 fn popup_w() -> gpui::Pixels {
-    crate::theme::scaled_px(260.)
+    crate::theme::width_for_text(260.)
 }
 /// The drive menu is wider: its rows also show free space.
 fn roots_popup_w() -> gpui::Pixels {
-    crate::theme::scaled_px(320.)
+    crate::theme::width_for_text(320.)
 }
 fn popup_max_h() -> gpui::Pixels {
     crate::theme::scaled_px(360.)
@@ -1803,7 +1803,7 @@ fn more_piece(i: usize, hidden: Vec<(String, PathBuf)>, cx: &mut Context<Explore
 
 /// Widest the text of the tag after the breadcrumbs gets (cut off with "…").
 fn tag_text_max() -> Pixels {
-    crate::theme::scaled_px(180.)
+    crate::theme::width_for_text(180.)
 }
 
 /// The tag after the breadcrumbs ([`Explorer::path_tag`]): the scope chip's look, so it reads as

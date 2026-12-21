@@ -293,7 +293,7 @@ fn mark_glyph(icon: Icon, enabled: bool) -> gpui::Svg {
 fn detail_text(detail: SharedString, enabled: bool) -> Div {
     div()
         .min_w_0()
-        .max_w(theme::scaled_px(320.))
+        .max_w(theme::width_for_text(320.))
         .truncate()
         .text_size(theme::fs_12())
         .text_color(quieter(theme::text_muted(), enabled))

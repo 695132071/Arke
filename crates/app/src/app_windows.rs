@@ -281,10 +281,9 @@ pub(crate) fn open_explorer_window(
         let store = settings::SettingsStore::global(cx).read(cx);
         let state = store.state.get();
         let start = update::start_location(store.settings.start_location);
-        let last =
-            (asked.is_none() && store.loaded && start == settings::StartLocation::LastFolder)
-                .then(|| state.recent.first().cloned())
-                .flatten();
+        let last = (asked.is_none() && store.loaded)
+            .then(|| store.settings.start_path(start, state.recent.first()))
+            .flatten();
         // Restore the last session only when no other window exists, otherwise each new window
         // would duplicate it. Read before any window opens and saves its own tabs over it.
         let sessions = if store.loaded

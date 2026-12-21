@@ -145,12 +145,14 @@ fn paint(
         .get(timeline.run_at(first))
         .cloned()
         .unwrap_or_default();
-    let bubble_h = f32::from(theme::scaled_px(28.));
+    let bubble = theme::height_for_text(28., 1., 13.);
+    let year_h = theme::height_for_text(20., 1., 12.);
+    let bubble_h = f32::from(bubble);
     let here = at(top);
     let right = track.right() - edge();
 
     let mut last: Option<f32> = None;
-    let gap = f32::from(theme::scaled_px(20.));
+    let gap = f32::from(year_h);
     for (year, y) in &laid.year_marks {
         let cy = at(*y);
         // Not under the bubble, and not crowding the one above.
@@ -163,7 +165,7 @@ fn paint(
             Pill {
                 right,
                 middle: cy,
-                height: theme::scaled_px(20.),
+                height: year_h,
                 strong: false,
                 shown,
             },
@@ -176,7 +178,7 @@ fn paint(
         Pill {
             right,
             middle: here,
-            height: theme::scaled_px(28.),
+            height: bubble,
             strong: true,
             shown,
         },

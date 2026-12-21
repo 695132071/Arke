@@ -68,6 +68,22 @@ impl Wants {
     }
 }
 
+impl Seen {
+    /// The size and the length, as the columns write them; without what it has none of.
+    pub(super) fn texts(self) -> Vec<String> {
+        let (width, height) = self.size;
+        let size = (width > 0 && height > 0)
+            .then(|| super::dimensions::dimensions_text(self.size).to_string());
+        let length = (self.millis > 0).then(|| arke_core::media_info::format_duration(self.millis));
+        size.into_iter().chain(length).collect()
+    }
+}
+
+/// Whether `entry` is a file with a size in pixels or a length to read.
+pub(super) fn is_readable(entry: &Entry) -> bool {
+    can_read_photo_header(entry) || can_read_media_length(entry)
+}
+
 fn is_readable_video(entry: &Entry) -> bool {
     can_read_media_length(entry) && file_kind(entry) == FileKind::Video
 }
@@ -314,19 +330,18 @@ impl Explorer {
     }
 }
 
-/// What `entry` of `dir` gives: a picture's size from its header, a video's or audio file's
+/// What the file at `path`, listed as `entry`, gives: a picture's size from its header, a video's or audio file's
 /// details from the system. Background thread.
-fn read_one(fs: &dyn Fs, shell: &dyn Shell, dir: &Path, entry: &Entry) -> Seen {
-    let path = dir.join(&*entry.name);
+pub(super) fn read_one(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> Seen {
     if can_read_photo_header(entry) {
         let cache = crate::media::thumb_cache();
-        let meta = arke_core::photo_meta::load(cache, fs, &path, entry.modified, entry.size);
+        let meta = arke_core::photo_meta::load(cache, fs, path, entry.modified, entry.size);
         return Seen {
             size: (meta.width, meta.height),
             millis: 0,
         };
     }
-    super::preview::media_details_of(shell, &path, entry).map_or_default(|details| Seen {
+    super::preview::media_details_of(shell, path, entry).map_or_default(|details| Seen {
         // A song with a cover picture can come with that picture's size.
         size: details
             .resolution()
@@ -356,7 +371,7 @@ fn read_all(
                 Arc::clone(&entry.name),
                 entry.modified,
                 entry.size,
-                read_one(fs, shell, dir, entry),
+                read_one(fs, shell, &dir.join(&*entry.name), entry),
             ));
         }
         if !send(found) {

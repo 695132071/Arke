@@ -37,6 +37,7 @@ impl Workspace {
             .and_then(Path::parent)
             .map(PathBuf::from);
         let request = crate::shell::PickRequest {
+            folders: false,
             title: t!("sidebar.icon_pick_title").into_owned(),
             filter_name: t!("sidebar.icon_filter").into_owned(),
             patterns: chosen::PATTERNS.to_owned(),

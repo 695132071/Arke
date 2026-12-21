@@ -317,11 +317,14 @@ impl LocationPalette {
             Some(key) => std::borrow::Cow::Owned(key.clone()),
             None => tag,
         };
-        let icon = crate::assets::tinted(
-            row.candidate.icon.unwrap_or(icon),
-            theme::icon(),
-            theme::text_muted(),
-        );
+        let icon = match (&row.candidate.target, row.candidate.icon) {
+            (Target::Path(path), Some(icon)) => {
+                crate::assets::place_visual(path, icon, theme::icon(), theme::text_muted())
+            }
+            (_, own) => {
+                crate::assets::tinted(own.unwrap_or(icon), theme::icon(), theme::text_muted())
+            }
+        };
         let mark = HighlightStyle {
             color: Some(theme::signal().into()),
             font_weight: Some(theme::FW_STRONG),
@@ -544,7 +547,7 @@ impl Render for LocationPalette {
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::split))
-            .w(crate::theme::scaled_px(640.))
+            .w(crate::theme::width_for_text(640.))
             .flex()
             .flex_col()
             .rounded(theme::r_12())
@@ -558,7 +561,7 @@ impl Render for LocationPalette {
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .h(crate::theme::scaled_px(52.))
+                    .h(crate::theme::height_for_text(52., 1., 15.))
                     .px(theme::s_16())
                     .flex()
                     .items_center()

@@ -638,19 +638,43 @@ impl Explorer {
         cx.notify();
     }
 
-    /// "Share" of the Windows menu: the system's share panel over this window, and the menu's
-    /// `sessions` released, as its command isn't run there ([`SHARE_VERB`]).
-    ///
-    /// [`SHARE_VERB`]: crate::shell::SHARE_VERB
-    pub(super) fn share_files(
-        &mut self,
-        targets: &[(PathBuf, bool)],
-        sessions: impl Iterator<Item = u64>,
-        cx: &mut Context<Self>,
-    ) {
+    /// Lets go of the Windows menus of `sessions`, for a row of theirs that Arke runs itself.
+    pub(super) fn release_menus(&self, sessions: impl Iterator<Item = u64>) {
         for session in sessions {
             self.services.shell.release_shell_menu(session);
         }
+    }
+
+    /// "Add to Start menu", in the place of Windows' "Pin to Start" ([`PIN_TO_START_VERB`]). Says
+    /// where the items are now, as nothing in Arke shows it.
+    ///
+    /// [`PIN_TO_START_VERB`]: crate::shell::PIN_TO_START_VERB
+    pub(super) fn add_to_start(&self, targets: &[(PathBuf, bool)]) {
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.events_tx.clone();
+        let items: Vec<PathBuf> = targets.iter().map(|(path, _)| path.clone()).collect();
+        spawn_thread("add-to-start", move || {
+            let said = match shell.add_to_start(&items) {
+                Ok(made) => {
+                    if !made.is_empty() {
+                        let _ = tx.send(AppEvent::Made {
+                            verb: "menu.add_to_start",
+                            items: made,
+                        });
+                    }
+                    Ok(t!("menu.added_to_start").into_owned())
+                }
+                Err(err) => Err(t!("dnd.shortcut_failed", error = err).into_owned()),
+            };
+            let _ = tx.send(AppEvent::Notice(said));
+        });
+    }
+
+    /// "Share" of the Windows menu: the system's share panel over this window, as its command
+    /// isn't run in the menu's process ([`SHARE_VERB`]).
+    ///
+    /// [`SHARE_VERB`]: crate::shell::SHARE_VERB
+    pub(super) fn share_files(&mut self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
         let files: Vec<PathBuf> = targets.iter().map(|(path, _)| path.clone()).collect();
         let title = match files.as_slice() {
             [file] => file
@@ -766,11 +790,11 @@ fn remember_rows(kind: &'static str, count: usize, cx: &mut Context<Explorer>) {
     });
 }
 
-/// Windows menu items that are of no use outside File Explorer. Pinning to Start only works from
-/// there: to any other program Windows answers "access denied" (#344), and Files hides it too. A
-/// file's "Add to Favorites" adds it to File Explorer's Home, so in Arke, which has favorites of
-/// its own, it looked as if nothing happened (#666).
-const EXPLORER_ONLY_VERBS: &[&str] = &["pintostartscreen", "unpinfromstartscreen", "pintohomefile"];
+/// Windows menu items that are of no use outside File Explorer. What is pinned to Start can only be
+/// taken off from there: to any other program Windows answers "access denied" (#344). A file's "Add
+/// to Favorites" adds it to File Explorer's Home, so in Arke, which has favorites of its own, it
+/// looked as if nothing happened (#666).
+const EXPLORER_ONLY_VERBS: &[&str] = &["unpinfromstartscreen", "pintohomefile"];
 
 /// Windows' submenus Arke's menu may have its own of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1665,12 +1689,12 @@ mod duplicate_tests {
         assert_eq!(labels(&kept), ["Scan", "Scan", "New Folder"]);
     }
 
-    /// File Explorer's own favorites and Start menu aren't offered (#344, #666); a folder's "Pin
-    /// to Quick access" is.
+    /// File Explorer's own favorites and taking off Start aren't offered (#344, #666); a folder's
+    /// "Pin to Quick access" is.
     #[test]
     fn what_only_explorer_shows_goes() {
         let menu = vec![
-            shell_item("Pin to Start", Some("pintostartscreen")),
+            shell_item("Unpin from Start", Some("unpinfromstartscreen")),
             shell_item("Add to Favorites", Some("pintohomefile")),
             shell_item("Pin to Quick access", Some("pintohome")),
         ];

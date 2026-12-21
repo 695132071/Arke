@@ -709,7 +709,7 @@ fn highlight_view(
                     .a11y(gpui::Role::Heading, spoken_title)
                     .aria_level(2)
                     .map(theme::type_page_section)
-                    .when(large, |d| d.text_size(theme::scaled_px(20.)))
+                    .when(large, |d| d.text_size(theme::fs_20()))
                     .child(title),
             )
         })

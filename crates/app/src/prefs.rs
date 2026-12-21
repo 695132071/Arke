@@ -248,7 +248,7 @@ impl Col {
             Self::Name => theme::col_name_max(),
             // Full date-times are longer.
             // Scaled like every other column: at 150 % a fixed width was too narrow (#1304).
-            Self::Modified | Self::Created if full_dates() => theme::scaled_px(180.),
+            Self::Modified | Self::Created if full_dates() => theme::width_for_text(180.),
             Self::Modified | Self::Created => theme::col_modified(),
             Self::Type => theme::col_type(),
             Self::Size => theme::col_size(),

@@ -33,9 +33,9 @@ pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
     Access, BinAnswer, BinQuestion, ClipboardData, ClipboardFiles, CloudScan, CloudThumb,
     DragImage, DragImageRequest, DragOffers, FileDetails, FileOp, FolderVisit, Found, ItemFailure,
-    Landing, NetConnect, OpOutcome, OpProgress, OsError, PdfRender, PickRequest, Placed, PutBack,
-    RecycleIds, RecycledItem, Seen, SettledOp, ShellMenu, ShellMenuEntry, TypeApp, Undo,
-    VolumeInfo, WindowRef, tidy_separators,
+    Landing, NetConnect, OpOutcome, OpProgress, OsError, PdfRender, PickRequest, Placed,
+    ProgramVersion, PutBack, RecycleIds, RecycledItem, Seen, SettledOp, ShellMenu, ShellMenuEntry,
+    TypeApp, Undo, VolumeInfo, WindowRef, tidy_separators,
 };
 
 /// The system window GPUI draws `window` in, where the platform has one.
@@ -1087,6 +1087,11 @@ pub(crate) fn run_menu_verb(
 /// in, so it isn't run in the menu host ([`Shell::share`]).
 pub(crate) const SHARE_VERB: &str = "Windows.ModernShare";
 
+/// The verb of "Pin to Start" in the Windows menu. Windows turns it down from any program but File
+/// Explorer (#344), so its row adds the item to the Start menu's list of apps instead, where it can
+/// be pinned ([`Shell::add_to_start`], #1050).
+pub(crate) const PIN_TO_START_VERB: &str = "pintostartscreen";
+
 pub(crate) trait Shell: Send + Sync + 'static {
     /// Last access time and space on disk of an item. Reads attributes only: a cloud file that is
     /// not on this device is never downloaded. Background thread.
@@ -1625,6 +1630,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         Ok(None)
     }
 
+    /// The version, description and maker a program or library carries (#865, #848), for files
+    /// `arke_core::filetype::can_read_version` allows. Background thread. `None`: none.
+    fn program_version(&self, path: &Path) -> Option<ProgramVersion> {
+        let _ = path;
+        None
+    }
+
     /// Plays a video in Quick Look (#37), in a separate process (`video_host.rs`): the session's
     /// reports say when it is ready, where each new frame is and whether it plays; dropping the
     /// session closes it. Never waits (the process starts on a thread of its own), so the UI
@@ -1844,6 +1856,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = (sources, dest);
         Err(ShellError::Unsupported)
     }
+    /// Puts each of `sources` in the user's list of apps in the Start menu, as a shortcut named
+    /// like the item, and returns the ones created: one that is there already isn't added again.
+    /// Background thread.
+    fn add_to_start(&self, sources: &[PathBuf]) -> Result<Vec<PathBuf>, ShellError> {
+        let _ = sources;
+        Err(ShellError::Unsupported)
+    }
     /// Whether File Explorer's "Show recently used files" is on (not `ShowRecent` = 0 and not
     /// turned off by the "no recent documents history" policy). Home hides its recent files
     /// when it is off. Reads the registry only. Background thread.
@@ -1903,6 +1922,25 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn disk_cleanup(&self, root: &Path) -> Result<(), ShellError> {
         let _ = root;
         Err(ShellError::Unsupported)
+    }
+    /// What the local drive at `root` is, for its icon (#2421): a query or two that don't wake the
+    /// disk. Background thread.
+    fn drive_look(&self, root: &Path) -> crate::drive_looks::DriveLook {
+        let _ = root;
+        crate::drive_looks::DriveLook::default()
+    }
+    /// The icon the drive at `root` was given in the system (#1882), as the file that holds it and
+    /// which of its icons: set for its letter, or, with `read_drive`, named by a file on it. `None`
+    /// for a drive with the system's own. Background thread.
+    fn drive_icon(&self, root: &Path, read_drive: bool) -> Option<(PathBuf, i32)> {
+        let _ = (root, read_drive);
+        None
+    }
+    /// The weights the installed font `family` comes in, lightest first (400 is regular), each
+    /// with the font's name for it in `locale` where it has one. Background thread.
+    fn font_weights(&self, family: &str, locale: &str) -> Vec<(u16, String)> {
+        let _ = (family, locale);
+        Vec::new()
     }
     /// Whether the drive at `root` is a BitLocker drive that is locked: its contents can't be
     /// listed until it is unlocked (#623). A few shell calls; background thread.
@@ -2206,6 +2244,18 @@ pub(crate) fn shortcut_path(source: &Path, dest: &Path, taken: impl Fn(&Path) ->
         |name| rust_i18n::t!("dnd.shortcut_name", name = name).into_owned(),
         taken,
     )
+}
+
+/// What an item is called in the Start menu's list of apps: a file goes without its extension.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "the Start menu is Windows'")
+)]
+pub(crate) fn app_name(name: &str, is_dir: bool) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, _)) if !is_dir && !stem.is_empty() => stem.to_owned(),
+        _ => name.to_owned(),
+    }
 }
 
 /// [`shortcut_path`] with the naming pattern from `label`, so tests do not depend on the locale.

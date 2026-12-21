@@ -256,7 +256,7 @@ pub(in crate::workspace) fn tile_with(
         .child(div().h(px(height)).flex().overflow_hidden().child(preview))
         .child(
             div()
-                .h(crate::theme::scaled_px(26.))
+                .h(theme::h_ctl_sm())
                 .px(theme::s_6())
                 .flex()
                 .items_center()

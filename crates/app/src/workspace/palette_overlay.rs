@@ -15,17 +15,25 @@ use crate::settings::{NewTabAction, SettingsStore};
 
 impl Workspace {
     /// Ctrl+T and the New tab buttons: the "Go to folder" box, or straight to a new tab with Home
-    /// or on the current folder, as set in settings (#90).
+    /// or on the current or a chosen folder, as set in settings (#90, #781).
     pub(super) fn open_palette(
         &mut self,
         _: &OpenPalette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match SettingsStore::global(cx).read(cx).settings.new_tab {
-            NewTabAction::GoToFolder => self.show_palette(false, window, cx),
-            NewTabAction::Home => self.open_home_tab(window, cx),
-            NewTabAction::CurrentFolder => self.new_tab(&NewTab, window, cx),
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        match (settings.new_tab, settings.new_tab_folder.clone()) {
+            (NewTabAction::Folder, Some(folder)) => {
+                let at = self.tabs.len();
+                self.open_tab(folder, at, true, window, cx);
+            }
+            // Settings chooses it only along with its folder; a file edited by hand may not say.
+            (NewTabAction::GoToFolder | NewTabAction::Folder, _) => {
+                self.show_palette(false, window, cx);
+            }
+            (NewTabAction::Home, _) => self.open_home_tab(window, cx),
+            (NewTabAction::CurrentFolder, _) => self.new_tab(&NewTab, window, cx),
         }
     }
 

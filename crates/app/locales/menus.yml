@@ -2347,6 +2347,38 @@ menu.disk_cleanup:
   it: Pulizia disco
   pl: Oczyszczanie dysku
   uk: Очищення диска
+menu.add_to_start:
+  en: Add to Start menu
+  zh-TW: 加到開始功能表
+  zh-CN: 添加到“开始”菜单
+  de: Zum Startmenü hinzufügen
+  es: Añadir al menú Inicio
+  pt-BR: Adicionar ao menu Iniciar
+  ja: スタート メニューに追加
+  ru: Добавить в меню «Пуск»
+  fr: Ajouter au menu Démarrer
+  ko: 시작 메뉴에 추가
+  th: เพิ่มไปยังเมนูเริ่ม
+  vi: Thêm vào menu Bắt đầu
+  it: Aggiungi al menu Start
+  pl: Dodaj do menu Start
+  uk: Додати до меню «Пуск»
+menu.added_to_start:
+  en: "It's in the Start menu now, in the list of all apps. Right-click it there to pin it."
+  zh-TW: 已在開始功能表的「所有應用程式」清單裡，要釘選請在那裡按右鍵
+  zh-CN: 已在“开始”菜单的“所有应用”列表里，要固定请在那里右键单击
+  de: "Es steht jetzt im Startmenü in der Liste aller Apps. Zum Anheften dort mit der rechten Maustaste klicken."
+  es: "Ya está en el menú Inicio, en la lista de todas las aplicaciones. Para anclarlo, haz clic derecho en él."
+  pt-BR: "Agora está no menu Iniciar, na lista de todos os aplicativos. Para fixar, clique nele com o botão direito."
+  ja: スタート メニューの「すべてのアプリ」に入りました。ピン留めするには、そこで右クリックします
+  ru: "Теперь это в меню «Пуск», в списке всех приложений. Чтобы закрепить, щёлкните там правой кнопкой мыши."
+  fr: "L'élément est maintenant dans le menu Démarrer, dans la liste de toutes les applications. Cliquez dessus avec le bouton droit pour l'épingler."
+  ko: "이제 시작 메뉴의 모든 앱 목록에 있습니다. 고정하려면 그곳에서 마우스 오른쪽 단추로 클릭하세요."
+  th: "อยู่ในเมนูเริ่ม ในรายการแอปทั้งหมดแล้ว หากต้องการปักหมุด ให้คลิกขวาที่รายการนั้น"
+  vi: "Mục này đã có trong menu Bắt đầu, ở danh sách tất cả ứng dụng. Để ghim, hãy nhấp chuột phải vào mục đó."
+  it: "Ora è nel menu Start, nell'elenco di tutte le app. Per aggiungerlo a Start, fai clic con il pulsante destro."
+  pl: "Jest teraz w menu Start, na liście wszystkich aplikacji. Aby przypiąć, kliknij tam prawym przyciskiem myszy."
+  uk: "Тепер це в меню «Пуск», у списку всіх програм. Щоб закріпити, клацніть там правою кнопкою миші."
 menu.properties:
   en: Properties
   zh-TW: 內容

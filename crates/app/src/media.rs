@@ -8,7 +8,7 @@
 //! - Design files (PSD, PSB, AI) get the thumbnail they carry, on the same threads
 //!   (`arke_core::design`, #365); one without falls back to its type's icon.
 //! - Office documents and types with a thumbnail provider registered in Windows (found out per
-//!   extension in the background, [`start_handler_probe`]) get Windows' thumbnail, made in the
+//!   extension in the background, `type_facts.rs`) get Windows' thumbnail, made in the
 //!   thumbnail host like a video's frame (#777); one Windows makes none for keeps its icon.
 //! - An image or PDF Arke can't make a thumbnail of itself (an unusual TIFF, one too big to
 //!   decode, an encrypted PDF) gets Windows' the same way (#751, #824).
@@ -72,6 +72,7 @@ use crate::disk_turns::DiskTurns;
 use crate::explorer::Services;
 use crate::media_budget::{Decoded, Pins};
 use crate::shell::KnownFolder;
+use crate::type_facts::{OWN_ICON, THUMBNAILS};
 
 pub(crate) mod chosen;
 mod cloud;
@@ -208,17 +209,6 @@ pub(crate) struct MediaKey {
     px: u32,
 }
 
-/// Per extension: whether the registered icon is the file itself (so no type icon exists), as
-/// far as the background lookup ([`start_icon_probe`]) has found out; `false` until it answers.
-#[derive(Default)]
-struct PerFileIcons {
-    known: HashMap<String, bool>,
-    asked: HashSet<String>,
-}
-
-static PER_FILE_ICONS: LazyLock<Mutex<PerFileIcons>> = LazyLock::new(Mutex::default);
-static PROBE: OnceLock<flume::Sender<String>> = OnceLock::new();
-
 /// The version (modified time and size) each file's own icon was last read at, by a hash of its
 /// path (no path is kept). The system keeps the icons it made by name, so a file written over
 /// since its icon was read would be given the old one back: the loader asks for the icon to be
@@ -243,61 +233,6 @@ impl ReadVersions {
 
 /// A file as listed: path, modified time and size (an edited file is another one).
 type FileVersion = (PathBuf, Option<SystemTime>, u64);
-
-/// Per extension: whether Windows has a thumbnail provider registered for it, as far as the
-/// background lookup ([`start_handler_probe`]) has found out; `false` until it answers.
-#[derive(Default)]
-struct ThumbnailHandlers {
-    known: HashMap<String, bool>,
-    asked: HashSet<String>,
-}
-
-static THUMBNAIL_HANDLERS: LazyLock<Mutex<ThumbnailHandlers>> = LazyLock::new(Mutex::default);
-static HANDLER_PROBE: OnceLock<flume::Sender<String>> = OnceLock::new();
-
-/// Whether a thumbnail provider is registered for `ext`. The registry is read on the probe's
-/// thread, never here (UI thread): until it has answered, the answer is no and the file keeps its
-/// type icon.
-fn has_thumbnail_handler(ext: &str) -> bool {
-    let mut state = THUMBNAIL_HANDLERS.lock();
-    if let Some(&known) = state.known.get(ext) {
-        return known;
-    }
-    if let Some(probe) = HANDLER_PROBE.get()
-        && state.asked.insert(ext.to_owned())
-    {
-        let _ = probe.send(ext.to_owned());
-    }
-    drop(state);
-    false
-}
-
-/// Starts the thread that finds out for each extension asked about whether Windows has a
-/// thumbnail provider for it (`source`; the registry is never read on the UI thread). `changed`
-/// runs after an answer arrived, so views ask for the thumbnails.
-pub(crate) fn start_handler_probe(
-    source: impl Fn(&str) -> bool + Send + 'static,
-    changed: impl Fn() + Send + 'static,
-) {
-    let (tx, rx) = flume::unbounded::<String>();
-    if HANDLER_PROBE.set(tx).is_err() {
-        return;
-    }
-    let spawned = std::thread::Builder::new()
-        .name("thumb-handler-probe".into())
-        .spawn(move || {
-            while let Ok(ext) = rx.recv() {
-                let has = source(&ext);
-                THUMBNAIL_HANDLERS.lock().known.insert(ext, has);
-                if has {
-                    changed();
-                }
-            }
-        });
-    if let Err(e) = spawned {
-        log::warn!("thumbnail handler probe thread: {e}");
-    }
-}
 
 /// Files found to have no thumbnail (design files, and types that have a thumbnail provider
 /// registered but made none for this file) this run: they get their type's icon instead, and
@@ -591,8 +526,8 @@ const DEVICE_PX: u32 = 384;
 /// The layout of the prints on a folder's icon ([`arke_core::folder_pictures`]), part of the key
 /// its picture is kept under in the thumbnail cache: raised when the layout changes, so a picture
 /// kept on disk by an older version isn't shown. 0 was #324's smaller prints; 1 the bigger ones
-/// that videos may show in (#1001).
-const FOLDER_PICTURES_LAYOUT: u64 = 1;
+/// that videos may show in (#1001); 2 has the type of a file where there is no picture (#2185).
+const FOLDER_PICTURES_LAYOUT: u64 = 2;
 
 /// Added to the size in the key of a picture that Windows' thumbnail providers made (not of a
 /// video or music: those have no transparency), above any real file size: up to 0.14.1 a see-through
@@ -606,46 +541,6 @@ fn is_clip(path: &Path) -> bool {
         let ext = ext.to_string_lossy().to_lowercase();
         matches!(kind_for_extension(&ext), FileKind::Video | FileKind::Audio)
     })
-}
-
-fn icon_is_per_file(ext: &str) -> bool {
-    let mut state = PER_FILE_ICONS.lock();
-    if let Some(&known) = state.known.get(ext) {
-        return known;
-    }
-    if let Some(probe) = PROBE.get()
-        && state.asked.insert(ext.to_owned())
-    {
-        let _ = probe.send(ext.to_owned());
-    }
-    drop(state);
-    false
-}
-
-/// Starts the thread that reads the `DefaultIcon` registered for each extension asked about
-/// (`source`; the registry is never read on the UI thread). `changed` runs after answers
-/// arrived, so views ask for the right icons.
-pub(crate) fn start_icon_probe(
-    source: impl Fn(&str) -> Option<String> + Send + 'static,
-    changed: impl Fn() + Send + 'static,
-) {
-    let (tx, rx) = flume::unbounded::<String>();
-    if PROBE.set(tx).is_err() {
-        return;
-    }
-    let spawned = std::thread::Builder::new()
-        .name("icon-probe".into())
-        .spawn(move || {
-            while let Ok(ext) = rx.recv() {
-                let per_file = source(&ext)
-                    .is_some_and(|icon| arke_core::filetype::default_icon_is_the_file(&icon));
-                PER_FILE_ICONS.lock().known.insert(ext, per_file);
-                changed();
-            }
-        });
-    if let Err(e) = spawned {
-        log::warn!("icon probe thread: {e}");
-    }
 }
 
 impl MediaKey {
@@ -707,7 +602,7 @@ impl MediaKey {
             && ((can_design_thumbnail(entry) && asks_windows(&path, entry))
                 || ((can_handler_thumbnail(entry) || can_shell_archive_thumbnail(entry))
                     && !has_no_preview(&path, entry)))
-            && has_thumbnail_handler(entry.extension())
+            && THUMBNAILS.of(entry.extension())
         {
             return Some(Self {
                 path,
@@ -717,9 +612,7 @@ impl MediaKey {
                 px,
             });
         }
-        if wants_type_icon(entry)
-            && !entry.is_cloud_placeholder()
-            && icon_is_per_file(entry.extension())
+        if wants_type_icon(entry) && !entry.is_cloud_placeholder() && OWN_ICON.of(entry.extension())
         {
             // The registered icon is the file's own (`%1`): ask for this file, like `.ico`. Not
             // for an online-only cloud file: reading it would download it.
@@ -881,7 +774,7 @@ impl MediaKey {
     /// thumbnails and file icons aren't loaded (network shares).
     pub(crate) fn type_icon(entry: &Entry) -> Option<Self> {
         (wants_type_icon(entry)
-            && (entry.is_cloud_placeholder() || !icon_is_per_file(entry.extension())))
+            && (entry.is_cloud_placeholder() || !OWN_ICON.of(entry.extension())))
         .then(|| Self::of_type(entry.extension(), MediaKind::SystemIcon, 0))
     }
 
@@ -1240,12 +1133,14 @@ static URL_ICONS_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 /// thumbnails of its first pictures, or of its videos (#1001; a frame Windows makes in the
 /// thumbnail host, as for the grid). Those the grid made for the same size are taken from the
 /// cache, the others made and kept for it, reading as the grid does (`picture_thumbnail`, taking
-/// turns on a spinning disk); laid out by [`arke_core::folder_pictures::compose`].
-/// `None` when it holds no picture. Reads the disk: background thread. Nothing is ever written
-/// but the thumbnail cache.
+/// turns on a spinning disk); laid out by [`arke_core::folder_pictures::compose`]. Without any it
+/// is the type of a file in it, or nothing for an empty folder (#2185).
+/// `None` when it can't be read or holds nothing but folders and hidden files. Reads the disk:
+/// background thread. Nothing is ever written but the thumbnail cache.
 fn folder_pictures(
     fs: &dyn arke_core::Fs,
     shell: &dyn crate::shell::Shell,
+    svg: &gpui::SvgRenderer,
     turns: &DiskTurns,
     dir: &Path,
     px: u32,
@@ -1254,9 +1149,12 @@ fn folder_pictures(
     FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
     let listing = fs.read_dir(dir).ok()?;
     let mut photos = Vec::new();
-    let candidates = arke_core::folder_pictures::pick(listing);
-    let tried = candidates.len();
-    for entry in candidates {
+    let inside = arke_core::folder_pictures::Inside::of(listing);
+    if inside.empty {
+        return Some(arke_core::folder_pictures::compose_empty(px));
+    }
+    let tried = inside.pictures.len();
+    for entry in &inside.pictures {
         if photos.len() == arke_core::folder_pictures::MAX_PICTURES {
             break;
         }
@@ -1268,7 +1166,7 @@ fn folder_pictures(
             px,
         };
         let photo = thumb_cache().load(&key, || {
-            if arke_core::folder_pictures::is_video(&entry) {
+            if arke_core::folder_pictures::is_video(entry) {
                 // None when the host can't be asked or Windows has no frame: the next one is
                 // taken instead.
                 return match shell.video_thumbnail(&path, px.max(1)) {
@@ -1287,17 +1185,20 @@ fn folder_pictures(
         });
         photos.extend(photo);
     }
-    // A folder that holds pictures or videos but shows none keeps the plain folder icon for good
-    // (#2185): say once which folder it was, so the log tells a missing frame from a folder that
-    // simply holds nothing to show.
+    // A folder that holds pictures or videos but shows none has their type's icon (#2185): say
+    // once which folder it was, so the log tells a missing frame from a folder without any.
     if tried > 0 && photos.is_empty() && FOLDER_PICTURES_LOGGED.first(&dir.to_string_lossy()) {
         log::info!(
             "folder picture: {} holds {tried} picture or video file(s) but none gave an image, \
-             so it keeps the plain folder icon",
+             so it shows their type",
             dir.display()
         );
     }
-    arke_core::folder_pictures::compose(&photos, px)
+    arke_core::folder_pictures::compose(&photos, px).or_else(|| {
+        let side = arke_core::folder_pictures::type_side(px)?;
+        let icon = crate::file_icons::drawn_type(inside.typed()?, side, svg)?;
+        arke_core::folder_pictures::compose_type(&icon, px)
+    })
 }
 
 /// Folders [`folder_pictures`] logged as holding pictures or videos yet showing none this run.
@@ -1903,11 +1804,13 @@ impl MediaStore {
             let tx = tx.clone();
             // Two at a time, and only the folders on screen and a page around them: the queue
             // forgets the rest when a view scrolls on, so a folder of thousands of subfolders is
-            // never read all at once. One that holds no picture is remembered (until it changes)
-            // and keeps the plain folder icon, which is what it shows until then.
+            // never read all at once. One that holds nothing to show is remembered (until it
+            // changes) and keeps the plain folder icon, which is what it shows until then.
+            let svg = cx.svg_renderer();
             Loader::new("folder-pictures", 2, move |key: &MediaKey| {
                 let thumb = thumb_cache().load(&key.thumb_key(), || {
-                    folder_pictures(fs.as_ref(), shell.as_ref(), &turns, &key.path, key.px)
+                    let (fs, shell) = (fs.as_ref(), shell.as_ref());
+                    folder_pictures(fs, shell, &svg, &turns, &key.path, key.px)
                 });
                 if thumb.is_none() {
                     remember_no_preview(key);

@@ -134,7 +134,7 @@ impl RenderOnce for Dropdown {
 
 /// Narrowest a dropdown's button and its list are.
 pub fn min_w() -> Pixels {
-    theme::scaled_px(148.)
+    theme::width_for_text(148.)
 }
 
 /// Tallest a dropdown's list is; a longer one scrolls.

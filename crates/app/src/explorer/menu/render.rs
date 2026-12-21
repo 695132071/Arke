@@ -50,7 +50,7 @@ pub(crate) fn access_text(label: SharedString, access: Option<Access>, cues: Cue
 
 /// The widest a menu gets, whatever its rows say.
 pub(crate) fn widest() -> Pixels {
-    crate::theme::scaled_px(420.)
+    crate::theme::width_for_text(420.)
 }
 
 /// The room at each side of an icon button's label, and at each end of their row inside its margin:
@@ -437,7 +437,7 @@ impl Explorer {
             .role(gpui::Role::Menu)
             .when(level == 0, |d| d.aria_label(t!("a11y.context_menu")))
             .occlude()
-            .min_w(crate::theme::scaled_px(240.))
+            .min_w(theme::menu_min_w())
             .max_w(widest())
             .max_h(max_h)
             .flex()

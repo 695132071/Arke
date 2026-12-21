@@ -332,7 +332,7 @@ fn widths(columns: &[SortColumn], window: &Window) -> Widths {
     let wide =
         |text: &str| super::details::text_width(window, text, theme::fs_14(), FontWeight::NORMAL);
     let label = wide(&SortSubmenu::Group.label()).max(wide(&SortSubmenu::Folders.label()));
-    let label = (label.ceil() + px(1.)).min(theme::scaled_px(LABEL_MAX_W));
+    let label = (label.ceil() + px(1.)).min(theme::width_for_text(LABEL_MAX_W));
     let value = group_picks(columns)
         .into_iter()
         .filter(|pick| *pick != GroupPick::FoldersOwn)
@@ -341,8 +341,10 @@ fn widths(columns: &[SortColumn], window: &Window) -> Widths {
         .max()
         .unwrap_or_default();
     let around = around_values();
-    let flyout = (around + label + value.ceil() + px(1.))
-        .clamp(theme::scaled_px(FLYOUT_W.0), theme::scaled_px(FLYOUT_W.1));
+    let flyout = (around + label + value.ceil() + px(1.)).clamp(
+        theme::width_for_text(FLYOUT_W.0),
+        theme::width_for_text(FLYOUT_W.1),
+    );
     Widths {
         flyout,
         label,
@@ -895,7 +897,7 @@ impl Explorer {
         let weight = if checked {
             theme::FW_STRONG
         } else {
-            FontWeight::NORMAL
+            theme::fw_text()
         };
         let cut = super::details::text_width(window, &label, theme::fs_14(), weight) > room;
         let label = label.into_owned();
@@ -1111,8 +1113,10 @@ impl Explorer {
             .max()
             .unwrap_or_default();
         let around = theme::s_8() * 2. + names_left() + theme::s_8();
-        let width = (around + widest.ceil() + px(1.))
-            .clamp(theme::scaled_px(SUBMENU_W.0), theme::scaled_px(SUBMENU_W.1));
+        let width = (around + widest.ceil() + px(1.)).clamp(
+            theme::width_for_text(SUBMENU_W.0),
+            theme::width_for_text(SUBMENU_W.1),
+        );
         let mut rows: Vec<AnyElement> = Vec::with_capacity(rows_of.len() + 2);
         for (ix, row) in rows_of.into_iter().enumerate() {
             let choice = row.choice;

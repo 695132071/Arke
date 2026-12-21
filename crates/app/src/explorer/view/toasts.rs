@@ -28,7 +28,7 @@ const EXTRACT_TOAST: &str = "extract";
 /// The width of the toasts in the bottom right corner. A job's time left and speed have a line of
 /// their own and its Pause and Cancel sit by the bar, so the longer languages fit in it too.
 pub(crate) fn toast_width() -> gpui::Pixels {
-    crate::theme::scaled_px(360.)
+    crate::theme::width_for_text(360.)
 }
 
 gpui::actions!(

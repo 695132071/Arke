@@ -4,8 +4,8 @@
 //!
 //! - A row of its own under the list (and the preview pane beside it), so it never covers a row:
 //!   the list ends above it. Each pane of a split tab has its own; it doesn't reach the sidebar.
-//! - Quiet: small subtle text on the paper itself, starting where the Name column does, nothing
-//!   on the right. Only spacing sets it off from the list: a hairline sat right under the list's
+//! - Quiet: small subtle text on the paper itself, starting where the Name column does; on the
+//!   right only what the mouse rests on (`hover_info.rs`, #865). Only spacing sets it off from the list: a hairline sat right under the list's
 //!   sideways scrollbar and looked cramped, in a split pane most of all. It has no background, so
 //!   the paper's rounded bottom corners stay as they are.
 //! - The size is what the selection's totals already know (`selection_totals.rs`): files, and
@@ -199,8 +199,22 @@ impl Explorer {
                             )
                         })
                 }))
+                .children(self.render_hover_info())
                 .into_any_element(),
         )
+    }
+
+    /// What the mouse rests on (`hover_info.rs`), in the room the row has left.
+    fn render_hover_info(&self) -> Option<gpui::Div> {
+        self.hover_info_text().map(|text| {
+            div()
+                .debug_selector(|| "status-row-hover".to_owned())
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_right()
+                .child(text)
+        })
     }
 
     /// Whether the row offers to work out the selected folders' size (`asked_sizes.rs`).

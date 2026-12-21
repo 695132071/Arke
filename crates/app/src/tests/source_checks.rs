@@ -1039,9 +1039,9 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ),
     ("external.rs NEXT", "id counter for list files; never drawn"),
     (
-        "locked_drives.rs LOCKED",
-        "drawn as the lock on drive icons; every change is followed by cx.notify() \
-         (LockedDrivesChanged, DriveLocked, DriveUnlocked)",
+        "drive_looks.rs LOOKS",
+        "drawn as the icons of drives; every change sets the global `DriveLooks`, which the views \
+         that draw drives follow (Stores::DRIVES)",
     ),
     (
         "net_space.rs SLOW",
@@ -1058,13 +1058,13 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "id counter for copy flashes; never drawn",
     ),
     (
-        "media.rs THUMBNAIL_HANDLERS",
+        "type_facts.rs THUMBNAILS",
         "which extensions have a Windows thumbnail handler, read once in the background; the \
          window draws again when the answer comes",
     ),
     (
-        "media.rs HANDLER_PROBE",
-        "whether the thumbnail handler probe has started; never drawn",
+        "type_facts.rs TAKES_FILES",
+        "which extensions run with files dropped on them; as above",
     ),
     (
         "search_history.rs PUBLISHED",
@@ -1129,12 +1129,8 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "the host process for online-only files; pictures reach the views through the media store",
     ),
     (
-        "media.rs PER_FILE_ICONS",
-        "icon lookup cache; an answer calls the probe's `changed`, which redraws",
-    ),
-    (
-        "media.rs PROBE",
-        "the icon probe thread's queue; never drawn",
+        "type_facts.rs OWN_ICON",
+        "which extensions have no icon of their own; as `THUMBNAILS`",
     ),
     (
         "media.rs PREVIEW_IMAGES",
@@ -1710,8 +1706,13 @@ const NOT_DRAWN: &[(&str, &str)] = &[
     ),
     (
         "file_icons.rs Drawn",
-        "type icons already drawn, filled in as a view draws; the same look always gives the \
-         same picture",
+        "type and place icons already drawn, filled in as a view draws; the same look always \
+         gives the same picture",
+    ),
+    (
+        "drive_looks.rs Reads",
+        "whether the drives are being looked at, so a read isn't started twice; never drawn (what \
+         was found is `DriveLooks`)",
     ),
     (
         "drive_check.rs State",
@@ -2070,6 +2071,8 @@ fn non_test_lines(source: &str) -> Vec<(usize, &str, bool)> {
 fn mutable_statics(source: &str) -> Vec<(usize, String)> {
     const INTERIOR: &[&str] = &[
         "Atomic", "Mutex", "RwLock", "OnceLock", "LazyLock", "OnceCell", "Cell<", "Condvar",
+        // Arke's own, with a lock inside.
+        "TypeFact",
     ];
     let lines: Vec<&str> = source.lines().collect();
     let mut found = Vec::new();
@@ -2400,6 +2403,11 @@ fn test_hooks(source: &str) -> Vec<(usize, String)> {
 /// how many lines, and why that is the question there. The answer "no" doesn't make a path one on
 /// the disk: it can be in an archive.
 const ASKS_FOR_A_SERVER: &[(&str, usize, &str)] = &[
+    (
+        "app/assets.rs",
+        1,
+        "the icon of a network place says what its server speaks",
+    ),
     (
         "app/explorer.rs",
         1,

@@ -88,6 +88,9 @@ pub(super) fn read_items(
         .as_ref()
         .or(single)
         .map_or((None, false, None), |r| hero_of(services, r));
+    let program = single
+        .filter(|r| arke_core::filetype::can_read_version(&r.entry))
+        .and_then(|r| shell.program_version(&r.path));
     // The mark is looked for on files that are here; a cloud file that is not is left alone.
     let blocked = single
         .filter(|r| !r.entry.is_dir_like() && !r.entry.is_cloud_placeholder())
@@ -109,6 +112,7 @@ pub(super) fn read_items(
         icon,
         picture,
         photo,
+        program,
         blocked,
         places,
         archived: None,

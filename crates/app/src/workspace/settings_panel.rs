@@ -36,7 +36,7 @@ use crate::assets::Icon;
 use crate::keynav::KeyStop as _;
 use crate::redraw::Stores;
 use crate::scrollbar::ScrollbarDrag;
-use crate::settings::{Accent, Settings, SettingsStore};
+use crate::settings::{Accent, NewTabAction, Settings, SettingsStore, StartLocation};
 use crate::text_input::TextInput;
 use crate::theme;
 
@@ -175,6 +175,8 @@ pub(crate) struct SettingsPanel {
     image_input: Entity<TextInput>,
     /// Installed fonts, listed in the background when the page opens.
     fonts: Rc<Vec<SharedString>>,
+    /// The chosen font and the weights it comes in, read in the background.
+    font_weights: (SharedString, Rc<Vec<(u16, String)>>),
     /// Selected category index.
     category: usize,
     /// Redraws the Search page now and then while it is open, so the index status follows the
@@ -279,11 +281,23 @@ pub(super) enum Browse {
     /// The program of the custom command being written.
     CommandProgram,
     ImportSettings,
+    /// The folder new windows open on (#1841).
+    StartFolder,
+    /// The folder new tabs open on (#781).
+    NewTabFolder,
 }
 
 impl Browse {
     fn request(self, s: &Settings, downloads: Option<PathBuf>) -> crate::shell::PickRequest {
+        let folder_request = |folder: &Option<PathBuf>| crate::shell::PickRequest {
+            folders: true,
+            title: t!("settings.folder_to_open").into_owned(),
+            folder: folder.clone(),
+            ..Default::default()
+        };
         let (title, filter_name, patterns, folder) = match self {
+            Self::StartFolder => return folder_request(&s.start_folder),
+            Self::NewTabFolder => return folder_request(&s.new_tab_folder),
             Self::BackgroundImage => (
                 t!("settings.background_pick_title"),
                 t!("settings.filter_images"),
@@ -314,6 +328,7 @@ impl Browse {
             ),
         };
         crate::shell::PickRequest {
+            folders: false,
             title: title.into_owned(),
             filter_name: filter_name.into_owned(),
             patterns: patterns.to_owned(),
@@ -324,10 +339,10 @@ impl Browse {
 
 /// Below this window width the category list shows icons only.
 fn nav_compact_below() -> gpui::Pixels {
-    crate::theme::scaled_px(1040.)
+    crate::theme::width_for_text(1040.)
 }
 fn nav_w() -> gpui::Pixels {
-    crate::theme::scaled_px(208.)
+    crate::theme::width_for_text(208.)
 }
 fn nav_w_compact() -> gpui::Pixels {
     crate::theme::scaled_px(56.)
@@ -667,6 +682,14 @@ impl Workspace {
                     let _ = panel.update(cx, |panel, cx| panel.command_program(&path, cx));
                 }
             }
+            Browse::StartFolder => set(cx, |s| {
+                s.start_folder = Some(path);
+                s.start_location = StartLocation::Folder;
+            }),
+            Browse::NewTabFolder => set(cx, |s| {
+                s.new_tab_folder = Some(path);
+                s.new_tab = NewTabAction::Folder;
+            }),
             // Imported even if the page closed meanwhile; only its note then goes nowhere.
             Browse::ImportSettings => backup::import_settings(path, self.settings_view(), cx),
         }
@@ -864,6 +887,7 @@ impl SettingsPanel {
         let store = SettingsStore::global(cx);
         subscriptions.push(cx.observe_in(&store, window, |this, _, window, cx| {
             this.sync_accent_input(window, cx);
+            this.read_font_weights(cx);
             this.sync_text_boxes(window, cx);
             this.sync_exclude_box(window, cx);
             cx.notify();
@@ -923,6 +947,7 @@ impl SettingsPanel {
             },
             image_input,
             fonts: Rc::default(),
+            font_weights: Default::default(),
             category: 0,
             index_watch: None,
             hot_shown: RefCell::default(),
@@ -972,7 +997,42 @@ impl SettingsPanel {
             _subscriptions: subscriptions,
         };
         this.sync_backdrop_thumb(cx);
+        this.read_font_weights(cx);
         this
+    }
+
+    /// Reads which weights the chosen font comes in, when it is another than the one read last.
+    fn read_font_weights(&mut self, cx: &mut Context<Self>) {
+        let chosen = &SettingsStore::global(cx).read(cx).settings.font;
+        let family = if chosen.is_empty() {
+            theme::default_ui_font()
+        } else {
+            SharedString::from(chosen.clone())
+        };
+        if self.font_weights.0 == family {
+            return;
+        }
+        self.font_weights = (family.clone(), Rc::default());
+        let shell = Arc::clone(&self.shell);
+        let locale = rust_i18n::locale().to_string();
+        let (tx, rx) = flume::bounded(1);
+        let asked = family.clone();
+        crate::explorer::spawn_thread("font-weights", move || {
+            let _ = tx.send(shell.font_weights(&asked, &locale));
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(weights) = rx.recv_async().await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                // Unless another font was chosen meanwhile.
+                if this.font_weights.0 == family {
+                    this.font_weights.1 = Rc::new(weights);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Opens or closes the expanding card `id`.

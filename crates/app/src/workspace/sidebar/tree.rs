@@ -18,7 +18,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::sections::{section_id, section_rule};
-use super::{FileDropTarget as _, Sidebar, SidebarAction, SidebarEvent, display_name, known_icon};
+use super::{FileDropTarget as _, Sidebar, SidebarAction, SidebarEvent, display_name, place_icon};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::{IconButton, IconButtonSize};
@@ -542,12 +542,6 @@ impl Sidebar {
                     cx,
                 ))
                 .child(match icon {
-                    TreeIcon::Place(Icon::Drive) => crate::assets::drive_icon(
-                        Icon::Drive,
-                        theme::icon(),
-                        theme::text_muted(),
-                        path,
-                    ),
                     TreeIcon::Place(icon) => {
                         crate::assets::place_visual(path, icon, theme::icon(), theme::text_muted())
                     }
@@ -1036,17 +1030,16 @@ impl Sidebar {
         out: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
-        let (icon, space) = match place.kind {
-            PlaceKind::Drive { remote, space } => {
-                (if remote { Icon::NetDrive } else { Icon::Drive }, space)
-            }
-            PlaceKind::Folder(kf) => (known_icon(kf), None),
-            PlaceKind::Wsl => (Icon::Terminal, None),
-            PlaceKind::Phone => (Icon::Phone, None),
-            PlaceKind::Cloud => (Icon::Cloud, None),
+        let icon = place_icon(place.kind);
+        let space = match place.kind {
+            // A finished disc is always full, which is no news.
+            PlaceKind::Drive { space, .. } => space.filter(|&(free, total)| {
+                total > 0 && !(free == 0 && crate::drive_looks::kind(&place.path).is_disc())
+            }),
+            _ => None,
         };
         // Drives get free space on the right and a thin usage bar under the label.
-        let space = space.filter(|&(_, total)| total > 0).map(|(free, total)| {
+        let space = space.map(|(free, total)| {
             let used = 1. - free as f32 / total as f32;
             DriveSpace {
                 free: arke_core::format::format_size(free),

@@ -239,10 +239,10 @@ pub fn show(bounds: Bounds<Pixels>, window: &mut Window) {
 }
 
 /// How far to move the content (positive: down) so `item` is inside `view`, `margin` from its
-/// edges where there is room; 0 when it already is.
+/// edges where there is room; 0 when it already is. One taller than `view` has its top shown.
 pub fn shift_to_show(item: Bounds<Pixels>, view: Bounds<Pixels>, margin: Pixels) -> Pixels {
     let margin = margin.min((view.size.height - item.size.height).max(px(0.)) / 2.);
-    if item.top() < view.top() + margin {
+    if item.top() < view.top() + margin || item.size.height > view.size.height {
         view.top() + margin - item.top()
     } else if item.bottom() > view.bottom() - margin {
         view.bottom() - margin - item.bottom()
@@ -304,6 +304,11 @@ mod tests {
         assert_eq!(
             shift_to_show(at(-100., 800.), at(0., 500.), px(24.)),
             px(100.)
+        );
+        assert_eq!(
+            shift_to_show(at(300., 800.), at(0., 500.), px(24.)),
+            px(-300.),
+            "not its end"
         );
     }
 }

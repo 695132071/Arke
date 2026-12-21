@@ -65,7 +65,7 @@ type Told = Rc<Cell<bool>>;
 
 /// Default width of the columns left of the current one
 pub(super) fn parent_w() -> gpui::Pixels {
-    crate::theme::scaled_px(240.)
+    crate::theme::width_for_text(240.)
 }
 /// Fitting measures at most this many names, the longest by character count: enough to find the
 /// widest one without shaping every name of a huge folder.
@@ -787,11 +787,7 @@ impl Explorer {
                 .enumerate()
                 .filter(|(ix, _)| range.contains(ix))
                 .map(|(_, place)| {
-                    let icon = if matches!(place.kind, PlaceKind::Drive { remote: true, .. }) {
-                        Icon::NetDrive
-                    } else {
-                        Icon::Drive
-                    };
+                    let icon = crate::workspace::place_icon(place.kind);
                     let current = here.is_some_and(|h| super::same_folder(&place.path, h));
                     let label = crate::place_names::place_label(&self.display.place_names, place);
                     (place.path.clone(), label.into(), icon, current)
@@ -815,7 +811,8 @@ impl Explorer {
                     .a11y_item(ix, current, false, || label.to_string())
                     .when(cut, |d| d.tooltip(crate::workspace::tooltip(tip)))
                     .text_color(theme::text())
-                    .child(crate::assets::tinted(
+                    .child(crate::assets::place_visual(
+                        &root,
                         icon,
                         theme::icon(),
                         theme::text_muted(),
@@ -1177,7 +1174,7 @@ impl Explorer {
                     room -= theme::s_12() + theme::icon();
                 }
                 if self.compare_mark(&entry.name).is_some() {
-                    room -= theme::s_12() + crate::theme::scaled_px(64.);
+                    room -= theme::s_12() + crate::theme::width_for_text(64.);
                 }
                 name_width(
                     window,

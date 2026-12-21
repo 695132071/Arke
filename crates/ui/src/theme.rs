@@ -109,15 +109,45 @@ pub trait UiFont: gpui::Styled + Sized {
         let style = self.text_style();
         style.font_family = Some(ui_font());
         style.font_features = Some(ui_font_features());
+        // Left alone at the usual weight, so a part inside emphasized text stays emphasized.
+        if fw_text() != FontWeight::NORMAL && style.font_weight.is_none() {
+            style.font_weight = Some(fw_text());
+        }
         self
     }
+}
+
+/// The weight of ordinary text, chosen in Settings (`400` is regular).
+static TEXT_WEIGHT: AtomicU32 = AtomicU32::new(400);
+
+/// The heaviest ordinary text may be: past it, emphasized text would be the lighter one.
+pub const TEXT_WEIGHT_MAX: u16 = 600;
+
+/// Sets the weight of ordinary text. Returns whether it changed; every window repaints.
+pub fn set_text_weight(weight: u16) -> bool {
+    let weight = u32::from(weight.clamp(100, TEXT_WEIGHT_MAX));
+    if TEXT_WEIGHT.swap(weight, Ordering::Relaxed) == weight {
+        return false;
+    }
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// The weight of ordinary text: what isn't [`FW_STRONG`].
+pub fn fw_text() -> FontWeight {
+    FontWeight(TEXT_WEIGHT.load(Ordering::Relaxed) as f32)
 }
 
 impl<T: gpui::Styled> UiFont for T {}
 
 /// The UI font at `weight`, for measuring text before layout (the breadcrumbs decide what to
-/// collapse from it).
+/// collapse from it). `NORMAL` is ordinary text, in the weight chosen for it.
 pub fn ui_font_at(weight: FontWeight) -> gpui::Font {
+    let weight = if weight == FontWeight::NORMAL {
+        fw_text()
+    } else {
+        weight
+    };
     gpui::Font {
         family: ui_font(),
         features: ui_font_features(),
@@ -188,22 +218,129 @@ macro_rules! scaled {
     };
 }
 
+// --- Text size ---
+
+/// Text size in percent, on top of the interface scale: the text alone (#329, #1413).
+static TEXT_PCT: AtomicU32 = AtomicU32::new(100);
+
+/// The text sizes Settings offers, in percent.
+pub const TEXT_SIZES: [u32; 7] = [90, 100, 110, 125, 150, 175, 200];
+
+/// The largest text size: the end of Windows' own slider.
+const TEXT_SIZE_MAX: u32 = 225;
+
+/// The text size chosen in Settings, in percent; 0 follows the system's.
+static CHOSEN_TEXT_PCT: AtomicU32 = AtomicU32::new(0);
+
+/// The system's own text size, in percent.
+static SYSTEM_TEXT_PCT: AtomicU32 = AtomicU32::new(100);
+
+/// Sets the text size (percent; `None` follows the system's). Returns whether the text's size
+/// changed; every window repaints.
+pub fn set_text_size(chosen: Option<u32>) -> bool {
+    CHOSEN_TEXT_PCT.store(chosen.unwrap_or(0), Ordering::Relaxed);
+    settle_text_size()
+}
+
+/// The text size the system says ([`set_text_size`] may override it).
+pub fn set_system_text_size(pct: u32) -> bool {
+    SYSTEM_TEXT_PCT.store(pct, Ordering::Relaxed);
+    settle_text_size()
+}
+
+/// The system's own text size, in percent.
+pub fn system_text_size_pct() -> u32 {
+    SYSTEM_TEXT_PCT.load(Ordering::Relaxed)
+}
+
+fn settle_text_size() -> bool {
+    let pct = match CHOSEN_TEXT_PCT.load(Ordering::Relaxed) {
+        0 => SYSTEM_TEXT_PCT.load(Ordering::Relaxed),
+        chosen => chosen,
+    }
+    .clamp(TEXT_SIZES[0], TEXT_SIZE_MAX);
+    if TEXT_PCT.swap(pct, Ordering::Relaxed) == pct {
+        return false;
+    }
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+/// The text size, in percent.
+pub fn text_size_pct() -> u32 {
+    TEXT_PCT.load(Ordering::Relaxed)
+}
+
+/// How much larger than 100% the text is; 1 for smaller text, which needs no less room than now
+/// (the density is what packs rows closer).
+fn text_growth() -> f32 {
+    (text_size_pct() as f32 / 100.).max(1.)
+}
+
+/// A font size: at the interface scale and the text size.
+fn font_px(base: f32) -> Pixels {
+    scaled_px(base * text_size_pct() as f32 / 100.)
+}
+
+/// A height at 100% for a box holding `lines` lines of text of `size`: with larger text it grows
+/// by what the lines do, so the space around them stays and nothing is cut off.
+pub fn height_for_text(base: f32, lines: f32, size: f32) -> Pixels {
+    scaled_px((text_growth() - 1.).mul_add(lines * size * LH_TIGHT, base))
+}
+
+/// A width at 100% for text (a column, a label): it grows with the text.
+pub fn width_for_text(base: f32) -> Pixels {
+    scaled_px(base * text_growth())
+}
+
+macro_rules! font_size {
+    ($name:ident, $base:expr) => {
+        #[doc = concat!(stringify!($base), " px at 100%, at the current scale and text size.")]
+        #[inline]
+        pub fn $name() -> Pixels {
+            font_px($base)
+        }
+    };
+}
+
+/// The height of a box with one line of text in it.
+macro_rules! line_box {
+    ($name:ident, $base:expr) => {
+        #[doc = concat!(stringify!($base), " px at 100%, at the current scale, and taller for larger text.")]
+        #[inline]
+        pub fn $name() -> Pixels {
+            height_for_text($base, 1., 14.)
+        }
+    };
+}
+
+/// The width of what holds text.
+macro_rules! text_width {
+    ($name:ident, $base:expr) => {
+        #[doc = concat!(stringify!($base), " px at 100%, at the current scale, and wider for larger text.")]
+        #[inline]
+        pub fn $name() -> Pixels {
+            width_for_text($base)
+        }
+    };
+}
+
 // Tiny marks beside other text only (a menu button's access key, counts and sort numbers);
 // everything else reads at 12 px or more, key labels too (`components::Keycap`).
-scaled!(fs_11, 11.);
+font_size!(fs_11, 11.);
 // Secondary text: dates, types, sizes, captions, hints; a panel's labels.
-scaled!(fs_12, 12.);
+font_size!(fs_12, 12.);
 // Dense body: card headings, Properties' labels, the corner cards' text.
-scaled!(fs_13, 13.);
+font_size!(fs_13, 13.);
 // Body: list names, menu items, sidebar items, a nav group's heading, settings rows, dialog text
 // (WinUI's body size).
-scaled!(fs_14, 14.);
+font_size!(fs_14, 14.);
 // A dialog's title and a page's section headings, semibold.
-scaled!(fs_15, 15.);
+font_size!(fs_15, 15.);
 // A window's or a hero's title (Properties, About), semibold.
-scaled!(fs_20, 20.);
+font_size!(fs_20, 20.);
 // Page titles (Home, Settings), semibold.
-scaled!(fs_24, 24.);
+font_size!(fs_24, 24.);
 
 // --- Spacing and heights (multiples of 4) ---
 
@@ -216,24 +353,24 @@ scaled!(s_16, 16.);
 scaled!(s_20, 20.);
 scaled!(s_24, 24.);
 // Max tooltip width; longer text wraps.
-scaled!(tooltip_max_w, 360.);
+text_width!(tooltip_max_w, 360.);
 scaled!(s_32, 32.);
 
 // List row height (standard density).
-scaled!(h_row, 32.);
+line_box!(h_row, 32.);
 // List row height in compact density: File Explorer's compact view (21 px at 100%, #438). The
 // row is the pointer target, as in Explorer; the rename box shrinks to fit it (`LH_TIGHT`).
-scaled!(h_row_compact, 21.);
+line_box!(h_row_compact, 21.);
 // Rows a little tighter than standard: split panes (half width), pinned tabs and the column
 // view's parent column, outside compact density.
-scaled!(h_row_tight, 28.);
+line_box!(h_row_tight, 28.);
 // List row height (comfortable).
-scaled!(h_row_comfortable, 40.);
+line_box!(h_row_comfortable, 40.);
 
 /// Sidebar rows (folders, places, tabs, the Shelf, Home and Settings): compact rows in compact
 /// density (#438), the standard height otherwise. Section headings keep [`h_row`].
 pub fn h_row_side() -> Pixels {
-    by_room(24., 32., 32.)
+    height_for_text(for_room(24., 32., 32.), 1., 14.)
 }
 
 /// The strip between two sidebar sections, a hairline across its middle: a little more room
@@ -242,19 +379,19 @@ pub fn side_rule_h() -> Pixels {
     by_room(5., 9., 13.)
 }
 // Controls: buttons, inputs.
-scaled!(h_ctl, 32.);
+line_box!(h_ctl, 32.);
 // Small controls: context bar actions.
-scaled!(h_ctl_sm, 26.);
+line_box!(h_ctl_sm, 26.);
 // Extra-small controls: subtle (ghost) buttons, 24 px icon buttons.
-scaled!(h_ctl_xs, 24.);
+line_box!(h_ctl_xs, 24.);
 // Controls inside popovers: segments, filter buttons, menu rows.
-scaled!(h_ctl_md, 30.);
+line_box!(h_ctl_md, 30.);
 // Frame top bar.
-scaled!(h_bar, 48.);
+line_box!(h_bar, 48.);
 // Context bar.
-scaled!(h_ctx, 44.);
+line_box!(h_ctx, 44.);
 // Column header row.
-scaled!(h_header, 30.);
+line_box!(h_header, 30.);
 
 // Sidebar width, including the left margin.
 pub(crate) const SIDEBAR_W_BASE: f32 = 248.;
@@ -291,8 +428,9 @@ pub fn sidebar_full_width() -> Pixels {
         f32::from_bits(bits)
     })
 }
-// Width of the collapsed sidebar: a column of icons (#91).
-scaled!(rail_w, 52.);
+// Width of the collapsed sidebar: a column of icons (#91), whose buttons are as wide as a row is
+// high.
+line_box!(rail_w, 52.);
 
 /// Where (at 100%) a drag of the sidebar's edge collapses it to its column of icons, and a drag
 /// of the column's edge expands it again (#772): halfway between the column ([`rail_w`], 52) and
@@ -336,11 +474,16 @@ pub fn set_density(density: Density) -> bool {
 
 /// The value (at 100%) for the current density.
 fn by_room(compact: f32, standard: f32, comfortable: f32) -> Pixels {
-    scaled_px(match ROOM.load(Ordering::Relaxed) {
+    scaled_px(for_room(compact, standard, comfortable))
+}
+
+/// [`by_room`] before the interface scale.
+fn for_room(compact: f32, standard: f32, comfortable: f32) -> f32 {
+    match ROOM.load(Ordering::Relaxed) {
         0 => compact,
         2 => comfortable,
         _ => standard,
-    })
+    }
 }
 
 /// Space between the paper and the window's right and bottom edges, between the two papers of a
@@ -395,7 +538,7 @@ pub fn r_photo() -> Pixels {
 
 /// Height of the photo wall's timeline bar (the month shown and the years to jump to).
 pub fn h_photo_timeline() -> Pixels {
-    by_room(34., 40., 44.)
+    height_for_text(for_room(34., 40., 44.), 1., 14.)
 }
 
 static SIDEBAR_COLLAPSED: AtomicBool = AtomicBool::new(false);
@@ -444,27 +587,27 @@ pub fn sidebar_width() -> Pixels {
 }
 // Search options panel below the filter box (scope, filters, contents): wide enough for every
 // control on one line in each language.
-scaled!(search_panel_w, 456.);
+text_width!(search_panel_w, 456.);
 // Widest value shown on a filter button (a long hand-typed term is cut off).
-scaled!(filter_value_max_w, 180.);
+text_width!(filter_value_max_w, 180.);
 // Narrowest filter menu in the search panel.
-scaled!(filter_menu_w, 208.);
+text_width!(filter_menu_w, 208.);
 // The Name column's automatic width, until the user sizes it: what the other columns leave in
 // the pane, but at least `col_name()` and at most `col_name_max()` (see `explorer/layout.rs`).
-scaled!(col_name, 240.);
-scaled!(col_name_max, 480.);
-scaled!(col_modified, 140.);
-scaled!(col_type, 130.);
-scaled!(col_size, 84.);
-scaled!(col_extension, 72.);
-scaled!(col_attributes, 64.);
-scaled!(col_permissions, 90.);
-scaled!(col_link_target, 240.);
-scaled!(col_dimensions, 110.);
-scaled!(col_length, 84.);
-scaled!(col_packed, 112.);
-scaled!(col_ratio, 64.);
-scaled!(col_location, 260.);
+text_width!(col_name, 240.);
+text_width!(col_name_max, 480.);
+text_width!(col_modified, 140.);
+text_width!(col_type, 130.);
+text_width!(col_size, 84.);
+text_width!(col_extension, 72.);
+text_width!(col_attributes, 64.);
+text_width!(col_permissions, 90.);
+text_width!(col_link_target, 240.);
+text_width!(col_dimensions, 110.);
+text_width!(col_length, 84.);
+text_width!(col_packed, 112.);
+text_width!(col_ratio, 64.);
+text_width!(col_location, 260.);
 /// One icon size of the grid: cell size, the area a thumbnail fills, and the kind icon drawn when
 /// there is no thumbnail.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -552,9 +695,9 @@ pub const LH_TIGHT: f32 = 1.35;
 // --- Surfaces' sizes ---
 
 // A dialog that asks a question or for one thing (a confirmation, a password).
-scaled!(dialog_w, 420.);
+text_width!(dialog_w, 420.);
 // A dialog with a form or a list (signing in to a server, the workspaces, removing Arke).
-scaled!(dialog_w_wide, 520.);
+text_width!(dialog_w_wide, 520.);
 
 /// The room around a dialog's content; its button bar's space above ([`s_8`]) and the dialog's
 /// gap add up to it.
@@ -568,7 +711,7 @@ pub fn dialog_gap() -> Pixels {
 }
 
 // The narrowest a menu or a dropdown's list gets.
-scaled!(menu_min_w, 240.);
+text_width!(menu_min_w, 240.);
 
 /// How far a menu's or a dropdown list's rows sit in from its sides, and its padding above the
 /// first row and below the last: the panel's [`r_12`] less this is the rows' [`r_8`].
@@ -2073,18 +2216,37 @@ pub fn folder_depth_colors() -> (Rgba, Rgba, Rgba) {
     })
 }
 
-/// Line and soft fill of a colored place icon (known folders, OneDrive, drives) in the sidebar
-/// and on Home, or `None` for icons drawn in the text color. Same rule as the file types: this
-/// theme's fixed lightness and chroma with one hue per place, so no place shouts; devices are a
-/// muted steel. The fill is the line color, translucent, so it follows the surface under it.
-pub fn place_tint(icon: Icon) -> Option<(Rgba, Rgba)> {
-    place_tint_in(icon, p(), is_dark())
+/// The colors of a place's picture ([`crate::place_art`]): two flat pieces of one hue, and the
+/// badge some have.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaceColors {
+    /// The piece behind.
+    pub light: Rgba,
+    /// The piece in front, which carries the shape.
+    pub deep: Rgba,
+    /// The disc at the bottom right that tells one kind from another.
+    pub badge: Rgba,
 }
 
-fn place_tint_in(icon: Icon, palette: &Palette, dark: bool) -> Option<(Rgba, Rgba)> {
-    let (hue, chroma) = place_hue(icon)?;
-    let line = in_gamut(palette.kind_l, palette.kind_c * chroma, hue);
-    Some((line, alpha(line, if dark { 0.24 } else { 0.18 })))
+/// Lightness of the front and the back piece of a place's picture in the light and the dark theme:
+/// the front reads as a graphic (3:1) on the theme's surfaces, the back stands off it.
+const PLACE_L: [(f32, f32); 2] = [(0.53, 0.76), (0.64, 0.84)];
+
+/// Colors of a place's picture (known folders, OneDrive, drives, servers) in the sidebar and on
+/// Home, or `None` for icons drawn in the text color. Same rule as the file types: this theme's
+/// fixed lightness with one hue per place, so no place shouts; devices are a muted steel.
+pub fn place_colors(icon: Icon) -> Option<PlaceColors> {
+    place_colors_in(icon, is_dark())
+}
+
+fn place_colors_in(icon: Icon, dark: bool) -> Option<PlaceColors> {
+    let hue = place_hue(icon)?;
+    let (deep, light) = PLACE_L[usize::from(dark)];
+    Some(PlaceColors {
+        light: in_gamut(light, hue.light, hue.hue),
+        deep: in_gamut(deep, hue.deep, hue.hue),
+        badge: in_gamut(deep, hue.badge.1, hue.badge.0),
+    })
 }
 
 /// Lightness of a known folder's glyph on the folder's front ([`folder_glyph_color`]): darker
@@ -2093,27 +2255,64 @@ const FOLDER_GLYPH_L: f32 = 0.5;
 
 /// Color of the glyph a known folder (Desktop, Downloads...) wears on the folder's front in the
 /// file list (#915), by its place icon ([`Icon::KfDesktop`]...): the place's hue from
-/// [`place_tint`], so the list and the sidebar agree. The folder is the same amber in both themes
+/// [`place_colors`], so the list and the sidebar agree. The folder is the same amber in both themes
 /// ([`folder_colors`]), so the glyph is too. `None` for an icon with no glyph.
 pub fn folder_glyph_color(icon: Icon) -> Option<Rgba> {
     icon.folder_glyph()?;
-    let (hue, chroma) = place_hue(icon)?;
-    Some(in_gamut(FOLDER_GLYPH_L, LIGHT.kind_c * chroma, hue))
+    let hue = place_hue(icon)?;
+    Some(in_gamut(FOLDER_GLYPH_L, hue.deep, hue.hue))
 }
 
-/// Hue and relative chroma of a colored place icon.
-const fn place_hue(icon: Icon) -> Option<(f32, f32)> {
+/// A place's hue in degrees, how strong its front and back pieces are (OKLCH chroma), and its
+/// badge's hue and chroma.
+struct PlaceHue {
+    hue: f32,
+    deep: f32,
+    light: f32,
+    badge: (f32, f32),
+}
+
+const fn place_hue(icon: Icon) -> Option<PlaceHue> {
+    /// A place with a color of its own.
+    const fn own(hue: f32, deep: f32, light: f32) -> PlaceHue {
+        PlaceHue {
+            hue,
+            deep,
+            light,
+            badge: (hue, deep),
+        }
+    }
+    /// A server, by what it speaks: the badge a little stronger than the picture.
+    const fn server(hue: f32) -> PlaceHue {
+        PlaceHue {
+            badge: (hue, 0.13),
+            ..own(hue, 0.10, 0.09)
+        }
+    }
+    /// The machine's own devices.
+    const DEVICE: PlaceHue = own(250., 0.055, 0.045);
     Some(match icon {
-        Icon::KfHome => (50., 1.),
-        Icon::KfUser => (295., 1.),
-        Icon::KfDesktop => (215., 1.),
-        Icon::KfDownload => (145., 1.),
-        Icon::KfDocuments => (260., 1.),
-        Icon::KfPictures => (325., 1.),
-        Icon::KfMusic => (180., 1.),
-        Icon::KfVideos => (10., 1.),
-        Icon::Cloud => (235., 1.),
-        Icon::Drive | Icon::NetDrive | Icon::Terminal => (250., 0.4),
+        Icon::KfHome => own(50., 0.14, 0.11),
+        Icon::KfUser => own(295., 0.14, 0.11),
+        Icon::KfDesktop => own(225., 0.14, 0.11),
+        Icon::KfDownload => own(148., 0.14, 0.11),
+        Icon::KfDocuments => own(260., 0.14, 0.11),
+        Icon::KfPictures => own(322., 0.14, 0.11),
+        Icon::KfMusic => own(185., 0.10, 0.10),
+        Icon::KfVideos => own(15., 0.14, 0.11),
+        Icon::Cloud => own(240., 0.14, 0.11),
+        Icon::Drive | Icon::DriveStick | Icon::Phone | Icon::Terminal => DEVICE,
+        Icon::DriveUsb => PlaceHue {
+            badge: (50., 0.15),
+            ..DEVICE
+        },
+        Icon::Disc => own(300., 0.12, 0.09),
+        // No disc in it: only the outline of one, nearly gray.
+        Icon::DiscEmpty => own(300., 0.05, 0.05),
+        Icon::NetDrive => server(195.),
+        Icon::NetSftp => server(300.),
+        Icon::NetWebdav => server(255.),
+        Icon::NetFtp => server(45.),
         _ => return None,
     })
 }
@@ -2239,10 +2438,26 @@ mod tests {
         assert!(dialog_w() < dialog_w_wide());
     }
 
-    /// Colored place icons read as graphics (3:1) on the sidebar and the paper in both themes,
-    /// and no two places share a color.
+    /// Places' pictures read as graphics (3:1) on the sidebar and the paper in both themes, badges
+    /// too, and no two known folders share a color.
     #[test]
-    fn place_tints_read_in_both_themes() {
+    fn places_read_in_both_themes() {
+        for &icon in crate::place_art::PLACES {
+            for (dark, p) in [(false, &LIGHT), (true, &DARK), (true, &GRAY)] {
+                let colors = place_colors_in(icon, dark).expect("a place");
+                for (part, color) in [("front", colors.deep), ("badge", colors.badge)] {
+                    for bg in [p.surface, p.ground] {
+                        assert!(
+                            contrast(color, bg) >= 3.0,
+                            "{icon:?} {part} dark={dark}: {:.2}",
+                            contrast(color, bg)
+                        );
+                    }
+                }
+                // The white marks on it.
+                assert!(contrast(hex(0xff_ffff), colors.badge) >= 3.0, "{icon:?}");
+            }
+        }
         let places = [
             Icon::KfHome,
             Icon::KfUser,
@@ -2255,24 +2470,15 @@ mod tests {
             Icon::Cloud,
             Icon::Drive,
         ];
-        for (dark, p) in [(false, &LIGHT), (true, &DARK), (true, &GRAY)] {
-            let lines = places.map(|icon| {
-                let (line, _) = place_tint_in(icon, p, dark).expect("tinted");
-                for bg in [p.surface, p.ground] {
-                    assert!(
-                        contrast(line, bg) >= 3.0,
-                        "{icon:?} dark={dark}: {:.2}",
-                        contrast(line, bg)
-                    );
-                }
-                pack(line)
-            });
-            let mut unique = lines.to_vec();
+        for dark in [false, true] {
+            let fronts =
+                places.map(|icon| pack(place_colors_in(icon, dark).expect("a place").deep));
+            let mut unique = fronts.to_vec();
             unique.sort_unstable();
             unique.dedup();
-            assert_eq!(unique.len(), lines.len(), "dark={dark}");
+            assert_eq!(unique.len(), fronts.len(), "dark={dark}");
         }
-        assert!(place_tint_in(Icon::Copy, &LIGHT, false).is_none());
+        assert!(place_colors_in(Icon::Copy, false).is_none());
     }
 
     /// The known folders' glyphs on the folder in the file list (#915) read as graphics (3:1)

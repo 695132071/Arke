@@ -1154,19 +1154,8 @@ impl Sidebar {
             };
             let (glyph, tag) = match (own, kind) {
                 (Some(image), _) => (file_icon(image, theme::icon()), None),
-                (None, Some(PlaceKind::Drive { .. })) => (
-                    crate::assets::drive_icon(Icon::Drive, theme::icon(), color, &path),
-                    Some(Icon::Drive),
-                ),
-                (None, Some(kind)) => {
-                    let icon = place_icon(kind);
-                    (
-                        crate::assets::tinted(icon, theme::icon(), color),
-                        Some(icon),
-                    )
-                }
-                (None, None) => {
-                    let icon = crate::assets::folder_glyph(&path);
+                (None, kind) => {
+                    let icon = kind.map_or_else(|| crate::assets::folder_glyph(&path), place_icon);
                     (
                         crate::assets::place_visual(&path, icon, theme::icon(), color),
                         Some(icon),

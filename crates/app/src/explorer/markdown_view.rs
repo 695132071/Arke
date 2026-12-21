@@ -100,7 +100,7 @@ impl Layout<'_> {
     fn block(&self, block: &Block, tone: Tone) -> AnyElement {
         match block {
             Block::Heading { level, text } => self.heading(*level, text),
-            Block::Paragraph(text) => self.text(text, FontWeight::NORMAL, tone),
+            Block::Paragraph(text) => self.text(text, theme::fw_text(), tone),
             Block::Quote(blocks) => div()
                 .pl(theme::s_12())
                 .border_l_2()
@@ -266,7 +266,7 @@ impl Layout<'_> {
                             if header {
                                 theme::FW_STRONG
                             } else {
-                                FontWeight::NORMAL
+                                theme::fw_text()
                             },
                             Tone::Normal,
                         ))

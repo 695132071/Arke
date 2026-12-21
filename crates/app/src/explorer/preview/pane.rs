@@ -293,6 +293,8 @@ pub(crate) struct Previewer {
     pub(super) pdf_cache: PdfCache,
     /// The previewed video's or audio file's details, and the read they came from.
     pub(super) media: Option<(u64, arke_core::media_info::MediaDetails)>,
+    /// The previewed program's version, and the read it came from.
+    pub(super) program: Option<(u64, crate::shell::ProgramVersion)>,
     /// The video Quick Look plays (#37), its sound, and the change to the sound about to be
     /// written to the settings.
     pub(super) video: Option<super::video::VideoView>,
@@ -341,6 +343,7 @@ impl Previewer {
             zoom: Zoom::default(),
             pdf_cache: PdfCache,
             media: None,
+            program: None,
             video: None,
             sound: super::video::Sound::default(),
             sound_save: None,
@@ -875,6 +878,11 @@ impl PreviewPane {
                 ));
             }
         }
+        if let Some(program) = self.program_shown() {
+            rows.extend(
+                program_rows(program).map(|(key, value)| (t!(key).into_owned(), value.to_owned())),
+            );
+        }
         if let PreviewBody::Gzip(inner)
         | PreviewBody::Text {
             inner: Some(inner), ..
@@ -1399,7 +1407,7 @@ impl PreviewPane {
                     .text_size(theme::fs_12())
                     .child(
                         div()
-                            .w(crate::theme::scaled_px(64.))
+                            .w(crate::theme::width_for_text(64.))
                             .flex_none()
                             .text_color(theme::text_subtle())
                             .child(k),
@@ -1888,7 +1896,7 @@ pub(super) fn detail_label_w<'a>(labels: impl Iterator<Item = &'a str>) -> gpui:
         .fold(0., f32::max);
     // The icon and the gap after it.
     let wanted = text + 20.;
-    crate::theme::scaled_px(wanted.clamp(96., 160.))
+    crate::theme::width_for_text(wanted.clamp(96., 160.))
 }
 
 /// A path that may wrap after each separator: the line breaker doesn't break after a backslash by
@@ -1896,6 +1904,20 @@ pub(super) fn detail_label_w<'a>(labels: impl Iterator<Item = &'a str>) -> gpui:
 /// no-break spaces, so a name like "Project 2026" isn't split at its space.
 pub(super) fn wrappable_path(path: &str) -> String {
     path.replace(' ', "\u{a0}").replace('\\', "\\\u{200b}")
+}
+
+/// What a program says of itself, by the name (untranslated) of each detail: what it is, its
+/// version and who made it.
+pub(crate) fn program_rows(
+    program: &crate::shell::ProgramVersion,
+) -> impl Iterator<Item = (&'static str, &str)> {
+    [
+        ("preview.program", program.description.as_str()),
+        ("preview.version", &program.version),
+        ("preview.company", &program.company),
+    ]
+    .into_iter()
+    .filter(|(_, value)| !value.is_empty())
 }
 
 /// The small icon in front of a detail in the preview pane's Info list, by the detail's (translated)
@@ -1913,6 +1935,9 @@ pub(super) fn detail_icon(key: &str) -> Option<crate::assets::Icon> {
         ("preview.duration", Icon::History),
         ("preview.bitrate", Icon::Bolt),
         ("preview.frame_rate", Icon::KfVideos),
+        ("preview.program", Icon::Window),
+        ("preview.version", Icon::Info),
+        ("preview.company", Icon::KfUser),
         ("preview.taken", Icon::Image),
         ("preview.camera", Icon::Camera),
         ("preview.lens", Icon::Lens),

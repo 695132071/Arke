@@ -58,6 +58,7 @@ mod fresh;
 mod get_access;
 pub(crate) mod groups;
 mod held_up;
+mod hover_info;
 mod icons;
 mod late_files;
 mod layout;
@@ -136,6 +137,7 @@ pub(crate) use menu::{
 };
 #[cfg(test)]
 pub(crate) use preview::VideoShown;
+pub(crate) use preview::program_rows;
 #[cfg(test)]
 pub(crate) use preview::{PreviewBody, PreviewData};
 #[cfg(test)]
@@ -455,8 +457,6 @@ pub(crate) enum AppEvent {
         root: PathBuf,
         fault: crate::shell::DriveFault,
     },
-    /// A drive was found locked, or not any more: the icons are drawn again.
-    LockedDrivesChanged,
     /// The locked drive can be listed now: it is opened, if it is still what failed.
     DriveUnlocked(PathBuf),
     /// How the folder that failed to list stands: refused by its permissions, and whether
@@ -600,6 +600,11 @@ pub(crate) enum AppEvent {
     PreviewMedia {
         generation: u64,
         details: arke_core::media_info::MediaDetails,
+    },
+    /// A previewed program's or library's version.
+    PreviewProgram {
+        generation: u64,
+        program: crate::shell::ProgramVersion,
     },
     /// The pictures a previewed Markdown file shows from its folder (#554), by source as written.
     PreviewImages {
@@ -1199,6 +1204,8 @@ pub(crate) struct Explorer {
     /// The notice toast ("Copied 3 items"), what it offers and its timer (`view/toasts.rs`
     /// draws it).
     pub(crate) notice: view::toasts::Notice,
+    /// The item the mouse rests on, for the status row.
+    hover_info: hover_info::HoverInfo,
     /// The sidebar's places, shared: the sidebar, the rail and Home take them on every frame,
     /// before drawing needs `cx` to itself, and a copy of the list would be made each time.
     pub(crate) places: Arc<[Place]>,
@@ -1518,9 +1525,15 @@ impl Explorer {
         // The rest of the shared state the list draws from: the progress center (start, finish,
         // the periodic poll: the top bar's ring and overlay), Undo and Redo, the items cut to the
         // clipboard (drawn faded), the column widths, which a drag in any window changes, and
-        // folder sizes another tab found out of date.
+        // folder sizes another tab found out of date, and what the drives in the path box's list
+        // and the columns are.
         subscriptions.extend(crate::redraw::follow(
-            Stores::OPS | Stores::UNDO | Stores::CUT | Stores::PREFS | Stores::SIZES,
+            Stores::OPS
+                | Stores::UNDO
+                | Stores::CUT
+                | Stores::PREFS
+                | Stores::SIZES
+                | Stores::DRIVES,
             cx,
         ));
 
@@ -1616,6 +1629,7 @@ impl Explorer {
             running: ops::Running::default(),
             ops_list: op_view::OpsList::default(),
             notice: view::toasts::Notice::new(),
+            hover_info: hover_info::HoverInfo::default(),
             places: Arc::default(),
             known: Arc::default(),
             pane: PaneInfo::default(),

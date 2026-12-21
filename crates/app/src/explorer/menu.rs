@@ -595,6 +595,15 @@ impl MenuEntry {
                 default,
                 icon: i,
             } => {
+                // Named for what it does here (`add_to_start`).
+                let starts = verb
+                    .as_deref()
+                    .is_some_and(|v| v.eq_ignore_ascii_case(crate::shell::PIN_TO_START_VERB));
+                let (label, access) = if starts {
+                    (t!("menu.add_to_start").into_owned(), None)
+                } else {
+                    (label, access)
+                };
                 let mut path = parent.to_vec();
                 path.push(&label);
                 let pin = Some(pin_key(&path));

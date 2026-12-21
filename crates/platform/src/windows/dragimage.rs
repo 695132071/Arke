@@ -287,28 +287,53 @@ pub fn has_thumbnail_handler(ext: &str) -> bool {
         .any(|iid| shell_extension_registered(ext, iid))
 }
 
-/// Whether the shell extension `iid` (a `ShellEx` key name) is registered for type `ext`.
-fn shell_extension_registered(ext: &str, iid: &str) -> bool {
-    use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW};
+/// Whether files dropped on a file of type `ext` (no dot) run it with them, as File Explorer does
+/// for a script: something takes drops on the type (`ShellEx\DropHandler`), and the command that
+/// opens it hands arguments on (`%*`). An archive's handler, which would add the files to it,
+/// isn't one of these. Only the registration is read. Background thread.
+pub fn runs_with_dropped_files(ext: &str) -> bool {
+    use windows::Win32::UI::Shell::ASSOCSTR_COMMAND;
+    shell_extension_registered(ext, "DropHandler")
+        && registered(ext, ASSOCSTR_COMMAND, None).is_some_and(|command| command.contains("%*"))
+}
+
+/// Whether the shell extension `name` (a `ShellEx` key name) is registered for type `ext`.
+fn shell_extension_registered(ext: &str, name: &str) -> bool {
+    use windows::Win32::UI::Shell::ASSOCSTR_SHELLEXTENSION;
+    registered(ext, ASSOCSTR_SHELLEXTENSION, Some(name)).is_some()
+}
+
+/// What is registered as `what` (with its `extra`) for files of type `ext`, by the type itself,
+/// its program or its perceived type; `None` for nothing.
+fn registered(
+    ext: &str,
+    what: windows::Win32::UI::Shell::ASSOCSTR,
+    extra: Option<&str>,
+) -> Option<String> {
+    use windows::Win32::UI::Shell::{ASSOCF_NONE, AssocQueryStringW};
     use windows::core::PWSTR;
     let assoc = wide(format!(".{ext}"));
-    let iid = wide(iid);
-    let mut buffer = [0u16; 80];
-    let mut len = 80u32;
-    // SAFETY: `assoc` and `iid` are NUL-terminated; the buffer holds `len` characters; nothing is
-    // written to the registry.
+    let extra = extra.map(wide);
+    // Room for a command line of any length Windows starts.
+    let mut buffer = vec![0u16; 32_768];
+    let mut len = u32::try_from(buffer.len()).ok()?;
+    // SAFETY: `assoc` and `extra` are NUL-terminated; the buffer holds `len` characters; nothing
+    // is written to the registry.
     let asked = unsafe {
         AssocQueryStringW(
             ASSOCF_NONE,
-            ASSOCSTR_SHELLEXTENSION,
+            what,
             PCWSTR(assoc.as_ptr()),
-            PCWSTR(iid.as_ptr()),
+            extra
+                .as_ref()
+                .map_or(PCWSTR::null(), |extra| PCWSTR(extra.as_ptr())),
             Some(PWSTR(buffer.as_mut_ptr())),
             &raw mut len,
         )
     };
-    // `len` counts the terminating NUL: more than that is a class id.
-    asked.is_ok() && len > 1
+    // `len` counts the terminating NUL.
+    let text = buffer.get(..(len as usize).checked_sub(1)?)?;
+    (asked.is_ok() && !text.is_empty()).then(|| String::from_utf16_lossy(text))
 }
 
 /// Read-only registry access for the type lookups.
@@ -788,6 +813,16 @@ mod tests {
     fn fonts_have_a_thumbnail_handler_through_extract_image() {
         assert!(has_thumbnail_handler("ttf"));
         assert!(!has_thumbnail_handler("arke-no-such-type-777"));
+    }
+
+    /// Batch files take the files dropped on them as arguments on every edition; a text file has
+    /// nothing that takes drops, and a zip's handler adds the files to it.
+    #[test]
+    fn scripts_run_with_the_files_dropped_on_them() {
+        assert!(runs_with_dropped_files("bat"));
+        assert!(!runs_with_dropped_files("txt"));
+        assert!(!runs_with_dropped_files("zip"));
+        assert!(!runs_with_dropped_files("arke-no-such-type-1268"));
     }
 
     /// Windows' made-up "EXT File" name (in its own language) is never asked for an extension

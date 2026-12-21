@@ -34,11 +34,11 @@ use crate::workspace::TooltipBelowExt as _;
 
 /// Below this pane width context bar buttons show icons only
 fn compact_bar() -> gpui::Pixels {
-    crate::theme::scaled_px(860.)
+    crate::theme::width_for_text(860.)
 }
 /// Below this pane width "Copy to/Move to the other side" show icons only (split view)
 fn peer_labels_min() -> gpui::Pixels {
-    crate::theme::scaled_px(600.)
+    crate::theme::width_for_text(600.)
 }
 
 impl Explorer {
@@ -969,8 +969,8 @@ impl Explorer {
         arke_core::tree::parent(&entry.name).map(|parent| (model.path.join(parent), false))
     }
 
-    /// Item `ix` as a place to drop on, if it is a program, a batch script or a shortcut, which
-    /// opens files dropped on it (#458) unless the shortcut leads to a folder (#1786); `None` for
+    /// Item `ix` as a place to drop on, if it is a program, a shortcut or a script, which opens
+    /// files dropped on it (#458, #1268) unless the shortcut leads to a folder (#1786); `None` for
     /// any other item. Among search results only a shortcut to a folder takes any.
     pub(super) fn drop_program(&self, ix: usize, cx: &Context<Self>) -> Option<DropPlace> {
         if self.search.mode {
@@ -980,7 +980,9 @@ impl Explorer {
         let model = self.model.as_ref()?;
         let view = self.view()?;
         let entry = view.get(ix)?;
-        (!entry.is_dir_like() && super::super::dnd::runs_dropped_files(&entry.name))
+        let takes_files = super::super::dnd::runs_dropped_files(&entry.name)
+            || crate::type_facts::TAKES_FILES.of(entry.extension());
+        (!entry.is_dir_like() && takes_files)
             .then(|| DropPlace::program(model.path.join(&*entry.name), Self::drop_tab(cx)))
     }
 

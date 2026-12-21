@@ -1612,9 +1612,10 @@ fn a_command_left_out_here_is_not_drawn_ahead(cx: &mut TestAppContext) {
 }
 
 /// #344: "Pin to Start" only works when File Explorer itself runs it; from Arke Windows answers
-/// "access denied". It stays out of "Show more options"; the rest of the Windows menu is kept.
+/// "access denied". Its row adds the item to the Start menu's list of apps instead (#1050), and
+/// says where it went; Windows' own command isn't run.
 #[gpui::test]
-fn pin_to_start_stays_out_of_more_options(cx: &mut TestAppContext) {
+fn pin_to_start_adds_to_the_start_menu(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![file("a.exe", 1)]);
     let shell = Arc::new(FakeShell::default());
@@ -1644,6 +1645,21 @@ fn pin_to_start_stays_out_of_more_options(cx: &mut TestAppContext) {
     let items = more_options_rows(cx);
     assert!(items.iter().any(|i| i == "Share"), "{items:?}");
     assert!(!items.iter().any(|i| i == "Pin to Start"), "{items:?}");
+    let row = t!("menu.add_to_start");
+    assert!(items.iter().any(|i| *i == row), "{items:?}");
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.run_menu_command(MenuCommand::Shell(40), window, cx);
+        });
+    });
+    wait_until(cx, &view, "said where it is", |v| {
+        v.notice.text.as_deref() == Some(&*t!("menu.added_to_start"))
+    });
+    let item = Path::new(r"C:\p").join("a.exe");
+    let start = PathBuf::from(r"C:\Start");
+    assert_eq!(*shell.shortcuts_made.lock(), [(vec![item], start)]);
+    assert!(shell.shell_invoked.lock().is_empty());
+    assert!(!shell.shell_released.lock().is_empty());
 }
 
 /// "Share" opens the share panel for this window: run in the menu host, which has no window,

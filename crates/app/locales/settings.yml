@@ -837,6 +837,38 @@ settings.browse:
   it: Sfoglia…
   pl: Przeglądaj…
   uk: Вибрати…
+settings.chosen_folder:
+  en: A folder you choose
+  zh-TW: 指定的資料夾
+  zh-CN: 指定的文件夹
+  de: Ein Ordner Ihrer Wahl
+  es: Una carpeta que elijas
+  pt-BR: Uma pasta à sua escolha
+  ja: 指定したフォルダー
+  ru: Выбранная папка
+  fr: Un dossier de votre choix
+  ko: 지정한 폴더
+  th: โฟลเดอร์ที่คุณเลือก
+  vi: Thư mục bạn chọn
+  it: Una cartella a scelta
+  pl: Wybrany folder
+  uk: Вибрана папка
+settings.folder_to_open:
+  en: Folder to open
+  zh-TW: 要開啟的資料夾
+  zh-CN: 要打开的文件夹
+  de: Zu öffnender Ordner
+  es: Carpeta que se abre
+  pt-BR: Pasta a abrir
+  ja: 開くフォルダー
+  ru: Открываемая папка
+  fr: Dossier à ouvrir
+  ko: 열 폴더
+  th: โฟลเดอร์ที่จะเปิด
+  vi: Thư mục sẽ mở
+  it: Cartella da aprire
+  pl: Otwierany folder
+  uk: Папка для відкриття
 settings.background_pick_title:
   en: Choose a background image
   zh-TW: 選擇背景圖片
@@ -2501,6 +2533,54 @@ backup.broken:
   it: il backup è danneggiato (%{error})
   pl: kopia zapasowa jest uszkodzona (%{error})
   uk: резервну копію пошкоджено (%{error})
+settings.font_weight:
+  en: Font weight
+  zh-TW: 字體粗細
+  zh-CN: 字体粗细
+  de: Schriftstärke
+  es: Grosor de la fuente
+  pt-BR: Espessura da fonte
+  ja: フォントの太さ
+  ru: "Насыщенность шрифта"
+  fr: "Graisse de la police"
+  ko: "글꼴 두께"
+  th: "น้ำหนักแบบอักษร"
+  vi: Độ đậm phông chữ
+  it: Spessore del carattere
+  pl: Grubość czcionki
+  uk: Насиченість шрифту
+settings.text_size:
+  en: Text size
+  zh-TW: 文字大小
+  zh-CN: 文字大小
+  de: Textgröße
+  es: Tamaño del texto
+  pt-BR: Tamanho do texto
+  ja: テキストのサイズ
+  ru: "Размер текста"
+  fr: "Taille du texte"
+  ko: "텍스트 크기"
+  th: "ขนาดข้อความ"
+  vi: Cỡ chữ
+  it: Dimensioni testo
+  pl: Rozmiar tekstu
+  uk: Розмір тексту
+settings.text_size_system:
+  en: "Same as system (%{percent}%)"
+  zh-TW: "跟隨系統（%{percent}%）"
+  zh-CN: "跟随系统（%{percent}%）"
+  de: "Wie im System (%{percent} %)"
+  es: "Como el sistema (%{percent} %)"
+  pt-BR: "Igual ao sistema (%{percent}%)"
+  ja: "システムと同じ (%{percent}%)"
+  ru: "Как в системе (%{percent} %)"
+  fr: "Comme le système (%{percent} %)"
+  ko: "시스템과 동일(%{percent}%)"
+  th: "ตามระบบ (%{percent}%)"
+  vi: "Theo hệ thống (%{percent}%)"
+  it: "Come il sistema (%{percent}%)"
+  pl: "Jak w systemie (%{percent}%)"
+  uk: "Як у системі (%{percent} %)"
 settings.ui_scale:
   en: Interface scale
   zh-TW: 介面縮放

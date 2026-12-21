@@ -67,9 +67,10 @@ actions!(
 
 const CONTEXT: &str = "Properties";
 
-/// One of the window's sizes (`window.rs`, `view.rs`) at the interface scale.
+/// One of the window's sizes (`window.rs`, `view.rs`) at the interface scale and the text size: it
+/// is nearly all text.
 fn sc(base: f32) -> f32 {
-    f32::from(theme::scaled_px(base))
+    f32::from(theme::width_for_text(base))
 }
 /// Estimated heights, to size the window to its content.
 const EST_TITLE: f32 = 44.;
@@ -129,6 +130,8 @@ struct Loaded {
     /// The picture is of the content (a photo, a frame of a video), not an icon.
     picture: bool,
     photo: Option<PhotoMeta>,
+    /// What a program or library says of itself (#848).
+    program: Option<crate::shell::ProgramVersion>,
     /// The file came from the internet (`Zone.Identifier`).
     blocked: bool,
     places: Vec<Place>,

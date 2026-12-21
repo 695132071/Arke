@@ -60,6 +60,8 @@ impl Stores {
     pub(crate) const SIZES: Self = Self(1 << 14);
     /// Whether the Recycle Bin holds anything (`BinHeld`, #2213).
     pub(crate) const BIN: Self = Self(1 << 15);
+    /// What kind of drive each is, its own icon and whether it is locked (`DriveLooks`, #2421).
+    pub(crate) const DRIVES: Self = Self(1 << 16);
 
     const fn has(self, part: Self) -> bool {
         self.0 & part.0 == part.0
@@ -126,6 +128,9 @@ pub(crate) fn follow<V: 'static>(stores: Stores, cx: &mut Context<V>) -> Vec<Sub
     }
     if stores.has(Stores::BIN) {
         watch.push(cx.observe_global::<crate::recycle_bin::BinHeld>(|_, cx| cx.notify()));
+    }
+    if stores.has(Stores::DRIVES) {
+        watch.push(cx.observe_global::<crate::drive_looks::DriveLooks>(|_, cx| cx.notify()));
     }
     if stores.has(Stores::UPDATE) {
         watch.push(cx.observe_global::<crate::update::UpdateState>(|_, cx| cx.notify()));

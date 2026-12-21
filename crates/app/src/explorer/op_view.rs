@@ -24,7 +24,7 @@ use crate::workspace::TooltipBelowExt as _;
 
 /// As wide as the toasts, so a running job's status line fits beside its Cancel button.
 fn panel_w() -> gpui::Pixels {
-    crate::theme::scaled_px(360.)
+    crate::theme::width_for_text(360.)
 }
 fn panel_max_h() -> gpui::Pixels {
     crate::theme::scaled_px(440.)

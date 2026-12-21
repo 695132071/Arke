@@ -2,7 +2,7 @@
 //! each with its icon, name and command line, and the form that adds or edits one, in the row's
 //! own place. Nothing is stored until Save; a command removed can be put back with "Undo".
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EntityInputHandler as _, FocusHandle,
-    Focusable as _, SharedString, Subscription, Window, div, img, prelude::*, svg,
+    Focusable as _, SharedString, Subscription, Window, canvas, div, img, prelude::*, svg,
 };
 use rust_i18n::t;
 
@@ -57,6 +57,8 @@ struct Form {
     types: Entity<TextInput>,
     /// Save was pressed with something missing: says what, from then on.
     tried: bool,
+    /// Drawn since it opened: the page is scrolled to all of it, Save included, once.
+    shown: Rc<Cell<bool>>,
     _events: [Subscription; 3],
 }
 
@@ -398,9 +400,25 @@ fn form(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
             |f| &mut f.background,
         ));
     let wrong = form.problem(cx).map(SharedString::from);
+    let shown = Rc::clone(&form.shown);
     div()
         .id("owncmd-form")
         .debug_selector(|| "owncmd-form".to_owned())
+        .relative()
+        .child(
+            canvas(
+                move |bounds, window, _| {
+                    if !shown.replace(true) {
+                        crate::keynav::show(bounds, window);
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
         .px(theme::s_16())
         .py(theme::s_16())
         .flex()
@@ -414,28 +432,31 @@ fn form(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
             d.child(asked("owncmd.types", field(&form.types, p.window, cx)))
         })
         .children(wrong.map(problem_line))
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(theme::s_8())
-                .child(
-                    Button::new("owncmd-save", t!("owncmd.save").into_owned())
-                        .variant(ButtonVariant::Primary)
-                        .key_stop()
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.save_command(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("owncmd-cancel", t!("confirm.cancel").into_owned())
-                        .key_stop()
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.close_command_form(window, cx);
-                        })),
-                ),
-        )
+        .child(save_or_cancel(cx))
         .into_any_element()
+}
+
+/// The form's buttons.
+fn save_or_cancel(cx: &Context<SettingsPanel>) -> impl IntoElement {
+    div()
+        .flex()
+        .justify_end()
+        .gap(theme::s_8())
+        .child(
+            Button::new("owncmd-save", t!("owncmd.save").into_owned())
+                .variant(ButtonVariant::Primary)
+                .key_stop()
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.save_command(window, cx);
+                })),
+        )
+        .child(
+            Button::new("owncmd-cancel", t!("confirm.cancel").into_owned())
+                .key_stop()
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.close_command_form(window, cx);
+                })),
+        )
 }
 
 /// What keeps the form from being saved, read out as it appears.
@@ -518,6 +539,7 @@ impl SettingsPanel {
             run,
             types,
             tried: false,
+            shown: Rc::default(),
             _events: events,
         });
         cx.notify();

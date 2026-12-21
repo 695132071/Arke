@@ -4870,6 +4870,54 @@ preview.frame_rate:
   it: Frequenza fotogrammi
   pl: Liczba klatek na sekundę
   uk: Частота кадрів
+preview.program:
+  en: Description
+  zh-TW: 檔案描述
+  zh-CN: 文件说明
+  de: Beschreibung
+  es: Descripción
+  pt-BR: Descrição
+  ja: ファイルの説明
+  ru: "Описание"
+  fr: "Description"
+  ko: "파일 설명"
+  th: "คำอธิบาย"
+  vi: Mô tả
+  it: Descrizione
+  pl: Opis
+  uk: Опис
+preview.version:
+  en: Version
+  zh-TW: 版本
+  zh-CN: 版本
+  de: Version
+  es: Versión
+  pt-BR: Versão
+  ja: バージョン
+  ru: "Версия"
+  fr: "Version"
+  ko: "버전"
+  th: "เวอร์ชัน"
+  vi: Phiên bản
+  it: Versione
+  pl: Wersja
+  uk: Версія
+preview.company:
+  en: Company
+  zh-TW: 公司
+  zh-CN: 公司
+  de: Firma
+  es: Compañía
+  pt-BR: Empresa
+  ja: 会社
+  ru: "Компания"
+  fr: "Société"
+  ko: "회사"
+  th: "บริษัท"
+  vi: Công ty
+  it: Società
+  pl: Firma
+  uk: Компанія
 preview.nothing_selected:
   en: Select an item to preview it
   zh-TW: "選取要預覽的項目"

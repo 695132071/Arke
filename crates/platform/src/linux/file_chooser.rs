@@ -23,6 +23,8 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 
 /// What the dialog asks for.
 pub struct Request<'a> {
+    /// A folder is asked for, not a file.
+    pub folders: bool,
     /// The dialog's title.
     pub title: &'a str,
     /// The name of the one file type filter ("Images").
@@ -105,8 +107,9 @@ fn options(
     options.insert("handle_token", Value::from(token.to_owned()));
     options.insert("multiple", Value::from(false));
     options.insert("modal", Value::from(true));
+    options.insert("directory", Value::from(request.folders));
     let globs = globs(request.patterns);
-    if !globs.is_empty() {
+    if !globs.is_empty() && !request.folders {
         let item = <(String, Vec<(u32, String)>) as Type>::SIGNATURE.clone();
         let mut filters = Array::new(&item);
         filters.append(Value::Structure(filter(request.filter_name, &globs)?))?;

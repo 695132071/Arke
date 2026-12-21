@@ -469,10 +469,12 @@ impl Explorer {
                 }
                 // Single-click mode: resting on the item selects it (#46).
                 this.on_row_pointer_move(ix, event, window, cx);
+                this.hover_info_moved(ix, event, cx);
             }))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if !*hovered {
                     this.on_row_pointer_left(ix);
+                    this.hover_info_left(ix, cx);
                 }
             }))
             // Released on the item before the window-wide listener exists (a quick tap).
@@ -1626,7 +1628,7 @@ impl Explorer {
                                         move || format!("name:{name}")
                                     })
                                     .when(hit.snippet.is_some(), |d| {
-                                        d.flex_none().max_w(crate::theme::scaled_px(240.))
+                                        d.flex_none().max_w(crate::theme::width_for_text(240.))
                                     })
                                     .min_w_0()
                                     .truncate()

@@ -1,20 +1,22 @@
-//! The icons, from arke-ui, plus the colored place icon, which draws a plain folder as the file
-//! list does (`explorer::kind_icon`).
+//! The icons, from arke-ui, plus those of places, which draw a plain folder as the file list does
+//! (`explorer::kind_icon`) and a drive as what it is ([`crate::drive_looks`]).
 
 use std::path::Path;
 
 use arke_core::archive_path::ArchivePath;
 use arke_core::file_look::Look;
 use arke_core::filetype::{FileKind, kind_for_extension};
+use arke_core::remote::{RemoteUrl, Scheme};
 pub(crate) use arke_ui::assets::{Assets, Icon, RING_TRACK, ring_arc};
 use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Pixels, Styled, div, svg};
 
+use crate::drive_looks::{self, DriveLook};
 use crate::theme;
 
 /// The padlock File Explorer puts on a BitLocker drive that is locked (#623): a small lock on a
 /// rounded patch of the surface colour, over the drive icon's bottom-right corner. `icon` is the
 /// size of the drive icon `visual` was drawn at.
-pub(crate) fn with_lock_badge(visual: AnyElement, icon: Pixels) -> AnyElement {
+fn with_lock_badge(visual: AnyElement, icon: Pixels) -> AnyElement {
     let size = (icon * 0.62).max(theme::scaled_px(9.));
     let layer = |path: Icon, color: gpui::Rgba| {
         svg()
@@ -41,19 +43,24 @@ pub(crate) fn with_lock_badge(visual: AnyElement, icon: Pixels) -> AnyElement {
         .into_any_element()
 }
 
-/// [`tinted`] for a drive's icon: with the lock when the drive at `root` is a locked BitLocker
-/// drive.
-pub(crate) fn drive_icon(
-    icon: Icon,
-    size: Pixels,
-    color: impl Into<Hsla>,
-    root: &std::path::Path,
-) -> AnyElement {
-    let visual = tinted(icon, size, color);
-    if crate::locked_drives::is_locked(root) {
-        with_lock_badge(visual, size)
-    } else {
-        visual
+/// `icon` as the place `path` shows it: a drive as the kind of drive it is, a server by what it
+/// speaks. Any other icon stays.
+fn shown_as(path: &Path, icon: Icon) -> Icon {
+    match icon {
+        Icon::Drive => match drive_looks::kind(path) {
+            DriveLook::Fixed => Icon::Drive,
+            DriveLook::External => Icon::DriveUsb,
+            DriveLook::Stick => Icon::DriveStick,
+            DriveLook::Disc => Icon::Disc,
+            DriveLook::EmptyDisc => Icon::DiscEmpty,
+        },
+        Icon::NetDrive => match RemoteUrl::from_path(path).map(|url| url.scheme) {
+            Some(Scheme::Sftp) => Icon::NetSftp,
+            Some(Scheme::Dav | Scheme::Davs) => Icon::NetWebdav,
+            Some(Scheme::Ftp) => Icon::NetFtp,
+            Some(Scheme::Mtp) | None => Icon::NetDrive,
+        },
+        _ => icon,
     }
 }
 
@@ -69,17 +76,28 @@ pub(crate) fn archive_look(path: &Path) -> Option<Look> {
     Some(Look::of(kind_for_extension(&ext), &ext))
 }
 
-/// [`tinted`] for the place `path`: an archive opened as a folder shows the icon its file has in
-/// the list ([`archive_look`]), wherever it is shown.
+/// [`tinted`] for the place `path`, wherever it is shown: an archive opened as a folder has the
+/// icon its file has in the list ([`archive_look`]); a drive is drawn as what it is, or with the
+/// icon it was given in Windows, and with a lock while BitLocker has it locked; a server by what
+/// it speaks.
 pub(crate) fn place_visual(
     path: &Path,
     icon: Icon,
     size: Pixels,
     color: impl Into<Hsla>,
 ) -> AnyElement {
-    match archive_look(path) {
-        Some(look) => crate::file_icons::icon(look, size),
-        None => tinted(icon, size, color),
+    if let Some(look) = archive_look(path) {
+        return crate::file_icons::icon(look, size);
+    }
+    if !matches!(icon, Icon::Drive | Icon::NetDrive) {
+        return tinted(icon, size, color);
+    }
+    let visual = drive_looks::own_icon(path, size)
+        .unwrap_or_else(|| tinted(shown_as(path, icon), size, color));
+    if drive_looks::is_locked(path) {
+        with_lock_badge(visual, size)
+    } else {
+        visual
     }
 }
 
@@ -92,11 +110,11 @@ pub(crate) fn folder_glyph(path: &Path) -> Icon {
     }
 }
 
-/// A place icon in its own color, like the known folders in File Explorer and Files: a soft
-/// tinted fill under the line, both from [`theme::place_tint`]. A plain folder is the amber
-/// folder, an archive opened as one ([`folder_glyph`]) the file list's archive; any other icon is a
-/// plain line in `color`. For the sidebar, Home and Ctrl+T; menus and settings keep one-color line
-/// icons.
+/// A place icon in its own colors, like the known folders in File Explorer and Files
+/// ([`arke_ui::place_art`]). A plain folder is the amber folder, an archive opened as one
+/// ([`folder_glyph`]) the file list's archive; any other icon is a plain line in `color`. For the
+/// sidebar, Home and Ctrl+T; menus and settings keep one-color line icons. For a place whose path
+/// is known, [`place_visual`].
 pub(crate) fn tinted(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> AnyElement {
     if icon == Icon::Folder {
         return crate::explorer::kind_icon(FileKind::Folder, size);
@@ -104,28 +122,38 @@ pub(crate) fn tinted(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> AnyEle
     if icon == Icon::Zip {
         return crate::explorer::kind_icon(FileKind::Archive, size);
     }
-    let layer = |icon: Icon, color: Hsla| {
+    crate::file_icons::place(icon, size).unwrap_or_else(|| {
         svg()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size(size)
-            .path(icon.path())
-            .text_color(color)
-    };
-    match (theme::place_tint(icon), icon.tint_layer()) {
-        (Some((line, fill)), Some(under)) => div()
-            .relative()
-            .size(size)
-            .flex_none()
-            .child(layer(under, fill.into()))
-            .child(layer(icon, line.into()))
-            .into_any_element(),
-        _ => svg()
             .path(icon.path())
             .size(size)
             .flex_none()
             .text_color(color)
-            .into_any_element(),
+            .into_any_element()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server is told by what it speaks, wherever its icon is shown; a share and a mapped drive
+    /// are the same plain server, and nothing else changes.
+    #[test]
+    fn a_server_shows_what_it_speaks() {
+        for (path, icon) in [
+            ("sftp://me@nas/", Icon::NetSftp),
+            ("https://nas/", Icon::NetWebdav),
+            ("http://nas/", Icon::NetWebdav),
+            ("ftp://nas/", Icon::NetFtp),
+            (r"\\nas\media", Icon::NetDrive),
+            (r"R:\", Icon::NetDrive),
+        ] {
+            assert_eq!(shown_as(Path::new(path), Icon::NetDrive), icon, "{path}");
+        }
+        assert_eq!(shown_as(Path::new(r"C:\"), Icon::Drive), Icon::Drive);
+        assert_eq!(
+            shown_as(Path::new("sftp://me@nas/"), Icon::Folder),
+            Icon::Folder
+        );
     }
 }

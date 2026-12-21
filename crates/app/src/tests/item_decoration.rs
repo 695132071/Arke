@@ -154,7 +154,9 @@ fn open(cx: &mut TestAppContext) -> (Entity<Explorer>, &mut VisualTestContext) {
     fs.insert_dir(DIR, table().into_iter().map(|(entry, ..)| entry).collect());
     for (entry, ..) in table() {
         if entry.is_dir_like() {
-            fs.insert_dir(Path::new(DIR).join(&*entry.name), vec![file("in.txt", 1)]);
+            // Only a folder inside: with a file, the folder's icon would show that.
+            let inside = Entry::new("in", EntryKind::Dir, 0, None, 0);
+            fs.insert_dir(Path::new(DIR).join(&*entry.name), vec![inside]);
         }
     }
     fs.set_content(

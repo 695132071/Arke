@@ -10,8 +10,9 @@ use std::borrow::Cow;
 use gpui::{AnyElement, Context};
 use rust_i18n::t;
 
-use super::rows::{card, choice, needs, sub_row, switch};
-use super::{Page, SettingsPanel};
+use super::rows::{card, choice, choice_with, needs, sub_row, switch};
+use super::startup::{folder_row, unless_folder};
+use super::{Browse, Page, SettingsPanel};
 use crate::assets::Icon;
 use crate::settings::{HomePart, LastTabAction, NewTabAction, SidebarSection, TabLayout};
 
@@ -74,7 +75,7 @@ fn opens_home(home: bool, name: Cow<'static, str>) -> Cow<'static, str> {
 }
 
 /// What Ctrl+T does (#90). `home`: there is a Home.
-pub(super) fn new_tab_options(home: bool) -> [(NewTabAction, Cow<'static, str>); 3] {
+pub(super) fn new_tab_options(home: bool) -> [(NewTabAction, Cow<'static, str>); 4] {
     [
         (NewTabAction::GoToFolder, t!("settings.new_tab_box")),
         (
@@ -82,6 +83,7 @@ pub(super) fn new_tab_options(home: bool) -> [(NewTabAction, Cow<'static, str>);
             opens_home(home, t!("settings.new_tab_home")),
         ),
         (NewTabAction::CurrentFolder, t!("settings.new_tab_here")),
+        (NewTabAction::Folder, t!("settings.chosen_folder")),
     ]
 }
 
@@ -90,13 +92,28 @@ pub(super) fn new_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElemen
         Icon::TabNew,
         t!("settings.new_tab"),
         None,
-        choice(
+        choice_with(
             "new-tab",
             &new_tab_options(p.s.home_on()),
             p.s.new_tab,
-            |st, v| st.new_tab = v,
+            unless_folder(
+                (NewTabAction::Folder, p.s.new_tab_folder.is_some()),
+                Browse::NewTabFolder,
+                |st, v| st.new_tab = v,
+                p.ui,
+            ),
+            None,
             p.ui,
         ),
+    )
+}
+
+pub(super) fn new_tab_folder(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    folder_row(
+        "new-tab-folder",
+        p.s.new_tab_folder.as_deref(),
+        Browse::NewTabFolder,
+        cx,
     )
 }
 

@@ -31,7 +31,7 @@ impl Reads {
 }
 
 /// "4000 × 3000".
-fn dimensions_text((width, height): (u32, u32)) -> SharedString {
+pub(super) fn dimensions_text((width, height): (u32, u32)) -> SharedString {
     format!("{width} \u{d7} {height}").into()
 }
 

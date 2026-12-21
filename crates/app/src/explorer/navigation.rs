@@ -583,28 +583,6 @@ impl Explorer {
         });
     }
 
-    /// Asks, on a thread of its own, which of the drives that gave no free space are locked
-    /// BitLocker drives, for the lock on their icons ([`crate::locked_drives`], #623). The drive
-    /// list itself never waits for it.
-    pub(crate) fn refresh_locked_drives(&self) {
-        let roots = crate::locked_drives::candidates(&self.places);
-        if roots.is_empty() {
-            return;
-        }
-        let shell = Arc::clone(&self.services.shell);
-        let tx = self.events_tx.clone();
-        spawn_thread("locked-drives", move || {
-            let mut changed = false;
-            for root in roots {
-                let locked = shell.is_drive_locked(&root);
-                changed |= crate::locked_drives::set(&root, locked);
-            }
-            if changed {
-                let _ = tx.send(AppEvent::LockedDrivesChanged);
-            }
-        });
-    }
-
     /// Where a read of the places is delivered for this pane, see [`reload_places_of`].
     pub(crate) fn places_target(&self) -> PlacesTarget {
         PlacesTarget {

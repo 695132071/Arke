@@ -200,6 +200,12 @@ impl Properties {
                     format!("{} × {}", photo.width, photo.height),
                 ));
             }
+            if let Some(program) = loaded.program.as_ref() {
+                out.extend(
+                    crate::explorer::program_rows(program)
+                        .map(|(key, value)| InfoRow::plain(key, t!(key), value.to_owned())),
+                );
+            }
         }
         if let Some(row) = single {
             let time = |t: Option<std::time::SystemTime>| t.map(|t| shell.format_time_long(t));

@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod disk_seeks;
 pub mod dll;
 pub mod dragimage;
+pub mod drive_look;
 pub mod e_hook;
 pub mod eject;
 pub mod elevation;
@@ -23,6 +24,7 @@ pub mod fast_recycle;
 pub mod fileops;
 pub mod folder_access;
 pub mod folder_visit;
+pub mod fonts;
 pub mod hotkey;
 pub mod http;
 pub mod icons;
@@ -46,6 +48,7 @@ pub mod picker;
 pub(crate) mod power;
 pub mod process;
 pub mod program_drop;
+pub mod program_version;
 pub(crate) mod purge;
 pub mod quick_access;
 pub mod recycle;
@@ -375,6 +378,16 @@ pub fn system_accent() -> Option<u32> {
     // SAFETY: both are correctly sized out params.
     unsafe { DwmGetColorizationColor(&raw mut color, &raw mut opaque) }.ok()?;
     Some(color & 0x00ff_ffff)
+}
+
+/// "Text size" in Windows' accessibility settings, in percent (100 to 225; 100 until it is moved).
+pub fn system_text_size() -> u32 {
+    read_reg_dword(
+        windows::Win32::System::Registry::HKEY_CURRENT_USER,
+        r"Software\Microsoft\Accessibility",
+        "TextScaleFactor",
+    )
+    .unwrap_or(100)
 }
 
 /// `0xAABBGGRR`, as Windows stores a color, as 0xRRGGBB.

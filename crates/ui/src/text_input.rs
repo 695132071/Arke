@@ -2622,7 +2622,7 @@ impl TextInput {
             .id("text-input-menu")
             .role(gpui::Role::Menu)
             .occlude()
-            .min_w(crate::theme::scaled_px(220.))
+            .min_w(crate::theme::width_for_text(220.))
             .py(theme::s_4())
             .rounded(theme::r_12())
             .bg(theme::overlay())

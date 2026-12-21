@@ -69,7 +69,7 @@ pub(super) fn anim() -> Animation {
 pub(super) const LONG_LIST: usize = 12;
 /// Width of the font list, which shows a sample next to each name.
 pub(super) fn font_list_w() -> gpui::Pixels {
-    crate::theme::scaled_px(380.)
+    crate::theme::width_for_text(380.)
 }
 
 /// Context for drawing controls: the open dropdown, who to update, and the viewport size
@@ -147,7 +147,7 @@ pub(super) fn sub_row_with(
 /// less room.
 pub(super) fn command_field((input, focused): (&Entity<TextInput>, bool)) -> AnyElement {
     crate::components::field_frame(focused)
-        .w(theme::scaled_px(240.))
+        .w(theme::width_for_text(240.))
         .max_w_full()
         .child(input.clone())
         .into_any_element()

@@ -325,8 +325,8 @@ pub(super) struct TabRow {
     pub(super) titles: Vec<SharedString>,
     /// The icon of each pane that is on an archive opened as a folder, by the order of `titles`.
     pub(super) archives: Vec<Option<Look>>,
-    /// The icon of each pane that is on a drive or a server ([`root_icon`]); `None` under a page.
-    pub(super) roots: Vec<Option<Icon>>,
+    /// The drive or server each pane is on; `None` in any other folder and under a page.
+    pub(super) roots: Vec<Option<Root>>,
     /// Each pane's folder, whose own icon the tab shows (#1176); `None` under a page.
     pub(super) folders: Vec<Option<PathBuf>>,
     /// The page over the active pane, whose icon the tab shows instead of a folder's.
@@ -359,9 +359,9 @@ impl TabRow {
         }
     }
 
-    /// The icon of pane `pane` if it is on a drive or a server.
-    pub(super) fn root(&self, pane: usize) -> Option<Icon> {
-        self.roots.get(pane).copied().flatten()
+    /// The drive or server pane `pane` is on.
+    pub(super) fn root(&self, pane: usize) -> Option<&Root> {
+        self.roots.get(pane)?.as_ref()
     }
 
     /// The tab's whole name, as the drag card and the "All tabs" list give it: each side of a
@@ -569,7 +569,8 @@ impl Sidebar {
                     | Stores::SHELF
                     | Stores::WORKSPACES
                     | Stores::UPDATE
-                    | Stores::BIN,
+                    | Stores::BIN
+                    | Stores::DRIVES,
                 cx,
             ),
             tree: Tree::default(),
@@ -916,10 +917,30 @@ pub(crate) fn root_icon(path: &Path, places: &[Place]) -> Option<Icon> {
     (path.has_root() && path.parent().is_none()).then_some(Icon::Drive)
 }
 
-/// The icon of a folder known to be the root `root` draws ([`root_icon`]), or an ordinary one.
-pub(super) fn folder_or_root(root: Option<Icon>) -> AnyElement {
+/// A drive, a phone, a distribution or a server, for showing where something is: its icon and what
+/// tells it apart from the others ([`crate::assets::place_visual`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Root {
+    icon: Icon,
+    path: PathBuf,
+}
+
+impl Root {
+    /// `path` if it is one ([`root_icon`]).
+    pub(super) fn of(path: &Path, places: &[Place]) -> Option<Self> {
+        Some(Self {
+            icon: root_icon(path, places)?,
+            path: path.to_path_buf(),
+        })
+    }
+}
+
+/// The icon of the root a folder is known to be, or of an ordinary folder.
+pub(super) fn folder_or_root(root: Option<&Root>) -> AnyElement {
     match root {
-        Some(icon) => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
+        Some(Root { icon, path }) => {
+            crate::assets::place_visual(path, *icon, theme::icon(), theme::text_muted())
+        }
         None => kind_icon(FileKind::Folder, theme::icon()),
     }
 }
@@ -1080,7 +1101,7 @@ impl Workspace {
                     .map(|(p, page)| {
                         let folder = p.view.read(cx).display_path();
                         let folder = folder.filter(|_| page.is_none());
-                        folder.and_then(|path| root_icon(path, &places))
+                        folder.and_then(|path| Root::of(path, &places))
                     })
                     .collect(),
                 folders: tab
