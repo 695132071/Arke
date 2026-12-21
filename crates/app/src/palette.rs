@@ -208,7 +208,7 @@ impl LocationPalette {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let query = self.input.read(cx).committed_text();
+        let query = self.input.read(cx).query_text();
         let query = query.trim();
         self.command_mode = query.starts_with('>');
         if let Some(rest) = query.strip_prefix('>') {

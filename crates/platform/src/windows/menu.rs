@@ -1326,6 +1326,7 @@ impl<'a> Reader<'a> {
         // SAFETY: text has room for cch u16s including the NUL.
         unsafe { GetMenuItemInfoW(hmenu, pos, true, &raw mut info) }.ok()?;
         let len = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+        log_unusual_text(&text[..len], info.fType.0, info.fState.0);
         let (label, access) = read_label(&String::from_utf16_lossy(&text[..len]));
         // Owner-draw items without text can't be read; skip them.
         if label.is_empty() {
@@ -1406,6 +1407,29 @@ impl<'a> Reader<'a> {
             default: info.fState.0 & MFS_DEFAULT.0 != 0,
             icon,
         })
+    }
+}
+
+/// Logs, once per distinct text, the raw code units and type flags of a row whose text is not
+/// plain ASCII. A row read as garbled text (#2293) is told apart in the log: ANSI bytes taken for
+/// UTF-16 show as pairs of ASCII codes, an owner-drawn row has `MFT_OWNERDRAW` in its type.
+/// Nothing is done with the text beyond this.
+fn log_unusual_text(units: &[u16], ftype: u32, state: u32) {
+    if units.iter().all(|&unit| unit < 0x80) {
+        return;
+    }
+    static SEEN: parking_lot::Mutex<Option<std::collections::HashSet<Vec<u16>>>> =
+        parking_lot::Mutex::new(None);
+    let first = SEEN
+        .lock()
+        .get_or_insert_with(Default::default)
+        .insert(units.to_vec());
+    if first {
+        let shown = &units[..units.len().min(64)];
+        log::info!(
+            "menu row text: type {ftype:#x}, state {state:#x}, {} units {shown:04x?}",
+            units.len()
+        );
     }
 }
 
