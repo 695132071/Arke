@@ -2208,10 +2208,23 @@ pub(crate) trait Shell: Send + Sync + 'static {
     }
     /// Whether [`Self::net_connect`] works here: "Add network location" offers a shared folder
     /// (SMB) only then, and `smb://` or `\\server\share` typed in the path bar says so when it
-    /// doesn't. Only Windows connects to SMB shares itself; elsewhere a share the system has
-    /// mounted is listed under Network.
+    /// doesn't. Windows connects to them itself, Linux through gvfs when `gio` is there; a share
+    /// the system has mounted is listed under Network either way.
     fn connects_smb(&self) -> bool {
         cfg!(windows)
+    }
+    /// Whether SMB shares are folders of their own here, mounted by [`Self::net_connect`] (Linux:
+    /// gvfs), rather than paths Arke opens as they are (Windows): a typed address is then opened
+    /// in its folder ([`Self::smb_folder`]), or asks to sign in first.
+    fn mounts_smb(&self) -> bool {
+        false
+    }
+    /// The folder a typed SMB address (`\\server\share\a`, `smb://server/share/a`) is shown in
+    /// where shares are mounted ([`Self::mounts_smb`]), once its share is; `None` otherwise. Reads
+    /// the names of the local folder the mounts are in, never the share.
+    fn smb_folder(&self, address: &str) -> Option<PathBuf> {
+        let _ = address;
+        None
     }
     /// Disconnects a network drive (`Z:\`). Background thread.
     fn net_disconnect(&self, drive: &Path) -> Result<(), ShellError> {

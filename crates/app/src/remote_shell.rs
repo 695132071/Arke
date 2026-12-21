@@ -2554,6 +2554,12 @@ impl Shell for RemoteShell {
     fn net_connect(&self, request: &NetConnect) -> Result<Option<u32>, ShellError> {
         self.inner.net_connect(request)
     }
+    fn mounts_smb(&self) -> bool {
+        self.inner.mounts_smb()
+    }
+    fn smb_folder(&self, address: &str) -> Option<PathBuf> {
+        self.inner.smb_folder(address)
+    }
     fn connects_smb(&self) -> bool {
         self.inner.connects_smb()
     }

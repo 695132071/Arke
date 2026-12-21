@@ -162,6 +162,27 @@ fn drive_places(all: &[Mount], home: &Path) -> Vec<Place> {
         .collect()
 }
 
+/// The shares gvfs has mounted in `gvfs`, as network drives named as Windows' network locations
+/// are (#2214). The mount table has gvfs's one mount for them all.
+fn share_places(gvfs: &Path) -> Vec<Place> {
+    arke_platform::linux::smb::shares(gvfs)
+        .into_iter()
+        .map(|share| Place {
+            label: t!(
+                "net.location_name",
+                share = share.share,
+                server = share.server
+            )
+            .into_owned(),
+            path: share.folder,
+            kind: PlaceKind::Drive {
+                remote: true,
+                space: None,
+            },
+        })
+        .collect()
+}
+
 /// The type of file `path` is, and the app it opens with.
 fn default_entry(path: &Path) -> Option<DesktopEntry> {
     let db = MimeDb::system();
@@ -443,6 +464,49 @@ impl Shell for SystemShell {
         arke_platform::linux::desktop::font_weights(family)
     }
 
+    // Shared folders: gvfs mounts them (`gio mount`), as a desktop's "Connect to Server" does
+    // (#1791, #2214).
+    fn connects_smb(&self) -> bool {
+        // Asked as the dialog and the path bar draw: `$PATH` is looked through once.
+        static GIO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *GIO.get_or_init(arke_platform::linux::smb::can_mount)
+    }
+
+    fn mounts_smb(&self) -> bool {
+        self.connects_smb()
+    }
+
+    fn smb_folder(&self, address: &str) -> Option<PathBuf> {
+        let (server, share, below) = arke_core::net::smb_parts(address)?;
+        let root = arke_platform::linux::gvfs_devices::gvfs_root();
+        let mut folder = arke_platform::linux::smb::folder_of(&root, &server, &share)?;
+        folder.extend(below);
+        Some(folder)
+    }
+
+    fn net_connect(&self, request: &crate::shell::NetConnect) -> Result<Option<u32>, ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        let (server, share, _) = request
+            .share
+            .to_str()
+            .and_then(arke_core::net::smb_parts)
+            .ok_or(ShellError::Unsupported)?;
+        let credentials = request
+            .credentials
+            .as_ref()
+            .map(|(user, password)| (user.as_str(), password.as_str()));
+        let root = arke_platform::linux::gvfs_devices::gvfs_root();
+        arke_platform::linux::smb::mount(&root, &server, &share, credentials)?;
+        // gvfs keeps no password unless the keyring is asked to; nothing to report.
+        Ok(None)
+    }
+
+    fn add_network_location(&self, share: &Path) -> Result<(), ShellError> {
+        // A mounted share is listed under Network by itself.
+        let _ = share;
+        Ok(())
+    }
+
     fn format_time(&self, time: SystemTime) -> String {
         local(time).map_or_default(|t| {
             format!(
@@ -481,6 +545,9 @@ impl Shell for SystemShell {
         let home = arke_platform::paths::home();
         let mut places = folder_places(&home);
         places.extend(drive_places(&mounts::mounts(), &home));
+        places.extend(share_places(
+            &arke_platform::linux::gvfs_devices::gvfs_root(),
+        ));
         places
     }
 

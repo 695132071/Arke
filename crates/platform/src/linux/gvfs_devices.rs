@@ -42,17 +42,22 @@ impl Default for Gvfs {
     }
 }
 
+/// Where `gvfsd-fuse` shows the current user's mounts: `gvfs` in their runtime folder.
+pub fn gvfs_root() -> PathBuf {
+    // SAFETY: `getuid` takes nothing and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
+    runtime.join("gvfs")
+}
+
 impl Gvfs {
     /// gvfs's folder of the current user.
     pub fn new() -> Self {
-        // SAFETY: `getuid` takes nothing and cannot fail.
-        let uid = unsafe { libc::getuid() };
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{uid}")));
         Self {
-            root: runtime.join("gvfs"),
+            root: gvfs_root(),
             ask_bus: true,
         }
     }

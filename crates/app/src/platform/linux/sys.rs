@@ -197,7 +197,16 @@ pub(crate) fn unlisted_fixed_roots(indexed: &[std::path::PathBuf]) -> Vec<std::p
 
 /// The mount points of the network shares (NFS, SMB, sshfs, WebDAV...) the user browses.
 pub(crate) fn network_drive_roots() -> Vec<std::path::PathBuf> {
-    arke_platform::linux::disks::network_roots(&arke_platform::paths::home())
+    let mut roots = arke_platform::linux::disks::network_roots(&arke_platform::paths::home());
+    // Shares gvfs mounted (Arke's own "Connect to a shared folder", or the desktop's): each is a
+    // folder of gvfs's one mount, which the mount table can't tell apart (#2214).
+    let gvfs = arke_platform::linux::gvfs_devices::gvfs_root();
+    for share in arke_platform::linux::smb::shares(&gvfs) {
+        if !roots.contains(&share.folder) {
+            roots.push(share.folder);
+        }
+    }
+    roots
 }
 
 /// Whether `path` is on a network mount, from the mount table alone.

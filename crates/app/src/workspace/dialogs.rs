@@ -289,6 +289,13 @@ impl Workspace {
                     .as_ref()
                     .map_or_else(|| self.active_view().clone(), |(view, _)| view.clone());
                 if let Some((view, path)) = slot.after {
+                    // Where shares are mounted as folders (Linux), the address opens in the one
+                    // the share has now.
+                    let shell = &self.services.shell;
+                    let path = match path.to_str().filter(|_| shell.mounts_smb()) {
+                        Some(address) => shell.smb_folder(address).unwrap_or(path),
+                        None => path,
+                    };
                     view.update(cx, |v, cx| {
                         v.navigate(path, arke_core::NavKind::New, cx);
                     });

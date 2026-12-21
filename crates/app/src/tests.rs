@@ -339,6 +339,9 @@ impl FakeVideoHost {
 /// A folder followed for what programs tell the shell of its items, and what hears them.
 type MarkNotices = (PathBuf, Box<dyn Fn() + Send>);
 
+/// Where the fake mounts shares, and the folder of each mounted `\\server\share` (lower case).
+type SmbMounts = (PathBuf, Vec<(String, PathBuf)>);
+
 #[derive(Default)]
 struct FakeShell {
     /// Drives other than `C:` that are local disks (plugged in), by root.
@@ -643,8 +646,11 @@ struct FakeShell {
     no_windows_eject: std::sync::atomic::AtomicBool,
     /// The shell has no chooser for a type's default app, as on Linux (`sets_default_app`).
     pub(crate) no_default_app_change: std::sync::atomic::AtomicBool,
-    /// The shell can't connect to SMB shares, as on Linux (`connects_smb`).
+    /// The shell can't connect to SMB shares (`connects_smb`).
     pub(crate) no_smb: std::sync::atomic::AtomicBool,
+    /// Shares are folders the system mounts, as on Linux (`mounts_smb`): `Some` holds the folder
+    /// each mounted `\\server\share` is shown in; `net_connect` mounts one in `<root>\server\share`.
+    pub(crate) smb_mounts: Mutex<Option<SmbMounts>>,
     /// Drives handed to File Explorer (`hand_drive_to_explorer`).
     pub(crate) handed_drives: Mutex<Vec<PathBuf>>,
     /// Texts the fake shell knows as places that aren't file-system folders (`is_namespace_path`).
@@ -1163,14 +1169,43 @@ impl Shell for FakeShell {
         );
         self.net_connects.lock().push(request.clone());
         // Fake server: rejects the password "wrong".
-        match &request.credentials {
+        let result = match &request.credentials {
             Some((_, password)) if password == "wrong" => {
                 Err(crate::shell::NetError::BadLogin.into())
             }
             // Connects, but Windows refuses to keep the credentials (error 5).
             Some((_, password)) if password == "unsaved" && request.remember => Ok(Some(5)),
             _ => Ok(None),
+        };
+        if result.is_ok()
+            && let Some((root, mounted)) = self.smb_mounts.lock().as_mut()
+            && let Some((server, share, _)) =
+                request.share.to_str().and_then(arke_core::net::smb_parts)
+        {
+            let unc = format!(r"\\{server}\{share}").to_lowercase();
+            mounted.push((unc, root.join(server).join(share)));
         }
+        result
+    }
+
+    fn mounts_smb(&self) -> bool {
+        self.smb_mounts.lock().is_some()
+    }
+
+    fn smb_folder(&self, address: &str) -> Option<PathBuf> {
+        let (server, share, below) = arke_core::net::smb_parts(address)?;
+        let unc = format!(r"\\{server}\{share}").to_lowercase();
+        let mut folder = self
+            .smb_mounts
+            .lock()
+            .as_ref()?
+            .1
+            .iter()
+            .find(|(u, _)| *u == unc)?
+            .1
+            .clone();
+        folder.extend(below);
+        Some(folder)
     }
 
     fn has_recycle_bin(&self, path: &Path) -> bool {
