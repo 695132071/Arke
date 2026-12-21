@@ -532,6 +532,65 @@ fn placed(source: &Path, folder: &Path, landing: Landing) -> Placed {
     }
 }
 
+/// A saved web page and its folder (`index.html`, `index_files`) copy once each, whether the
+/// folder they are in is new there or merged into, and whether the page is copied with the
+/// folder or as an item beside it (#2310): the shell's own copying of a page's folder with the
+/// page must not meet the folder as an item of its own.
+#[test]
+fn a_saved_web_page_and_its_folder_are_copied_once() {
+    let sb = Sandbox::new("webpage");
+    sb.file(r"src\test\index.html", "<html></html>");
+    sb.file(r"src\test\index_files\a.css", "a");
+    let copy = |sources: Vec<PathBuf>, dest: PathBuf| {
+        settled(SettledOp::unchecked(FileOp::Copy { sources, dest }))
+    };
+    let (result, _) = copy(vec![sb.0.join(r"src\test")], sb.0.join("dest"));
+    assert_eq!(result.map_err(|e| e.to_string()), Ok(OpOutcome::Done));
+    assert_eq!(sb.names(r"dest\test"), ["index.html", "index_files"]);
+    assert_eq!(
+        fs::read_to_string(sb.0.join(r"dest\test\index_files\a.css")).unwrap(),
+        "a"
+    );
+
+    // Merged into a folder that is there: its items go one by one.
+    let into = sb.0.join(r"dest2\test");
+    fs::create_dir_all(&into).unwrap();
+    let op = SettledOp {
+        items: vec![
+            placed(&sb.0.join(r"src\test\index.html"), &into, Landing::Free),
+            placed(&sb.0.join(r"src\test\index_files"), &into, Landing::Free),
+        ],
+        ..SettledOp::plain(FileOp::Copy {
+            sources: vec![sb.0.join(r"src\test")],
+            dest: sb.0.join("dest2"),
+        })
+    };
+    let (result, _) = settled(op);
+    assert_eq!(result.map_err(|e| e.to_string()), Ok(OpOutcome::Done));
+    assert_eq!(sb.names(r"dest2\test"), ["index.html", "index_files"]);
+
+    // A page chosen alone, or with a folder that is not its own, still brings its folder along.
+    sb.file(r"pages\page.html", "<html></html>");
+    sb.file(r"pages\page_files\a.css", "a");
+    sb.file(r"pages\other\o.txt", "o");
+    let (result, _) = copy(vec![sb.0.join(r"pages\page.html")], sb.0.join("alone"));
+    assert_eq!(result.map_err(|e| e.to_string()), Ok(OpOutcome::Done));
+    assert_eq!(sb.names("alone"), ["page.html", "page_files"]);
+    let both = vec![sb.0.join(r"pages\page.html"), sb.0.join(r"pages\other")];
+    let (result, _) = copy(both, sb.0.join("mixed"));
+    assert_eq!(result.map_err(|e| e.to_string()), Ok(OpOutcome::Done));
+    assert_eq!(sb.names("mixed"), ["other", "page.html", "page_files"]);
+    // The page and its folder both chosen: once each.
+    let pair = vec![
+        sb.0.join(r"pages\page.html"),
+        sb.0.join(r"pages\page_files"),
+        sb.0.join(r"pages\other"),
+    ];
+    let (result, _) = copy(pair, sb.0.join("pair"));
+    assert_eq!(result.map_err(|e| e.to_string()), Ok(OpOutcome::Done));
+    assert_eq!(sb.names("pair"), ["other", "page.html", "page_files"]);
+}
+
 /// What the conflict dialog settles reaches the engine as it was decided, and Windows asks
 /// nothing: a folder merges into the folder of its name, item by item; inside it, a file the
 /// user chose to replace is replaced, one kept as both lands under its new name, and a

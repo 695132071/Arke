@@ -190,6 +190,71 @@ fn what_a_phone_does_not_allow_is_refused_at_once() {
     assert_eq!(refused(Access::default()), [true; 5]);
 }
 
+/// Replacing a file on a phone that gives no dates (a console in MTP mode, #2281): the file there
+/// is told by its size, so the copy goes over it and nothing is left beside it, with a device that
+/// can rename and with one that can't.
+#[test]
+fn replacing_a_file_on_a_phone_that_dates_nothing_works() {
+    use crate::shell::{Landing, Placed, Seen, SettledOp};
+    for renames in [true, false] {
+        let devices = plugged();
+        devices.set_undated(PHONE);
+        devices.set_access(
+            PHONE,
+            Access {
+                rename: renames,
+                ..Access::ALL
+            },
+        );
+        let dir = tempfile::Builder::new()
+            .prefix("arke-app-phone-")
+            .tempdir()
+            .unwrap();
+        let remotes = crate::remote_shell::test_remotes_with(
+            Arc::clone(&devices) as Arc<dyn Portable>,
+            dir.path().join("cache"),
+        );
+        let shell = RemoteShell::new(
+            Arc::new(FakeShell::default()) as Arc<dyn Shell>,
+            Arc::clone(&remotes),
+        );
+        // The hub learns what the device allows when it lists a folder.
+        let folder = arke_core::remote::RemoteUrl::from_path(std::path::Path::new(DCIM)).unwrap();
+        remotes.list(&folder).unwrap();
+        let source = local_file(&dir, "a.jpg", "new photo");
+        let target = PathBuf::from(DCIM).join("a.jpg");
+        let op = FileOp::Copy {
+            sources: vec![source.clone()],
+            dest: PathBuf::from(DCIM),
+        };
+        let seen = Seen {
+            path: target,
+            size: b"jpeg bytes".len() as u64,
+            modified: None,
+        };
+        let agreed = SettledOp {
+            items: vec![Placed {
+                source,
+                folder: PathBuf::from(DCIM),
+                landing: Landing::Replaces,
+            }],
+            replaced: vec![seen],
+            ..SettledOp::plain(op)
+        };
+        let result = shell
+            .file_op_settled(&agreed, None, &Arc::new(OpProgress::default()))
+            .0;
+        assert!(
+            matches!(result, Ok(OpOutcome::Done)),
+            "{renames}: {result:?}"
+        );
+        let dcim = devices.node(PHONE, "/Internal/DCIM").unwrap();
+        assert_eq!(dcim.names(), ["a.jpg"], "{renames}: nothing beside it");
+        let photo = devices.node(PHONE, "/Internal/DCIM/a.jpg").unwrap();
+        assert_eq!(photo.bytes(), Some(&b"new photo"[..]), "{renames}");
+    }
+}
+
 /// A phone whose files come out one byte short.
 struct ShortReads(Arc<FakeDevices>);
 

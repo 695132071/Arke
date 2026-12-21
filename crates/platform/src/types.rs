@@ -570,6 +570,16 @@ impl Seen {
             .unwrap_or_else(|later| later.duration());
         !found.is_dir && found.size == self.size && gap <= SEEN_SLACK
     }
+
+    /// Whether `found` is still the file the user saw where neither reading has a date: some
+    /// devices, servers and zip programs give none, so a size that is still the same has to do.
+    /// Never for a disk, whose files always have one ([`Seen::is`]).
+    pub const fn is_undated(&self, found: &Found) -> bool {
+        self.modified.is_none()
+            && found.modified.is_none()
+            && !found.is_dir
+            && found.size == self.size
+    }
 }
 
 /// A file operation whose name conflicts Arke has settled with the user before it runs, so the

@@ -84,6 +84,25 @@ pub fn file_icon(path: &Path, size: u32) -> Option<Thumbnail> {
     Some(icon)
 }
 
+/// [`file_icon`] for a file written over since its icon was last read (#2256). The shell keeps the
+/// icons it made in the process, by name, and hands the old one back for a program that was
+/// replaced by another; a program's icon is therefore read from the program's own resources here,
+/// which no cache sits in front of. Other files, and a program with no icon of its own, take the
+/// shell's.
+pub fn file_icon_again(path: &Path, size: u32) -> Option<Thumbnail> {
+    if path.extension().is_some_and(is_program_extension)
+        && let Some(icon) = resource_icon(path, 0, size)
+    {
+        return Some(icon);
+    }
+    file_icon(path, size)
+}
+
+/// Whether files with this extension are programs whose icon is in the file (`.exe`, `.scr`).
+fn is_program_extension(ext: &std::ffi::OsStr) -> bool {
+    ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("scr")
+}
+
 /// Whether files with this extension are shortcuts (`.lnk`, `.url`), which File Explorer draws
 /// with the small arrow in the corner.
 pub(crate) fn is_link_extension(ext: &std::ffi::OsStr) -> bool {
@@ -524,6 +543,23 @@ mod tests {
         assert!(resource_icon(&imageres, -3, 48).is_some(), "by resource id");
         assert!(resource_icon(&shell32, 100_000, 48).is_none());
         assert!(resource_icon(Path::new(r"C:\no\such\file.ico"), 0, 48).is_none());
+    }
+
+    /// A program written over with another under the same name shows the new one's icon at once,
+    /// in the same process that showed the old one (#2256).
+    #[test]
+    fn an_overwritten_program_shows_its_new_icon() {
+        let windir = std::env::var("windir").unwrap_or_else(|_| r"C:\Windows".into());
+        let system = Path::new(&windir).join("System32");
+        let dir = crate::windows::long_tempdir("arke-icon-");
+        let target = dir.path().join("app.exe");
+        std::fs::copy(system.join("cmd.exe"), &target).unwrap();
+        let before = file_icon(&target, 48).expect("the first icon");
+        std::fs::copy(system.join("mmc.exe"), &target).unwrap();
+        let after = file_icon_again(&target, 48).expect("the second icon");
+        let other = file_icon(&system.join("mmc.exe"), 48).expect("the other program's icon");
+        assert_ne!(before.rgba, after.rgba, "the icon was read again");
+        assert_eq!(after.rgba, other.rgba, "and is the new program's");
     }
 
     #[test]

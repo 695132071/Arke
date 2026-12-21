@@ -253,6 +253,17 @@ pub(super) fn engine_settled(
         let (then, then_undo) = engine_settled(&op.with_items(replace), owner, progress, elevate);
         return (and_then(first, then), first_undo.and(then_undo));
     }
+    // A saved page chosen without its folder takes the folder along, as in File Explorer. The
+    // engine is told not to bring connected files when a folder is among the items (`engine::run`),
+    // since then they are copied by their own; a page that needs them runs on its own.
+    if let Some((loose, rest)) = split_loose_pages(&op.items) {
+        let (first, first_undo) = engine_settled(&op.with_items(rest), owner, progress, elevate);
+        if !goes_on(&first) {
+            return (first, first_undo);
+        }
+        let (then, then_undo) = engine_settled(&op.with_items(loose), owner, progress, elevate);
+        return (and_then(first, then), first_undo.and(then_undo));
+    }
     HIDE_PROGRESS.set(true);
     let done = perform_recorded(
         &op.op,
@@ -269,6 +280,54 @@ pub(super) fn engine_settled(
         return super::long_retry::complete(op, done, progress);
     }
     done
+}
+
+/// Whether `item` is a saved web page (the shell copies a folder with it).
+fn is_page(item: &Placed) -> bool {
+    item.source.extension().is_some_and(|ext| {
+        ["htm", "html", "xhtml", "mht", "mhtml"]
+            .iter()
+            .any(|page| ext.eq_ignore_ascii_case(page))
+    })
+}
+
+/// Whether another of `items` is beside the page `page` and named after it (`a_files`, `a files`):
+/// its folder is chosen too, so the shell need not bring it. Names only, nothing is read.
+fn has_companion(items: &[Placed], page: &Placed) -> bool {
+    let (Some(folder), Some(stem)) = (page.source.parent(), page.source.file_stem()) else {
+        return false;
+    };
+    let stem = stem.to_string_lossy().to_lowercase();
+    items.iter().any(|other| {
+        other.source != page.source
+            && other
+                .source
+                .parent()
+                .is_some_and(|p| arke_core::path::key(p) == arke_core::path::key(folder))
+            && other
+                .source
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase())
+                .and_then(|n| {
+                    n.strip_prefix(&stem)
+                        .map(|rest| rest.starts_with(|c: char| c != '.'))
+                })
+                == Some(true)
+    })
+}
+
+/// The saved pages among `items` whose folder isn't chosen, apart from the rest, when the rest
+/// holds a folder (the only case the engine is told not to bring connected files); `None` when
+/// the items run as one. Reads the disk only when a page is there to be kept apart.
+fn split_loose_pages(items: &[Placed]) -> Option<(Vec<Placed>, Vec<Placed>)> {
+    if !items.iter().any(is_page) {
+        return None;
+    }
+    let (loose, rest): (Vec<Placed>, Vec<Placed>) = items
+        .iter()
+        .cloned()
+        .partition(|item| is_page(item) && !has_companion(items, item));
+    (!loose.is_empty() && rest.iter().any(|item| item.source.is_dir())).then_some((loose, rest))
 }
 
 /// Whether `placed` goes under its own name straight into the folder `dest`: what the fast paths
