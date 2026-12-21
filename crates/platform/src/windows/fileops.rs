@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 use arke_core::wide;
 use windows::Win32::Foundation::{ERROR_CANCELLED, RPC_E_CHANGED_MODE};
 use windows::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    COINIT, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, COINIT_MULTITHREADED, CoInitializeEx,
+    CoUninitialize,
 };
 use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName};
 use windows::core::{HRESULT, PCWSTR};
@@ -85,7 +86,7 @@ pub(crate) fn message(err: &windows::core::Error) -> String {
     }
 }
 
-/// COM (STA) on the current thread, uninitialized on drop.
+/// COM on the current thread, uninitialized on drop.
 pub struct Com {
     /// Whether this guard owns an initialization: false when the thread already had COM in
     /// another mode (`RPC_E_CHANGED_MODE`), which stays as it is.
@@ -95,9 +96,21 @@ pub struct Com {
 impl Com {
     /// Initializes COM as a single-threaded apartment on this thread, until the guard drops.
     pub fn init() -> Result<Self, PlatformError> {
-        // SAFETY: initializes an STA on the caller's thread; on success (including S_FALSE)
-        // Drop pairs it with CoUninitialize.
-        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+        Self::init_as(COINIT_APARTMENTTHREADED)
+    }
+
+    /// Initializes COM in the process's multithreaded apartment, until the guard drops: for a
+    /// thread that stays and waits for work without handling messages. As a single-threaded
+    /// apartment it would own a hidden window that never answers, and a program that sends that
+    /// window something would wait forever.
+    pub fn init_waiting() -> Result<Self, PlatformError> {
+        Self::init_as(COINIT_MULTITHREADED)
+    }
+
+    fn init_as(mode: COINIT) -> Result<Self, PlatformError> {
+        // SAFETY: initializes COM on the caller's thread; on success (including S_FALSE) Drop
+        // pairs it with CoUninitialize.
+        let hr = unsafe { CoInitializeEx(None, mode | COINIT_DISABLE_OLE1DDE) };
         if hr == RPC_E_CHANGED_MODE {
             // A thread that is already multithreaded (#461): COM is usable, so go on, and
             // leave it initialized.
