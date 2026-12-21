@@ -887,7 +887,10 @@ fn search_panel_keyboard(cx: &mut TestAppContext) {
     use crate::explorer::scope::{PanelItem, Scope};
     use arke_core::index_query::Facet;
     let fs = FakeFs::new();
-    fs.insert_dir(r"C:\k", vec![file("a.jpg", 1), file("memo.txt", 1)]);
+    fs.insert_dir(
+        r"C:\k",
+        vec![dir("old"), file("a.jpg", 1), file("memo.txt", 1)],
+    );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\k");
     wait_until(cx, &view, "load", loaded(r"C:\k"));
     cx.dispatch_action(FocusFilter);
@@ -928,6 +931,10 @@ fn search_panel_keyboard(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(view.update(cx, |v, _| v.query.clone()), r#"content:"""#);
     assert!(!state(cx).0, "focus is back in the box");
+    // Nothing to look for yet: the list stays as it was, folders too (#2353).
+    wait_until(cx, &view, "the whole folder", |v| {
+        view_names(v) == ["old", "a.jpg", "memo.txt"]
+    });
     cx.simulate_input("memo");
     assert_eq!(view.update(cx, |v, _| v.query.clone()), r#"content:"memo""#);
 

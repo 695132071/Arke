@@ -74,9 +74,9 @@ pub struct NameHits {
 /// found ([`exact_text`]), as a search of the subfolders finds them. The names that only have its
 /// letters in order follow when `similar` asks for them, or when no name has it as typed. Content
 /// search is not done here (it reads files; see [`crate::content`]), but folders drop out once it
-/// has text. `None` when the query is empty, meaning "no filter".
+/// has text; until then all entries are found. `None` when the query is empty, meaning "no filter".
 pub fn filter_by_query(entries: &[Entry], query: &Query, similar: bool) -> Option<NameHits> {
-    if query.is_empty() {
+    if query.is_empty() && query.content.is_none() {
         return None;
     }
     let accepted = entries.iter().filter(|e| entry_accepted(query, e));
@@ -572,7 +572,8 @@ mod tests {
         );
         // Content search leaves the list as it is until its text is typed, then keeps files only.
         for blank in ["content:", r#"content:"""#, r#"content:" ""#] {
-            assert!(filter_by_query(&list, &q(blank)).is_none(), "{blank}");
+            let shown = filter_by_query(&list, &q(blank)).unwrap();
+            assert_eq!(names(&shown), names(&list), "{blank}");
         }
         assert!(!entry_accepted(&q("content:x"), &list[0]));
         assert!(entry_accepted(&q("content:x"), &list[1]));
