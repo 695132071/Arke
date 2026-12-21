@@ -158,6 +158,13 @@ impl Explorer {
         if self.path_bar.on_home() && text.trim().is_empty() {
             return;
         }
+        // Only Windows opens SMB shares itself: say so, instead of trying a path that can't be
+        // there (#1791).
+        if arke_core::net::is_smb_address(&text) && !self.services.shell.connects_smb() {
+            self.error = Some(t!("net.smb_unsupported").into_owned());
+            cx.notify();
+            return;
+        }
         if let Some(page) = self.typed_web_page(&text, cx) {
             crate::workspace::update_page::open_url(&page, cx);
             return;
