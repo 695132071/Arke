@@ -1485,12 +1485,36 @@ impl WindowsWindowInner {
                         y: lparam.signed_hiword().into(),
                     };
                     let mut at = screen;
-                    unsafe { ScreenToClient(handle, &mut at) }.as_bool()
+                    let outside = unsafe { ScreenToClient(handle, &mut at) }.as_bool()
                         && !(area.left <= at.x
                             && at.x < area.right
                             && area.top <= at.y
                             && at.y < area.bottom)
-                        && thread_window_under(handle, screen)
+                        && thread_window_under(handle, screen);
+                    // A press passed on to the window below closes the menu: logged (only for a
+                    // press, not every move) so a click on a row that lands outside the panel
+                    // shows where the panel was taken to be (#2266).
+                    if outside && is_virtual_key_pressed(VK_LBUTTON) {
+                        let mut window = RECT::default();
+                        let _ = unsafe { GetWindowRect(handle, &mut window) };
+                        log::info!(
+                            "popup lets a left press through: screen ({}, {}), client ({}, {}), \
+                             hit area ({}, {})-({}, {}), window ({}, {})-({}, {})",
+                            screen.x,
+                            screen.y,
+                            at.x,
+                            at.y,
+                            area.left,
+                            area.top,
+                            area.right,
+                            area.bottom,
+                            window.left,
+                            window.top,
+                            window.right,
+                            window.bottom,
+                        );
+                    }
+                    outside
                 });
             return Some(if through {
                 HTTRANSPARENT as isize

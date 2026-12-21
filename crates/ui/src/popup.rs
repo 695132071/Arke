@@ -1069,6 +1069,16 @@ impl Render for PopupView {
             if state.on_panel(e.position) {
                 return;
             }
+            // A press on a menu's own row that lands here closes the whole menu (#2266): the log
+            // says where the press was and where the panel is, in the popup's pixels.
+            log::info!(
+                "popup press beside its panel: at {:?}, panel {:?}, frame {:?}, scale {}, work {:?}",
+                e.position,
+                state.panel.get(),
+                state.frame.get(),
+                state.monitor.get().scale,
+                state.monitor.get().work,
+            );
             let at = state.in_window(e.position, main, cx);
             dismiss(cx);
             let Some(at) = at else {
