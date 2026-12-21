@@ -841,6 +841,15 @@ fn a_pinned_row_of_an_uninstalled_program_is_not_shown(cx: &mut TestAppContext) 
         .unregistered
         .lock()
         .extend([OTHER_OWNER.to_owned(), TERMINAL.to_owned()]);
+    // Uninstalling takes the extension's registration (what lists it for these items) away too.
+    let removed: Vec<_> = {
+        let mut all = shell.extensions.lock();
+        let (gone, kept): (Vec<_>, Vec<_>) = all
+            .drain(..)
+            .partition(|(h, _)| h.clsid.eq_ignore_ascii_case(OTHER_OWNER));
+        *all = kept;
+        gone
+    };
 
     let (whole, parts) = hold_both(&shell);
     // As it opens, before anything from another thread is handled, the rows are drawn ahead from
@@ -884,6 +893,7 @@ fn a_pinned_row_of_an_uninstalled_program_is_not_shown(cx: &mut TestAppContext) 
 
     // Installed again: they offer their rows, and the rows are back, with nothing pinned anew.
     shell.unregistered.lock().clear();
+    shell.extensions.lock().extend(removed);
     let in_terminal = ShellMenuEntry::Item {
         access: None,
         id: 1,
