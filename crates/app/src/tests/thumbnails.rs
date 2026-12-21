@@ -1629,8 +1629,9 @@ fn a_cached_thumbnail_on_a_share_does_not_wait_for_its_turn(cx: &mut TestAppCont
             rgba: vec![255; 48],
         })
     });
+    // Either may be first: the kept one waits for nothing.
     draw_with_clock(cx, "the kept thumbnail while the first read hangs", |cx| {
-        thumbnails_made(&view, cx) == 1
+        thumbnails_made(&view, cx) == 1 && !fs.read_paths().is_empty()
     });
     assert_eq!(
         fs.read_paths(),
