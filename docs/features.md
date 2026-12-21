@@ -56,7 +56,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Middle-click or Ctrl+click a folder in the sidebar, on Home or in the address bar to open it in a
   new tab (Ctrl+double-click in the file list); Ctrl+middle-click opens it and switches to it. A
   shortcut to a folder opens its target that way too. Folders opened from other programs or the
-  API follow "One tab per folder" like any other.
+  API follow "One tab per folder" like any other, as do a folder picked on Home (over any tab)
+  and a path typed in the Go to folder box; only that box's first row (nothing typed) asks for a
+  second tab on the current folder.
   The menu of several selected folders opens each in a tab or a window of its own, up to 8.
   Settings › Tabs and windows can have a double click close a tab (never a pinned one).
 - Split a tab into two panes with one shared preview, synchronized browsing and folder compare. Each
