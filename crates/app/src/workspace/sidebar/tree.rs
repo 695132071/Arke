@@ -23,7 +23,7 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::{IconButton, IconButtonSize};
 use crate::explorer::drop_policy::Role;
-use crate::explorer::{DropPlace, kind_icon, path_icon};
+use crate::explorer::{DropPlace, file_icon, kind_icon, path_icon};
 use crate::place_names::share_label;
 use crate::settings::{SettingsStore, SidebarSection};
 use crate::shell::{KnownFolder, Place, PlaceKind};
@@ -552,11 +552,7 @@ impl Sidebar {
                         crate::assets::place_visual(path, icon, theme::icon(), theme::text_muted())
                     }
                     TreeIcon::Folder => kind_icon(FileKind::Folder, theme::icon()),
-                    TreeIcon::Custom(image) => gpui::img(image)
-                        .size(theme::icon())
-                        .flex_none()
-                        .object_fit(gpui::ObjectFit::Contain)
-                        .into_any_element(),
+                    TreeIcon::Custom(image) => file_icon(image, theme::icon()),
                 })
                 .child(match renaming {
                     Some(input) => crate::place_names::rename_box(input),
@@ -703,14 +699,14 @@ impl Sidebar {
         }
     }
 
-    /// A favorite that is a file (#348), a row of the list: its type's icon and its name, with
-    /// the room of a chevron left empty so it lines up with the folders, as nothing is under it.
-    /// A click (or Enter) opens it with its program (`Workspace::open_favorite_file`); its menu
-    /// is a file's.
+    /// A favorite that is a file (#348), a row of the list: its icon and its name, with the room of
+    /// a chevron left empty so it lines up with the folders, as nothing is under it. A click (or
+    /// Enter) opens it with its program (`Workspace::open_favorite_file`); its menu is a file's.
     pub(super) fn render_favorite_file(
         &self,
         path: &Path,
         label: String,
+        own: Option<Arc<gpui::RenderImage>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = tree_key(true, 0, path);
@@ -741,7 +737,10 @@ impl Sidebar {
             .cursor_pointer()
             .hover(|s| s.bg(theme::wash()))
             .child(div().size(theme::s_20()).flex_none())
-            .child(path_icon(path, theme::icon()))
+            .child(own.map_or_else(
+                || path_icon(path, theme::icon()),
+                |icon| file_icon(icon, theme::icon()),
+            ))
             .child(match renaming {
                 Some(input) => crate::place_names::rename_box(input),
                 None => tree_label(label, None).into_any_element(),
@@ -876,13 +875,7 @@ impl Sidebar {
         self.here_row.set(None);
         let marked = current.map(marked_in_tree);
         let current = marked.as_deref();
-        for place in places.iter().filter(|p| in_this_pc(p.kind, mapped)) {
-            // Taken off the sidebar on its own (#670).
-            if place_hidden(&place.path, cx) {
-                continue;
-            }
-            self.render_device(place, current, items, cx);
-        }
+        self.render_places(places, |kind| in_this_pc(kind, mapped), current, items, cx);
         // The tree just opened to the current folder: scroll its row into view if needed.
         if self.reveal.replace(false)
             && let Some(ix) = self.here_row.get()
@@ -891,6 +884,45 @@ impl Sidebar {
             // Once it has scrolled: not leaving the tiles cut in half at the top.
             self.snap_tiles.set(true);
             self.frame_wanted.set(true);
+        }
+    }
+
+    /// The rows of the `places` that `belongs` lists in a section, in the order arranged (#1262),
+    /// without the ones taken off the sidebar on their own (#670). While the layout editor is
+    /// open those keep their place, faded, and each row notes where it is.
+    fn render_places(
+        &self,
+        places: &[Place],
+        belongs: impl Fn(PlaceKind) -> bool,
+        current: Option<&Path>,
+        out: &mut Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::layout::marks::{self, Mark};
+        let editing = marks::on();
+        let shown: Vec<(&Place, bool)> = {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            crate::layout::places::arranged(places, settings)
+                .into_iter()
+                .filter(|p| belongs(p.kind))
+                .map(|p| (p, settings.is_place_hidden(&p.path)))
+                .filter(|(_, hidden)| editing || !hidden)
+                .collect()
+        };
+        for (place, hidden) in shown {
+            let row = out.len();
+            self.render_device(place, current, out, cx);
+            if !editing || row >= out.len() {
+                continue;
+            }
+            let key = marks::place_key(&place.path);
+            self.place_starts.borrow_mut().push((row, key));
+            let el = std::mem::replace(&mut out[row], gpui::Empty.into_any_element());
+            out[row] = marks::mark(gpui::div(), Mark::Place(key))
+                .flex_none()
+                .when(hidden, |d| d.opacity(0.4))
+                .child(el)
+                .into_any_element();
         }
     }
 
@@ -922,15 +954,13 @@ impl Sidebar {
             return;
         }
         let start = out.len();
-        for place in places
-            .iter()
-            .filter(|p| matches!(p.kind, PlaceKind::Drive { remote: true, .. }))
-        {
-            if place_hidden(&place.path, cx) {
-                continue;
-            }
-            self.render_device(place, current, out, cx);
-        }
+        self.render_places(
+            places,
+            |kind| matches!(kind, PlaceKind::Drive { remote: true, .. }),
+            current,
+            out,
+            cx,
+        );
         // Named first, with the names borrowed rather than copied on every frame: drawing the rows
         // needs `cx` to itself.
         let (shares, remotes) = {
@@ -1152,11 +1182,6 @@ pub(in crate::workspace) const fn in_this_pc(kind: PlaceKind, mapped: bool) -> b
                 | PlaceKind::Phone
         ),
     }
-}
-
-/// Whether the place at `path` was taken off the sidebar on its own (#670).
-fn place_hidden(path: &Path, cx: &App) -> bool {
-    SettingsStore::try_global(cx).is_some_and(|s| s.read(cx).settings.is_place_hidden(path))
 }
 
 /// How many places the tree can follow into: This PC's, and the mapped drives wherever they are

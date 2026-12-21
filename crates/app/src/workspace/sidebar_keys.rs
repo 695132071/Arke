@@ -178,7 +178,7 @@ impl SidebarKeys {
         self.below.set(false);
         let reveal = self
             .reveal
-            .replace(false)
+            .get()
             .then(|| {
                 let cursor = self.cursor.borrow().clone()?;
                 let rows = self.rows.borrow();
@@ -186,6 +186,11 @@ impl SidebarKeys {
                 Some((at.get()?, *below))
             })
             .flatten();
+        // The rows note where they are only once the keyboard is in the sidebar: a cursor that
+        // was put on a row as the keyboard came in is scrolled to a frame later.
+        if reveal.is_some() || !self.rows.borrow().is_empty() {
+            self.reveal.set(false);
+        }
         self.rows.borrow_mut().clear();
         self.here.borrow_mut().take();
         self.nearest.borrow_mut().take();
@@ -534,6 +539,8 @@ impl Workspace {
                 keys.reveal.set(true);
                 let focus = self.sidebar.read(cx).focus.clone();
                 window.focus(&focus, cx);
+                // Where the rows are is known one frame later (`start_frame`).
+                crate::redraw::after_this_frame(window);
                 cx.notify();
             }
             Region::PathBar => match self.home_focus(cx) {
@@ -558,6 +565,17 @@ impl Workspace {
             }
             Region::List => self.focus_active(window, cx),
         }
+    }
+
+    /// Puts the keyboard in the sidebar, on the row `key`, in view.
+    pub(super) fn focus_sidebar_row(
+        &mut self,
+        key: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_region(Region::Sidebar, window, cx);
+        *self.sidebar.read(cx).keys.cursor.borrow_mut() = Some(key);
     }
 
     /// Moves the cursor to the row `pick` chooses from the rows in order and the cursor's place.

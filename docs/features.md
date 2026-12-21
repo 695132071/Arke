@@ -72,7 +72,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   all as list" on the Favorites heading): add a folder or a tab from its menu, or drag it there. A
   file is added from its menu, a program or a shortcut by dragging it too: a row of the list that
   opens it.
-  Drag them to reorder or out to remove them, and rename them without renaming the folder.
+  Drag them to reorder or out to remove them, rename them without renaming the folder, and give
+  them an icon of their own from any picture, icon file or program ("Change icon…").
   Folders pinned to Quick Access in File Explorer show up in the list too. Their menus (and the
   drives' and places') open a folder in a tab, a window or a split pane, and
   paste into it. A folder of the tree is cut, renamed and deleted from its menu too, as in the file
@@ -81,9 +82,12 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   coming and going as they are plugged in, or mounted by a program) and network locations, each with its own
   right-click menu (drives get eject, Format, Disk Cleanup and Properties). Settings › Sidebar and
   Home › Home, or a right click on its heading, hides any of those parts on its own (a hidden part
-  isn't built or read). The same card turns the page off: so does hiding the last part, or Home in the sidebar. While it is off nothing opens
+  isn't built or read). A click on a heading folds its part to one row that says how many items it
+  has. The same card turns the page off: so does hiding the last part, or Home in the sidebar. While it is off nothing opens
   it, and what would (a new window or tab, Win+E) opens the user folder.
-- Spring-loaded folders, and a shelf for collecting files from different folders.
+- Spring-loaded folders, and a shelf for collecting files from different folders. From the keyboard
+  too: "Show shelf", "Shelf: copy items here", "Shelf: move items here" and "Clear shelf" are in the
+  command palette and can be given keys.
 - One window by default: folders from other apps, Win+E and starting Arke again add a tab to the
   window you used last. Turn off "Single window" in Settings for a window each. Only a window on the
   virtual desktop you are on is used: with none there, a new window opens on it.
@@ -112,12 +116,14 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   or its edge dragged most of the way in; the column's edge drags it open again), which can open
   over the content when you rest the pointer at the window's left edge (off by default); the
   column has the same places (drives, Linux distributions, phones, cloud folders), and a favorite's
-  button has the favorite's right-click menu. Its
+  button, the Recycle Bin's and the Shelf's have their right-click menus. The Recycle Bin's icon
+  shows whether something is in it. Its
   sections collapse with a click on their heading, and the folder tree follows the folder you're
   in (also when it is a favorite, which stays the marked row, or on a mapped drive under
   Network); what it opens on the way stays open until you close it. The Recycle Bin and the Shelf are sections of their own, and network drives show how full
   they are like local ones. Any drive, the user folder, a cloud folder or a WSL distribution can be
-  hidden on its own from its menu. A favorite removed by mistake comes back with Undo, and the
+  hidden on its own from its menu, and "Edit layout" puts them in the order you like, which Home
+  and the path bar follow. A favorite removed by mistake comes back with Undo, and the
   Favorites heading's menu adds back Desktop, Downloads and Windows' other folders, wherever they
   are kept. In a narrow window Settings' categories turn to icons too, and resting the pointer on
   them shows their names.

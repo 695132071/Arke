@@ -140,6 +140,33 @@ pub fn watch_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Whether the Recycle Bin has an item on any drive. Call from a background thread.
+pub fn holds_any() -> bool {
+    watch_dirs().iter().any(|dir| holds_item(dir))
+}
+
+/// Whether the bin folder `dir` has an item: a `$I` record with its `$R` item, as [`list_bin`]
+/// lists. Reads the folder only up to the first. A drive's root, which stands for a bin that isn't
+/// there yet, has none.
+fn holds_item(dir: &Path) -> bool {
+    if dir.parent().is_none() {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.strip_prefix("$I"))
+            .is_some_and(|tag| {
+                std::fs::symlink_metadata(arke_core::path::verbatim(&dir.join(format!("$R{tag}"))))
+                    .is_ok()
+            })
+    })
+}
+
 /// The roots of the drives whose bins Windows shows: local fixed drives, but not `subst` ones
 /// (one on a drive's root would show that drive's bin twice). Network, removable and optical
 /// drives keep no bin.
@@ -530,6 +557,15 @@ mod tests {
             let now = dir.join(format!("$R{ix:06}"));
             assert_eq!(Path::new(&item.now), now);
         }
+
+        assert!(holds_item(dir));
+        let odd = crate::windows::long_tempdir("arke-test-binodd-");
+        for name in ["$IORPHAN.txt", "$RNORECORD.txt"] {
+            assert!(!holds_item(odd.path()), "what isn't listed doesn't count");
+            std::fs::copy(dir.join(name), odd.path().join(name)).unwrap();
+        }
+        assert!(!holds_item(odd.path()));
+        assert!(!holds_item(&dir.join("missing")));
 
         // Asked to stop after the first batch: no more come.
         let mut calls = 0;

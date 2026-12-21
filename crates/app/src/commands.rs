@@ -261,6 +261,21 @@ pub(crate) static COMMANDS: &[Command] = &[
         [],
         crate::workspace::ReadStatusLine
     ),
+    // The shelf's buttons, for the keyboard (#2203); Ctrl+Shift+A, below, adds to it.
+    command!("show_shelf", WORKSPACE, [], crate::workspace::ShowShelf),
+    command!(
+        files "shelf_copy_here",
+        WORKSPACE,
+        [],
+        crate::workspace::ShelfCopyHere
+    ),
+    command!(
+        files "shelf_move_here",
+        WORKSPACE,
+        [],
+        crate::workspace::ShelfMoveHere
+    ),
+    command!("clear_shelf", WORKSPACE, [], crate::workspace::ClearShelf),
     command!(
         "go_up",
         EXPLORER_PAGES,
@@ -560,6 +575,7 @@ const MOVES_FOCUS: &[&str] = &[
     "focus_computer_search",
     "global_search",
     "focus_other_pane",
+    "show_shelf",
 ];
 
 /// Whether running command `id` moves keyboard focus into Arke's window.

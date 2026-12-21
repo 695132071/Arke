@@ -239,6 +239,87 @@ fn the_shelf_goes_where_it_is_let_go(cx: &mut TestAppContext) {
     );
 }
 
+/// #1262, #1258: the drives under This PC are arranged here too, by dragging or with Shift+Alt
+/// and the arrows, and hidden or shown again; a folded This PC is open meanwhile. Cancel puts
+/// them back.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_drives_are_arranged_and_hidden(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(HERE, vec![file("f0.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .extra_places
+        .lock()
+        .extend(["C", "D", "E"].map(|letter| crate::shell::Place {
+            label: format!("Disk {letter}"),
+            path: PathBuf::from(format!(r"{letter}:\")),
+            kind: crate::shell::PlaceKind::Drive {
+                remote: false,
+                space: None,
+            },
+        }));
+    let (ws, cx) = setup_workspace_with(cx, fs, shell, HERE);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", |v| {
+        loaded(HERE)(v) && v.places.len() >= 3
+    });
+    cx.simulate_resize(size(px(1600.), px(900.)));
+    change(cx, |st| {
+        st.layout_tip_seen = true;
+        st.toggle_collapsed(SidebarSection::ThisPc);
+    });
+    assert!(!drawn(cx, "sidebar Disk C"), "folded");
+    let order = |cx: &mut VisualTestContext| {
+        let mut rows: Vec<(Pixels, &str)> = Vec::new();
+        for letter in ["C", "D", "E"] {
+            let row = format!("sidebar Disk {letter}");
+            if drawn(cx, &row) {
+                rows.push((bounds(cx, &row).top(), letter));
+            }
+        }
+        rows.sort_by(|a, b| f32::from(a.0).total_cmp(&f32::from(b.0)));
+        rows.into_iter().map(|(_, l)| l).collect::<String>()
+    };
+
+    edit(cx);
+    assert_eq!(order(cx), "CDE");
+    drag(cx, r"layout-place-E:\", r"layout-place-C:\");
+    assert_eq!(order(cx), "ECD");
+    let said = t!(
+        "layout.moved",
+        name = "Disk E",
+        position = crate::key_reorder::position_text(0, 3)
+    );
+    assert!(told(cx, &said), "{said}");
+
+    tab_to(cx, "Disk C");
+    cx.simulate_keystrokes("alt-shift-down");
+    settle(cx);
+    assert_eq!(order(cx), "EDC");
+    assert_eq!(
+        focused(cx).as_deref(),
+        Some("Disk C"),
+        "the keyboard stays on it"
+    );
+    // Hidden it keeps its place here, and is gone once the editor is done.
+    cx.simulate_keystrokes("delete");
+    settle(cx);
+    assert_eq!(order(cx), "EDC");
+    drag(cx, r"layout-place-D:\", "layout-tray");
+    click(cx, r"layout-place-C:\");
+    click(cx, "layout-done");
+    change(cx, |st| st.toggle_collapsed(SidebarSection::ThisPc));
+    assert_eq!(order(cx), "EC");
+
+    edit(cx);
+    drag(cx, r"layout-place-C:\", r"layout-place-E:\");
+    click(cx, r"layout-place-D:\");
+    assert_eq!(order(cx), "CED");
+    click(cx, "layout-cancel");
+    assert_eq!(order(cx), "EC", "Cancel puts them back");
+}
+
 /// While the editor is open the window under it shows but doesn't act: a click on a file
 /// doesn't select it, and the list's keys don't move in it.
 #[gpui::test]

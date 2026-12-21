@@ -273,11 +273,7 @@ impl Sidebar {
             listed
                 .iter()
                 .map(|path| {
-                    let label = settings
-                        .favorite_names
-                        .get(&crate::place_names::key(path))
-                        .cloned()
-                        .unwrap_or_else(|| favorite_default(&settings.place_names, places, path));
+                    let label = favorite_label(settings, places, path);
                     let icon = places
                         .iter()
                         .find(|p| p.path == *path)
@@ -293,26 +289,15 @@ impl Sidebar {
                 .map(|p| settings.is_favorite_file(p))
                 .collect()
         };
-        // A folder's own icon (#274) on its row too, as on its tile (#1162). Files have none.
-        let customs: Vec<Option<Arc<gpui::RenderImage>>> = {
-            let folders = listed
-                .iter()
-                .zip(&files)
-                .filter(|&(_, &file)| !file)
-                .map(|(path, _)| path.as_path());
-            let mut found = self.favorite_icons(folders, theme::icon(), cx).into_iter();
-            files
-                .iter()
-                .map(|&file| if file { None } else { found.next().flatten() })
-                .collect()
-        };
+        // A folder's own icon (#274) on its row too, as on its tile (#1162), and a program's.
+        let customs = self.favorite_icons(listed.iter().map(PathBuf::as_path), theme::icon(), cx);
         for (ix, (((path, (label, icon)), file), custom)) in
             listed.iter().zip(looks).zip(files).zip(customs).enumerate()
         {
             let row_at = pinned_rows.len();
             if file {
                 // A file (#348): a row of its own, which opens it.
-                pinned_rows.push(self.render_favorite_file(path, label.clone(), cx));
+                pinned_rows.push(self.render_favorite_file(path, label.clone(), custom, cx));
             } else {
                 self.render_tree(
                     path,
@@ -430,22 +415,29 @@ impl Sidebar {
         crate::media::icon_source_px(f32::from(size), self.window_scale.get())
     }
 
-    /// The custom icons of the favorite folders at `paths` that have one (#274), drawn `size`
-    /// wide: asked of the media cache each frame the tiles draw (so it keeps them), and `None` for
-    /// the rest, which keep their own icon. Only on local disks, where the list asks for folder
-    /// icons too. The collapsed sidebar's column (#808) and the favorites' list (#1162) ask for
-    /// them too.
+    /// The icons of the favorites at `paths` that have one of their own (the one the user chose,
+    /// #1205; a folder's custom one, #274; a program's or a shortcut's, #1444), drawn `size` wide:
+    /// asked of the media cache each frame the tiles draw (so it keeps them), and `None` for the
+    /// rest, which keep their place's or type's icon. Only on local disks, where the list asks for
+    /// them too. The collapsed sidebar's column (#808) and the favorites' list (#1162) ask for them
+    /// too.
     pub(in crate::workspace) fn favorite_icons<'a>(
         &self,
         paths: impl IntoIterator<Item = &'a Path>,
         size: Pixels,
         cx: &mut Context<Self>,
     ) -> Vec<Option<Arc<gpui::RenderImage>>> {
-        self.folder_icons(self.workspace.entity_id(), paths, size, cx)
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let items: Vec<_> = paths
+            .into_iter()
+            .map(|path| settings.favorite_look(path))
+            .collect();
+        self.own_icons(self.workspace.entity_id(), &items, size, cx)
     }
 
-    /// [`Self::favorite_icons`] asked for by `owner`: what it asks for in a frame replaces only
-    /// what it asked for before, so the tabs (#1176) and the favorites keep each other's icons.
+    /// The custom icons of the folders at `paths`, asked for by `owner`: what it asks for in a
+    /// frame replaces only what it asked for before, so the tabs (#1176) and the favorites keep
+    /// each other's icons.
     pub(in crate::workspace) fn folder_icons<'a>(
         &self,
         owner: gpui::EntityId,
@@ -453,28 +445,31 @@ impl Sidebar {
         size: Pixels,
         cx: &mut Context<Self>,
     ) -> Vec<Option<Arc<gpui::RenderImage>>> {
-        let paths: Vec<&Path> = paths.into_iter().collect();
+        let items: Vec<_> = paths
+            .into_iter()
+            .map(|path| crate::media::Favorite {
+                path,
+                file: false,
+                chose: None,
+            })
+            .collect();
+        self.own_icons(owner, &items, size, cx)
+    }
+
+    /// The icons of their own that `items` have.
+    fn own_icons(
+        &self,
+        owner: gpui::EntityId,
+        items: &[crate::media::Favorite],
+        size: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<Arc<gpui::RenderImage>>> {
         let Some(view) = self.props.view.clone() else {
-            return vec![None; paths.len()];
+            return vec![None; items.len()];
         };
         let media = view.read(cx).media.clone();
         let px = self.favorite_icon_px(size);
-        let keys: Vec<Option<crate::media::MediaKey>> = media.update(cx, |m, _| {
-            paths
-                .iter()
-                .map(|path| {
-                    // Drive roots have no desktop.ini of their own to show.
-                    (path.parent().is_some() && m.media_allowed(path))
-                        .then(|| crate::media::MediaKey::favorite_icon(path.to_path_buf(), px))
-                })
-                .collect()
-        });
-        let wanted: Vec<crate::media::MediaKey> = keys.iter().flatten().cloned().collect();
-        media.update(cx, |m, cx| m.want(owner, wanted, cx));
-        let store = media.read(cx);
-        keys.iter()
-            .map(|key| key.as_ref().and_then(|key| store.get(key)))
-            .collect()
+        media.update(cx, |m, cx| m.own_icons(owner, items, px, cx))
     }
 
     /// The Recycle Bin, a section of its own (#1026): its row, which takes files dropped on it
@@ -499,25 +494,8 @@ impl Sidebar {
     /// sections (#1026).
     fn render_recycle_row(&self, indent: bool, cx: &mut Context<Self>) -> AnyElement {
         let open = self.props.recycle_open;
-        let mut menu = vec![
-            (
-                t!("sidebar.open_in_new_tab").to_string().into(),
-                SidebarAction::OpenRecycleInNewTab,
-            ),
-            // Asked first, exactly as the page's own buttons do (#679).
-            (
-                t!("recycle.restore_all").to_string().into(),
-                SidebarAction::RestoreAllRecycled,
-            ),
-            (
-                t!("recycle.empty_bin").to_string().into(),
-                SidebarAction::EmptyRecycleBin,
-            ),
-        ];
-        menu.extend(super::sections::section_menu(
-            SidebarSection::RecycleBin,
-            cx,
-        ));
+        let menu = recycle_menu(cx);
+        let bin_icon = crate::recycle_bin::bin_icon(cx);
         let row_menu = menu.clone();
         let row = div()
             .id("open-recycle")
@@ -549,12 +527,17 @@ impl Sidebar {
             // Same width as a tree chevron, so the icon lines up with the folders above.
             .when(indent, |d| d.child(div().size(theme::s_20()).flex_none()))
             .child(
-                svg()
-                    .debug_selector(|| "recycle-icon".to_owned())
-                    .path(Icon::Trash.path())
-                    .size(theme::icon())
+                div()
+                    .debug_selector(move || format!("sidebar-bin {bin_icon:?}"))
                     .flex_none()
-                    .text_color(theme::text_muted()),
+                    .child(
+                        svg()
+                            .debug_selector(|| "recycle-icon".to_owned())
+                            .path(bin_icon.path())
+                            .size(theme::icon())
+                            .flex_none()
+                            .text_color(theme::text_muted()),
+                    ),
             )
             .child(
                 div()
@@ -610,13 +593,53 @@ impl Sidebar {
     }
 }
 
-/// What a favorite on the tiles is called without a name of its own: the place's name (a mapped
-/// drive's custom one included), or the folder's.
-fn favorite_default(names: &crate::place_names::Names, places: &[Place], path: &Path) -> String {
-    places.iter().find(|p| p.path == path).map_or_else(
-        || display_name(path),
-        |p| crate::place_names::place_label(names, p),
-    )
+/// The menu of the Recycle Bin's row, and of its button in the collapsed sidebar (#2018).
+pub(in crate::workspace) fn recycle_menu(cx: &App) -> Vec<(gpui::SharedString, SidebarAction)> {
+    let mut menu = vec![
+        (
+            t!("sidebar.open_in_new_tab").to_string().into(),
+            SidebarAction::OpenRecycleInNewTab,
+        ),
+        // Asked first, exactly as the page's own buttons do (#679).
+        (
+            t!("recycle.restore_all").to_string().into(),
+            SidebarAction::RestoreAllRecycled,
+        ),
+        (
+            t!("recycle.empty_bin").to_string().into(),
+            SidebarAction::EmptyRecycleBin,
+        ),
+    ];
+    menu.extend(super::sections::section_menu(
+        SidebarSection::RecycleBin,
+        cx,
+    ));
+    menu
+}
+
+/// What the favorite at `path` is called: the name the user gave it (#259), else its default.
+pub(in crate::workspace) fn favorite_label(
+    settings: &crate::settings::Settings,
+    places: &[Place],
+    path: &Path,
+) -> String {
+    settings
+        .favorite_name(path)
+        .map_or_else(|| favorite_default(settings, places, path), str::to_owned)
+}
+
+/// What a favorite is called without a name of its own: the place's name (a mapped drive's custom
+/// one included), or the folder's or file's. A shortcut goes without its extension, as in the list.
+fn favorite_default(settings: &crate::settings::Settings, places: &[Place], path: &Path) -> String {
+    if let Some(place) = places.iter().find(|p| p.path == path) {
+        return crate::place_names::place_label(&settings.place_names, place);
+    }
+    let name = display_name(path);
+    if settings.is_favorite_file(path) {
+        arke_core::filetype::without_shortcut_extension(&name).to_owned()
+    } else {
+        name
+    }
 }
 
 /// A favorite being renamed in place, and the box it is typed in.
@@ -659,12 +682,7 @@ fn named(
     paths
         .into_iter()
         .map(|path| {
-            // A name the user gave the favorite (#259) comes first.
-            let label = settings
-                .favorite_names
-                .get(&crate::place_names::key(&path))
-                .cloned()
-                .unwrap_or_else(|| favorite_default(&settings.place_names, places, &path));
+            let label = favorite_label(settings, places, &path);
             let icon = match places.iter().find(|p| p.path == path) {
                 Some(p) => place_icon(p.kind),
                 // Neither a known folder nor a listed drive: drive roots (e.g. an unplugged USB
@@ -769,14 +787,11 @@ impl Workspace {
         // The box is drawn in the full sidebar, so it has to show: collapsed, it opens over the
         // content for the rename (Rename in Home's menu, #795).
         let peek = settings.sidebar_collapsed && !self.sidebar.read(cx).peek.is_open();
-        let on_tiles = settings.tiles(&places).iter().any(|p| p == path);
-        let default = if on_tiles {
-            favorite_default(&settings.place_names, &places, path)
-        } else if settings.pinned.iter().any(|p| p == path) {
-            display_name(path)
-        } else {
+        let listed = |paths: &[PathBuf]| paths.iter().any(|p| p == path);
+        if !listed(&settings.tiles(&places)) && !listed(&settings.pinned) {
             return;
-        };
+        }
+        let default = favorite_default(settings, &places, path);
         let text = settings
             .favorite_name(path)
             .map_or_else(|| default.clone(), str::to_owned);

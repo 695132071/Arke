@@ -73,6 +73,7 @@ use crate::explorer::Services;
 use crate::media_budget::{Decoded, Pins};
 use crate::shell::KnownFolder;
 
+pub(crate) mod chosen;
 mod cloud;
 
 /// System icon pixel size (the grid shows them at 64 px, the list at 16).
@@ -138,6 +139,9 @@ pub(crate) enum MediaKind {
     /// corner (#280): one per extension and size, read by the system icon thread from Windows'
     /// associations only (no file of that type is read).
     AppBadge,
+    /// The icon the user chose for a favorite (#1205), read from `path` at `px`
+    /// (`media/chosen.rs`).
+    Chosen,
     /// The preview a JPEG's EXIF block carries, at its own size (about 160 px), standing in for
     /// the photo's thumbnail (`px`, bigger than it) while the photo is read whole on a disk that
     /// seeks ([`MediaKey::preview`]). Made on the thumbnail threads from the file's first bytes,
@@ -846,6 +850,32 @@ impl MediaKey {
         }
     }
 
+    /// Key for the icon a favorite file has of its own, drawn at `px` physical pixels: a
+    /// program's, a shortcut's or an icon file's ([`arke_core::filetype::has_own_icon`]). `None`
+    /// for the rest, which show their type's.
+    pub(crate) fn favorite_file_icon(path: &Path, px: u32) -> Option<Self> {
+        let ext = path.extension()?.to_string_lossy().to_lowercase();
+        arke_core::filetype::has_own_icon(&ext).then(|| Self {
+            path: path.to_path_buf(),
+            modified: None,
+            size: 0,
+            kind: MediaKind::SystemIcon,
+            px,
+        })
+    }
+
+    /// Key for the picture the user chose as a favorite's icon ([`chosen`]), drawn at `px`
+    /// physical pixels.
+    fn chosen_icon(picture: &Path, px: u32) -> Self {
+        Self {
+            path: picture.to_path_buf(),
+            modified: None,
+            size: 0,
+            kind: MediaKind::Chosen,
+            px,
+        }
+    }
+
     /// Key for the icon Windows has for `entry`'s type ([`wants_type_icon`]): one per
     /// extension, shared by every file of that type. Reads no file, so also for folders where
     /// thumbnails and file icons aren't loaded (network shares).
@@ -1117,6 +1147,14 @@ enum FolderLook {
     /// It is one of the folders Windows makes (Desktop, Downloads...), by the icon or name
     /// Windows wrote for it: drawn with Arke's own icon for that folder (#915).
     Known(KnownFolder),
+}
+
+/// A favorite (or a tab's folder) whose icon is asked for ([`MediaStore::own_icons`]).
+pub(crate) struct Favorite<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) file: bool,
+    /// The picture the user chose as its icon ([`chosen`]).
+    pub(crate) chose: Option<PathBuf>,
 }
 
 /// The look of the folder `dir`, its icon at `px`, as its `desktop.ini` says (#274, #915);
@@ -1751,6 +1789,7 @@ impl MediaStore {
             let tx = tx.clone();
             let app_icons = AppIcons::default();
             let read_before = ReadVersions::default();
+            let svg_renderer = cx.svg_renderer();
             Loader::new("system-icon", 1, move |key: &MediaKey| {
                 // Asked at the size it is drawn at (Windows then returns its hand-made small
                 // frame), and brought down to exactly that: drawn from a bigger bitmap the GPU
@@ -1775,6 +1814,13 @@ impl MediaStore {
                         let px = icon_request_px(key.px);
                         app_icons.get(ext, key.px, || shell.app_icon(ext, px))
                     }),
+                    MediaKind::Chosen => chosen::look(
+                        fs.as_ref(),
+                        shell.as_ref(),
+                        &svg_renderer,
+                        &key.path,
+                        key.px.max(1),
+                    ),
                     _ => match key.type_icon_extension() {
                         Some(ext) => shell.type_icon(ext, key.px),
                         None if is_url_path(&key.path) => url_look(
@@ -1948,9 +1994,10 @@ impl MediaStore {
                 // again).
                 match key.kind {
                     MediaKind::Thumbnail | MediaKind::Preview => self.thumbs.acknowledge(&key),
-                    MediaKind::SystemIcon | MediaKind::FolderIcon | MediaKind::AppBadge => {
-                        self.icon_read(&key, cx);
-                    }
+                    MediaKind::SystemIcon
+                    | MediaKind::FolderIcon
+                    | MediaKind::AppBadge
+                    | MediaKind::Chosen => self.icon_read(&key, cx),
                     MediaKind::Video => self.videos.acknowledge(&key),
                     MediaKind::Cloud => self.clouds.acknowledge(&key),
                     MediaKind::Pdf => self.pdfs.acknowledge(&key),
@@ -2053,7 +2100,10 @@ impl MediaStore {
             let icon = |key: &MediaKey| {
                 matches!(
                     key.kind,
-                    MediaKind::SystemIcon | MediaKind::FolderIcon | MediaKind::AppBadge
+                    MediaKind::SystemIcon
+                        | MediaKind::FolderIcon
+                        | MediaKind::AppBadge
+                        | MediaKind::Chosen
                 )
             };
             store.stale_icons = store
@@ -2348,6 +2398,42 @@ impl MediaStore {
                 let _ = tx.send(MediaEvent::LocalDisk(root, local));
             }
         });
+    }
+
+    /// What each of `items` shows, `px` wide, instead of its place's or type's icon: the picture
+    /// the user chose for it (#1205), else the icon its folder (#274) or, for a file, the program
+    /// or shortcut (#1444) has of its own. `None` for one with neither, off local disks, and until
+    /// it is read. Asked for by `owner`, each frame it draws them.
+    pub(crate) fn own_icons(
+        &mut self,
+        owner: EntityId,
+        items: &[Favorite],
+        px: u32,
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<Arc<RenderImage>>> {
+        let keys: Vec<Option<MediaKey>> = items
+            .iter()
+            .map(|item| self.own_icon_key(item, px))
+            .collect();
+        self.want(owner, keys.iter().flatten().cloned().collect(), cx);
+        keys.iter().map(|key| self.get(key.as_ref()?)).collect()
+    }
+
+    fn own_icon_key(&mut self, item: &Favorite, px: u32) -> Option<MediaKey> {
+        if let Some(picture) = &item.chose
+            && self.media_allowed(picture)
+        {
+            return Some(MediaKey::chosen_icon(picture, px));
+        }
+        // Drive roots have no desktop.ini of their own to show.
+        if item.path.parent().is_none() || !self.media_allowed(item.path) {
+            return None;
+        }
+        if item.file {
+            MediaKey::favorite_file_icon(item.path, px)
+        } else {
+            Some(MediaKey::favorite_icon(item.path.to_path_buf(), px))
+        }
     }
 
     /// Whether this folder can get thumbnails and system icons. The first time a drive is seen this
@@ -2666,9 +2752,10 @@ impl MediaStore {
             }
             match key.kind {
                 MediaKind::Thumbnail | MediaKind::Preview => thumbs.push(key.clone()),
-                MediaKind::SystemIcon | MediaKind::FolderIcon | MediaKind::AppBadge => {
-                    icons.push(key.clone());
-                }
+                MediaKind::SystemIcon
+                | MediaKind::FolderIcon
+                | MediaKind::AppBadge
+                | MediaKind::Chosen => icons.push(key.clone()),
                 MediaKind::Video => videos.push(key.clone()),
                 MediaKind::Cloud => clouds.push(key.clone()),
                 MediaKind::Pdf => pdfs.push(key.clone()),

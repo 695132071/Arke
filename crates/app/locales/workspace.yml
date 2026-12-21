@@ -458,6 +458,86 @@ sidebar.move_to_list:
   it: Sposta nell’elenco sottostante
   pl: Przenieś na listę poniżej
   uk: Перемістити до списку нижче
+sidebar.change_icon:
+  en: Change icon…
+  zh-TW: 變更圖示…
+  zh-CN: 更改图标…
+  de: Symbol ändern …
+  es: Elegir icono…
+  pt-BR: Escolher ícone…
+  ja: アイコンの変更…
+  ru: "Сменить значок…"
+  fr: "Changer d’icône…"
+  ko: "아이콘 변경…"
+  th: "เปลี่ยนไอคอน…"
+  vi: Đổi biểu tượng…
+  it: Cambia icona…
+  pl: Zmień ikonę…
+  uk: Змінити значок…
+sidebar.reset_icon:
+  en: Restore default icon
+  zh-TW: 還原預設圖示
+  zh-CN: 还原默认图标
+  de: Standardsymbol wiederherstellen
+  es: Quitar icono personalizado
+  pt-BR: Restaurar ícone padrão
+  ja: アイコンを既定に戻す
+  ru: "Вернуть стандартный значок"
+  fr: "Rétablir l’icône par défaut"
+  ko: "기본 아이콘으로 복원"
+  th: "คืนค่าไอคอนเริ่มต้น"
+  vi: Khôi phục biểu tượng mặc định
+  it: Togli icona personalizzata
+  pl: Usuń własną ikonę
+  uk: Відновити стандартний значок
+sidebar.icon_pick_title:
+  en: Choose an icon
+  zh-TW: 選擇圖示
+  zh-CN: 选择图标
+  de: Symbol auswählen
+  es: Elegir un icono
+  pt-BR: Escolher um ícone
+  ja: アイコンを選択
+  ru: "Выберите значок"
+  fr: "Choisir une icône"
+  ko: "아이콘 선택"
+  th: "เลือกไอคอน"
+  vi: Chọn biểu tượng
+  it: Scegli un’icona
+  pl: Wybierz ikonę
+  uk: Виберіть значок
+sidebar.icon_filter:
+  en: Icons and images
+  zh-TW: 圖示與圖片
+  zh-CN: 图标和图片
+  de: Symbole und Bilder
+  es: Iconos e imágenes
+  pt-BR: Ícones e imagens
+  ja: アイコンと画像
+  ru: "Значки и изображения"
+  fr: "Icônes et images"
+  ko: "아이콘 및 이미지"
+  th: "ไอคอนและรูปภาพ"
+  vi: Biểu tượng và hình ảnh
+  it: Icone e immagini
+  pl: Ikony i obrazy
+  uk: Значки та зображення
+sidebar.icon_unusable:
+  en: "That file can't be used as an icon. Choose an icon or image saved on this PC."
+  zh-TW: 這個檔案不能當圖示。請選擇存在這台電腦上的圖示或圖片。
+  zh-CN: 这个文件不能用作图标。请选择保存在这台电脑上的图标或图片。
+  de: "Diese Datei kann nicht als Symbol verwendet werden. Wählen Sie ein Symbol oder Bild, das auf diesem PC gespeichert ist."
+  es: "Ese archivo no se puede usar como icono. Elija un icono o una imagen guardados en este equipo."
+  pt-BR: "Esse arquivo não pode ser usado como ícone. Escolha um ícone ou uma imagem salvos neste computador."
+  ja: このファイルはアイコンに使えません。この PC に保存されているアイコンか画像を選んでください。
+  ru: "Этот файл нельзя использовать как значок. Выберите значок или изображение, сохранённые на этом компьютере."
+  fr: "Ce fichier ne peut pas servir d’icône. Choisissez une icône ou une image enregistrée sur ce PC."
+  ko: "이 파일은 아이콘으로 사용할 수 없습니다. 이 PC에 저장된 아이콘이나 이미지를 선택하세요."
+  th: "ใช้ไฟล์นี้เป็นไอคอนไม่ได้ เลือกไอคอนหรือรูปภาพที่บันทึกไว้ในพีซีเครื่องนี้"
+  vi: "Không thể dùng tệp này làm biểu tượng. Hãy chọn biểu tượng hoặc hình ảnh được lưu trên PC này."
+  it: "Questo file non può essere usato come icona. Scegli un’icona o un’immagine salvata in questo PC."
+  pl: "Tego pliku nie można użyć jako ikony. Wybierz ikonę lub obraz zapisany na tym komputerze."
+  uk: "Цей файл не можна використати як значок. Виберіть значок або зображення, збережені на цьому комп’ютері."
 sidebar.move_to_tiles:
   en: Move to the tiles
   zh-TW: 移到方塊
@@ -2209,6 +2289,70 @@ cmd.edit_layout:
   it: Modifica layout
   pl: Edytuj układ
   uk: Редагувати макет
+cmd.show_shelf:
+  en: Show shelf
+  zh-TW: 顯示暫存架
+  zh-CN: 显示暂存架
+  de: Ablage anzeigen
+  es: Mostrar bandeja
+  pt-BR: Mostrar prateleira
+  ja: シェルフを表示
+  ru: "Показать полку"
+  fr: "Afficher l'étagère"
+  ko: "임시 보관함 표시"
+  th: "แสดงชั้นวาง"
+  vi: Hiện ngăn tạm
+  it: Mostra scaffale
+  pl: Pokaż półkę
+  uk: Показати полицю
+cmd.shelf_copy_here:
+  en: "Shelf: copy items here"
+  zh-TW: "暫存架：複製項目到這裡"
+  zh-CN: "暂存架：将项目复制到此处"
+  de: "Ablage: Elemente hierher kopieren"
+  es: "Bandeja: copiar los elementos aquí"
+  pt-BR: "Prateleira: copiar os itens para cá"
+  ja: "シェルフ: 項目をここにコピー"
+  ru: "Полка: копировать элементы сюда"
+  fr: "Étagère : copier les éléments ici"
+  ko: "임시 보관함: 항목을 여기에 복사"
+  th: "ชั้นวาง: คัดลอกรายการมาที่นี่"
+  vi: "Ngăn tạm: sao chép các mục vào đây"
+  it: "Scaffale: copia qui gli elementi"
+  pl: "Półka: kopiuj elementy tutaj"
+  uk: "Полиця: копіювати елементи сюди"
+cmd.shelf_move_here:
+  en: "Shelf: move items here"
+  zh-TW: "暫存架：移動項目到這裡"
+  zh-CN: "暂存架：将项目移动到此处"
+  de: "Ablage: Elemente hierher verschieben"
+  es: "Bandeja: mover los elementos aquí"
+  pt-BR: "Prateleira: mover os itens para cá"
+  ja: "シェルフ: 項目をここに移動"
+  ru: "Полка: переместить элементы сюда"
+  fr: "Étagère : déplacer les éléments ici"
+  ko: "임시 보관함: 항목을 여기로 이동"
+  th: "ชั้นวาง: ย้ายรายการมาที่นี่"
+  vi: "Ngăn tạm: di chuyển các mục đến đây"
+  it: "Scaffale: sposta qui gli elementi"
+  pl: "Półka: przenieś elementy tutaj"
+  uk: "Полиця: перемістити елементи сюди"
+cmd.clear_shelf:
+  en: Clear shelf
+  zh-TW: 清空暫存架
+  zh-CN: 清空暂存架
+  de: Ablage leeren
+  es: Vaciar bandeja
+  pt-BR: Limpar prateleira
+  ja: シェルフをクリア
+  ru: "Очистить полку"
+  fr: "Vider l'étagère"
+  ko: "임시 보관함 비우기"
+  th: "ล้างชั้นวาง"
+  vi: Xóa ngăn tạm
+  it: Svuota scaffale
+  pl: Wyczyść półkę
+  uk: Очистити полицю
 cmd.read_status_line:
   en: Read status line
   zh-TW: 朗讀狀態列

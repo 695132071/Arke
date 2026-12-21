@@ -4015,6 +4015,38 @@ access.move_tiles:
   it: A
   pl: K
   uk: П
+access.change_icon:
+  en: "G"
+  zh-TW: "G"
+  zh-CN: "G"
+  de: "Y"
+  es: "G"
+  pt-BR: "H"
+  ja: "G"
+  ru: "З"
+  fr: "A"
+  ko: "G"
+  th: "G"
+  vi: B
+  it: B
+  pl: I
+  uk: А
+access.reset_icon:
+  en: "F"
+  zh-TW: "F"
+  zh-CN: "F"
+  de: "H"
+  es: "Z"
+  pt-BR: "U"
+  ja: "F"
+  ru: "А"
+  fr: "B"
+  ko: "F"
+  th: "F"
+  vi: P
+  it: G
+  pl: S
+  uk: Н
 access.disconnect:
   en: "D"
   zh-TW: "D"

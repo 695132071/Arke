@@ -344,8 +344,8 @@ mod access_tests {
         ),
         (
             "side_folder_rm",
-            "open_tab fav_remove move_list move_tiles rename disconnect eject format cleanup \
-         search_net forget secure terminal open_explorer copy_path props",
+            "open_tab fav_remove move_list move_tiles rename change_icon reset_icon disconnect \
+         eject format cleanup search_net forget secure terminal open_explorer copy_path props",
         ),
         (
             "side_subfolder",
@@ -354,8 +354,8 @@ mod access_tests {
         ),
         (
             "side_subfolder_rm",
-            "open_tab fav_remove move_list move_tiles rename terminal open_explorer copy_item \
-         copy_path props",
+            "open_tab fav_remove move_list move_tiles rename change_icon reset_icon terminal \
+         open_explorer copy_item copy_path props",
         ),
         // A folder of the tree, with the list's icon buttons.
         (
@@ -370,7 +370,8 @@ mod access_tests {
         ),
         (
             "side_file_rm",
-            "open file_location fav_file_remove rename copy_item copy_path props more",
+            "open file_location fav_file_remove rename change_icon reset_icon copy_item copy_path \
+         props more",
         ),
         (
             "side_tab",
@@ -421,6 +422,7 @@ mod access_tests {
          drop_move=dnd.menu_move drop_copy=dnd.menu_copy drop_shortcut=dnd.menu_shortcut \
          drop_cancel=dnd.menu_cancel sync=compare.sync_tip compare=compare.compare_tip \
          move_list=sidebar.move_to_list move_tiles=sidebar.move_to_tiles \
+         change_icon=sidebar.change_icon reset_icon=sidebar.reset_icon \
          disconnect=sidebar.disconnect_drive eject=sidebar.eject format=menu.format_drive \
          cleanup=menu.disk_cleanup search_net=sidebar.search_network \
          forget=sidebar.forget_share secure=sidebar.require_secure pin_tab=sidebar.pin_tab \

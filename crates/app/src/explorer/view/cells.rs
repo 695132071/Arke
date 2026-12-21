@@ -605,8 +605,8 @@ pub(super) fn is_system_icon_image(width: i32, height: i32, icon_size: Pixels, s
 }
 
 /// The icon in a file itself, a program's or a shortcut's, `size` wide: as big as a thumbnail, as
-/// in File Explorer (#2315).
-pub(super) fn file_icon(icon: Arc<RenderImage>, size: Pixels) -> AnyElement {
+/// in File Explorer (#2315). Also a folder's custom icon in the sidebar and on the tabs.
+pub(crate) fn file_icon(icon: Arc<RenderImage>, size: Pixels) -> AnyElement {
     img(icon)
         .debug_selector(|| "file-icon".to_owned())
         .size(size)

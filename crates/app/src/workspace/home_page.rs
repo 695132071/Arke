@@ -408,9 +408,13 @@ impl Workspace {
                 self.open_folder_menu(*position, items, *by_key, window, cx);
                 return;
             }
-            HomeEvent::PartMenu { part, position } => {
+            HomeEvent::PartMenu {
+                part,
+                position,
+                by_key,
+            } => {
                 let items = super::sidebar::home_part_menu(*part);
-                self.open_sidebar_menu(*position, items, cx);
+                self.open_folder_menu(*position, items, *by_key, window, cx);
                 return;
             }
             HomeEvent::RenameFavorite(path) => {
@@ -624,7 +628,6 @@ impl Workspace {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> HashMap<PathBuf, Arc<gpui::RenderImage>> {
-        use crate::media::MediaKey;
         if favorites.is_empty()
             || super::sidebar::section_hidden(crate::settings::SidebarSection::Favorites, cx)
         {
@@ -632,20 +635,17 @@ impl Workspace {
         }
         let media = self.active_view().read(cx).media.clone();
         let px = crate::media::icon_source_px(f32::from(crate::home::card_icon()), scale);
-        let keys: Vec<(PathBuf, MediaKey)> = media.update(cx, |m, _| {
-            favorites
-                .iter()
-                // Drive roots have no desktop.ini of their own to show.
-                .filter(|(path, ..)| path.parent().is_some() && m.media_allowed(path))
-                .map(|(path, ..)| (path.clone(), MediaKey::favorite_icon(path.clone(), px)))
-                .collect()
-        });
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let items: Vec<_> = favorites
+            .iter()
+            .map(|(path, ..)| settings.favorite_look(path))
+            .collect();
         let workspace = cx.entity_id();
-        let wanted: Vec<MediaKey> = keys.iter().map(|(_, key)| key.clone()).collect();
-        media.update(cx, |m, cx| m.want(workspace, wanted, cx));
-        let store = media.read(cx);
-        keys.into_iter()
-            .filter_map(|(path, key)| Some((path, store.get(&key)?)))
+        let icons = media.update(cx, |m, cx| m.own_icons(workspace, &items, px, cx));
+        favorites
+            .iter()
+            .zip(icons)
+            .filter_map(|((path, ..), icon)| Some((path.clone(), icon?)))
             .collect()
     }
 

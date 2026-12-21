@@ -7,11 +7,12 @@ use gpui::{
 };
 use rust_i18n::t;
 
+use super::sidebar::SidebarAction;
 use super::tooltips::note_menu_open;
 use super::{
-    CompareFolders, DuplicateTab, GoHome, OpenPalette, OpenSetupGuide, OpenTerminal,
-    OpenWorkspaces, SelectDifferences, ToggleSyncBrowsing, Workspace, drag_area, sidebar,
-    strip_drag_area, tabmove, tabstrip, update_page,
+    ClearShelf, CompareFolders, DuplicateTab, GoHome, OpenPalette, OpenSetupGuide, OpenTerminal,
+    OpenWorkspaces, SelectDifferences, ShelfCopyHere, ShelfMoveHere, ToggleSyncBrowsing, Workspace,
+    drag_area, sidebar, strip_drag_area, tabmove, tabstrip, update_page,
 };
 use crate::a11y::A11yExt as _;
 use crate::theme::{self, UiFont as _};
@@ -41,7 +42,12 @@ impl Render for Workspace {
         // which has to hold it now, or nothing does (#795).
         {
             let sidebar = self.sidebar.read(cx);
-            sidebar.keys.focused.set(sidebar.focus.is_focused(window));
+            let focused = sidebar.focus.is_focused(window);
+            sidebar.keys.focused.set(focused);
+            // The keyboard left the sidebar that "Show shelf" opened over the content.
+            if !focused && sidebar.peek.held_for_keys() {
+                cx.defer_in(window, |this, _, cx| this.end_rename_peek(cx));
+            }
         }
         // The settings dropdown's list shown last frame draws again after this one: with the rows
         // the page draws now, or not at all once its dropdown (or the page) closed, and its window
@@ -135,6 +141,16 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::edit_layout))
             .on_action(cx.listener(Self::read_status_line))
+            .on_action(cx.listener(Self::show_shelf))
+            .on_action(cx.listener(|this, _: &ShelfCopyHere, _, cx| {
+                this.shelf_command(&SidebarAction::ShelfToHere { is_move: false }, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShelfMoveHere, _, cx| {
+                this.shelf_command(&SidebarAction::ShelfToHere { is_move: true }, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ClearShelf, _, cx| {
+                this.shelf_command(&SidebarAction::ShelfClear, cx);
+            }))
             .on_action(cx.listener(Self::focus_next_region))
             .on_action(cx.listener(Self::focus_prev_region))
             .on_action(cx.listener(Self::focus_next_stop))

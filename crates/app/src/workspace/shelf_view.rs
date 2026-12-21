@@ -7,6 +7,7 @@
 //! - "Copy here" / "Move here" act on the active tab's folder.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::filetype::{FileKind, kind_for_extension};
@@ -18,6 +19,7 @@ use rust_i18n::t;
 
 use super::Workspace;
 use super::sidebar::{Sidebar, SidebarAction, section_menu};
+use super::sidebar_keys::NavRow;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{
@@ -26,6 +28,9 @@ use crate::explorer::{
 use crate::settings::SidebarSection;
 use crate::shelf::{ShelfItem, ShelfStore};
 use crate::theme;
+
+/// The Shelf row's key among the sidebar's rows (`sidebar_keys.rs`).
+const SHELF_ROW: &str = "shelf";
 
 /// The empty shelf's tooltip: what it is for, and the key that adds the selection to it when it
 /// has one (it can be changed or cleared in Settings).
@@ -98,6 +103,67 @@ impl Workspace {
         }
     }
 
+    /// "Copy here", "Move here" or "Clear shelf" as a command (#2203): the same as its button, and
+    /// says why when there is nothing to do. A copy or move says what it did as any other does.
+    pub(super) fn shelf_command(&mut self, action: &SidebarAction, cx: &mut Context<Self>) {
+        let store = ShelfStore::global(cx);
+        if store.read(cx).shelf().is_empty() {
+            self.say(t!("shelf.nothing_held").into_owned(), cx);
+            return;
+        }
+        if let SidebarAction::ShelfToHere { is_move } = *action {
+            if self.shelf_destination(cx).is_none() {
+                self.say(t!("shelf.no_folder").into_owned(), cx);
+                return;
+            }
+            self.active_view()
+                .update(cx, |e, cx| e.shelf_to_here(is_move, cx));
+        } else {
+            store.update(cx, ShelfStore::clear);
+            self.say(t!("shelf.cleared").into_owned(), cx);
+        }
+    }
+
+    /// Says `text` on the active tab, or over the page that covers it, which has no place for it
+    /// but a screen reader's.
+    fn say(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.page_title(self.active_view().entity_id()).is_some() {
+            self.status_said.say(text);
+        } else {
+            self.active_view().update(cx, |view, cx| {
+                view.notice.text = Some(text);
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    /// "Show shelf" (#2203): the shelf opened in the sidebar, with the keyboard on its row; its
+    /// items are the rows below. A hidden shelf shows again, and the collapsed sidebar opens over
+    /// the content for as long as the keyboard is in it.
+    pub(super) fn show_shelf(
+        &mut self,
+        _: &super::ShowShelf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if super::sidebar::section_hidden(SidebarSection::Shelf, cx) {
+            crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+                s.update(
+                    |st| crate::layout::set_hidden(st, crate::layout::Item::Shelf, false),
+                    cx,
+                );
+            });
+        }
+        if !self.sidebar.read(cx).shelf_open {
+            self.toggle_shelf(cx);
+        }
+        if theme::sidebar_collapsed() {
+            self.hold_peek(super::rail::Held::ForKeys, cx);
+        }
+        self.focus_sidebar_row(SHELF_ROW.into(), window, cx);
+    }
+
     /// Goes to an item's folder in the active tab and selects it.
     fn reveal_from_shelf(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let Some((parent, name)) = arke_core::path::folder_and_name(&path) else {
@@ -122,7 +188,24 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Opens the menu of the shelf's row, or of its button in the collapsed sidebar (#2018), at
+    /// `position`: its own actions, then Hide and the sections to show again (#323).
+    pub(super) fn open_shelf_menu(
+        &mut self,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let items = self.shelf_menu(cx);
+        self.open_sidebar_menu(position, items, cx);
+    }
+
     fn shelf_menu(&self, cx: &gpui::App) -> Vec<(SharedString, SidebarAction)> {
+        let mut items = self.shelf_own_menu(cx);
+        items.extend(section_menu(SidebarSection::Shelf, cx));
+        items
+    }
+
+    fn shelf_own_menu(&self, cx: &gpui::App) -> Vec<(SharedString, SidebarAction)> {
         let store = ShelfStore::global_ref(cx);
         let any = store.is_some_and(|s| !s.shelf().present().is_empty());
         let mut items = Vec::new();
@@ -225,9 +308,8 @@ impl Sidebar {
             .id("shelf-row")
             .debug_selector(|| "shelf-row".to_owned())
             .a11y(gpui::Role::Button, t!("shelf.title"))
-            .a11y_open_close(open, self.workspace.clone(), |this: &mut Workspace, _, cx| {
-                this.toggle_shelf(cx);
-            })
+            // Expand and Collapse are the row's own (`nav_row`).
+            .aria_expanded(open)
             // Where the layout editor finds the Shelf (`layout/marks.rs`).
             .map(|d| {
                 use crate::layout::marks::{Mark, mark};
@@ -309,11 +391,8 @@ impl Sidebar {
             .on_click(self.on_window(|this, _: &ClickEvent, _, cx| this.toggle_shelf(cx)))
             .on_mouse_down(
                 MouseButton::Right,
-                self.on_window(move |this, e: &MouseDownEvent, _, cx| {
-                    // Its own actions, then Hide and the sections to show again (#323).
-                    let mut items = this.shelf_menu(cx);
-                    items.extend(section_menu(SidebarSection::Shelf, cx));
-                    this.open_sidebar_menu(e.position, items, cx);
+                self.on_window(|this, e: &MouseDownEvent, _, cx| {
+                    this.open_shelf_menu(e.position, cx);
                 }),
             )
             // Files dropped here join the shelf; nothing is copied or moved.
@@ -321,6 +400,25 @@ impl Sidebar {
                 "shelf-row",
                 self.workspace.clone(),
             ));
+        header = self.nav_row(
+            header,
+            SHELF_ROW.into(),
+            false,
+            || NavRow {
+                depth: 0,
+                expanded: Some(open),
+                open: Rc::new(|this, _, cx| this.toggle_shelf(cx)),
+                expand: Some(Rc::new(move |this, want, cx| {
+                    if want != open {
+                        this.toggle_shelf(cx);
+                    }
+                })),
+                menu: Some(Rc::new(|this, cx| this.shelf_menu(cx))),
+                pin: None,
+                section: Some(crate::layout::Item::Shelf),
+            },
+            self.workspace.clone(),
+        );
         // The whole shelf drags out from its row.
         if !present.is_empty() {
             let dragged = DraggedFiles::from_shelf(
@@ -403,7 +501,8 @@ impl Sidebar {
             ),
         ];
         let remove = path.clone();
-        let reveal = path.clone();
+        let (reveal, open_path) = (path.clone(), path.clone());
+        let row_menu = menu.clone();
         let spoken = (name.clone(), folder, missing);
         let row = div()
             .id(("shelf-item", ix))
@@ -496,6 +595,24 @@ impl Sidebar {
                     this.open_sidebar_menu(e.position, menu.clone(), cx);
                 }),
             );
+        // By its path: the cursor stays on it when one before it goes.
+        let row = self.nav_row(
+            row,
+            format!("shelf-item {}", item.path.display()).into(),
+            false,
+            move || NavRow {
+                depth: 1,
+                expanded: None,
+                open: Rc::new(move |this, window, cx| {
+                    this.reveal_from_shelf(open_path.clone(), window, cx);
+                }),
+                expand: None,
+                menu: Some(Rc::new(move |_, _| row_menu.clone())),
+                pin: None,
+                section: None,
+            },
+            self.workspace.clone(),
+        );
         if missing {
             return row.into_any_element();
         }

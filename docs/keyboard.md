@@ -28,7 +28,7 @@ Arke's default shortcuts do not use Insert or Caps Lock, the modifier keys of NV
 | --- | --- |
 | F6 | Go to the next area: file list, sidebar, path bar, toolbar, search box, an error message's buttons while one is shown, then back to the list |
 | Shift+F6 | Go to the previous area |
-| Tab · Shift+Tab | Go to the next · previous stop: each pane's file list (the other pane of a split view is the next stop), the sidebar, the path bar, each button of the toolbar, the search box and its panel, then back to the list. On the Home page each section (favorites, drives, network, recent files) is a stop. Menus, dialogs, rename and the Settings pages keep their own Tab |
+| Tab · Shift+Tab | Go to the next · previous stop: each pane's file list (the other pane of a split view is the next stop), the sidebar, the path bar, each button of the toolbar, the search box and its panel, then back to the list. On the Home page each section (favorites, drives, network, recent files) is a stop; Left from its first card goes to its heading, where Left folds the section and Right opens it. Menus, dialogs, rename and the Settings pages keep their own Tab |
 | Ctrl+B | Show or hide the sidebar (F6 skips the sidebar while it is hidden) |
 | Ctrl+L or Alt+D | Go straight to the path bar |
 | Ctrl+F | Go straight to the search box |
@@ -178,7 +178,7 @@ moved. Once it closes the keyboard goes back to where it was.
 
 | Keys | Action |
 | --- | --- |
-| Tab, Shift+Tab, or Right, Down, Left, Up | Next or previous item, hidden ones too, then the preview's choices, the tabs' places, Reset all, Cancel and Done |
+| Tab, Shift+Tab, or Right, Down, Left, Up | Next or previous item, hidden ones and the drives under This PC and Network too, then the preview's choices, the tabs' places, Reset all, Cancel and Done |
 | Home, End | First item, or Done |
 | Shift+Alt+Left, Right, Up, Down · Shift+Alt+Home, End | Move the item one place · to the first or last place; the navigation buttons go between the sidebar and the toolbar |
 | Delete | Hide the item (it stays where it is, faded) |

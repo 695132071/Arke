@@ -83,7 +83,10 @@ pub(super) const fn place_entry(action: &SidebarAction) -> Option<&'static str> 
     use SidebarAction as A;
     Some(match action {
         A::MoveToList(_) | A::MoveToTiles(_) => "move_place",
-        A::RenamePlace(_) | A::RenameFavorite(_) => "rename_place",
+        // Its name and its icon: how it looks in the sidebar.
+        A::RenamePlace(_) | A::RenameFavorite(_) | A::ChooseIcon(_) | A::ResetIcon(_) => {
+            "rename_place"
+        }
         A::HidePlace(_) => "hide_place",
         A::DisconnectDrive(_) => "disconnect",
         A::EjectDrive(_) => "eject",
@@ -123,6 +126,8 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::MoveToTiles(_) => Icon::ViewGrid,
         A::HidePlace(_) | A::HideHomePart(_) => Icon::EyeOff,
         A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameTab(_) => Icon::Rename,
+        A::ChooseIcon(_) => Icon::Image,
+        A::ResetIcon(_) => Icon::Undo,
         A::ShelfToHere { is_move: false } => Icon::Copy,
         A::ShelfReveal(_) | A::HistoryJump { .. } | A::TimelineStep { .. } => Icon::Folder,
         A::EjectDrive(_) => Icon::ArrowUp,
@@ -237,6 +242,8 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::OpenInSplit(_) => "open_split",
         A::MoreOptions(_) => "more",
         A::HidePlace(_) => "hide_place",
+        A::ChooseIcon(_) => "change_icon",
+        A::ResetIcon(_) => "reset_icon",
         // The icon buttons have the list's own letters (`explorer/menu/side.rs`), and Paste has
         // none, as in the menu of a folder in the list. Nor has "Open as a folder".
         A::OpenAsFolder(_)
@@ -304,6 +311,8 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::MoveToTiles(_)
         | A::RenamePlace(_)
         | A::RenameFavorite(_)
+        | A::ChooseIcon(_)
+        | A::ResetIcon(_)
         | A::HidePlace(_)
         | A::HideHomePart(_) => 1,
         // The Recycle Bin row's own commands, a group of their own between opening and the
@@ -452,8 +461,33 @@ const fn works_without_folder(action: &SidebarAction) -> bool {
             | SidebarAction::MoveToList(_)
             | SidebarAction::MoveToTiles(_)
             | SidebarAction::RenameFavorite(_)
+            | SidebarAction::ChooseIcon(_)
+            | SidebarAction::ResetIcon(_)
             | SidebarAction::CopyPath(_)
     )
+}
+
+/// How the favorite at `path` looks: the name (#259) and the icon (#1205) it shows, not the
+/// place's own.
+fn look_rows(path: &Path, settings: &Settings) -> Vec<SidebarRow> {
+    let path = path.to_path_buf();
+    let mut rows = vec![
+        row(
+            t!("menu.rename"),
+            SidebarAction::RenameFavorite(path.clone()),
+        ),
+        row(
+            t!("sidebar.change_icon"),
+            SidebarAction::ChooseIcon(path.clone()),
+        ),
+    ];
+    if settings.favorite_icon(&path).is_some() {
+        rows.push(row(
+            t!("sidebar.reset_icon"),
+            SidebarAction::ResetIcon(path),
+        ));
+    }
+    rows
 }
 
 /// The menu of a file outside the file list: a recent file on Home, or (`favorite`) a favorite
@@ -488,10 +522,7 @@ pub(in crate::workspace) fn file_menu(
         ),
     ]);
     if favorite {
-        items.push(row(
-            t!("menu.rename"),
-            SidebarAction::RenameFavorite(path.clone()),
-        ));
+        items.extend(look_rows(&path, settings));
     }
     items.extend([
         row(t!("menu.copy"), SidebarAction::CopyItem(path.clone())),
@@ -656,11 +687,7 @@ impl Workspace {
             ));
         }
         if favorite {
-            // The name the favorite shows (#259), not the place's.
-            items.push(row(
-                t!("menu.rename"),
-                SidebarAction::RenameFavorite(place.clone()),
-            ));
+            items.extend(look_rows(path, settings));
         } else if top && place_default_name(settings, &shares, places, path).is_some() {
             items.push(row(
                 t!("menu.rename"),
@@ -1807,6 +1834,8 @@ mod tests {
             SidebarAction::MoveToList(path()),
             SidebarAction::MoveToTiles(path()),
             SidebarAction::RenameFavorite(path()),
+            SidebarAction::ChooseIcon(path()),
+            SidebarAction::ResetIcon(path()),
             SidebarAction::CopyPath(path()),
         ] {
             assert!(works_without_folder(&keeps));

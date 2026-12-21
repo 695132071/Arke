@@ -258,8 +258,12 @@ impl Sidebar {
         let favorites_listed = !favorites_hidden
             && !settings.is_collapsed(SidebarSection::Favorites)
             && !settings.pinned.is_empty();
-        // While the layout editor is open, a hidden section keeps its place, faded.
+        // While the layout editor is open, a hidden section keeps its place, faded, and a folded
+        // one is open: its drives are arranged there too (#1262).
         let editing = crate::layout::marks::on();
+        let this_pc_collapsed = this_pc_collapsed && !editing;
+        let network_collapsed = network_collapsed && !editing;
+        self.place_starts.borrow_mut().clear();
         let mut items: Vec<AnyElement> = Vec::new();
         let mut pins_end = None;
         // Where each section's rows start, for the layout editor's slides.
@@ -393,14 +397,25 @@ impl Sidebar {
                     .map(|(ix, row)| self.favorite_drag.rows.item(PlaceRow::After(ix), row)),
             );
         }
-        // While the layout editor moves the sections, each row slides with its section.
+        // While the layout editor moves the sections, or the drives in one, each row slides with
+        // its section or its drive.
         if self.sections_flip.wanted() {
+            let places = self.place_starts.borrow();
             let section_of = |ix: usize| {
-                starts
+                let (section, start) = starts
                     .iter()
                     .rev()
                     .find(|(_, start)| *start <= ix)
-                    .map_or((Item::Home, ix), |(section, start)| (*section, ix - start))
+                    .copied()
+                    .unwrap_or((Item::Home, 0));
+                places
+                    .iter()
+                    .rev()
+                    .find(|(at, _)| *at <= ix)
+                    .filter(|(at, _)| *at >= start)
+                    .map_or((section, 0, ix - start), |(at, key)| {
+                        (section, *key, ix - at)
+                    })
             };
             items = items
                 .into_iter()

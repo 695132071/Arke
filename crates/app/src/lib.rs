@@ -134,6 +134,7 @@ mod palette;
 mod phone_host;
 // Where Arke keeps its files; part of the platform layer (`platform/src/paths.rs`)
 use platform::paths;
+mod pick_file;
 mod place_names;
 mod platform;
 mod prefs;
@@ -633,6 +634,7 @@ fn app_main(mut args: Args) {
         let api_queue = start_api(cx, &services);
         if bench.is_none() {
             follow_drive_removals(cx, &services);
+            recycle_bin::follow_bin_held(Arc::clone(&services.shell), Arc::clone(&services.fs), cx);
         }
         if resident && bench.is_none() {
             install_tray(cx, &services, &store);

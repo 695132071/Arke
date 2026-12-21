@@ -24,6 +24,60 @@ fn eject_done_notice(optical: bool, name: &str) -> String {
 }
 
 impl Workspace {
+    /// "Change icon…" of the favorite at `path` (#1205): the picture chosen in the file dialog
+    /// becomes its icon where the favorite is shown; the folder itself is left as it is. One that
+    /// can't be drawn, or isn't on this PC's disks (its icon would wait for the network each
+    /// time), changes nothing and is said.
+    fn choose_favorite_icon(&self, path: PathBuf, window: &Window, cx: &mut Context<Self>) {
+        use crate::media::chosen;
+        let before = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .favorite_icon(&path)
+            .and_then(Path::parent)
+            .map(PathBuf::from);
+        let request = crate::shell::PickRequest {
+            title: t!("sidebar.icon_pick_title").into_owned(),
+            filter_name: t!("sidebar.icon_filter").into_owned(),
+            patterns: chosen::PATTERNS.to_owned(),
+            folder: before,
+        };
+        let shell = &self.services.shell;
+        crate::pick_file::pick_file(shell, request, window, cx, |this, picture, cx| {
+            let (shell, fs) = (
+                Arc::clone(&this.services.shell),
+                Arc::clone(&this.services.fs),
+            );
+            let svg = cx.svg_renderer();
+            let px = crate::media::icon_source_px(f32::from(crate::theme::icon()), 1.);
+            let (tell, told) = flume::bounded(1);
+            crate::explorer::spawn_thread("favorite-icon", {
+                let picture = picture.clone();
+                move || {
+                    let usable = shell.is_local_disk(&picture)
+                        && chosen::look(&*fs, &*shell, &svg, &picture, px).is_some();
+                    let _ = tell.send(usable);
+                }
+            });
+            cx.spawn(async move |this, cx| {
+                let usable = told.recv_async().await.unwrap_or(false);
+                let _ = this.update(cx, |this, cx| {
+                    if usable {
+                        SettingsStore::global(cx).update(cx, |s, cx| {
+                            s.update(|st| st.set_favorite_icon(&path, Some(picture)), cx);
+                        });
+                    } else {
+                        this.active_view().update(cx, |e, cx| {
+                            e.notice.text = Some(t!("sidebar.icon_unusable").into_owned());
+                            cx.notify();
+                        });
+                    }
+                });
+            })
+            .detach();
+        });
+    }
+
     /// Does what the sidebar asked.
     pub(in crate::workspace) fn on_sidebar_event(
         &mut self,
@@ -346,6 +400,12 @@ impl Workspace {
             }
             SidebarAction::RenamePlace(path) => self.start_place_rename(&path, window, cx),
             SidebarAction::RenameFavorite(path) => self.start_favorite_rename(&path, window, cx),
+            SidebarAction::ChooseIcon(path) => self.choose_favorite_icon(path, window, cx),
+            SidebarAction::ResetIcon(path) => {
+                SettingsStore::global(cx).update(cx, |s, cx| {
+                    s.update(|st| st.set_favorite_icon(&path, None), cx);
+                });
+            }
             SidebarAction::HidePlace(path) => {
                 SettingsStore::global(cx).update(cx, |s, cx| {
                     s.update(|st| st.set_place_hidden(&path, true), cx);

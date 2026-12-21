@@ -233,6 +233,9 @@ fn a_program_is_dragged_into_the_favorites(cx: &mut TestAppContext) {
     let now = current(cx);
     assert_eq!(now.favorites, Some(vec![p("a")]));
     assert_eq!(now.pinned, [p("b"), p("tool.exe"), p("c"), p("paint.lnk")]);
+    // A shortcut is called as in the list, without its extension.
+    assert!(cx.debug_bounds("sidebar paint").is_some());
+    assert!(cx.debug_bounds("sidebar tool.exe").is_some());
 
     let row = bounds(cx, "pin-row-0");
     let top = point(row.center().x, row.top() + px(2.));
@@ -1450,6 +1453,7 @@ fn folder_menus_match_wherever_the_folder_is(cx: &mut TestAppContext) {
         "sidebar.remove_favorite",
         "sidebar.move_to_list",
         "menu.rename",
+        "sidebar.change_icon",
     ]);
     assert_eq!(menu(cx, "tile-slot-0"), tile, "a tile");
     assert_eq!(
@@ -1458,6 +1462,7 @@ fn folder_menus_match_wherever_the_folder_is(cx: &mut TestAppContext) {
             "sidebar.remove_favorite",
             "sidebar.move_to_tiles",
             "menu.rename",
+            "sidebar.change_icon",
         ]),
         "a list row"
     );
@@ -1483,6 +1488,7 @@ fn folder_menus_match_wherever_the_folder_is(cx: &mut TestAppContext) {
             "sidebar.remove_favorite",
             "home.move_to_sidebar_list",
             "menu.rename",
+            "sidebar.change_icon",
         ]),
         "a card on Home, which has no list below"
     );
@@ -1673,6 +1679,71 @@ fn favorite_icons_are_asked_for_at_the_window_scale_on_a_page(cx: &mut TestAppCo
         cx.run_until_parked();
         assert_eq!(asked(cx), wanted, "on the page of {selector}");
     }
+}
+
+/// #1205: "Change icon…" of a favorite puts the picture chosen in the file dialog on it, tile, row
+/// or file alike, and nothing on its folder; a file that is no picture changes nothing and is
+/// said; "Restore default icon" is there once there is one to take off. Taken off the favorites
+/// and put back with Undo, it has its icon again.
+#[gpui::test]
+fn a_favorite_can_have_an_icon_of_its_own(cx: &mut TestAppContext) {
+    let (ws, shell, cx) = window_and_shell(cx);
+    change(cx, |st| {
+        st.favorites = Some(vec![p("a")]);
+        st.pinned = vec![p("c"), p("tool.exe")];
+        st.favorite_files = vec![p("tool.exe")];
+    });
+    refresh(cx);
+    let (change_icon, reset_icon) = (t!("sidebar.change_icon"), t!("sidebar.reset_icon"));
+    let choose = |cx: &mut VisualTestContext, at: &str, file: &str| {
+        shell.picks.lock().push(Some(p(file)));
+        side_menus::right_click(cx, at);
+        let labels = side_menus::labels(cx).expect("its menu opens");
+        let reset = labels.contains(&reset_icon.clone().into_owned());
+        side_menus::pick(cx, &change_icon);
+        wait_shell_in(cx, "the file dialog", || shell.picks.lock().is_empty());
+        reset
+    };
+    let asked = |file: &str| {
+        let file = p(file);
+        let all = shell.resource_icons.lock();
+        all.iter().filter(|(path, ..)| *path == file).count()
+    };
+    for (at, path) in [
+        ("tile-slot-0", "a"),
+        ("pin-row-0", "c"),
+        ("pin-row-1", "tool.exe"),
+    ] {
+        let ico = format!("{path}.ico");
+        assert!(!choose(cx, at, &ico), "nothing to restore on {path}");
+        wait_screen(cx, "the icon is kept and drawn", |cx| {
+            // Once to see that it can be drawn, then for the sidebar.
+            current(cx).favorite_icon(&p(path)) == Some(&*p(&ico)) && asked(&ico) >= 2
+        });
+    }
+    assert!(shell.pick_requests.lock()[0].patterns.contains("*.ico"));
+
+    // The shell draws only icon files here: a library gives none.
+    assert!(choose(cx, "tile-slot-0", "none.dll"), "one to restore");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    let unusable = t!("sidebar.icon_unusable").into_owned();
+    wait_until(cx, &view, "it is said", |v| {
+        v.notice.text.as_deref() == Some(&*unusable)
+    });
+    assert_eq!(current(cx).favorite_icon(&p("a")), Some(&*p("a.ico")));
+
+    side_menus::right_click(cx, "tile-slot-0");
+    side_menus::pick(cx, &t!("sidebar.remove_favorite"));
+    refresh(cx);
+    assert_eq!(current(cx).favorite_icon(&p("a")), None, "gone with it");
+    let undo = bounds(cx, "toast-notice-action-0").center();
+    click(cx, undo);
+    assert_eq!(current(cx).favorite_icon(&p("a")), Some(&*p("a.ico")));
+
+    refresh(cx);
+    side_menus::right_click(cx, "tile-slot-0");
+    side_menus::pick(cx, &reset_icon);
+    assert_eq!(current(cx).favorite_icon(&p("a")), None);
 }
 
 /// #1400: the collapsed sidebar draws a pinned Downloads, Documents, Pictures, Music or Videos

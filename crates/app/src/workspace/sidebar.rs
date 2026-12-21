@@ -55,7 +55,7 @@ mod tabs;
 mod tiles;
 mod tree;
 
-pub(super) use favorites::home_favorites;
+pub(super) use favorites::{favorite_label, home_favorites, recycle_menu};
 pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};
 pub(super) use sections::{section_hidden, section_menu};
@@ -149,6 +149,10 @@ pub(super) enum SidebarAction {
     RenamePlace(PathBuf),
     /// Give a favorite a name of its own, shown on its tile or row (#259).
     RenameFavorite(PathBuf),
+    /// Choose a picture as a favorite's icon, shown only where the favorite is (#1205).
+    ChooseIcon(PathBuf),
+    /// Back to the icon the favorite has without one chosen.
+    ResetIcon(PathBuf),
     /// Take a place (a drive, the user folder, a cloud folder, a WSL distribution, a Windows
     /// folder) off the sidebar on its own (#670, #688, #855, #947, #376); "Show hidden items" in
     /// the sidebar's menus puts it back.
@@ -424,6 +428,11 @@ impl PartialEq for TabsSnapshot {
     }
 }
 
+/// A row of the places' lists, as it is known while the layout editor moves them: its section, the
+/// `layout::marks::place_key` of the drive or folder it belongs to (0: none), and its place from
+/// there.
+pub(super) type SectionRow = (crate::layout::Item, u64, usize);
+
 /// The sidebar's own state: its folder trees, scroll positions, keyboard, renames, highlights,
 /// the favorites' drag and the collapsed sidebar's peek, apart from the window's tabs and panes.
 /// A view of its own, which the workspace holds and puts in its left column: it draws from
@@ -539,9 +548,11 @@ pub(crate) struct Sidebar {
     /// The highlight of the active tab, in the sidebar's list or on the strip, the same way.
     pub(super) tabs_glide: crate::motion::Glide<u64>,
     /// While the layout editor is open, the rows of the places' lists slide to their new places
-    /// as its sections change order (`edit_layout.rs`), each known by its section and its place
-    /// in it.
-    pub(super) sections_flip: std::rc::Rc<crate::motion::Flip<(crate::layout::Item, usize)>>,
+    /// as its sections, or the drives and folders in them, change order (`edit_layout.rs`).
+    pub(super) sections_flip: std::rc::Rc<crate::motion::Flip<SectionRow>>,
+    /// Where each drive's or folder's rows start among the rows being drawn, with its
+    /// `layout::marks::place_key`; only while the layout editor is open.
+    pub(super) place_starts: std::cell::RefCell<Vec<(usize, u64)>>,
     /// Whether [`Self::sections_flip`] notes where the rows are (the editor is open).
     pub(super) sections_flip_on: std::cell::Cell<bool>,
 }
@@ -554,7 +565,11 @@ impl Sidebar {
             props: SidebarProps::default(),
             view_watch: None,
             _stores_watch: crate::redraw::follow(
-                Stores::SETTINGS | Stores::SHELF | Stores::WORKSPACES | Stores::UPDATE,
+                Stores::SETTINGS
+                    | Stores::SHELF
+                    | Stores::WORKSPACES
+                    | Stores::UPDATE
+                    | Stores::BIN,
                 cx,
             ),
             tree: Tree::default(),
@@ -601,6 +616,7 @@ impl Sidebar {
             places_glide: crate::motion::Glide::default(),
             tabs_glide: crate::motion::Glide::default(),
             sections_flip: std::rc::Rc::default(),
+            place_starts: std::cell::RefCell::default(),
             sections_flip_on: std::cell::Cell::new(false),
         }
     }

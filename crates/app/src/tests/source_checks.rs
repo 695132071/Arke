@@ -820,9 +820,15 @@ const DROPS: &[(&str, usize, usize, &str)] = &[
     ("spring.rs", 0, 1, "the Back buttons"),
     (
         "workspace/edit_layout.rs",
-        3,
+        4,
         0,
         "the layout editor's pieces",
+    ),
+    (
+        "workspace/edit_layout/places.rs",
+        1,
+        0,
+        "the drives and folders of This PC and Network in the layout editor",
     ),
     (
         "workspace/menu_editor.rs",

@@ -1367,6 +1367,11 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
         Vec::new()
     }
+    /// Whether the Recycle Bin has an item on any drive, looking no further than the first.
+    /// Background thread.
+    fn recycle_bin_holds_any(&self) -> bool {
+        false
+    }
     /// Recycle Bin contents across all drives, handed to `found` a few items at a time as they are
     /// read (#660); `found` returns `false` to stop there. Read only. Background thread.
     fn recycle_bin(

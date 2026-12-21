@@ -55,6 +55,8 @@ icons![
     Paste => "paste",
     Rename => "rename",
     Trash => "trash",
+    // The Recycle Bin with something in it (#2213)
+    TrashFull => "trash-full",
     More => "more",
     Grip => "grip",
     Restore => "restore",

@@ -35,6 +35,7 @@ use crate::key_reorder::KeyMove;
 use crate::settings::{NavPlace, Settings, SidebarSection, TabStripPlace};
 
 pub(crate) mod marks;
+pub(crate) mod places;
 
 gpui::actions!(
     workspace,
@@ -398,11 +399,18 @@ fn stored(region: Region, s: &Settings) -> &[String] {
 /// `stored` as a whole order of `builtin`: its known keys in its order (each once), then each item
 /// it doesn't name right after the one before it in the built-in order.
 fn resolve(builtin: &[Item], stored: &[String]) -> Vec<Item> {
-    let mut order: Vec<Item> = Vec::with_capacity(builtin.len());
-    for key in stored {
-        if let Some(item) = builtin.iter().copied().find(|i| i.key() == key.as_str())
-            && !order.contains(&item)
-        {
+    let named = stored
+        .iter()
+        .filter_map(|key| builtin.iter().copied().find(|i| i.key() == key.as_str()));
+    resolve_by(builtin, named)
+}
+
+/// `named` (each once) with what it leaves out of `builtin` put in, each right after the one
+/// before it there.
+fn resolve_by<T: Copy + PartialEq>(builtin: &[T], named: impl Iterator<Item = T>) -> Vec<T> {
+    let mut order: Vec<T> = Vec::with_capacity(builtin.len());
+    for item in named {
+        if !order.contains(&item) {
             order.push(item);
         }
     }
@@ -703,6 +711,7 @@ pub(crate) fn is_builtin(area: Area, s: &Settings) -> bool {
             s.sidebar_order.is_empty()
                 && s.hidden_sections.is_empty()
                 && s.hidden_places.is_empty()
+                && s.place_order.is_empty()
                 && s.recycle_pinned
         }
     }
@@ -722,6 +731,8 @@ pub(crate) struct Saved {
     recycle: bool,
     /// The sidebar's places taken off one by one (`Settings::hidden_places`).
     places: Vec<std::path::PathBuf>,
+    /// The order of its places (`Settings::place_order`).
+    place_order: Vec<std::path::PathBuf>,
 }
 
 impl Saved {
@@ -742,6 +753,7 @@ impl Saved {
                 s.hidden_sections.clone_from(&self.sections);
                 s.recycle_pinned = self.recycle;
                 s.hidden_places.clone_from(&self.places);
+                s.place_order.clone_from(&self.place_order);
             }
         }
     }
@@ -760,6 +772,7 @@ pub(crate) fn reset(s: &mut Settings, area: Area) -> Saved {
         sections: Vec::new(),
         recycle: true,
         places: Vec::new(),
+        place_order: Vec::new(),
     }
     .restore(s);
     saved
@@ -792,6 +805,11 @@ fn save(s: &Settings, area: Area) -> Saved {
         recycle: s.recycle_pinned,
         places: if area == Area::Sidebar {
             s.hidden_places.clone()
+        } else {
+            Vec::new()
+        },
+        place_order: if area == Area::Sidebar {
+            s.place_order.clone()
         } else {
             Vec::new()
         },

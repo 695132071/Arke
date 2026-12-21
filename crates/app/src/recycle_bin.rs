@@ -75,6 +75,9 @@ use crate::shell::{Access, ItemFailure, OpOutcome, OpProgress, RecycledItem, She
 use crate::theme::{self, UiFont as _};
 
 mod admin;
+mod held;
+
+pub(crate) use held::{BinHeld, bin_icon, follow_bin_held};
 
 /// Permanent delete's name in the operation center and its toast (locale key)
 const PURGE_VERB: &str = "op.delete_permanently";
@@ -446,7 +449,7 @@ type BinWatch = (PathBuf, Box<dyn Send>);
 
 /// What follows the bins' folders for changes the page didn't make (File Explorer, another
 /// program, another Arke window): a watch on each drive's bin folder, a count of the changes the
-/// watches heard, and the way to wake the page.
+/// watches heard, and the way to wake the page (or what draws the bin's icon, `held.rs`).
 #[derive(Clone)]
 struct Outside {
     fs: Arc<dyn Fs>,
@@ -459,6 +462,18 @@ struct Outside {
     heard: Arc<AtomicU64>,
     /// Wakes the page, which looks at `heard`.
     wake: flume::Sender<()>,
+}
+
+impl Outside {
+    /// Follows nothing until [`follow_bins`].
+    fn new(fs: Arc<dyn Fs>, wake: flume::Sender<()>) -> Self {
+        Self {
+            fs,
+            watches: Arc::default(),
+            heard: Arc::default(),
+            wake,
+        }
+    }
 }
 
 /// Whether a change in a watched folder is the bin's: an item (`$I` record, `$R` item) or a user's
@@ -677,12 +692,7 @@ impl RecycleBin {
             }
         })
         .detach();
-        Outside {
-            fs,
-            watches: Arc::default(),
-            heard: Arc::default(),
-            wake,
-        }
+        Outside::new(fs, wake)
     }
 
     /// The page, listing the bin now. With `fs`, it follows the bins' folders for what others

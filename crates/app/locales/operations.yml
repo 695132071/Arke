@@ -4898,6 +4898,38 @@ shelf.nothing_to_do:
   it: Gli elementi dello scaffale sono già in questa cartella
   pl: Elementy z półki są już w tym folderze
   uk: Елементи полиці вже в цій папці
+shelf.nothing_held:
+  en: "The shelf is empty"
+  zh-TW: "暫存架是空的"
+  zh-CN: "暂存架是空的"
+  de: Die Ablage ist leer
+  es: La bandeja está vacía
+  pt-BR: A prateleira está vazia
+  ja: シェルフは空です
+  ru: "Полка пуста"
+  fr: "L'étagère est vide"
+  ko: "임시 보관함이 비어 있습니다"
+  th: "ชั้นวางว่างเปล่า"
+  vi: Ngăn tạm đang trống
+  it: Lo scaffale è vuoto
+  pl: Półka jest pusta
+  uk: Полиця порожня
+shelf.cleared:
+  en: "Shelf cleared"
+  zh-TW: "已清空暫存架"
+  zh-CN: "已清空暂存架"
+  de: Ablage geleert
+  es: Bandeja vaciada
+  pt-BR: Prateleira limpa
+  ja: シェルフをクリアしました
+  ru: "Полка очищена"
+  fr: "Étagère vidée"
+  ko: "임시 보관함을 비웠습니다"
+  th: "ล้างชั้นวางแล้ว"
+  vi: Đã xóa ngăn tạm
+  it: Scaffale svuotato
+  pl: Wyczyszczono półkę
+  uk: Полицю очищено
 conflict.title:
   en: "Some names are already taken"
   zh-TW: "有些名稱已被使用"

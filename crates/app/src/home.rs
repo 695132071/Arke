@@ -6,13 +6,16 @@
 //!
 //! Each of those parts can be hidden in Settings (`HomePart`, #1551): a hidden one builds no
 //! cards, reads nothing and has no keyboard stops. With all of them hidden the page says so and
-//! offers the setting.
+//! offers the setting. A click on a part's heading folds it (#1251, #2088, #1766): the heading
+//! stays, with how many items the part has, and builds no cards either.
 //!
 //! The keyboard (#322), as on File Explorer's Home: Tab brings it to the page and a ring shows
 //! the picked card, or the first one. The arrow keys move between the cards of a section (Up and
 //! Down go on into the next section at its edge), Home and End to the first and last card, Enter
-//! opens it (whatever the click setting is) and Shift+F10 or the Menu key opens its menu. The card
-//! under the ring is reported to screen readers as the focused item.
+//! opens it (whatever the click setting is) and Shift+F10 or the Menu key opens its menu. Left
+//! from a section's first card goes to its heading, where Left folds it, Right opens it or goes
+//! back to the cards, and Enter does either. What is under the ring is reported to screen readers
+//! as the focused item.
 //!
 //! The search box in the title row (Ctrl+F) searches this PC (#559): Home lists places from all
 //! over it, so that is the scope its box names. What is typed there goes on in the tab's own box,
@@ -41,6 +44,7 @@ use crate::explorer::enter::{as_folder, opens_here};
 use crate::explorer::scope::Scope;
 use crate::explorer::{DropPlace, TakesDrops as _, path_icon, shown_file_name, spawn_thread};
 use crate::key_reorder::KeyMove;
+use crate::layout::places::arranged;
 use crate::page_filter::{FilterPage, FilterTarget, SearchBox, SearchBoxEvent};
 use crate::press_guard::is_double_click;
 use crate::settings::{HomePart, SettingsStore};
@@ -93,21 +97,12 @@ pub(crate) fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// A card or recent file the keyboard can be on.
+/// A heading, card or recent file the keyboard can be on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Spot {
-    /// A card, by its key (as `HomePage::selected_card` holds it).
+    /// A card or a part's heading, by its key (as `HomePage::selected_card` holds it).
     Card(String),
     Recent(PathBuf),
-}
-
-/// The part of the page a spot is in: Left and Right stay inside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Section {
-    Favorites,
-    Drives,
-    Network,
-    Recent,
 }
 
 /// What Enter (or a screen reader's click) does on a spot.
@@ -115,6 +110,29 @@ enum Section {
 enum Open {
     Event(HomeEvent),
     File(PathBuf),
+    /// A heading: folds its part, or opens it again when `folded`.
+    Fold {
+        folded: bool,
+    },
+}
+
+/// A spot as the arrow keys see it.
+#[derive(Clone, Copy)]
+struct Shape {
+    /// The part of the page it is in: Left and Right stay inside it.
+    part: HomePart,
+    /// Whether its part is folded, for a heading; `None` for a card or a file.
+    folded: Option<bool>,
+    /// Where it was drawn.
+    at: Option<Bounds<Pixels>>,
+}
+
+impl Shape {
+    /// Whether the keyboard comes to it on its own (Tab, Up and Down, or the first key on the
+    /// page): a card, or the heading of a folded part, which has none. Left reaches the others.
+    fn is_stop(self) -> bool {
+        self.folded != Some(false)
+    }
 }
 
 /// What a spot's menu is of.
@@ -131,7 +149,8 @@ pub(crate) enum MenuOf {
 /// A spot drawn this frame.
 struct KeySpot {
     spot: Spot,
-    section: Section,
+    /// The part of the page it is in.
+    section: HomePart,
     open: Open,
     menu: Option<(MenuOf, PathBuf)>,
     /// Where it was drawn (set while prepainting).
@@ -139,7 +158,22 @@ struct KeySpot {
 }
 
 impl KeySpot {
-    fn new(spot: Spot, section: Section, open: Open, menu: Option<(MenuOf, PathBuf)>) -> Self {
+    fn is_stop(&self) -> bool {
+        self.shape().is_stop()
+    }
+
+    fn shape(&self) -> Shape {
+        Shape {
+            part: self.section,
+            folded: match self.open {
+                Open::Fold { folded } => Some(folded),
+                Open::Event(_) | Open::File(_) => None,
+            },
+            at: self.at.get(),
+        }
+    }
+
+    fn new(spot: Spot, section: HomePart, open: Open, menu: Option<(MenuOf, PathBuf)>) -> Self {
         Self {
             spot,
             section,
@@ -181,28 +215,33 @@ enum Move {
 
 /// Where an arrow key takes the cursor from spot `at`, given each spot's section and where it
 /// was drawn (in drawing order, which is reading order). Left and Right go to the card before or
-/// after in the same section (not in the recent files, a single column); Up and Down to the card
-/// nearest by its middle in the row above or below, going on into the next section at a
-/// section's edge, so every card can be reached. A spot not drawn yet goes by the order.
-fn step_to(spots: &[(Section, Option<Bounds<Pixels>>)], at: usize, step: Step) -> Option<usize> {
-    let &(section, here) = spots.get(at)?;
-    let (down, other) = match step {
-        Step::Left | Step::Right => {
-            if section == Section::Recent {
-                return None;
-            }
-            let to = if step == Step::Left {
-                at.checked_sub(1)?
-            } else {
-                at + 1
-            };
-            return (spots.get(to)?.0 == section).then_some(to);
+/// after in the same section, and Left from its first card (or any recent file, a single column)
+/// to its heading; Up and Down to the card nearest by its middle in the row above or below, going
+/// on into the next section at a section's edge, so every card can be reached. They pass over the
+/// headings, except a folded part's, which stands for its cards: it is as wide as the page, so
+/// from there they go to the row's first card. A spot not drawn yet goes by the order.
+fn step_to(spots: &[Shape], at: usize, step: Step) -> Option<usize> {
+    let spot = *spots.get(at)?;
+    let same_part = |&ix: &usize| spots.get(ix).is_some_and(|s| s.part == spot.part);
+    let column = spot.part == HomePart::Recent && spot.folded.is_none();
+    let down = match step {
+        Step::Left if column => {
+            return spots[..at]
+                .iter()
+                .position(|s| s.part == spot.part && s.folded.is_some());
         }
-        Step::Up => (false, at.checked_sub(1)),
-        Step::Down => (true, Some(at + 1).filter(|&ix| ix < spots.len())),
+        Step::Right if column => return None,
+        Step::Left => return at.checked_sub(1).filter(same_part),
+        Step::Right => return Some(at + 1).filter(same_part),
+        Step::Up => false,
+        Step::Down => true,
     };
-    let Some(here) = here else {
-        return other;
+    let Some(here) = spot.at else {
+        return if down {
+            (at + 1..spots.len()).find(|&ix| spots[ix].is_stop())
+        } else {
+            (0..at).rev().find(|&ix| spots[ix].is_stop())
+        };
     };
     // How far past this spot's row a spot is, when it is in a row beyond it.
     let past = |b: &Bounds<Pixels>| -> Option<f32> {
@@ -217,13 +256,19 @@ fn step_to(spots: &[(Section, Option<Bounds<Pixels>>)], at: usize, step: Step) -
     let beyond: Vec<(usize, Bounds<Pixels>, f32)> = spots
         .iter()
         .enumerate()
-        .filter_map(|(ix, &(_, b))| {
-            let b = b?;
+        .filter(|(_, s)| s.is_stop())
+        .filter_map(|(ix, s)| {
+            let b = s.at?;
             Some((ix, b, past(&b)?))
         })
         .collect();
     let nearest = beyond.iter().map(|&(.., gap)| gap).min_by(f32::total_cmp)?;
-    let off = |b: &Bounds<Pixels>| (f32::from(b.center().x) - f32::from(here.center().x)).abs();
+    let from = if spot.folded.is_some() {
+        here.left()
+    } else {
+        here.center().x
+    };
+    let off = |b: &Bounds<Pixels>| (f32::from(b.center().x) - f32::from(from)).abs();
     beyond
         .iter()
         .filter(|&&(.., gap)| gap - nearest < 1.)
@@ -335,6 +380,11 @@ fn drive_card_space(place: &Place, network_hidden: bool) -> Option<Space> {
     }
 }
 
+/// What a part's heading is known by while the keyboard is on it.
+fn heading_key(part: HomePart) -> String {
+    format!("home-heading-{}", part.key())
+}
+
 /// What a card is known by while it is the picked one.
 fn card_key(id: (&str, usize)) -> String {
     format!("{}-{}", id.0, id.1)
@@ -367,10 +417,11 @@ pub(crate) enum HomeEvent {
         position: gpui::Point<gpui::Pixels>,
         by_key: bool,
     },
-    /// Right click on a part's heading: the menu that hides it.
+    /// Right click on a part's heading, or (`by_key`) Shift+F10 on it: the menu that hides it.
     PartMenu {
         part: HomePart,
         position: gpui::Point<gpui::Pixels>,
+        by_key: bool,
     },
     /// F2 on a favorite: its rename box, as Rename in its menu opens (#795).
     RenameFavorite(PathBuf),
@@ -919,34 +970,114 @@ impl HomePage {
         });
     }
 
-    /// Section heading, the same for every section: a heading screen readers can jump to, as
-    /// Settings' are. A right click on it offers to hide `part`.
+    /// The heading of `part`, the same for every part: one screen readers can jump to, as
+    /// Settings' are. A click folds the part or opens it again (#1251, #2088, #1766), a right
+    /// click offers to hide it. Folded, it is a row of its own that says at its end how many
+    /// `items` the part has, once they are known.
     fn section(
-        title: impl Into<SharedString>,
+        &self,
         part: HomePart,
+        folded: bool,
+        items: Option<usize>,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let title = title.into();
-        div()
+    ) -> AnyElement {
+        let title = SharedString::from(match part {
+            HomePart::Favorites => t!("sidebar.favorites").into_owned(),
+            HomePart::Drives => t!("home.drives").into_owned(),
+            HomePart::Network => t!("home.network").into_owned(),
+            HomePart::Recent => t!("home.recent").into_owned(),
+        });
+        let count = items
+            .filter(|_| folded)
+            .map(|items| tn!("props.items", items).into_owned());
+        let chevron = svg()
+            .path(Icon::ChevronRight.path())
+            .flex_none()
+            .size(theme::icon_sm())
+            .text_color(theme::text_subtle())
+            .when(!folded, |s| {
+                s.with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25)))
+            });
+        let heading = div()
+            .id(SharedString::from(format!("home-section {title}")))
             .debug_selector(move || format!("home-section-{}", part.key()))
+            .a11y(
+                gpui::Role::Heading,
+                crate::a11y::item_label(&title, &[count.as_deref().unwrap_or_default()]),
+            )
+            .aria_level(2)
+            .a11y_open_close(!folded, cx.entity().downgrade(), move |this, _, cx| {
+                this.fold(part, !folded, cx);
+            })
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.fold(part, !folded, cx);
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |_, e: &MouseDownEvent, _, cx| {
                     cx.emit(HomeEvent::PartMenu {
                         part,
                         position: e.position,
+                        by_key: false,
                     });
                 }),
             )
-            .id(SharedString::from(format!("home-section {title}")))
-            .a11y(gpui::Role::Heading, title.clone())
-            .aria_level(2)
-            .pt(theme::s_24())
-            .pb(theme::s_8())
+            .map(|d| {
+                if folded {
+                    d.py(theme::s_12()).border_b_1().border_color(theme::line())
+                } else {
+                    d.pt(theme::s_24()).pb(theme::s_8())
+                }
+            })
             .px(theme::s_4())
-            .text_size(theme::fs_15())
-            .font_weight(theme::FW_STRONG)
-            .child(title)
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .child(
+                div()
+                    .text_size(theme::fs_15())
+                    .font_weight(theme::FW_STRONG)
+                    .child(title),
+            )
+            .child(chevron)
+            .children(count.map(|count| {
+                div()
+                    .ml_auto()
+                    .text_size(theme::fs_12())
+                    .text_color(theme::text_subtle())
+                    .child(count)
+            }));
+        self.key_spot(
+            heading,
+            || {
+                KeySpot::new(
+                    Spot::Card(heading_key(part)),
+                    part,
+                    Open::Fold { folded },
+                    None,
+                )
+            },
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// Folds `part`, or opens it again; the choice is kept (`Settings::home_folded`).
+    fn fold(&mut self, part: HomePart, folded: bool, cx: &mut Context<Self>) {
+        // The keyboard was on something in it: it goes to the heading, not back to the page's top.
+        let held = folded && {
+            let spots = self.spots.borrow();
+            let mut inside = spots.iter().filter(|s| s.section == part);
+            inside.any(|s| self.is_picked(&s.spot))
+        };
+        if held {
+            self.pick(&Spot::Card(heading_key(part)));
+        }
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(move |st| st.set_home_folded(part, folded), cx);
+        });
+        cx.notify();
     }
 
     /// The page while every part is hidden (#1551): one line and the way to the setting, as the
@@ -1138,7 +1269,7 @@ impl HomePage {
                 || {
                     KeySpot::new(
                         Spot::Recent(file.path.clone()),
-                        Section::Recent,
+                        HomePart::Recent,
                         Open::File(file.path.clone()),
                         Some((MenuOf::File, file.path.clone())),
                     )
@@ -1322,7 +1453,7 @@ impl HomePage {
             || {
                 KeySpot::new(
                     Spot::Card(card_id),
-                    Section::Favorites,
+                    HomePart::Favorites,
                     Open::Event(HomeEvent::OpenFolder(path.to_path_buf())),
                     Some((MenuOf::Favorite, path.to_path_buf())),
                 )
@@ -1527,11 +1658,11 @@ impl HomePage {
             return el;
         }
         let spot = spot();
-        // The picked one, or the first while nothing is.
+        // The picked one, or the first stop while nothing is.
         let cursor = if self.has_pick() {
             self.is_picked(&spot.spot)
         } else {
-            self.spots.borrow().is_empty()
+            spot.is_stop() && !self.spots.borrow().iter().any(KeySpot::is_stop)
         };
         let home = cx.entity().downgrade();
         let target = spot.spot.clone();
@@ -1584,41 +1715,48 @@ impl HomePage {
             .borrow()
             .iter()
             .find(|s| s.spot == *spot)
-            .map(|s| s.open.clone());
+            .map(|s| (s.section, s.open.clone()));
         match open {
-            Some(Open::Event(event)) => cx.emit(event),
-            Some(Open::File(path)) => self.open_file(path, cx),
+            Some((_, Open::Event(event))) => cx.emit(event),
+            Some((_, Open::File(path))) => self.open_file(path, cx),
+            Some((part, Open::Fold { folded })) => self.fold(part, !folded, cx),
             None => {}
         }
     }
 
-    /// The spot the keys act on: the picked one, or the first while the ring shows on it.
-    /// `None` while the ring isn't showing and nothing is picked: a key then only brings it up.
-    fn acting_ix(&self) -> Option<usize> {
+    /// Where the keyboard comes to on the page: its first stop (`KeySpot::is_stop`), or its first
+    /// heading while nothing on the page is one.
+    fn first_stop(&self) -> Option<usize> {
         let spots = self.spots.borrow();
-        spots
-            .iter()
-            .position(|s| self.is_picked(&s.spot))
-            .or_else(|| {
-                (self.ring == Ring::Shown && !self.has_pick() && !spots.is_empty()).then_some(0)
-            })
+        let stop = spots.iter().position(KeySpot::is_stop);
+        stop.or_else(|| (!spots.is_empty()).then_some(0))
     }
 
-    fn move_cursor(&mut self, to: Move, cx: &mut Context<Self>) {
-        let shapes: Vec<(Section, Option<Bounds<Pixels>>)> = self
+    /// The spot the keys act on: the picked one, or the first stop while the ring shows on it.
+    /// `None` while the ring isn't showing and nothing is picked: a key then only brings it up.
+    fn acting_ix(&self) -> Option<usize> {
+        let picked = self
             .spots
             .borrow()
             .iter()
-            .map(|s| (s.section, s.at.get()))
-            .collect();
-        let Some(last) = shapes.len().checked_sub(1) else {
+            .position(|s| self.is_picked(&s.spot));
+        picked.or_else(|| {
+            (self.ring == Ring::Shown && !self.has_pick())
+                .then(|| self.first_stop())
+                .flatten()
+        })
+    }
+
+    fn move_cursor(&mut self, to: Move, cx: &mut Context<Self>) {
+        let shapes: Vec<Shape> = self.spots.borrow().iter().map(KeySpot::shape).collect();
+        let (Some(last), Some(first)) = (shapes.len().checked_sub(1), self.first_stop()) else {
             return;
         };
         let to = match (to, self.acting_ix()) {
             (Move::Last, _) => Some(last),
             (Move::Step(step), Some(at)) => step_to(&shapes, at, step),
             // Home, or the ring wasn't showing: the first key shows it, on the first card.
-            (Move::First, _) | (Move::Step(_), None) => Some(0),
+            (Move::First, _) | (Move::Step(_), None) => Some(first),
         };
         let Some(spot) = to.and_then(|ix| self.spots.borrow().get(ix).map(|s| s.spot.clone()))
         else {
@@ -1655,12 +1793,7 @@ impl HomePage {
                 } else {
                     Step::Down
                 };
-                let shapes: Vec<(Section, Option<Bounds<Pixels>>)> = self
-                    .spots
-                    .borrow()
-                    .iter()
-                    .map(|s| (s.section, s.at.get()))
-                    .collect();
+                let shapes: Vec<Shape> = self.spots.borrow().iter().map(KeySpot::shape).collect();
                 let onto = step_to(&shapes, ix, step).and_then(|to| {
                     match &self.spots.borrow().get(to)?.menu {
                         Some((MenuOf::Favorite, onto)) => Some(onto.clone()),
@@ -1693,9 +1826,10 @@ impl HomePage {
         // The ring isn't on screen (the mouse moved after Tab brought the keyboard here): the
         // first card was never seen as the stop, so Tab shows it instead of walking past it.
         // Any UIA client counts, not only screen readers: the ring is what a sighted user goes by.
+        let first = self.first_stop();
         if forward && !self.has_pick() && self.ring != Ring::Shown {
-            let first = self.spots.borrow().first().map(|s| s.spot.clone());
-            if let Some(spot) = first {
+            let spot = first.and_then(|ix| self.spots.borrow().get(ix).map(|s| s.spot.clone()));
+            if let Some(spot) = spot {
                 self.pick(&spot);
                 self.reveal.set(true);
                 cx.notify();
@@ -1704,24 +1838,25 @@ impl HomePage {
         }
         // Nothing picked, ring showing or not: the keyboard is on the first card (the one a
         // screen reader reports as focused), so Tab goes on from there.
-        let at = self.acting_ix().unwrap_or(0);
+        let at = self.acting_ix().or(first).unwrap_or(0);
         let to = {
             let spots = self.spots.borrow();
             let Some(here) = spots.get(at).map(|s| s.section) else {
                 return false;
             };
             if forward {
-                (at..spots.len()).find(|&ix| spots[ix].section != here)
+                (at..spots.len()).find(|&ix| spots[ix].section != here && spots[ix].is_stop())
             } else {
-                let start = (0..=at)
+                let before = spots[..at]
+                    .iter()
                     .rev()
-                    .take_while(|&ix| spots[ix].section == here)
-                    .last();
-                let before = start
-                    .and_then(|ix| ix.checked_sub(1))
-                    .and_then(|ix| spots.get(ix))
+                    .find(|s| s.section != here && s.is_stop())
                     .map(|s| s.section);
-                before.and_then(|before| spots.iter().position(|s| s.section == before))
+                before.and_then(|before| {
+                    spots
+                        .iter()
+                        .position(|s| s.section == before && s.is_stop())
+                })
             }
         };
         let Some(spot) = to.and_then(|ix| self.spots.borrow().get(ix).map(|s| s.spot.clone()))
@@ -1743,15 +1878,19 @@ impl HomePage {
         if !settings.home_shows(HomePart::Drives) {
             return;
         }
-        let Some(ix) = self
-            .places
-            .iter()
+        let Some(ix) = arranged(&self.places, settings)
+            .into_iter()
             .filter(|p| drive_card_space(p, network_hidden).is_some())
             .position(|p| arke_core::path::same(&p.path, root))
         else {
             return;
         };
-        self.selected_card = Some(card_key(("home-drive", ix)));
+        // Folded, the drives' heading stands for it.
+        self.selected_card = Some(if settings.home_folded(HomePart::Drives) {
+            heading_key(HomePart::Drives)
+        } else {
+            card_key(("home-drive", ix))
+        });
         self.selected_recent = None;
         self.reveal.set(true);
         cx.notify();
@@ -1771,11 +1910,29 @@ impl HomePage {
     }
 
     fn home_left(&mut self, _: &HomeLeft, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_cursor(Move::Step(Step::Left), cx);
+        self.fold_or_step(true, cx);
+    }
+
+    /// Left (`folded`) folds the part whose heading the keyboard is on and Right opens it, as in
+    /// the sidebar; otherwise they go to the card before or after.
+    fn fold_or_step(&mut self, folded: bool, cx: &mut Context<Self>) {
+        let heading = self.acting_ix().and_then(|ix| {
+            let spot = self.spots.borrow().get(ix)?.shape();
+            Some((spot.part, spot.folded?))
+        });
+        match heading {
+            Some((part, now)) if now != folded => self.fold(part, folded, cx),
+            // Folded already: nothing before its heading to go to.
+            Some(_) if folded => {}
+            _ => {
+                let step = if folded { Step::Left } else { Step::Right };
+                self.move_cursor(Move::Step(step), cx);
+            }
+        }
     }
 
     fn home_right(&mut self, _: &HomeRight, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_cursor(Move::Step(Step::Right), cx);
+        self.fold_or_step(false, cx);
     }
 
     fn home_up(&mut self, _: &HomeUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -1817,14 +1974,29 @@ impl HomePage {
             self.move_cursor(Move::First, cx);
             return;
         };
-        let (spot, menu, at) = {
+        let (spot, menu, at, heading) = {
             let spots = self.spots.borrow();
             let Some(s) = spots.get(ix) else {
                 return;
             };
-            (s.spot.clone(), s.menu.clone(), s.at.get())
+            let heading = matches!(s.open, Open::Fold { .. }).then_some(s.section);
+            (s.spot.clone(), s.menu.clone(), s.at.get(), heading)
         };
-        let (Some((of, path)), Some(at)) = (menu, at) else {
+        let Some(at) = at else {
+            return;
+        };
+        if let Some(part) = heading {
+            self.pick(&spot);
+            cx.notify();
+            // Under its title: a heading is as wide as the page.
+            cx.emit(HomeEvent::PartMenu {
+                part,
+                position: at.bottom_left(),
+                by_key: true,
+            });
+            return;
+        }
+        let Some((of, path)) = menu else {
             return;
         };
         self.pick(&spot);
@@ -1892,7 +2064,17 @@ impl Render for HomePage {
         };
         let show_recent = self.show_recent && recent_wanted;
         self.nothing_shown = !(favorites_shown || drives_shown || network_shown || show_recent);
-        let quick: Vec<AnyElement> = if favorites_shown {
+        // A folded part keeps its heading and builds no cards.
+        let folded = |part: HomePart, cx: &mut App| {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            settings.home_folded(part)
+        };
+        let quick_folded = folded(HomePart::Favorites, cx);
+        let quick_head = (favorites_shown && !self.favorites.is_empty()).then(|| {
+            let items = Some(self.favorites.len());
+            self.section(HomePart::Favorites, quick_folded, items, cx)
+        });
+        let quick: Vec<AnyElement> = if favorites_shown && !quick_folded {
             self.favorites
                 .iter()
                 .enumerate()
@@ -1906,10 +2088,22 @@ impl Render for HomePage {
         // This PC (#387). Collapsed is not hidden.
         let network_hidden = !network_shown;
         let places = Arc::clone(&self.places);
-        let mut drives: Vec<AnyElement> = places
+        let places = arranged(&places, &SettingsStore::global(cx).read(cx).settings);
+        let on_drives: Vec<(&Place, Space)> = places
             .iter()
+            .copied()
             .filter(|_| drives_shown)
             .filter_map(|p| drive_card_space(p, network_hidden).map(|space| (p, space)))
+            .collect();
+        let bin_card = drives_shown && !SettingsStore::global(cx).read(cx).settings.recycle_pinned;
+        let drives_folded = folded(HomePart::Drives, cx);
+        let drives_head = drives_shown.then(|| {
+            let items = Some(on_drives.len() + usize::from(bin_card));
+            self.section(HomePart::Drives, drives_folded, items, cx)
+        });
+        let mut drives: Vec<AnyElement> = on_drives
+            .into_iter()
+            .filter(|_| !drives_folded)
             .enumerate()
             .map(|(ix, (p, space))| {
                 let id = ("home-drive", ix);
@@ -1935,7 +2129,7 @@ impl Render for HomePage {
                     || {
                         KeySpot::new(
                             Spot::Card(card_key(id)),
-                            Section::Drives,
+                            HomePart::Drives,
                             Open::Event(HomeEvent::OpenFolder(path.clone())),
                             Some((MenuOf::Place, path)),
                         )
@@ -1945,7 +2139,7 @@ impl Render for HomePage {
                 .into_any_element()
             })
             .collect();
-        if drives_shown && !SettingsStore::global(cx).read(cx).settings.recycle_pinned {
+        if bin_card && !drives_folded {
             let id = ("home-recycle", 0);
             let card = Self::place_card(
                 id,
@@ -1962,7 +2156,7 @@ impl Render for HomePage {
                 || {
                     KeySpot::new(
                         Spot::Card(card_key(id)),
-                        Section::Drives,
+                        HomePart::Drives,
                         Open::Event(HomeEvent::OpenRecycle),
                         None,
                     )
@@ -1973,8 +2167,7 @@ impl Render for HomePage {
         }
         // Network: mapped drives, with their space as in the sidebar once their server told it
         // (`net_space.rs`), and recently opened shares.
-        let mut net: Vec<(String, PathBuf, Space)> = self
-            .places
+        let mut net: Vec<(String, PathBuf, Space)> = places
             .iter()
             .filter(|_| !network_hidden)
             .filter_map(|p| match p.kind {
@@ -1996,8 +2189,12 @@ impl Render for HomePage {
                 net.push((label, share.clone(), None));
             }
         }
+        let net_folded = folded(HomePart::Network, cx);
+        let net_head = (!net.is_empty())
+            .then(|| self.section(HomePart::Network, net_folded, Some(net.len()), cx));
         let net: Vec<AnyElement> = net
             .into_iter()
+            .filter(|_| !net_folded)
             .enumerate()
             .map(|(ix, (label, path, space))| {
                 // The path under the name, unless the name already is the path, or it is a
@@ -2021,7 +2218,7 @@ impl Render for HomePage {
                     || {
                         KeySpot::new(
                             Spot::Card(card_key(id)),
-                            Section::Network,
+                            HomePart::Network,
                             Open::Event(HomeEvent::OpenFolder(path.clone())),
                             Some((MenuOf::Place, path)),
                         )
@@ -2033,8 +2230,12 @@ impl Render for HomePage {
             .collect();
         let cards =
             |items: Vec<AnyElement>| div().flex().flex_wrap().gap(theme::s_12()).children(items);
-        let has_quick = !quick.is_empty();
-        let has_net = !net.is_empty();
+        let recent_folded = folded(HomePart::Recent, cx);
+        let recent_head = show_recent.then(|| {
+            let items = self.recent.as_ref().map(Vec::len);
+            self.section(HomePart::Recent, recent_folded, items, cx)
+        });
+        let recent = (show_recent && !recent_folded).then(|| self.render_recent(cx));
         let page = div()
             .id("home-scroll")
             .key_context(CONTEXT)
@@ -2089,23 +2290,14 @@ impl Render for HomePage {
                             .flex()
                             .flex_col()
                             // No heading: the path bar above the page already says "Home" (#479).
-                            .when(has_quick, |d| {
-                                let title = t!("sidebar.favorites");
-                                d.child(Self::section(title, HomePart::Favorites, cx))
-                                    .child(cards(quick))
-                            })
-                            .when(drives_shown, |d| {
-                                d.child(Self::section(t!("home.drives"), HomePart::Drives, cx))
-                                    .child(cards(drives))
-                            })
-                            .when(has_net, |d| {
-                                d.child(Self::section(t!("home.network"), HomePart::Network, cx))
-                                    .child(cards(net))
-                            })
-                            .when(show_recent, |d| {
-                                d.child(Self::section(t!("home.recent"), HomePart::Recent, cx))
-                                    .child(self.render_recent(cx))
-                            })
+                            .children(quick_head)
+                            .when(!quick.is_empty(), |d| d.child(cards(quick)))
+                            .children(drives_head)
+                            .when(!drives.is_empty(), |d| d.child(cards(drives)))
+                            .children(net_head)
+                            .when(!net.is_empty(), |d| d.child(cards(net)))
+                            .children(recent_head)
+                            .children(recent)
                             .when(self.nothing_shown, |d| d.child(Self::render_nothing(cx))),
                     ),
             );
@@ -2121,14 +2313,14 @@ impl Render for HomePage {
         }
         if self.enter_last && self.focused {
             self.enter_last = false;
-            let last = self.spots.borrow().last().map(|s| s.section);
-            let spot = last.and_then(|last| {
+            let spot = {
                 let spots = self.spots.borrow();
-                spots
-                    .iter()
-                    .find(|s| s.section == last)
+                let mut stops = spots.iter().filter(|s| s.is_stop());
+                let last = stops.clone().next_back().map(|s| s.section);
+                stops
+                    .find(|s| Some(s.section) == last)
                     .map(|s| s.spot.clone())
-            });
+            };
             if let Some(spot) = spot {
                 self.pick(&spot);
                 self.reveal.set(true);
@@ -2155,21 +2347,55 @@ mod tests {
     }
 
     /// Two rows of three favorites, a row of two wide drive cards, then two recent files.
-    fn page() -> Vec<(Section, Option<Bounds<Pixels>>)> {
-        let at = |x: f32, y: f32, w: f32, h: f32| {
-            Some(Bounds::new(point(px(x), px(y)), gpui::size(px(w), px(h))))
+    fn page() -> Vec<Shape> {
+        let spot = |part: HomePart, x: f32, y: f32, w: f32, h: f32| Shape {
+            part,
+            folded: None,
+            at: Some(Bounds::new(point(px(x), px(y)), gpui::size(px(w), px(h)))),
         };
         let mut spots: Vec<_> = (0..6)
             .map(|i| {
                 let (col, row) = ((i % 3) as f32, (i / 3) as f32);
-                (Section::Favorites, at(col * 144., row * 100., 132., 88.))
+                spot(HomePart::Favorites, col * 144., row * 100., 132., 88.)
             })
             .collect();
-        spots.push((Section::Drives, at(0., 240., 260., 72.)));
-        spots.push((Section::Drives, at(272., 240., 260., 72.)));
-        spots.push((Section::Recent, at(0., 360., 800., 48.)));
-        spots.push((Section::Recent, at(0., 408., 800., 48.)));
+        spots.push(spot(HomePart::Drives, 0., 240., 260., 72.));
+        spots.push(spot(HomePart::Drives, 272., 240., 260., 72.));
+        spots.push(spot(HomePart::Recent, 0., 360., 800., 48.));
+        spots.push(spot(HomePart::Recent, 0., 408., 800., 48.));
         spots
+    }
+
+    /// The page with its headings: the drives' folded, so it stands for its two cards.
+    #[test]
+    fn arrows_meet_a_heading_only_when_it_stands_for_its_cards() {
+        let heading = |part: HomePart, folded: bool, y: f32| Shape {
+            part,
+            folded: Some(folded),
+            at: Some(Bounds::new(
+                point(px(0.), px(y)),
+                gpui::size(px(800.), px(36.)),
+            )),
+        };
+        let cards = page();
+        let mut page = vec![heading(HomePart::Favorites, false, -40.)];
+        page.extend(&cards[..6]);
+        page.push(heading(HomePart::Drives, true, 220.));
+        page.push(heading(HomePart::Recent, false, 300.));
+        page.extend(&cards[8..]);
+        let go = |at: usize, step: Step| step_to(&page, at, step);
+        assert_eq!(go(1, Step::Up), None, "over the open heading");
+        assert_eq!(go(1, Step::Left), Some(0), "Left goes to it");
+        assert_eq!(go(0, Step::Right), Some(1), "and Right comes back");
+        assert_eq!(go(0, Step::Left), None);
+        assert_eq!(go(0, Step::Down), Some(1), "the row's first card");
+        assert_eq!(go(6, Step::Down), Some(7), "the folded one is a stop");
+        assert_eq!(go(7, Step::Right), None, "it has no cards");
+        assert_eq!(go(7, Step::Up), Some(4), "the first card of the row above");
+        assert_eq!(go(7, Step::Down), Some(9), "over the open heading");
+        assert_eq!(go(9, Step::Left), Some(8));
+        assert_eq!(go(10, Step::Left), Some(8), "from any recent file");
+        assert_eq!(go(10, Step::Right), None);
     }
 
     #[test]
@@ -2212,7 +2438,7 @@ mod tests {
     #[test]
     fn spots_not_drawn_yet_go_by_their_order() {
         let mut page = page();
-        page[4].1 = None;
+        page[4].at = None;
         assert_eq!(step_to(&page, 4, Step::Down), Some(5));
         assert_eq!(step_to(&page, 4, Step::Up), Some(3));
         assert_eq!(step_to(&page, 0, Step::Up), None);

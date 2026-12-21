@@ -1786,6 +1786,61 @@ fn items_others_put_in_the_bin_show_from_its_watch(cx: &mut TestAppContext) {
     assert_eq!(listings(), before + 2, "read again once, as it began early");
 }
 
+/// #2213, #2018: the bin's icon in the sidebar shows whether something is in it, whoever put it
+/// there or took it out, without a listing of the bin; collapsed, its button shows the same and
+/// has its row's menu.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_bins_icon_shows_whether_it_holds_anything(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let bin = PathBuf::from(r"C:\$Recycle.Bin\S-1");
+    *shell.recycle_watch.lock() = vec![bin.clone()];
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    read_bin(cx);
+    let (as_shell, as_fs): (Arc<dyn crate::shell::Shell>, Arc<dyn arke_core::fs::Fs>) =
+        (Arc::clone(&shell) as _, Arc::clone(&fs) as _);
+    cx.update(|_, cx| crate::recycle_bin::follow_bin_held(as_shell, as_fs, cx));
+    // It looks a little after a change, by the clock.
+    let shows = |cx: &mut VisualTestContext, id: &'static str| {
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        cx.debug_bounds(id).is_some()
+    };
+    wait_screen(cx, "the empty bin is followed", |cx| {
+        fs.watcher_count(&bin) == 1 && shows(cx, "sidebar-bin Trash")
+    });
+
+    *shell.recycled.lock() = vec![bin_item('C', "one.txt", 100)];
+    fs.emit_changed(&bin, &["$Ione.txt", "$Rone.txt"]);
+    wait_screen(cx, "something is in it", |cx| {
+        shows(cx, "sidebar-bin TrashFull")
+    });
+
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.sidebar_collapsed = true, cx);
+        });
+    });
+    wait_screen(cx, "the collapsed sidebar shows it too", |cx| {
+        shows(cx, "rail-bin TrashFull")
+    });
+    super::side_menus::right_click(cx, "rail-bin TrashFull");
+    let rows = super::side_menus::labels(cx).expect("the button's menu opens");
+    for row in ["recycle.empty_bin", "recycle.restore_all"] {
+        assert!(rows.contains(&t!(row).into_owned()), "{rows:?}");
+    }
+    cx.simulate_keystrokes("escape");
+
+    *shell.recycled.lock() = Vec::new();
+    fs.emit_changed(&bin, &["$Rone.txt", "$Ione.txt"]);
+    wait_screen(cx, "emptied elsewhere", |cx| shows(cx, "rail-bin Trash"));
+    assert_eq!(shell.recycle_listings.load(Ordering::Relaxed), 0);
+}
+
 /// #1881: Refresh lists the bin again, whichever way it is asked: the page's F5, or the tab's
 /// Refresh (the button, the menu) while the page is over the folder, which listed only the folder
 /// under it. It reads every drive's bin, as of now: a drive that got its bin after the page

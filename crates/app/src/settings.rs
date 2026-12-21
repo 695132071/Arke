@@ -59,6 +59,8 @@ pub(crate) struct RemovedFavorite {
     slot: PinSlot,
     /// The name the user gave it (#259), which removing forgets.
     name: Option<String>,
+    /// The icon the user chose for it (#1205), the same.
+    icon: Option<PathBuf>,
     /// It is a file (#348).
     file: bool,
     /// The tiles were the default folders (`Settings::favorites` unset).
@@ -1032,6 +1034,9 @@ pub(crate) struct Settings {
     /// The parts of Home taken off it by the user (`HomePart::key`: `favorites`, `drives`,
     /// `network`; the recent files have their own switch above, #1551). Unknown keys are kept.
     pub(crate) home_hidden: Vec<String>,
+    /// The parts of Home folded to their heading (`HomePart::key`, the recent files too).
+    /// Unknown keys are kept.
+    pub(crate) home_folded: Vec<String>,
     /// Network locations added to global search by the user. One index each; the last index is used when offline.
     pub(crate) search_network: Vec<PathBuf>,
     /// Also add network drives and recently opened shares to global search automatically.
@@ -1064,6 +1069,9 @@ pub(crate) struct Settings {
     pub(crate) place_names: crate::place_names::Names,
     /// Names the user gave favorites (#259), shown on their tile or row in the sidebar only.
     pub(crate) favorite_names: crate::place_names::Names,
+    /// The pictures the user chose as favorites' icons (#1205), by the key their names have
+    /// (`media/chosen.rs`).
+    pub(crate) favorite_icons: std::collections::BTreeMap<String, PathBuf>,
     pub(crate) theme: ThemeMode,
     /// Background of the dark theme.
     pub(crate) dark_shade: DarkShade,
@@ -1085,6 +1093,9 @@ pub(crate) struct Settings {
     /// drive, the user folder, a cloud folder, a WSL distribution, a Windows folder. Shown again
     /// from "Show hidden items" in the sidebar's menus; Home and the path bar still list them.
     pub(crate) hidden_places: Vec<PathBuf>,
+    /// The drives and folders under This PC and Network in the order arranged (`layout/places.rs`,
+    /// #1262), empty for the built-in order.
+    pub(crate) place_order: Vec<PathBuf>,
     /// The sidebar's sections in the order arranged (`layout.rs` keys: `home`, `favorites`,
     /// `this_pc`, `network`, `tabs`), empty for the built-in order. Unknown keys are skipped and a
     /// section it doesn't name keeps its built-in place, as in [`Settings::menu_order`].
@@ -1401,12 +1412,14 @@ impl Default for Settings {
             remember_commands: true,
             home_recent_files: true,
             home_hidden: Vec::new(),
+            home_folded: Vec::new(),
             net_places_removed: Vec::new(),
             remote_places: Vec::new(),
             insecure_http: Vec::new(),
             dav_redirects: std::collections::BTreeMap::new(),
             place_names: crate::place_names::Names::new(),
             favorite_names: crate::place_names::Names::new(),
+            favorite_icons: std::collections::BTreeMap::new(),
             favorite_files: Vec::new(),
             theme: ThemeMode::default(),
             accent: Accent::default(),
@@ -1419,6 +1432,7 @@ impl Default for Settings {
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
             hidden_places: Vec::new(),
+            place_order: Vec::new(),
             sidebar_order: Vec::new(),
             pane_bar_order: Vec::new(),
             pane_bar_hidden: Vec::new(),
@@ -1823,7 +1837,7 @@ impl Settings {
         }
     }
 
-    /// Unpins, from the tiles or the list. The name the user gave it goes with it.
+    /// Unpins, from the tiles or the list. The name and the icon the user gave it go with it.
     pub(crate) fn unpin(&mut self, path: &Path, places: &[crate::shell::Place]) {
         let tiles = self.tiles(places);
         if tiles.iter().any(|p| p == path) {
@@ -1832,6 +1846,35 @@ impl Settings {
         self.pinned.retain(|p| p != path);
         self.favorite_files.retain(|p| p != path);
         self.favorite_names.remove(&crate::place_names::key(path));
+        self.set_favorite_icon(path, None);
+    }
+
+    /// The picture the user chose as the icon of the favorite at `path` (#1205).
+    pub(crate) fn favorite_icon(&self, path: &Path) -> Option<&Path> {
+        if self.favorite_icons.is_empty() {
+            return None;
+        }
+        self.favorite_icons
+            .get(&crate::place_names::key(path))
+            .map(PathBuf::as_path)
+    }
+
+    /// What the icon of the favorite at `path` is made from.
+    pub(crate) fn favorite_look<'a>(&self, path: &'a Path) -> crate::media::Favorite<'a> {
+        crate::media::Favorite {
+            path,
+            file: self.is_favorite_file(path),
+            chose: self.favorite_icon(path).map(Path::to_path_buf),
+        }
+    }
+
+    /// Gives a favorite an icon of its own; `None` brings back the one it has without.
+    pub(crate) fn set_favorite_icon(&mut self, path: &Path, picture: Option<PathBuf>) {
+        let key = crate::place_names::key(path);
+        match picture {
+            Some(picture) => self.favorite_icons.insert(key, picture),
+            None => self.favorite_icons.remove(&key),
+        };
     }
 
     /// [`Self::unpin`], returning what [`Self::put_back_favorite`] puts back. `None` when `path`
@@ -1849,6 +1892,7 @@ impl Settings {
                 .or_else(|| row().map(PinSlot::List))?,
             path: path.to_path_buf(),
             name: self.favorite_name(path).map(str::to_owned),
+            icon: self.favorite_icon(path).map(Path::to_path_buf),
             file: self.is_favorite_file(path),
             default_tiles: self.favorites.is_none(),
         };
@@ -1879,6 +1923,7 @@ impl Settings {
             self.favorite_names
                 .insert(crate::place_names::key(&removed.path), name);
         }
+        self.set_favorite_icon(&removed.path, removed.icon.clone());
     }
 
     /// Pins or unpins. Returns where the pin went, or `None` when unpinned.
@@ -1972,11 +2017,17 @@ impl Settings {
     }
 
     /// Arke renamed items: the favorites that are one of them, or inside one, go on to the new
-    /// path, in their place and with the names they were given. Where the new path is a favorite
-    /// already (of an item long gone), one stays.
+    /// path, in their place and with the names and icons they were given. Where the new path is a
+    /// favorite already (of an item long gone), one stays. A picture chosen as an icon is
+    /// followed too.
     pub(crate) fn follow_renames(&mut self, renames: &crate::workspace::Renames) {
         use crate::place_names::key;
-        let mut names = Vec::new();
+        for picture in self.favorite_icons.values_mut() {
+            if let Some(new) = renames.rebased(picture) {
+                *picture = new;
+            }
+        }
+        let (mut names, mut icons) = (Vec::new(), Vec::new());
         let mut moved = false;
         let tiles = self.favorites.iter_mut().flatten();
         for path in tiles.chain(&mut self.pinned) {
@@ -1985,6 +2036,9 @@ impl Settings {
             };
             if let Some(name) = self.favorite_names.remove(&key(path)) {
                 names.push((key(&new), name));
+            }
+            if let Some(icon) = self.favorite_icons.remove(&key(path)) {
+                icons.push((key(&new), icon));
             }
             *path = new;
             moved = true;
@@ -1999,6 +2053,7 @@ impl Settings {
         }
         // Put back once all are read: one may take the name another gave up.
         self.favorite_names.extend(names);
+        self.favorite_icons.extend(icons);
         let mut seen = std::collections::HashSet::new();
         if let Some(tiles) = &mut self.favorites {
             tiles.retain(|path| seen.insert(key(path)));
@@ -2723,6 +2778,19 @@ impl Settings {
                 HomePart::Network => self.set_hidden(SidebarSection::Network, false),
                 HomePart::Drives | HomePart::Recent => {}
             }
+        }
+    }
+
+    /// Whether `part` of Home is folded to its heading.
+    pub(crate) fn home_folded(&self, part: HomePart) -> bool {
+        self.home_folded.iter().any(|k| k == part.key())
+    }
+
+    /// Folds `part` of Home to its heading, or opens it again.
+    pub(crate) fn set_home_folded(&mut self, part: HomePart, folded: bool) {
+        self.home_folded.retain(|k| k != part.key());
+        if folded {
+            self.home_folded.push(part.key().to_owned());
         }
     }
 

@@ -1220,6 +1220,14 @@ impl Shell for FakeShell {
         self.recycle_watch.lock().clone()
     }
 
+    fn recycle_bin_holds_any(&self) -> bool {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recycle bin read on the UI thread"
+        );
+        !self.recycled.lock().is_empty()
+    }
+
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<crate::shell::RecycledItem>) -> bool,

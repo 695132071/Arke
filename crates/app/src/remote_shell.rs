@@ -1912,6 +1912,9 @@ impl Shell for RemoteShell {
     fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
         self.inner.recycle_bin_watch_dirs()
     }
+    fn recycle_bin_holds_any(&self) -> bool {
+        self.inner.recycle_bin_holds_any()
+    }
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<RecycledItem>) -> bool,

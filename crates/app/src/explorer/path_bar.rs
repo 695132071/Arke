@@ -641,7 +641,9 @@ impl Explorer {
             });
         }
         let mut group = true;
-        for place in self.places.iter() {
+        // In the order arranged in the sidebar (#1262).
+        let settings = &crate::settings::SettingsStore::global(cx).read(cx).settings;
+        for place in crate::layout::places::arranged(&self.places, settings) {
             let PlaceKind::Drive { remote, space } = place.kind else {
                 continue;
             };

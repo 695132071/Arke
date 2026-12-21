@@ -130,7 +130,13 @@ actions!(
         /// Shows Home in this tab (#878; no key by default, as in File Explorer).
         GoHome,
         /// Reads the active pane's status line out to a screen reader (#2206; no key by default).
-        ReadStatusLine
+        ReadStatusLine,
+        /// Opens the shelf in the sidebar, with the keyboard on it (#2203).
+        ShowShelf,
+        /// The shelf's "Copy here", "Move here" and "Clear shelf" (#2203).
+        ShelfCopyHere,
+        ShelfMoveHere,
+        ClearShelf
     ]
 );
 

@@ -10,6 +10,7 @@
 //! its items need the full width.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
@@ -18,7 +19,7 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::sidebar::{Sidebar, SidebarAction, display_name, place_icon};
+use super::sidebar::{Sidebar, SidebarAction, favorite_label, place_icon};
 use super::{OpenPalette, ToggleSidebar, TooltipBelowExt as _, Workspace};
 use crate::layout::marks::{self, Mark};
 
@@ -36,16 +37,37 @@ pub(super) struct Peek {
     closing: bool,
     /// Opened for a favorite's rename box from the keyboard (Home's menu): the pointer doesn't
     /// close it, the rename's end does (#795).
-    held: bool,
+    held: Held,
     /// The open-over-the-content sidebar just closed and fades out (serial, for the animation id).
     ghost: Option<u64>,
     ghost_task: Option<gpui::Task<()>>,
+}
+
+/// What holds the full sidebar open over the collapsed one, whatever the pointer does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Held {
+    #[default]
+    No,
+    /// A favorite's rename box, until the rename ends (#795).
+    ForRename,
+    /// The keyboard, until it leaves the sidebar ("Show shelf", #2203).
+    ForKeys,
 }
 
 impl Peek {
     /// The full sidebar is open over the collapsed one.
     pub(super) const fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Open for the keyboard, until it leaves the sidebar.
+    pub(super) const fn held_for_keys(&self) -> bool {
+        matches!(self.held, Held::ForKeys)
+    }
+
+    /// Something holds it open whatever the pointer does.
+    const fn is_held(&self) -> bool {
+        !matches!(self.held, Held::No)
     }
 
     /// The full sidebar is over the column, open or fading out.
@@ -70,7 +92,7 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::drop_policy::{Role, Target as DropTarget};
 use crate::explorer::enter::into_zip;
-use crate::explorer::{DropPlace, Explorer, TakesDrops, path_icon};
+use crate::explorer::{DropPlace, Explorer, TakesDrops, file_icon, path_icon};
 use crate::settings::{SettingsStore, SidebarSection};
 use crate::shell::PlaceKind;
 use crate::theme;
@@ -177,7 +199,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let peeking = self.sidebar.update(cx, |s, _| {
-            s.peek.held = false;
+            s.peek.held = Held::No;
             std::mem::take(&mut s.peek.open)
         });
         // The keyboard in the sidebar would go with it: it moves to the folder (#795).
@@ -201,10 +223,16 @@ impl Workspace {
     /// there: Rename in Home's menu works with the sidebar collapsed too (#795). It stays open
     /// until [`Self::end_rename_peek`].
     pub(super) fn rename_peek(&mut self, cx: &mut Context<Self>) {
+        self.hold_peek(Held::ForRename, cx);
+    }
+
+    /// Opens the full sidebar over the collapsed one, held open (`held`) until
+    /// [`Self::end_rename_peek`].
+    pub(super) fn hold_peek(&self, held: Held, cx: &mut Context<Self>) {
         self.sidebar.update(cx, |s, _| {
             s.peek.bump();
             s.peek.open = true;
-            s.peek.held = true;
+            s.peek.held = held;
         });
         cx.notify();
     }
@@ -214,7 +242,7 @@ impl Workspace {
         let held = self
             .sidebar
             .update(cx, |s, _| std::mem::take(&mut s.peek.held));
-        if held && self.sidebar.read(cx).peek.open {
+        if held != Held::No && self.sidebar.read(cx).peek.open {
             self.sidebar.update(cx, |s, _| {
                 s.peek.bump();
                 s.peek.open = false;
@@ -338,7 +366,7 @@ impl Workspace {
     /// moment; back over it, it stays.
     pub(super) fn peek_pointer_moved(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let peek = &self.sidebar.read(cx).peek;
-        if !peek.open || peek.held {
+        if !peek.open || peek.is_held() {
             return;
         }
         // A favorite being dragged out of it to be removed: it stays until the drag ends.
@@ -357,7 +385,7 @@ impl Workspace {
     /// (#841). The one held open for a rename stays until the rename ends.
     pub(super) fn peek_pointer_left(&mut self, cx: &mut Context<Self>) {
         let sidebar = self.sidebar.read(cx);
-        if !sidebar.peek.open || sidebar.peek.held || sidebar.favorite_drag.pin_dragging {
+        if !sidebar.peek.open || sidebar.peek.is_held() || sidebar.favorite_drag.pin_dragging {
             return;
         }
         self.close_peek_soon(cx);
@@ -831,7 +859,7 @@ impl Sidebar {
                 Item::RecycleBin
                     if !super::sidebar::section_hidden(SidebarSection::RecycleBin, cx) =>
                 {
-                    places.push(self.rail_recycle());
+                    places.push(self.rail_recycle(cx));
                 }
                 Item::Shelf if !super::sidebar::section_hidden(SidebarSection::Shelf, cx) => {
                     places.push(self.rail_shelf(cx));
@@ -977,11 +1005,7 @@ impl Sidebar {
             .map(|(ix, ((path, label, kf_icon), custom))| {
                 let here = current.as_deref() == Some(path.as_path());
                 let glyph = match custom {
-                    Some(image) => gpui::img(image)
-                        .size(theme::icon())
-                        .flex_none()
-                        .object_fit(gpui::ObjectFit::Contain)
-                        .into_any_element(),
+                    Some(image) => file_icon(image, theme::icon()),
                     None => crate::assets::tinted(
                         kf_icon,
                         theme::icon(),
@@ -1049,9 +1073,15 @@ impl Sidebar {
         })
     }
 
-    /// A favorite that is a file (#348): its type's icon; a click opens it (`open_clicked`), and
-    /// nothing is dropped into it, but into a zip (#1490).
-    fn rail_pin_file(&self, ix: usize, path: PathBuf, label: &str) -> AnyElement {
+    /// A favorite that is a file (#348): its `own` icon or its type's; a click opens it
+    /// (`open_clicked`), and nothing is dropped into it, but into a zip (#1490).
+    fn rail_pin_file(
+        &self,
+        ix: usize,
+        path: PathBuf,
+        label: &str,
+        own: Option<Arc<gpui::RenderImage>>,
+    ) -> AnyElement {
         let zip = into_zip(&path).map(|zip| {
             let tab = Workspace::tab_target(&self.workspace);
             DropPlace::folder(zip, Role::FavoriteZip, tab)
@@ -1059,7 +1089,10 @@ impl Sidebar {
         });
         rail_button(
             ("rail-pin", ix),
-            path_icon(&path, theme::icon()),
+            own.map_or_else(
+                || path_icon(&path, theme::icon()),
+                |icon| file_icon(icon, theme::icon()),
+            ),
             label,
             false,
         )
@@ -1091,35 +1124,26 @@ impl Sidebar {
                     .pinned
                     .iter()
                     .map(|path| {
-                        let label = settings
-                            .favorite_names
-                            .get(&crate::place_names::key(path))
-                            .cloned()
-                            .unwrap_or_else(|| display_name(path));
+                        let label = favorite_label(settings, places, path);
                         let kind = places.iter().find(|p| p.path == *path).map(|p| p.kind);
                         (path.clone(), label, settings.is_favorite_file(path), kind)
                     })
                     .collect()
             }
         };
-        // A folder's own icon (#274) here too, as in the list (#1162). Files have none.
-        let mut custom = self
-            .favorite_icons(
-                pinned
-                    .iter()
-                    .filter(|(_, _, file, _)| !file)
-                    .map(|(path, ..)| path.as_path()),
-                theme::icon(),
-                cx,
-            )
-            .into_iter();
+        // A folder's own icon (#274) here too, as in the list (#1162), and a program's.
+        let own = self.favorite_icons(
+            pinned.iter().map(|(path, ..)| path.as_path()),
+            theme::icon(),
+            cx,
+        );
         let current = self.here(cx);
         let mut out = Vec::new();
-        for (ix, (path, label, file, kind)) in pinned.into_iter().enumerate() {
+        for (ix, ((path, label, file, kind), own)) in pinned.into_iter().zip(own).enumerate() {
             if file {
-                // A file (#348): its type's icon; a click opens it (`open_clicked`), and nothing
-                // is dropped into it, but into a zip (#1490).
-                out.push(self.rail_pin_file(ix, path, &label));
+                // A file (#348): a click opens it (`open_clicked`), and nothing is dropped into
+                // it, but into a zip (#1490).
+                out.push(self.rail_pin_file(ix, path, &label, own));
                 continue;
             }
             let here = current.as_deref() == Some(path.as_path());
@@ -1128,15 +1152,8 @@ impl Sidebar {
             } else {
                 theme::text_muted()
             };
-            let (glyph, tag) = match (custom.next().flatten(), kind) {
-                (Some(image), _) => (
-                    gpui::img(image)
-                        .size(theme::icon())
-                        .flex_none()
-                        .object_fit(gpui::ObjectFit::Contain)
-                        .into_any_element(),
-                    None,
-                ),
+            let (glyph, tag) = match (own, kind) {
+                (Some(image), _) => (file_icon(image, theme::icon()), None),
                 (None, Some(PlaceKind::Drive { .. })) => (
                     crate::assets::drive_icon(Icon::Drive, theme::icon(), color, &path),
                     Some(Icon::Drive),
@@ -1171,14 +1188,24 @@ impl Sidebar {
     }
 
     /// The Recycle Bin: opens it (Ctrl or middle click: a new tab); files dropped on it are
-    /// recycled (Shift: deleted permanently).
-    fn rail_recycle(&self) -> AnyElement {
+    /// recycled (Shift: deleted permanently). Its menu is its row's (#2018).
+    fn rail_recycle(&self, cx: &App) -> AnyElement {
         let open = self.props.recycle_open;
+        let bin_icon = crate::recycle_bin::bin_icon(cx);
         rail_button(
             "rail-recycle",
-            icon(Icon::Trash, open),
+            div()
+                .debug_selector(move || format!("rail-bin {bin_icon:?}"))
+                .child(icon(bin_icon, open))
+                .into_any_element(),
             &t!("recycle.title"),
             open,
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            self.on_window(|this, e: &MouseDownEvent, _, cx| {
+                this.open_sidebar_menu(e.position, super::sidebar::recycle_menu(cx), cx);
+            }),
         )
         .drop_target(DropPlace::new(
             DropTarget::RecycleBin,
@@ -1232,6 +1259,12 @@ impl Sidebar {
                     .child(arke_core::format::format_count(held)),
             )
         })
+        .on_mouse_down(
+            MouseButton::Right,
+            self.on_window(|this, e: &MouseDownEvent, _, cx| {
+                this.open_shelf_menu(e.position, cx);
+            }),
+        )
         // Files dropped on it join the shelf.
         .drop_target(Workspace::shelf_drop_place(
             "rail-shelf",
@@ -1260,9 +1293,8 @@ impl Sidebar {
         let drives: Vec<(PathBuf, String, PlaceKind)> = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
             let names = &settings.place_names;
-            view.read(cx)
-                .places
-                .iter()
+            crate::layout::places::arranged(&view.read(cx).places, settings)
+                .into_iter()
                 // The places the full sidebar lists under This PC (a Linux distribution, a phone,
                 // a cloud folder as well as the drives, #2270), except the user folder, which
                 // the folders above have; not one taken off the sidebar on its own (#670).

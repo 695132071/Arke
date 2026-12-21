@@ -603,6 +603,88 @@ fn shelf_collects_items_and_copies_or_moves_them(cx: &mut TestAppContext) {
     }
 }
 
+/// #2203: the shelf's buttons as commands, for the keyboard: "Show shelf" opens it with the
+/// keyboard on its row (over the content while the sidebar is collapsed), its items are the rows
+/// below, and copying and clearing say what they did, on a page too.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_shelf_works_from_the_keyboard(cx: &mut TestAppContext) {
+    use crate::workspace::{ClearShelf, OpenSettings, ShelfCopyHere, ShowShelf};
+    let focused = |cx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+        let screen = super::screen::Screen::read(cx);
+        screen.focused().map(|n| n.label().to_owned())
+    };
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\one", vec![file("a.txt", 1), file("b.txt", 1)]);
+    fs.insert_dir(r"C:\dest", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\one");
+    super::screen::connect(cx);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\one"));
+    let notice = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.notice.text.clone());
+
+    // Nothing on it: said, not silent.
+    cx.dispatch_action(ShelfCopyHere);
+    cx.run_until_parked();
+    assert_eq!(notice(cx), Some(t!("shelf.nothing_held").into_owned()));
+
+    cx.simulate_keystrokes("ctrl-a ctrl-shift-a");
+    for collapsed in [false, true] {
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+                s.update(move |st| st.sidebar_collapsed = collapsed, cx);
+            });
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(ShowShelf);
+        assert_eq!(focused(cx), Some(t!("shelf.title").into_owned()));
+        cx.simulate_keystrokes("down");
+        let item = focused(cx).expect("an item");
+        assert!(item.starts_with("a.txt"), "{item}");
+        // Enter goes to it, and the keyboard back to the list.
+        cx.simulate_keystrokes("down enter");
+        wait_until(cx, &view, "selected", |v| v.selection.contains("b.txt"));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert_eq!(
+            cx.debug_bounds("shelf-row").is_none(),
+            collapsed,
+            "the sidebar opened for the keyboard goes with it"
+        );
+    }
+
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\dest"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "dest", loaded(r"C:\dest"));
+    cx.dispatch_action(ShelfCopyHere);
+    wait_shell("copy", || shell.ops().len() == 1);
+    cx.run_until_parked();
+
+    // On a page there is no folder to copy into, and no notice to say it in.
+    cx.dispatch_action(OpenSettings);
+    cx.run_until_parked();
+    cx.dispatch_action(ShelfCopyHere);
+    cx.run_until_parked();
+    let screen = super::screen::Screen::read(cx);
+    let no_folder = t!("shelf.no_folder").into_owned();
+    assert!(
+        screen.with_role("Status").any(|n| n.label() == no_folder),
+        "said on the page"
+    );
+    assert_eq!(shell.ops().len(), 1);
+    cx.dispatch_action(ClearShelf);
+    cx.run_until_parked();
+    assert!(shelf_paths(cx).is_empty());
+}
+
 /// Items that disappear stay on the shelf, marked missing, and aren't copied.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]

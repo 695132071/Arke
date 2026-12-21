@@ -648,20 +648,10 @@ impl Workspace {
             })
             .map(|p| p.path.clone());
         let request = what.request(&settings, downloads);
-        let shell = Arc::clone(&self.services.shell);
-        let owner = crate::explorer::Explorer::owner_from(window);
-        let (tx, rx) = flume::bounded(1);
-        crate::explorer::spawn_thread("pick-file", move || {
-            let _ = tx.send(shell.pick_file(&request, owner));
+        let shell = &self.services.shell;
+        crate::pick_file::pick_file(shell, request, window, cx, move |this, path, cx| {
+            this.picked(what, path, cx);
         });
-        cx.spawn(async move |this, cx| match rx.recv_async().await {
-            Ok(Ok(Some(path))) => {
-                let _ = this.update(cx, |this, cx| this.picked(what, path, cx));
-            }
-            Ok(Err(err)) => log::warn!("file dialog failed: {err}"),
-            _ => {}
-        })
-        .detach();
     }
 
     fn picked(&self, what: Browse, path: PathBuf, cx: &mut Context<Self>) {

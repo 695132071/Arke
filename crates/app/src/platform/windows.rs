@@ -1781,6 +1781,11 @@ impl Shell for WinShell {
         crate::platform::windows::recycle::watch_dirs()
     }
 
+    fn recycle_bin_holds_any(&self) -> bool {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::recycle::holds_any()
+    }
+
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<crate::shell::RecycledItem>) -> bool,

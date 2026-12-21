@@ -192,11 +192,7 @@ impl Sidebar {
         let large = layout.large();
         // The folder's own icon from its desktop.ini (#274) in its own colors, else the place's.
         let glyph = match custom {
-            Some(image) => gpui::img(image)
-                .size(tile_icon_size(large))
-                .flex_none()
-                .object_fit(gpui::ObjectFit::Contain)
-                .into_any_element(),
+            Some(image) => crate::explorer::file_icon(image, tile_icon_size(large)),
             None => crate::assets::place_visual(
                 path,
                 icon,

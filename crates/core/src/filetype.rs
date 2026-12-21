@@ -159,7 +159,15 @@ pub(crate) fn ext_lowercase<'a>(ext: &str, buf: &'a mut [u8; EXT_MAX]) -> &'a st
 pub fn wants_system_icon(entry: &Entry) -> bool {
     entry.kind == EntryKind::File
         && !entry.is_cloud_placeholder()
-        && matches!(entry.extension(), "exe" | "lnk" | "ico")
+        && has_own_icon(entry.extension())
+        && entry.extension() != "url"
+}
+
+/// Whether files with the extension `ext` (lowercase) have icons of their own, by their name
+/// alone: what is known of a favorite. The entries' [`wants_system_icon`] and [`wants_url_icon`]
+/// know more.
+pub fn has_own_icon(ext: &str) -> bool {
+    matches!(ext, "exe" | "lnk" | "ico" | "url")
 }
 
 /// Internet shortcuts (`.url`), which may name an icon of their own (`IconFile` in the file,
@@ -190,6 +198,20 @@ fn is_other_type(entry: &Entry) -> bool {
 /// by name alone (#889). Their rename box holds the name alone too.
 pub fn never_shows_extension(entry: &Entry) -> bool {
     !entry.is_dir_like() && kind_for_extension(entry.extension()) == FileKind::Shortcut
+}
+
+/// `name`, a file's, without its extension if that is one never shown
+/// ([`never_shows_extension`]).
+pub fn without_shortcut_extension(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, ext))
+            if !stem.is_empty()
+                && kind_for_extension(&ext.to_lowercase()) == FileKind::Shortcut =>
+        {
+            stem
+        }
+        _ => name,
+    }
 }
 
 /// Whether a type's registered `DefaultIcon` is the file itself (`%1`, possibly quoted): every
@@ -642,6 +664,15 @@ mod tests {
         assert!(never_shows_extension(&file("Docs.URL", 1)));
         assert!(!never_shows_extension(&file("notes.txt", 1)));
         assert!(!never_shows_extension(&file("lnk", 1)));
+        for (name, shown) in [
+            ("Steam.lnk", "Steam"),
+            ("v1.2.URL", "v1.2"),
+            ("notes.txt", "notes.txt"),
+            (".lnk", ".lnk"),
+            ("lnk", "lnk"),
+        ] {
+            assert_eq!(without_shortcut_extension(name), shown);
+        }
         assert!(!never_shows_extension(&Entry::new(
             "links.lnk",
             EntryKind::Dir,

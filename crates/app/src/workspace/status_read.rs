@@ -22,7 +22,7 @@ pub(super) struct StatusSaid {
 }
 
 impl StatusSaid {
-    fn say(&mut self, text: String) {
+    pub(super) fn say(&mut self, text: String) {
         self.turn += 1;
         self.text = Some(text);
     }
