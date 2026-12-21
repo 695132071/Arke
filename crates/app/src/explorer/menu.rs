@@ -262,6 +262,8 @@ pub(crate) enum MenuCommand {
     /// A file's "Open with" submenu: open with the nth app Windows offers for its type, as read
     /// when the submenu opened (`explorer/menu/open_with.rs`, #821).
     OpenWithType(usize),
+    /// One of the user's own commands, by its key (`custom_commands.rs`).
+    Custom(&'static str),
     /// Windows menu item read for "Show more options".
     Shell(u32),
     /// Item of one extension's menu, read on its own for a pinned command (its own session).
@@ -388,6 +390,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::AddToShelf => Icon::Shelf,
         C::ToggleSync => Icon::Link,
         C::ToggleCompare => Icon::Compare,
+        C::Custom(_) => Icon::Bolt,
         _ => return None,
     })
 }
@@ -448,6 +451,7 @@ pub(crate) const fn command_id(command: MenuCommand) -> Option<&'static str> {
         C::Copy => "copy",
         C::Rename => "rename",
         C::Delete => "delete",
+        C::Custom(key) => key,
         _ => return None,
     })
 }

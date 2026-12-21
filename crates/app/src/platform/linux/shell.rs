@@ -1040,6 +1040,27 @@ impl Shell for SystemShell {
         launch(&line, None, &[])
     }
 
+    /// As [`Self::run_program`], in `dir`; a name is looked up on `PATH`.
+    fn run_command(
+        &self,
+        program: &Path,
+        args: &std::ffi::OsStr,
+        dir: &Path,
+    ) -> Result<(), ShellError> {
+        let name = program.to_string_lossy();
+        let found = apps::find_program(&name).ok_or_else(|| {
+            ShellError::from(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                name.clone().into_owned(),
+            ))
+        })?;
+        let mut line = vec![found.into_os_string()];
+        if !args.is_empty() {
+            line.extend(split_line(&args.to_string_lossy())?);
+        }
+        launch(&line, Some(dir), &[])
+    }
+
     /// Last access time (`statx`) and the space on disk (`stx_blocks`).
     fn file_details(&self, path: &Path) -> crate::shell::FileDetails {
         arke_platform::linux::file_details::details(path)

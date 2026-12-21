@@ -272,7 +272,7 @@ fn the_layout_of_a_menu_as_built_changes_nothing(cx: &mut TestAppContext) {
     let (view, cx) = window(cx, Arc::new(FakeShell::default()));
     let same = |cx: &mut VisualTestContext, kind: MenuKind, place: (&str, Spot)| {
         let built = drawn_with(&view, cx, place, Vec::new());
-        let layout = menu_built_layout(kind, &[]);
+        let layout = menu_built_layout(kind, &[], &[]);
         let layout = layout.iter().map(crate::menu_layout::Token::text).collect();
         assert_eq!(drawn_with(&view, cx, place, layout), built, "{}", place.0);
     };

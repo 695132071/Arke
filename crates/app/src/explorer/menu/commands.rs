@@ -74,7 +74,11 @@ impl Explorer {
         // The menu of a place outside the list: the window runs Arke's rows, as they aren't about
         // what is selected here, and Windows' run as below.
         if menu.by_window && keep.is_none() {
-            Self::run_side_row(command, cx);
+            match command {
+                // The user's own run the same everywhere.
+                C::Custom(key) => self.run_custom(key, &menu.targets, cx),
+                _ => Self::run_side_row(command, cx),
+            }
             cx.notify();
             return;
         }
@@ -382,6 +386,7 @@ impl Explorer {
                 }
             }
             C::Side(..) => Self::run_side_row(command, cx),
+            C::Custom(key) => self.run_custom(key, &targets, cx),
             // Disabled rows like "Loading..."; never executed.
             C::DropCancel | C::MoreOptions | C::PinPending(_) | C::Recalled(_) => {}
             C::Shell(_) | C::ShellPart { .. } if shares => {

@@ -2430,6 +2430,15 @@ impl Shell for RemoteShell {
     fn run_program(&self, program: &Path, args: &std::ffi::OsStr) -> Result<(), ShellError> {
         self.inner.run_program(program, args)
     }
+    fn run_command(
+        &self,
+        program: &Path,
+        args: &std::ffi::OsStr,
+        dir: &Path,
+    ) -> Result<(), ShellError> {
+        on_disk(dir)?;
+        self.inner.run_command(program, args, dir)
+    }
     fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {
         on_disk(program)?;
         let files = self.locals(files, true, &OpProgress::default())?;

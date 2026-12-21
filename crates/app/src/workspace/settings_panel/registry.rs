@@ -14,8 +14,8 @@ use rust_i18n::t;
 
 use super::rows::{self, group_with, needs};
 use super::{
-    Page, SettingsPanel, about, appearance, arrangement, context_menu, files, general, reset,
-    search, search_page, shortcuts, sorting, startup, tabs_sidebar,
+    Page, SettingsPanel, about, appearance, arrangement, context_menu, files, general,
+    own_commands, reset, search, search_page, shortcuts, sorting, startup, tabs_sidebar,
 };
 use crate::assets::Icon;
 use crate::settings::{HomePart, Settings};
@@ -138,6 +138,7 @@ pub(super) enum GroupId {
     Network,
     Ranking,
     Menu,
+    OwnCommands,
     OpenWith,
     Keys,
     IntegrationNote,
@@ -303,6 +304,7 @@ pub(super) static GROUPS: &[GroupDef] = &[
         Some("settings.search_ranking"),
     ),
     GroupDef::boxed(GroupId::Menu, PageId::ContextMenu, None),
+    GroupDef::bare(GroupId::OwnCommands, PageId::ContextMenu),
     GroupDef::bare(GroupId::OpenWith, PageId::ContextMenu),
     GroupDef::bare(GroupId::Keys, PageId::Shortcuts),
     GroupDef::bare(GroupId::IntegrationNote, PageId::Integration),
@@ -1310,6 +1312,14 @@ pub(super) static ROWS: &[Row] = &[
         context_menu::customize,
     )
     .words(&["order", "separator", "hide", "reorder", "icons"])
+    .holds(Holds::UserData),
+    Row::new(
+        (P::ContextMenu, G::OwnCommands, 10),
+        "own-commands",
+        "owncmd.title",
+        own_commands::draw,
+    )
+    .words(&["script", "program", "run", "arguments", "command line"])
     .holds(Holds::UserData),
     Row::new(
         (P::ContextMenu, G::OpenWith, 10),

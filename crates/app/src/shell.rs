@@ -2001,6 +2001,18 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = (program, args);
         Err(ShellError::Unsupported)
     }
+    /// Starts one of the user's own commands (`custom_commands.rs`) in `dir`: `program`, a
+    /// program, a script or a name on `PATH`, with `args` as its command line. Returns once it
+    /// has started. Background thread.
+    fn run_command(
+        &self,
+        program: &Path,
+        args: &std::ffi::OsStr,
+        dir: &Path,
+    ) -> Result<(), ShellError> {
+        let _ = (program, args, dir);
+        Err(ShellError::Unsupported)
+    }
     /// Starts `program` (a program, a batch script or a shortcut to one) with `files` as its
     /// arguments, as File Explorer does for files dropped on it (#458). Returns once it has
     /// started. Background thread.

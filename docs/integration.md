@@ -189,6 +189,9 @@ commands leave the foreground alone.
 
 ### `commands`
 
+The user's own commands (Settings › Context menu › Custom commands) aren't listed, and `run`
+doesn't take them.
+
 ```json
 { "v": 1, "commands": [ { "id": "new_tab", "name": "New tab" }, { "id": "refresh", "name": "Refresh" } ] }
 ```

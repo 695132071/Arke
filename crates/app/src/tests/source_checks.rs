@@ -946,6 +946,11 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "caption.rs CLOSE_EDGE_HOVERED",
         "drawn by Close; a change refreshes the window (`caption.rs`)",
     ),
+    (
+        "commands.rs OWN",
+        "the user's commands from the settings; changes with them, and what draws from it follows \
+         the settings",
+    ),
     ("crashlog.rs LOG_PATH", "where the crash log goes; set once"),
     (
         "crashlog.rs QUEUE",
@@ -958,6 +963,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "crashlog.rs ON_PANIC",
         "what a panic saves before the process ends; never drawn",
+    ),
+    (
+        "custom_commands.rs KEPT",
+        "the texts of keys, each kept once; only added to",
     ),
     (
         "explorer.rs CLAIMED",

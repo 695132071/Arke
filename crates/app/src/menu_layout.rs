@@ -14,6 +14,10 @@
 //! since) goes right after the one before it in [`DEFAULT`], and a pinned command it doesn't place
 //! right above "More options".
 //!
+//! The user's own commands (`custom_commands.rs`) are entries too, each by its key
+//! (`cmd:<id>`), which every function here is given (`own`): one that is gone is left out, and one
+//! the layout doesn't place goes above "More options" and the pinned commands not placed.
+//!
 //! The menus as built differ in their order (a file's "Add to favorites" is far down, a folder's
 //! is near the top), so no one layout draws them all. The first change made to one of them starts
 //! from the layout that draws that one as it was ([`of_menu`]): only what was changed changes in it.
@@ -169,7 +173,7 @@ pub(crate) const DEFAULT: [&str; 54] = [
 /// One place of the layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Token {
-    /// One of [`ENTRIES`], as a row (or rows) of its own.
+    /// One of [`ENTRIES`], as a row (or rows) of its own, or a command of the user's by its key.
     Entry(&'static str),
     /// One of [`BUTTONS`], kept in the icon row.
     Icon(&'static str),
@@ -189,6 +193,9 @@ impl Token {
         }
         if let Some(key) = text.strip_prefix(PIN) {
             return (!key.is_empty()).then(|| Self::Pin(key.to_owned()));
+        }
+        if crate::custom_commands::is_key(text) {
+            return Some(Self::Entry(crate::custom_commands::intern(text)));
         }
         ENTRIES
             .iter()
@@ -220,11 +227,12 @@ fn default_tokens() -> impl Iterator<Item = Token> {
     DEFAULT.iter().filter_map(|text| Token::parse(text))
 }
 
-/// `stored` as a whole layout, with the commands `pinned` now: the tokens it knows, each entry
-/// and pinned command once (a pinned command no longer pinned left out); each entry it doesn't
-/// mention right after the one before it in [`DEFAULT`]; each pinned command it doesn't place
-/// right above "More options", in pin order. Empty `stored` is [`DEFAULT`].
-pub(crate) fn resolve(stored: &[String], pinned: &[String]) -> Vec<Token> {
+/// `stored` as a whole layout, with the user's commands `own` and the commands `pinned` now: the
+/// tokens it knows, each entry and pinned command once (one no longer there or pinned left out);
+/// each entry it doesn't mention right after the one before it in [`DEFAULT`]; each of `own` and
+/// then of `pinned` it doesn't place right above "More options", in order. Empty `stored` is
+/// [`DEFAULT`].
+pub(crate) fn resolve(stored: &[String], own: &[&'static str], pinned: &[String]) -> Vec<Token> {
     let given: Vec<Token> = if stored.is_empty() {
         default_tokens().collect()
     } else {
@@ -238,6 +246,9 @@ pub(crate) fn resolve(stored: &[String], pinned: &[String]) -> Vec<Token> {
         let taken = match &token {
             Token::Line => false,
             Token::Pin(key) => !pinned.contains(key) || layout.contains(&token),
+            Token::Entry(key) if crate::custom_commands::is_key(key) => {
+                !own.contains(key) || layout.contains(&token)
+            }
             Token::Entry(key) | Token::Icon(key) => layout.iter().any(|t| t.key() == Some(*key)),
         };
         if !taken {
@@ -257,24 +268,30 @@ pub(crate) fn resolve(stored: &[String], pinned: &[String]) -> Vec<Token> {
         }
         before = Some(key);
     }
-    for key in pinned {
-        let pin = Token::Pin(key.clone());
-        if !layout.contains(&pin) {
-            let at = layout
-                .iter()
-                .position(|t| *t == Token::Entry("more_options"))
-                .unwrap_or(layout.len());
-            layout.insert(at, pin);
-        }
-    }
+    add_above_more(&mut layout, own, pinned);
     layout
 }
 
+/// Puts each of the user's commands `own` and of the commands `pinned` that `layout` lacks right
+/// above "More options", in order.
+fn add_above_more(layout: &mut Vec<Token>, own: &[&'static str], pinned: &[String]) {
+    let missing: Vec<Token> = (own.iter().map(|key| Token::Entry(key)))
+        .chain(pinned.iter().cloned().map(Token::Pin))
+        .filter(|token| !layout.contains(token))
+        .collect();
+    let more = place_of(layout, "more_options").unwrap_or(layout.len());
+    layout.splice(more..more, missing);
+}
+
 /// The layout that draws a menu just as it is built: its `rows`, top to bottom, with its lines, and
-/// the commands `pinned` right above "More options". The entries it hasn't are put where they
-/// change nothing in it, and as little as can be in the menus that have them
-/// ([`add_missing`]).
-pub(crate) fn of_menu(rows: impl IntoIterator<Item = Slot>, pinned: &[String]) -> Vec<Token> {
+/// the user's commands `own` and the commands `pinned` right above "More options". The entries it
+/// hasn't are put where they change nothing in it, and as little as can be in the menus that have
+/// them ([`add_missing`]).
+pub(crate) fn of_menu(
+    rows: impl IntoIterator<Item = Slot>,
+    own: &[&'static str],
+    pinned: &[String],
+) -> Vec<Token> {
     let mut shown: Vec<Token> = Vec::with_capacity(DEFAULT.len());
     for row in rows {
         match row {
@@ -292,8 +309,7 @@ pub(crate) fn of_menu(rows: impl IntoIterator<Item = Slot>, pinned: &[String]) -
         shown.pop();
     }
     add_missing(&mut shown);
-    let more = place_of(&shown, "more_options").unwrap_or(shown.len());
-    shown.splice(more..more, pinned.iter().cloned().map(Token::Pin));
+    add_above_more(&mut shown, own, pinned);
     let mut layout: Vec<Token> = BUTTONS.iter().map(|key| Token::Icon(key)).collect();
     layout.extend(shown);
     layout
@@ -502,30 +518,40 @@ impl Plan {
     }
 }
 
-/// The stored layout and pinned commands last asked about, their plan, and how many plans were
-/// made.
-type Cached = (Vec<String>, Vec<String>, Option<Rc<Plan>>, usize);
-
-thread_local! {
-    static PLAN: RefCell<Cached> = const { RefCell::new((Vec::new(), Vec::new(), None, 0)) };
+/// What [`plan`] was last asked about, and the plan it made of it.
+#[derive(Default)]
+struct Cached {
+    stored: Vec<String>,
+    own: Vec<&'static str>,
+    pinned: Vec<String>,
+    plan: Option<Rc<Plan>>,
+    /// How many plans were made.
+    made: usize,
 }
 
-/// The plan of `stored` with the commands `pinned` now, or `None` while the menus are as built
-/// (nothing to rearrange). Worked out again only when either changed since the last call.
-pub(crate) fn plan(stored: &[String], pinned: &[String]) -> Option<Rc<Plan>> {
+thread_local! {
+    static PLAN: RefCell<Cached> = RefCell::default();
+}
+
+/// The plan of `stored` with the user's commands `own` and the commands `pinned` now, or `None`
+/// while the menus are as built (nothing to rearrange). Worked out again only when one of them
+/// changed since the last call.
+pub(crate) fn plan(stored: &[String], own: &[&'static str], pinned: &[String]) -> Option<Rc<Plan>> {
     if stored.is_empty() {
         return None;
     }
-    PLAN.with_borrow_mut(|(seen, seen_pins, plan, made)| {
-        if seen.as_slice() != stored || seen_pins.as_slice() != pinned || plan.is_none() {
-            seen.clear();
-            seen.extend_from_slice(stored);
-            seen_pins.clear();
-            seen_pins.extend_from_slice(pinned);
-            *plan = Some(Rc::new(Plan::of(&resolve(stored, pinned))));
-            *made += 1;
+    PLAN.with_borrow_mut(|last| {
+        if last.stored != stored || last.own != own || last.pinned != pinned || last.plan.is_none()
+        {
+            *last = Cached {
+                stored: stored.to_vec(),
+                own: own.to_vec(),
+                pinned: pinned.to_vec(),
+                plan: Some(Rc::new(Plan::of(&resolve(stored, own, pinned)))),
+                made: last.made + 1,
+            };
         }
-        plan.clone()
+        last.plan.clone()
     })
 }
 
@@ -533,7 +559,7 @@ pub(crate) fn plan(stored: &[String], pinned: &[String]) -> Option<Rc<Plan>> {
 /// setting stays as it is.
 #[cfg(test)]
 pub(crate) fn plans_made() -> usize {
-    PLAN.with_borrow(|(.., made)| *made)
+    PLAN.with_borrow(|last| last.made)
 }
 
 /// What a row of a menu is to the layout.
@@ -723,8 +749,57 @@ pub(crate) fn from_old_order(order: &[String]) -> Vec<String> {
 mod tests {
     use super::{
         BUTTONS, DEFAULT, ENTRIES, LINE, Plan, Slot, Token, arrange, dropped, from_old_order,
-        of_menu, pin_spots, plan, plans_made, resolve, stored, without_line,
+        pin_spots, plans_made, stored, without_line,
     };
+
+    // Without commands of the user's own, as most of these are.
+    fn resolve(stored: &[String], pinned: &[String]) -> Vec<Token> {
+        super::resolve(stored, &[], pinned)
+    }
+
+    fn of_menu(rows: impl IntoIterator<Item = Slot>, pinned: &[String]) -> Vec<Token> {
+        super::of_menu(rows, &[], pinned)
+    }
+
+    fn plan(stored: &[String], pinned: &[String]) -> Option<std::rc::Rc<Plan>> {
+        super::plan(stored, &[], pinned)
+    }
+
+    /// The user's commands go above "More options" and what is pinned, stay where they were put,
+    /// and leave the layout with the command.
+    #[test]
+    fn the_users_commands_are_entries_of_the_layout() {
+        let (one, two) = ("cmd:1", "cmd:2");
+        let pinned = texts(&["A"]);
+        let tokens = super::resolve(&[], &[one, two], &pinned);
+        let more = tokens
+            .iter()
+            .position(|t| *t == Token::Entry("more_options"))
+            .unwrap();
+        assert_eq!(
+            tokens[more - 3..more],
+            [Token::Entry(one), Token::Entry(two), Token::Pin("A".into())]
+        );
+        let placed = texts(&["open", "cmd:2", "cmd:9", "new_tab"]);
+        let tokens = super::resolve(&placed, &[one, two], &pinned);
+        assert_eq!(tokens.iter().filter(|t| t.key() == Some(two)).count(), 1);
+        assert_eq!(
+            tokens.iter().position(|t| t.key() == Some(two)),
+            tokens
+                .iter()
+                .position(|t| t.key() == Some("open_as_folder"))
+                .map(|at| at + 1)
+        );
+        assert!(tokens.iter().all(|t| t.key() != Some("cmd:9")));
+        let made = super::plan(&placed, &[one, two], &[]).unwrap();
+        assert!(made.place(one).is_some() && made.place(two).is_some());
+        assert!(
+            super::plan(&placed, &[one], &[])
+                .unwrap()
+                .place(two)
+                .is_none()
+        );
+    }
 
     #[test]
     fn a_dropped_token_goes_right_after_the_one_above() {

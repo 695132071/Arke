@@ -83,6 +83,7 @@ mod op_pause;
 mod open_ahead;
 mod open_many;
 mod ops_panel;
+mod own_commands;
 mod page_filter;
 mod paste_data;
 mod phone_writes;
@@ -558,6 +559,8 @@ struct FakeShell {
     /// Programs started (program, command line after it), for the external copy and preview
     /// programs.
     program_runs: Mutex<Vec<(PathBuf, String)>>,
+    /// The folder each of the user's own commands was started in.
+    command_dirs: Mutex<Vec<PathBuf>>,
     /// Starting a program fails, as when its exe is gone (it is still recorded).
     program_fails: std::sync::atomic::AtomicBool,
     /// Lines written to named pipes (pipe, line), for the external preview program.
@@ -2020,6 +2023,16 @@ impl Shell for FakeShell {
             return Err(std::io::Error::from(std::io::ErrorKind::NotFound).into());
         }
         Ok(())
+    }
+
+    fn run_command(
+        &self,
+        program: &Path,
+        args: &std::ffi::OsStr,
+        dir: &Path,
+    ) -> Result<(), ShellError> {
+        self.command_dirs.lock().push(dir.to_path_buf());
+        self.run_program(program, args)
     }
 
     fn write_pipe(&self, pipe: &str, line: &str) -> Result<(), ShellError> {

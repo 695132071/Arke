@@ -67,6 +67,7 @@ macro_rules! settings {
         lenient: $($lenient:ident)*;
         sections: $($sections:ident)*;
         keys: $($list:ident)*;
+        commands: $($commands:ident)*;
     ) => {
         /// The settings in `keys`: the defaults, with what the file holds on top.
         fn from_keys(mut keys: Map<String, Value>) -> serde_json::Result<Settings> {
@@ -74,7 +75,7 @@ macro_rules! settings {
             let Settings {
                 version,
                 other,
-                $($plain,)* $($lenient,)* $($sections,)* $($list,)*
+                $($plain,)* $($lenient,)* $($sections,)* $($list,)* $($commands,)*
             } = &mut settings;
             // New settings are of this version; a file without one is from before versions.
             *version = 0;
@@ -83,6 +84,7 @@ macro_rules! settings {
             $(lenient(&mut keys, stringify!($lenient), $lenient)?;)*
             $(with(&mut keys, stringify!($sections), $sections, known_sections)?;)*
             $(with(&mut keys, stringify!($list), $list, string_list)?;)*
+            $(with(&mut keys, stringify!($commands), $commands, crate::custom_commands::read)?;)*
             // What is left has no setting here. `HANDLED_KEYS`: migrations read those from the
             // raw file, or this version writes them itself, so keeping them would write them
             // twice or bring an old switch back. `OLD_KEYS`: the session an older version kept
@@ -135,4 +137,6 @@ settings! {
     keys:
         sidebar_order pane_bar_order pane_bar_hidden nav_hidden nav_sidebar_top nav_pane_bar
         home_hidden;
+    commands:
+        commands;
 }

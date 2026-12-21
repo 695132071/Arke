@@ -86,6 +86,7 @@ mod cli;
 mod cloud_places;
 mod commands;
 mod crashlog;
+mod custom_commands;
 #[cfg(feature = "demo-devices")]
 mod demo_phone;
 mod disk_turns;
@@ -752,11 +753,10 @@ fn app_main(mut args: Args) {
             platform::sys::warm_up_recycle_bin();
             // How pinned Windows commands looked, for the first menu (#278), and what the menus
             // had.
-            let pinned = settings::SettingsStore::global(cx)
-                .read(cx)
-                .settings
-                .menu_pinned
-                .clone();
+            let settings = &settings::SettingsStore::global(cx).read(cx).settings;
+            let own = custom_commands::keys(&settings.commands).into_iter();
+            let mut pinned = settings.menu_pinned.clone();
+            pinned.extend(own.map(str::to_owned));
             let _ = std::thread::Builder::new()
                 .name("menu-icons-load".into())
                 .spawn(move || {

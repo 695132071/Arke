@@ -44,7 +44,7 @@ fn drag(cx: &mut VisualTestContext, from: Bounds<Pixels>, to: Bounds<Pixels>) {
 
 /// Where entry `key` is in the layout `s` has: what decides where its rows are drawn.
 fn place_of(s: &Settings, key: &str) -> usize {
-    crate::menu_layout::resolve(&s.menu_layout, &s.menu_pinned)
+    crate::menu_layout::resolve(&s.menu_layout, &[], &s.menu_pinned)
         .iter()
         .position(|t| t.key() == Some(key))
         .unwrap_or_else(|| panic!("{key} in the layout"))

@@ -206,7 +206,7 @@ fn each_files_menu_is_as_built_with_the_layout_stored(cx: &mut TestAppContext) {
     };
     let same = |cx: &mut VisualTestContext, kind: MenuKind, row: usize| {
         let built = menu(cx, row, Vec::new());
-        let layout = menu_built_layout(kind, &[]);
+        let layout = menu_built_layout(kind, &[], &[]);
         let layout = layout.iter().map(crate::menu_layout::Token::text).collect();
         assert_eq!(menu(cx, row, layout), built, "{kind:?}, row {row}");
         built

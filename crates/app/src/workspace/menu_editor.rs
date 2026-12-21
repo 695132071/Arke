@@ -374,9 +374,10 @@ impl Change {
     /// layout is the one that draws this menu as it is, so nothing else in it changes.
     fn of(s: &Settings, kind: MenuKind) -> Self {
         let layout = if s.menu_layout.is_empty() {
-            menu_built_layout(kind, &s.menu_pinned)
+            menu_built_layout(kind, &s.commands, &s.menu_pinned)
         } else {
-            menu_layout::resolve(&s.menu_layout, &s.menu_pinned)
+            let own = crate::custom_commands::keys(&s.commands);
+            menu_layout::resolve(&s.menu_layout, &own, &s.menu_pinned)
         };
         Self {
             kind,
@@ -448,7 +449,7 @@ impl Change {
     }
 
     fn save(self, s: &mut Settings) {
-        let built = menu_built_layout(self.kind, &self.pinned);
+        let built = menu_built_layout(self.kind, &s.commands, &self.pinned);
         s.menu_layout = menu_layout::stored(&self.layout, &built);
         s.menu_hidden = self.hidden;
         s.menu_pinned = self.pinned;
@@ -1766,6 +1767,17 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             hidden: true,
         });
     }
+    if let Some(command) = crate::custom_commands::find(&s.commands, key) {
+        let key = command.key();
+        let image = crate::menu_pin_looks::icon(key);
+        return Some(DraggedRow {
+            owner: MenuOwner::Entry(key),
+            label: command.name.clone().into(),
+            glyph: image.is_none().then_some(Icon::Bolt),
+            image,
+            hidden: true,
+        });
+    }
     let (icon, label) = super::menuprefs::entry_name(key)?;
     let entry = menu_layout::ENTRIES.iter().copied().find(|k| *k == key)?;
     Some(DraggedRow {
@@ -2250,7 +2262,7 @@ mod tests {
         // Every kind is checked before it fails, so one run says what all of them are.
         let mut wrong: Vec<String> = Vec::new();
         for changed in MenuKind::ALL {
-            let layout = menu_built_layout(changed, &[]);
+            let layout = menu_built_layout(changed, &[], &[]);
             let s = Settings {
                 menu_layout: layout.iter().map(Token::text).collect(),
                 ..Settings::default()

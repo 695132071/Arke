@@ -23,7 +23,7 @@ use arke_core::site::{Site, site_of};
 use gpui::{AnyElement, Bounds, Context, FocusHandle, Pixels, Point, SharedString, Window};
 
 use super::access::Cues;
-use super::build::{as_set, more_options};
+use super::build::{add_custom_rows, as_set, more_options};
 use super::{ContextMenu, LevelPopup, MenuCommand, MenuEntry, MenuItem, action, lab, text_row};
 use crate::assets::Icon;
 use crate::explorer::ops::{OpFollowUp, commit_problem};
@@ -216,6 +216,7 @@ impl Explorer {
             entries.extend([MenuEntry::Separator, MenuEntry::Actions(buttons)]);
         }
         let targets = vec![(place.path, place.folder)];
+        add_custom_rows(&mut entries, self.custom_rows(&targets, cx), None);
         let entries = as_set(entries, place.extended, cx);
         let entries = self.without_empty_more_options(entries, &targets);
         let mut menu = ContextMenu::new(place.position, entries, cx.focus_handle(), targets, None);

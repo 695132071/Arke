@@ -75,7 +75,12 @@ pub(in crate::workspace) struct RowKeys {
 impl RowKeys {
     /// The focus of each row drawn now (its `keys`), the one Tab stops at among them. Rows no
     /// longer drawn let theirs go.
-    fn handles(&self, keys: &[String], window: &Window, cx: &mut App) -> Rc<[FocusHandle]> {
+    pub(in crate::workspace) fn handles(
+        &self,
+        keys: &[String],
+        window: &Window,
+        cx: &mut App,
+    ) -> Rc<[FocusHandle]> {
         let mut handles: Vec<FocusHandle> = {
             let mut focus = self.focus.borrow_mut();
             focus.retain(|key, _| keys.contains(key));
@@ -94,24 +99,18 @@ impl RowKeys {
     }
 }
 
-/// `row`, row `at` of the programs' list whose rows' focus are `stops`, read by screen readers as
-/// an item named `name`. `page`: where the keyboard goes when the last row is removed.
-fn keyed_row(
+/// `row`, row `at` of a list (the programs, the user's commands) whose rows' focus are `stops`,
+/// read by screen readers as an item named `name`; Delete runs `remove`.
+pub(in crate::workspace) fn keyed_row(
     row: gpui::Stateful<gpui::Div>,
-    (key, name): (&str, SharedString),
+    name: SharedString,
     (stops, at): (&Rc<[FocusHandle]>, usize),
-    (rows, page): (&RowKeys, &FocusHandle),
+    remove: impl Fn(&mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    let remove = {
-        let (rows, page, key) = (rows.clone(), page.clone(), key.to_owned());
-        move |_: &RemoveRow, window: &mut Window, cx: &mut App| {
-            remove_row(&key, (&rows, &page), window, cx);
-        }
-    };
     let row = row.a11y(gpui::Role::ListItem, name);
     crate::keynav::list_row(row, Rc::clone(stops), at, crate::keynav::RowFocus::Ring)
         .key_context(ROW_CONTEXT)
-        .on_action(remove)
+        .on_action(move |_: &RemoveRow, window: &mut Window, cx: &mut App| remove(window, cx))
 }
 
 /// Delete on the program `key`: removes it, and puts the keyboard on the row after it, or the one
@@ -298,9 +297,13 @@ fn open_with_card(
                     let key = key.clone();
                     move || format!("openwith-row {key}")
                 }),
-            (key.as_str(), name.clone().into()),
+            name.clone().into(),
             (&stops, ix),
-            keys,
+            {
+                // Where the keyboard goes when the last row is removed: the page.
+                let (rows, page, key) = (keys.0.clone(), keys.1.clone(), key.clone());
+                move |window, cx| remove_row(&key, (&rows, &page), window, cx)
+            },
         );
         programs.push(
             el.when(ix > 0, |d| d.border_t_1().border_color(theme::line()))

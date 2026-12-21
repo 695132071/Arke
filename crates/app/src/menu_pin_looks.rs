@@ -48,6 +48,13 @@ pub(crate) fn remember(key: &str, icon: Option<&Arc<RenderImage>>, submenu: bool
     }
 }
 
+/// Forgets how row `key` looked: it is of another program now.
+pub(crate) fn forget(key: &str) {
+    if LOOKS.lock().remove(key).is_some() {
+        save_soon();
+    }
+}
+
 /// Puts the look in `looks`; whether that changed it.
 fn note(
     looks: &mut HashMap<String, Look>,

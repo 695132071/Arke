@@ -11,12 +11,13 @@ use rust_i18n::t;
 
 use super::access::own_access;
 use super::build::{
-    add_cloud_items, archive_menu, buttons_as_rows, file_pin_label, hide_entries, more_options,
-    order_slot, pin_label, remote_menu,
+    add_cloud_items, add_custom_rows, archive_menu, buttons_as_rows, file_pin_label, hide_entries,
+    more_options, order_slot, pin_label, remote_menu,
 };
 use super::open_with::open_with_submenu;
 use super::{KEYED, MenuCommand, MenuEntry, MenuItem, action, decorate, item, lab, lab_with};
 use crate::assets::Icon;
+use crate::custom_commands::CustomCommand;
 use crate::menu_layout::{self, Place, Plan, Slot, Token};
 use crate::settings::Settings;
 use crate::shell::Access;
@@ -102,6 +103,25 @@ impl MenuKind {
             Self::Side => side(),
         }
     }
+
+    /// [`Self::built`], with the user's commands `own` that this kind of menu can have.
+    fn built_with(self, own: &[CustomCommand]) -> Vec<MenuEntry> {
+        let mut rows = self.built();
+        let shown = own.iter().filter(|command| match self {
+            Self::File | Self::Search => command.files,
+            Self::Folder => command.folders,
+            Self::Side => command.folders || command.files,
+            Self::Background => command.background,
+            Self::Several => {
+                (command.files || command.folders)
+                    && !command.parsed().is_ok_and(|line| line.takes_one())
+            }
+            Self::Archive | Self::Remote => false,
+        });
+        let shown = shown.map(|c| (c.key(), c.name.clone())).collect();
+        add_custom_rows(&mut rows, shown, KEYED);
+        rows
+    }
 }
 
 /// What moves when a row is dragged.
@@ -149,22 +169,24 @@ pub(crate) enum Shown {
     Icons(Vec<ShownButton>),
 }
 
-/// The layout that draws the menu of `kind` as it is built, with the commands `pinned`: where the
-/// first change made to it starts from.
-pub(crate) fn built_layout(kind: MenuKind, pinned: &[String]) -> Vec<Token> {
-    menu_layout::of_menu(kind.built().iter().map(order_slot), pinned)
+/// The layout that draws the menu of `kind` as it is built, with the user's commands `own` and
+/// the commands `pinned`: where the first change made to it starts from.
+pub(crate) fn built_layout(kind: MenuKind, own: &[CustomCommand], pinned: &[String]) -> Vec<Token> {
+    let keys = crate::custom_commands::keys(own);
+    menu_layout::of_menu(kind.built_with(own).iter().map(order_slot), &keys, pinned)
 }
 
 /// The menu of `kind` as the settings `settings` make it: the rows turned off left out (they are
 /// in Settings' box), the icon row first, as the menu opening down from the pointer has it.
 pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     let pinned = &settings.menu_pinned;
-    let plan = menu_layout::plan(&settings.menu_layout, pinned);
-    let built = kind.built();
+    let own = crate::custom_commands::keys(&settings.commands);
+    let plan = menu_layout::plan(&settings.menu_layout, &own, pinned);
+    let built = kind.built_with(&settings.commands);
     let layout = if plan.is_some() {
-        menu_layout::resolve(&settings.menu_layout, pinned)
+        menu_layout::resolve(&settings.menu_layout, &own, pinned)
     } else {
-        menu_layout::of_menu(built.iter().map(order_slot), pinned)
+        menu_layout::of_menu(built.iter().map(order_slot), &own, pinned)
     };
     let mut entries = match &plan {
         Some(plan) => {
@@ -278,7 +300,7 @@ fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
             label: item.label.clone(),
             access: item.access,
             glyph: item.glyph,
-            image: None,
+            image: item.icon.as_ref().map(crate::media::MenuIcon::shown),
             shortcut: item.shortcut.filter(|_| item.shortcut != KEYED),
             // The rows that show their command's key, and the buttons that became rows.
             key_of: (item.shortcut == KEYED || super::build::button_entry(item.command).is_some())
@@ -741,7 +763,7 @@ mod tests {
     #[test]
     fn a_menu_without_some_entries_is_as_built() {
         for kind in MenuKind::ALL {
-            let plan = Plan::of(&built_layout(kind, &[]));
+            let plan = Plan::of(&built_layout(kind, &[], &[]));
             for (ix, first) in ENTRIES.into_iter().enumerate() {
                 for second in ENTRIES.into_iter().skip(ix) {
                     let gone = [first, second];
@@ -881,6 +903,38 @@ mod tests {
         assert_eq!(rows[pin + 1], Some(Owner::Entry("more_options")));
     }
 
+    /// The user's commands are in the menus of what they are for, above the pinned ones, and are
+    /// moved and turned off as any entry.
+    #[test]
+    fn the_users_commands_are_rows() {
+        let command = |id: &str, run: &str| crate::custom_commands::CustomCommand {
+            id: id.into(),
+            name: id.into(),
+            run: run.into(),
+            folders: false,
+            ..Default::default()
+        };
+        let mut settings = Settings {
+            commands: vec![command("1", "x {file}"), command("2", "x {sources}")],
+            menu_pinned: vec!["Alpha".into()],
+            ..Settings::default()
+        };
+        let own = |key: &'static str| Some(Owner::Entry(key));
+        let rows = owners(MenuKind::File, &settings);
+        let at = rows.iter().position(|o| *o == own("cmd:1")).unwrap();
+        assert_eq!(rows[at + 1], own("cmd:2"));
+        assert_eq!(rows[at + 2], Some(Owner::Pin("Alpha".into())));
+        assert!(!owners(MenuKind::Folder, &settings).contains(&own("cmd:2")));
+        // One item only: not in the menu of several.
+        let several = owners(MenuKind::Several, &settings);
+        assert!(!several.contains(&own("cmd:1")) && several.contains(&own("cmd:2")));
+        settings.menu_hidden = vec!["cmd:1".into()];
+        settings.menu_layout = vec!["cmd:2".into(), "open".into()];
+        let rows = owners(MenuKind::File, &settings);
+        assert!(!rows.contains(&own("cmd:1")));
+        assert_eq!(rows[..2], [own("cmd:2"), own("open")]);
+    }
+
     /// A line drawn between two groups is the layout's line between them.
     #[test]
     fn lines_are_the_layouts() {
@@ -891,7 +945,7 @@ mod tests {
                 .collect(),
             ..Settings::default()
         };
-        let layout = crate::menu_layout::resolve(&settings.menu_layout, &[]);
+        let layout = crate::menu_layout::resolve(&settings.menu_layout, &[], &[]);
         for shown in sample(MenuKind::Folder, &settings) {
             if let Shown::Line(owner) = shown {
                 let Some(Owner::Line(at)) = owner else {

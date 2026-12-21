@@ -406,7 +406,7 @@ fn settings_export_import_and_undo(cx: &mut TestAppContext) {
 
 /// Picks `path` in the file dialog that the backup card's Browse opens, and waits for the dialog
 /// (which runs off the UI thread) to be done.
-fn browse_to_import(cx: &mut VisualTestContext, shell: &FakeShell, path: PathBuf) {
+pub(super) fn browse_to_import(cx: &mut VisualTestContext, shell: &FakeShell, path: PathBuf) {
     shell.picks.lock().push(Some(path));
     press_as(cx, "Button", &t!("settings.browse"));
     wait_shell_in(cx, "the file dialog", || shell.picks.lock().is_empty());

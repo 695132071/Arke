@@ -216,11 +216,12 @@ pub(crate) enum ShellMenuEvent {
         menu: u64,
         apps: Vec<crate::shell::TypeApp>,
     },
-    /// The programs' own icons of the apps added in Settings, for the rows of the context menu
-    /// `menu` (its serial; `explorer/menu/open_with.rs`).
+    /// The programs' own icons of the apps added in Settings and of the user's commands, for the
+    /// rows of the context menu `menu` (its serial; `explorer/menu/open_with.rs`), by the row's
+    /// command.
     AddedAppIcons {
         menu: u64,
-        icons: Vec<(std::path::PathBuf, arke_core::thumbs::Thumbnail)>,
+        icons: Vec<(super::MenuCommand, arke_core::thumbs::Thumbnail)>,
     },
     /// One drag-and-drop handler's menu for a drop menu (`explorer/menu/drop_parts.rs`), the
     /// handler `order`th in its folder's list.

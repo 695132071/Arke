@@ -1280,6 +1280,8 @@ pub(crate) struct Settings {
     pub(crate) menu_layout: Vec<String>,
     /// Windows commands pinned to the main menu from "More options" (`explorer_menu::pin_key` keys, in pin order).
     pub(crate) menu_pinned: Vec<String>,
+    /// The user's own commands (`custom_commands.rs`), in the order the menus have them.
+    pub(crate) commands: Vec<crate::custom_commands::CustomCommand>,
     /// Where each pinned command comes from, learned from the menus seen
     /// (`shell::MenuHandler::owner`): an extension's class id, `verb:<verb>` for a
     /// registry command, `command:{CLSID}` for a packaged app's, `-` for none of those (left to
@@ -1491,6 +1493,7 @@ impl Default for Settings {
             menu_order: Vec::new(),
             menu_layout: Vec::new(),
             menu_pinned: Vec::new(),
+            commands: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),
             menu_pin_types: std::collections::BTreeMap::new(),
             menu_pin_seen: std::collections::BTreeMap::new(),
@@ -2833,8 +2836,11 @@ impl Settings {
         out
     }
 
-    /// Applies imported settings while keeping this machine's own.
+    /// Applies imported settings while keeping this machine's own. The custom commands stay as
+    /// they are too: each runs a program, so the ones in the file are only added when the user
+    /// says so, having seen them (`settings_panel/backup.rs`).
     pub(crate) fn imported(&self, mut from: Self) -> Self {
+        from.commands.clone_from(&self.commands);
         from.redirection_guard_by_policy = self.redirection_guard_by_policy;
         from.taskbar_pins_id.clone_from(&self.taskbar_pins_id);
         from

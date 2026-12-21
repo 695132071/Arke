@@ -23,7 +23,7 @@ use rust_i18n::t;
 use super::SettingsPanel;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::commands::{self, COMMANDS, Command, Overrides};
+use crate::commands::{self, Command, Overrides};
 use crate::keynav::KeyStop as _;
 use crate::platform::hotkey::HotkeyError;
 use crate::settings::SettingsStore;
@@ -210,7 +210,7 @@ pub(super) fn section(
 ) -> Vec<AnyElement> {
     let query = page.search.read(cx).query_text();
     let shown: Vec<(usize, &'static Command)> = {
-        let all: Vec<(usize, &'static Command)> = COMMANDS.iter().enumerate().collect();
+        let all: Vec<(usize, &'static Command)> = commands::all().into_iter().enumerate().collect();
         let texts: Vec<String> = all
             .iter()
             .map(|(_, c)| {

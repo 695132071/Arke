@@ -48,6 +48,7 @@ mod context_menu;
 mod exclude_box;
 mod files;
 mod general;
+mod own_commands;
 mod registry;
 mod reset;
 mod rows;
@@ -195,6 +196,8 @@ pub(crate) struct SettingsPanel {
     app_input: Entity<TextInput>,
     /// The keyboard on the rows of the "Open with" programs (#836).
     menu_rows: super::menuprefs::RowKeys,
+    /// Context menu › Custom commands: the form, and the keyboard on the rows.
+    own_commands: own_commands::OwnCommands,
     /// Context menu › Customize menu order, while it is open: a page of its own over the Context
     /// menu page (#1431).
     pub(super) menu_editor: Option<super::menu_editor::Editor>,
@@ -273,6 +276,8 @@ pub(crate) struct SettingsPanel {
 pub(super) enum Browse {
     BackgroundImage,
     OpenWithProgram,
+    /// The program of the custom command being written.
+    CommandProgram,
     ImportSettings,
 }
 
@@ -292,6 +297,12 @@ impl Browse {
                 t!("openwith.pick_title"),
                 t!("openwith.filter"),
                 "*.exe",
+                None,
+            ),
+            Self::CommandProgram => (
+                t!("openwith.pick_title"),
+                t!("owncmd.filter"),
+                "*.exe;*.bat;*.cmd;*.ps1",
                 None,
             ),
             // Exports land in Downloads, so start there.
@@ -661,6 +672,11 @@ impl Workspace {
                     s.open_with_extra.push(path);
                 }
             }),
+            Browse::CommandProgram => {
+                if let Some(panel) = self.settings_view() {
+                    let _ = panel.update(cx, |panel, cx| panel.command_program(&path, cx));
+                }
+            }
             // Imported even if the page closed meanwhile; only its note then goes nowhere.
             Browse::ImportSettings => backup::import_settings(path, self.settings_view(), cx),
         }
@@ -926,6 +942,7 @@ impl SettingsPanel {
             import_input,
             app_input,
             menu_rows: super::menuprefs::RowKeys::default(),
+            own_commands: own_commands::OwnCommands::new(cx),
             menu_editor: None,
             route_input,
             copy_input,
@@ -976,10 +993,14 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// Esc: an open dropdown closes first, then the menu order's page goes back to Context menu,
-    /// then the page is left.
+    /// Esc: an open dropdown closes first, then a command's form, then the menu order's page goes
+    /// back to Context menu, then the page is left.
     fn close(&mut self, _: &CloseSettings, window: &mut Window, cx: &mut Context<Self>) {
         if self.close_dropdown(cx) {
+            return;
+        }
+        if self.own_commands.editing() {
+            self.close_command_form(window, cx);
             return;
         }
         if self.menu_editor.is_some() {
@@ -1146,6 +1167,7 @@ impl SettingsPanel {
             self.category = ix;
             self.dropdown = None;
             self.menu_editor = None;
+            self.own_commands.leave();
             // "Undo" belongs to the page the reset was done on.
             self.reset_note = None;
             self.layout_undo = None;

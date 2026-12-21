@@ -24,6 +24,7 @@ use super::rows::{readable, row_desc};
 use super::{Browse, SettingsEvent, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::custom_commands::{CustomCommand, new_id};
 use crate::settings::{BackupError, Settings, SettingsStore};
 use crate::shell::{KnownFolder, PlaceKind};
 use crate::text_input::{InputEvent, TextInput};
@@ -33,10 +34,13 @@ use crate::workspace::Workspace;
 /// What the last backup action did, shown in the card.
 pub(super) enum BackupNote {
     Exported(PathBuf),
-    /// Imported file name and the settings from before the import, for undo.
+    /// Imported file name, the settings from before the import, for undo, and the custom commands
+    /// the file has that aren't here: a command runs a program, so they are only shown until the
+    /// user adds them.
     Imported {
         name: String,
         before: Box<Settings>,
+        commands: Vec<CustomCommand>,
     },
     Undone,
     Failed(String),
@@ -163,12 +167,17 @@ pub(super) fn import_settings(
                 Ok(imported) => {
                     let store = SettingsStore::global(cx);
                     let before = store.read(cx).settings.clone();
+                    let commands = (imported.commands.iter())
+                        .filter(|c| !before.commands.iter().any(|have| have.same_as(c)))
+                        .cloned()
+                        .collect();
                     store.update(cx, |s, cx| {
                         s.update(|st| *st = st.imported(imported), cx);
                     });
                     BackupNote::Imported {
                         name,
                         before: Box::new(before),
+                        commands,
                     }
                 }
                 Err(e) => BackupNote::Failed(
@@ -190,9 +199,39 @@ impl SettingsPanel {
             return;
         };
         SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(|st| *st = st.imported(*before), cx);
+            s.update(
+                |st| {
+                    let commands = before.commands.clone();
+                    *st = st.imported(*before);
+                    st.commands = commands;
+                },
+                cx,
+            );
         });
         self.set_backup_note(BackupNote::Undone, cx);
+    }
+
+    /// "Add these commands": the imported file's join the user's own.
+    fn add_imported_commands(&mut self, cx: &mut Context<Self>) {
+        let Some(BackupNote::Imported { commands, .. }) = &mut self.backup else {
+            return;
+        };
+        let commands = std::mem::take(commands);
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    for mut command in commands {
+                        // Its own id keeps its shortcut and place in the menus from the file.
+                        if st.commands.iter().any(|c| c.id == command.id) {
+                            command.id = new_id(&st.commands);
+                        }
+                        st.commands.push(command);
+                    }
+                },
+                cx,
+            );
+        });
+        cx.notify();
     }
 
     fn set_backup_note(&mut self, note: BackupNote, cx: &mut Context<Self>) {
@@ -283,6 +322,44 @@ pub(super) fn backup_body(
                 ),
         )
         .children(note.map(|note| note_line(note, cx)))
+        .children(match note {
+            Some(BackupNote::Imported { commands, .. }) if !commands.is_empty() => {
+                Some(offered_commands(commands, cx))
+            }
+            _ => None,
+        })
+        .into_any_element()
+}
+
+/// The custom commands an imported file has, each with all it runs, and "Add these commands".
+fn offered_commands(commands: &[CustomCommand], cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let title = t!("owncmd.import_title").into_owned();
+    div()
+        .id("backup-commands")
+        .debug_selector(|| "backup-commands".to_owned())
+        .a11y_live(gpui::Role::Status, title.clone())
+        .px(theme::s_12())
+        .py(theme::s_12())
+        .flex()
+        .flex_col()
+        .gap(theme::s_8())
+        .rounded(theme::r_8())
+        .bg(theme::wash())
+        .child(div().text_size(theme::fs_12()).child(title))
+        .children(commands.iter().map(|command| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::s_2())
+                .child(readable(command.name.clone()))
+                .child(row_desc(command.run.clone().into()))
+        }))
+        .child(div().flex().justify_end().child(button(
+            "backup-add-commands",
+            t!("owncmd.import_add"),
+            false,
+            cx.listener(|this, _: &ClickEvent, _, cx| this.add_imported_commands(cx)),
+        )))
         .into_any_element()
 }
 

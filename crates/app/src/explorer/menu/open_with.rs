@@ -119,35 +119,47 @@ fn has_added_apps(entries: &[MenuEntry]) -> bool {
     })
 }
 
-/// Gives the rows of the `ix`th added app (`C::OpenWith(ix)`), in submenus too, `icon` in the
-/// place of Arke's generic glyph.
-fn give_added_app_icon(entries: &mut [MenuEntry], ix: usize, icon: &MenuIcon) {
+/// Gives the rows of `command` (an added app's or one of the user's commands), in submenus too,
+/// `icon` in the place of Arke's generic glyph.
+fn give_program_icon(entries: &mut [MenuEntry], command: MenuCommand, icon: &MenuIcon) {
     for entry in entries {
         match entry {
-            MenuEntry::Item(row) if row.command == MenuCommand::OpenWith(ix) => {
+            MenuEntry::Item(row) if row.command == command => {
                 row.icon = Some(icon.clone());
                 row.glyph = None;
             }
-            MenuEntry::Submenu { children, .. } => give_added_app_icon(children, ix, icon),
+            MenuEntry::Submenu { children, .. } => give_program_icon(children, command, icon),
             _ => {}
         }
     }
 }
 
 impl Explorer {
-    /// The menu just shown has rows for apps added in Settings: reads their programs' own icons,
-    /// off the UI thread, and the rows keep Arke's generic glyph until (and unless) they come in.
+    /// The menu just shown has rows for apps added in Settings, or commands of the user's own:
+    /// reads their programs' own icons, off the UI thread, and the rows keep Arke's generic glyph
+    /// (a command the icon it last had) until (and unless) they come in.
     pub(super) fn request_added_app_icons(&self, cx: &mut gpui::App) {
         let Some(menu) = self.context_menu.open.as_ref() else {
             return;
         };
-        if !has_added_apps(&menu.entries) {
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let mut programs: Vec<(MenuCommand, PathBuf)> = Vec::new();
+        if has_added_apps(&menu.entries) {
+            let apps = open_with_list(settings).into_iter().enumerate();
+            programs.extend(apps.map(|(ix, app)| (MenuCommand::OpenWith(ix), app.exe)));
+        }
+        for entry in &menu.entries {
+            if let MenuEntry::Item(row) = entry
+                && let MenuCommand::Custom(key) = row.command
+                && let Some(command) = crate::custom_commands::find(&settings.commands, key)
+                && let Ok(line) = command.parsed()
+            {
+                programs.push((row.command, line.program));
+            }
+        }
+        if programs.is_empty() {
             return;
         }
-        let exes: Vec<PathBuf> = open_with_list(&SettingsStore::global(cx).read(cx).settings)
-            .into_iter()
-            .map(|app| app.exe)
-            .collect();
         let serial = menu.serial;
         let icon_px =
             crate::media::icon_source_px(f32::from(theme::icon()), self.measured.ui_scale);
@@ -155,11 +167,11 @@ impl Explorer {
         let tx = self.events_tx.clone();
         spawn_thread("open-with-icons", move || {
             // A program that has no icon to read is left out: its rows keep the glyph.
-            let icons: Vec<(PathBuf, arke_core::thumbs::Thumbnail)> = exes
+            let icons: Vec<(MenuCommand, arke_core::thumbs::Thumbnail)> = programs
                 .into_iter()
-                .filter_map(|exe| {
-                    let icon = shell.icon_resource(&exe, 0, icon_px)?;
-                    Some((exe, icon))
+                .filter_map(|(command, exe)| {
+                    let icon = crate::custom_commands::program_icon(&*shell, &exe, icon_px)?;
+                    Some((command, icon))
                 })
                 .collect();
             if !icons.is_empty() {
@@ -171,17 +183,13 @@ impl Explorer {
         });
     }
 
-    /// The icons of the apps added in Settings came in, for the menu `serial`.
+    /// The icons of the added apps and the user's commands came in, for the menu `serial`.
     pub(super) fn handle_added_app_icons(
         &mut self,
         serial: u64,
-        icons: Vec<(PathBuf, arke_core::thumbs::Thumbnail)>,
+        icons: Vec<(MenuCommand, arke_core::thumbs::Thumbnail)>,
         cx: &mut Context<Self>,
     ) {
-        let exes: Vec<PathBuf> = open_with_list(&SettingsStore::global(cx).read(cx).settings)
-            .into_iter()
-            .map(|app| app.exe)
-            .collect();
         let Some(menu) = self
             .context_menu
             .open
@@ -190,17 +198,15 @@ impl Explorer {
         else {
             return;
         };
-        for (exe, thumbnail) in icons {
+        for (command, thumbnail) in icons {
             let Some(icon) = crate::media::to_render_image(thumbnail).map(MenuIcon::new) else {
                 continue;
             };
-            for ix in exes
-                .iter()
-                .enumerate()
-                .filter_map(|(ix, known)| (*known == exe).then_some(ix))
-            {
-                give_added_app_icon(&mut menu.entries, ix, &icon);
+            if let MenuCommand::Custom(key) = command {
+                // For the next menu, and Settings.
+                crate::menu_pin_looks::remember(key, Some(icon.original()), false);
             }
+            give_program_icon(&mut menu.entries, command, &icon);
         }
         cx.notify();
     }

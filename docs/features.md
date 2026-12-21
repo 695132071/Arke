@@ -305,6 +305,17 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   screen reader reads each row's key as in the menus themselves. The menus of
   tabs, the title bar, the sidebar's headings, the Recycle Bin page and the path bar keep their own
   order.
+- Custom commands (Settings › Context menu): your own programs and scripts, run on what is selected.
+  Each has a name and a command line, and shows for files (all, or the types you list), folders, the
+  empty space of a folder, or any of these. It is in the context menus, where you can move or hide it
+  as any entry, in the command palette, and takes a shortcut in Settings › Keyboard shortcuts.
+  In the command line `{sources}` is every selected item, `{file}` the item (the command then only
+  shows with one selected), `{dir}` the folder they are in and `{list}` a text file with one path a
+  line; each path is quoted for you. On empty space the item is the folder itself. `.exe`, `.bat`,
+  `.cmd` and `.ps1` files work, programs on the PATH by name, and variables such as
+  `%LOCALAPPDATA%`. Arke starts the program in that folder and is done with it. Nothing runs a
+  command by itself, and importing settings lists the commands in the file and adds them only when
+  you say so.
 - Optionally (experimental) open folders in Arke instead of File Explorer (folders opened from other
   apps included), also "Show in folder" from browsers and "Open file location" from other apps. File
   Explorer you start yourself (Win+E, the taskbar, Start) stays File Explorer unless you also turn on

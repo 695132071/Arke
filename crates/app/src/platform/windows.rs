@@ -55,8 +55,8 @@ pub(crate) use arke_platform::windows::{
     external_pipe, fast_copy, fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist,
     long_path, menu, menu_parts, net, open_together, open_with, openinfolder, optical, packaged,
     pdf, picker, process, program_drop, quick_access, recycle, redirection_guard, registry,
-    shell_drop, shell_new, shell_notify, takeover, taskbar_progress, text, to_explorer, tray,
-    viewsite, virtual_desktop, virtual_drop,
+    run_command, shell_drop, shell_new, shell_notify, takeover, taskbar_progress, text,
+    to_explorer, tray, viewsite, virtual_desktop, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
@@ -2533,6 +2533,15 @@ impl Shell for WinShell {
         // such as `*"list"` exactly as written, which normal argument quoting would rewrite.
         std::process::Command::new(program).raw_arg(args).spawn()?;
         Ok(())
+    }
+
+    fn run_command(
+        &self,
+        program: &Path,
+        args: &std::ffi::OsStr,
+        dir: &Path,
+    ) -> Result<(), ShellError> {
+        run_command::run(program, args, dir).map_err(ShellError::from)
     }
 
     fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {
