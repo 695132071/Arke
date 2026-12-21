@@ -274,6 +274,45 @@ fn exclusions_change_while_the_index_answers() {
     assert_eq!(svc.rebuilds(), built);
 }
 
+/// Who asks for the status only when told of a change, as the app does, has the right one in the
+/// end: not "building" from while the index was brought in line with other exclusions.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_last_change_told_of_finds_it_ready() {
+    let fs = FakeFs::new();
+    let dir = |name: &str| Entry::new(name, EntryKind::Dir, 0, None, 0);
+    let file = |name: &str| Entry::new(name, EntryKind::File, 1, None, 0);
+    fs.insert_dir(r"C:\", vec![dir("Games"), dir("Work")]);
+    fs.insert_dir(r"C:\Games", vec![file("level-report.dat")]);
+    fs.insert_dir(r"C:\Work", vec![file("q3-report.docx")]);
+    let service = Arc::new(Mutex::new(std::sync::Weak::<IndexService>::new()));
+    let was_ready = Arc::new(AtomicBool::new(false));
+    let on_change = {
+        let (service, was_ready) = (Arc::clone(&service), Arc::clone(&was_ready));
+        move || {
+            let svc = service.lock().upgrade();
+            if let Some(svc) = svc {
+                was_ready.store(ready(&svc), Ordering::Release);
+            }
+        }
+    };
+    let options = IndexOptions {
+        refresh_after: Duration::from_hours(1),
+        ..opts(None)
+    };
+    let svc = Arc::new(IndexService::start(fs, options, on_change));
+    wait("index built", || ready(&svc));
+    *service.lock() = Arc::downgrade(&svc);
+
+    svc.set_excluded(vec![PathBuf::from(r"C:\Games")]);
+    wait("left out", || {
+        found(&svc, "report") == [r"C:\Work\q3-report.docx"]
+    });
+    wait("told once it is ready", || {
+        was_ready.load(Ordering::Acquire)
+    });
+}
+
 #[test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn exclusion_rules_compare_paths_loosely() {
