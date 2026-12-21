@@ -41,9 +41,9 @@ use parking_lot::Mutex;
 use gpui::{
     AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, DispatchPhase, Entity,
     EventEmitter, FocusHandle, Focusable, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, ScrollDelta, ScrollEvent,
-    ScrollStrategy, SharedString, Subscription, TouchPhase, UniformListScrollHandle, WeakEntity,
-    Window, actions, anchored, canvas, deferred, div, point, prelude::*, px, svg, uniform_list,
+    MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, ScrollEvent, ScrollStrategy,
+    SharedString, Subscription, TouchPhase, UniformListScrollHandle, WeakEntity, Window, actions,
+    anchored, canvas, deferred, div, point, prelude::*, px, svg, uniform_list,
 };
 use rust_i18n::t;
 
@@ -60,9 +60,9 @@ use crate::explorer::restore_undo::Restoring;
 use crate::explorer::{
     ConfirmButton, ConfirmKeys, Cues, DragPreview, DraggedFiles, Explorer, IconSize, MenuConfirm,
     MenuDismiss, MenuDown, MenuEnd, MenuHome, MenuLeft, MenuRight, MenuUp, PINCH_PER_STEP,
-    PIXELS_PER_STEP, RecycledDrag, ViewDetails, ViewIcons, ViewIconsExtraLarge, ViewIconsMedium,
-    ViewIconsSmall, ViewMode, ZoomTarget, access_key_text, access_text, assign_access,
-    confirm_keys, entry_visual, grid_columns, icon_zoom, spawn_thread, view_segment,
+    RecycledDrag, ViewDetails, ViewIcons, ViewIconsExtraLarge, ViewIconsMedium, ViewIconsSmall,
+    ViewMode, ZoomTarget, access_key_text, access_text, assign_access, confirm_keys, entry_visual,
+    grid_columns, icon_zoom, spawn_thread, take_steps, view_segment, wheel_notches,
 };
 use crate::folder_views::{FolderView, FolderViewStore, Picked};
 use crate::media::MediaKey;
@@ -832,14 +832,10 @@ impl RecycleBin {
     /// Ctrl+wheel notches or a pinch over the list (positive: larger): the icon size's steps, from
     /// Details on to the largest icons, as in a folder. Returns whether the event was used.
     fn zoom_by(&mut self, notches: f32, cx: &mut Context<Self>) -> bool {
-        self.wheel += notches;
-        let whole = self.wheel.trunc();
-        if whole == 0. {
+        let steps = take_steps(&mut self.wheel, notches);
+        if steps == 0 {
             return true;
         }
-        self.wheel -= whole;
-        // A wheel never sends anywhere near i32's range.
-        let steps = whole.clamp(-16., 16.) as i32;
         // The bin has no List view: the order skips it.
         match icon_zoom(self.view, self.icons, steps, false) {
             Some(ZoomTarget::Icons(size)) => self.show_view(ViewMode::Icons, Some(size), cx),
@@ -2135,10 +2131,7 @@ impl RecycleBin {
                     {
                         return;
                     }
-                    let notches = match e.delta {
-                        ScrollDelta::Lines(p) => p.y,
-                        ScrollDelta::Pixels(p) => f32::from(p.y) / PIXELS_PER_STEP,
-                    };
+                    let notches = wheel_notches(e.delta);
                     if this.update(cx, |this, cx| this.zoom_by(notches, cx)) {
                         cx.stop_propagation();
                     }
