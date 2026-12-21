@@ -235,9 +235,14 @@ impl Recorder {
         })
     }
 
-    /// Records a failed item. Missing items and cancellations don't count.
+    /// Records a failed item. Missing items and cancellations don't count, and one refused before
+    /// it began ([`Self::gate_target`]), which the engine reports again for a rename, does already.
     fn check(&self, hr: HRESULT, item: Option<&IShellItem>) {
         if hr.is_ok() || super::is_gone(hr) || super::is_cancel(hr) {
+            return;
+        }
+        let refused = |last: Option<&(_, _, HRESULT)>| last.is_some_and(|(_, _, last)| *last == hr);
+        if self.guard.is_some() && hr == super::NAME_TAKEN && refused(self.failed.borrow().last()) {
             return;
         }
         let name = item
