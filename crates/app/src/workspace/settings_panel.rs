@@ -1657,7 +1657,14 @@ impl Render for SettingsPanel {
                                 .flex()
                                 .flex_col()
                                 .children(search_row)
-                                .child(div().flex_1().min_h_0().child(body)),
+                                .child(div().flex_1().min_h_0().child(body).children(
+                                    // A row dragged to a place out of view gets there.
+                                    crate::explorer::edge_scroller(
+                                        self.scroll.clone(),
+                                        crate::explorer::ScrollAxis::Vertical,
+                                        cx,
+                                    ),
+                                )),
                         ),
                     )
                     .child(crate::scrollbar::scrollbar(
