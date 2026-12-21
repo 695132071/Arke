@@ -541,6 +541,9 @@ fn a_saved_web_page_and_its_folder_are_copied_once() {
     let sb = Sandbox::new("webpage");
     sb.file(r"src\test\index.html", "<html></html>");
     sb.file(r"src\test\index_files\a.css", "a");
+    for dest in ["dest", "dest2", "alone", "mixed", "pair"] {
+        fs::create_dir_all(sb.0.join(dest)).unwrap();
+    }
     let copy = |sources: Vec<PathBuf>, dest: PathBuf| {
         settled(SettledOp::unchecked(FileOp::Copy { sources, dest }))
     };
