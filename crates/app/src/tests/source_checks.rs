@@ -984,6 +984,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ("explorer/dnd/hold.rs NEXT", "id counter; never drawn"),
     ("explorer/menu/archive.rs NEXT", "id counter; never drawn"),
     (
+        "explorer/menu/parts.rs ABSENT",
+        "owners found gone, read only as a menu opens to decide what to draw ahead; the open menu itself is changed by the `Coming` event, which redraws it, and no other view follows it",
+    ),
+    (
         "explorer/menu/windows_menu.rs EVERY_FILE",
         "which packaged commands the classic menu brings, learned from each; never drawn",
     ),
