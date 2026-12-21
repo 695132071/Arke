@@ -2453,6 +2453,9 @@ impl Shell for RemoteShell {
     fn net_connect(&self, request: &NetConnect) -> Result<Option<u32>, ShellError> {
         self.inner.net_connect(request)
     }
+    fn connects_smb(&self) -> bool {
+        self.inner.connects_smb()
+    }
     fn net_disconnect(&self, drive: &Path) -> Result<(), ShellError> {
         self.inner.net_disconnect(drive)
     }

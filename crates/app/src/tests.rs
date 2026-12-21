@@ -609,6 +609,8 @@ struct FakeShell {
     no_windows_eject: std::sync::atomic::AtomicBool,
     /// The shell has no chooser for a type's default app, as on Linux (`sets_default_app`).
     pub(crate) no_default_app_change: std::sync::atomic::AtomicBool,
+    /// The shell can't connect to SMB shares, as on Linux (`connects_smb`).
+    pub(crate) no_smb: std::sync::atomic::AtomicBool,
     /// Drives handed to File Explorer (`hand_drive_to_explorer`).
     pub(crate) handed_drives: Mutex<Vec<PathBuf>>,
     /// Texts the fake shell knows as places that aren't file-system folders (`is_namespace_path`).
@@ -1946,6 +1948,10 @@ impl Shell for FakeShell {
         !self
             .no_windows_eject
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn connects_smb(&self) -> bool {
+        !self.no_smb.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn sets_default_app(&self) -> bool {

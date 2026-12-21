@@ -453,6 +453,22 @@ net.proto_smb:
   it: Cartella condivisa
   pl: Folder udostępniony
   uk: Спільна папка
+net.smb_unsupported:
+  en: "Arke can't open SMB shares on this system yet. A share your system has mounted shows up under Network."
+  zh-TW: "Arke 目前還不能在這個系統上開啟 SMB 共用。系統已掛載的共用會顯示在「網路」下。"
+  zh-CN: "Arke 目前还不能在此系统上打开 SMB 共享。系统已挂载的共享会显示在“网络”下。"
+  de: "Arke kann auf diesem System noch keine SMB-Freigaben öffnen. Eine vom System eingebundene Freigabe erscheint unter „Netzwerk“."
+  es: "Arke aún no puede abrir recursos compartidos SMB en este sistema. Un recurso montado por el sistema aparece en «Red»."
+  pt-BR: "O Arke ainda não consegue abrir compartilhamentos SMB neste sistema. Um compartilhamento montado pelo sistema aparece em “Rede”."
+  ja: "このシステムでは、Arke はまだ SMB 共有を開けません。システムがマウントした共有は「ネットワーク」に表示されます。"
+  ru: "Arke пока не может открывать SMB-ресурсы в этой системе. Ресурс, подключённый системой, появится в разделе «Сеть»."
+  fr: "Arke ne peut pas encore ouvrir de partages SMB sur ce système. Un partage monté par le système apparaît sous « Réseau »."
+  ko: "이 시스템에서는 Arke가 아직 SMB 공유를 열 수 없습니다. 시스템이 마운트한 공유는 ‘네트워크’ 아래에 표시됩니다."
+  th: "Arke ยังเปิดโฟลเดอร์แชร์ SMB บนระบบนี้ไม่ได้ โฟลเดอร์แชร์ที่ระบบเมานต์ไว้จะแสดงใน “เครือข่าย”"
+  vi: "Arke chưa thể mở thư mục chia sẻ SMB trên hệ thống này. Thư mục chia sẻ do hệ thống gắn kết sẽ hiện trong “Mạng”."
+  it: "Arke non può ancora aprire condivisioni SMB su questo sistema. Una condivisione montata dal sistema appare in «Rete»."
+  pl: "Arke nie potrafi jeszcze otwierać udziałów SMB w tym systemie. Udział zamontowany przez system pojawia się w sekcji „Sieć”."
+  uk: "Arke поки не може відкривати ресурси SMB у цій системі. Ресурс, змонтований системою, з’явиться в розділі «Мережа»."
 net.proto_sftp:
   en: SFTP
   zh-TW: SFTP

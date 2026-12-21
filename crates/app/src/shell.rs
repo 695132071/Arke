@@ -2025,6 +2025,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = request;
         Err(ShellError::Unsupported)
     }
+    /// Whether [`Self::net_connect`] works here: "Add network location" offers a shared folder
+    /// (SMB) only then, and `smb://` or `\\server\share` typed in the path bar says so when it
+    /// doesn't. Only Windows connects to SMB shares itself; elsewhere a share the system has
+    /// mounted is listed under Network.
+    fn connects_smb(&self) -> bool {
+        cfg!(windows)
+    }
     /// Disconnects a network drive (`Z:\`). Background thread.
     fn net_disconnect(&self, drive: &Path) -> Result<(), ShellError> {
         let _ = drive;

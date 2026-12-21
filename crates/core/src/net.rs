@@ -105,6 +105,22 @@ pub fn bare_server(path: &Path) -> Option<&str> {
     valid.then_some(server)
 }
 
+/// Whether typed or pasted `text` addresses an SMB share: `smb://server/share` or
+/// `\\server\share` (not a device path, `\\?\` or `\\.\`). String handling only.
+pub fn is_smb_address(text: &str) -> bool {
+    let text = text.trim().trim_matches('"').trim();
+    let url = text
+        .get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("smb://"));
+    url || bare_server(Path::new(text)).is_some() || {
+        // `\\server\share[\folder]`: bare_server only takes the server alone.
+        text.strip_prefix(r"\\").is_some_and(|rest| {
+            let server = rest.split('\\').next().unwrap_or_default();
+            !server.is_empty() && server != "?" && server != "." && rest.contains('\\')
+        })
+    }
+}
+
 /// `\\server\share` itself (with or without the trailing backslash), not a folder inside it.
 pub fn is_share_root(path: &Path) -> bool {
     let mut components = path.components();
@@ -432,6 +448,30 @@ pub fn describe_reach(reach: Reach, server: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smb_addresses_are_recognised() {
+        for yes in [
+            "smb://host/share",
+            " \"SMB://host/share/dir\" ",
+            r"\\host\share",
+            r"\\host\share\dir",
+            r"\\host",
+        ] {
+            assert!(is_smb_address(yes), "{yes}");
+        }
+        for no in [
+            "",
+            "/home/me",
+            r"C:\docs",
+            r"\\?\C:\docs",
+            r"\\.\pipe\x",
+            "sftp://host/share",
+            "smb:/host",
+        ] {
+            assert!(!is_smb_address(no), "{no}");
+        }
+    }
 
     #[test]
     fn wsl_paths_are_recognised() {
