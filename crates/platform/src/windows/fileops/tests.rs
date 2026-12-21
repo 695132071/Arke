@@ -899,6 +899,39 @@ fn long_paths_rename_undo_create_and_copy() {
     assert!(names_in(&deep).contains(&"note.txt".to_owned()));
 }
 
+/// A rename onto a name something else has is refused with that reason, for a file and a folder
+/// (#2150): Windows doesn't ask first, which would leave the operation waiting here. One that
+/// only changes the letter case goes through.
+#[test]
+fn a_rename_onto_a_taken_name_is_refused_unasked() {
+    let sb = Sandbox::new("rename-taken");
+    let one = sb.file(r"d\one.txt", "one");
+    sb.file(r"d\two.txt", "two");
+    sb.file(r"d\alpha\a.txt", "a");
+    sb.file(r"d\beta\b.txt", "b");
+    let before = sb.names("d");
+    for (path, new_name) in [(one.clone(), "two.txt"), (sb.0.join(r"d\alpha"), "beta")] {
+        let (result, undo_step) = tracked(FileOp::Rename {
+            path: path.clone(),
+            new_name: new_name.into(),
+        });
+        let Err(PlatformError::Items { failed }) = &result else {
+            panic!("{result:?}");
+        };
+        let reasons: Vec<_> = failed.iter().map(|f| f.reason).collect();
+        assert_eq!(reasons, [arke_core::failure::FailReason::NameTaken]);
+        assert!(undo_step.is_none());
+    }
+    assert_eq!(sb.names("d"), before);
+    assert_eq!(fs::read_to_string(sb.0.join(r"d\two.txt")).unwrap(), "two");
+    let (result, _) = tracked(FileOp::Rename {
+        path: one,
+        new_name: "One.txt".into(),
+    });
+    assert_eq!(result.map_err(|e| e.to_string()), Ok(OpOutcome::Done));
+    assert!(sb.names("d").contains(&"One.txt".to_owned()));
+}
+
 /// The same folder reached through a share (`\\localhost\C$`, #645), where the shell can't
 /// parse a path past `MAX_PATH` at all: its items are still handed to the engine, and a
 /// rename and its undo work. Skipped where the administrative share can't be reached or the

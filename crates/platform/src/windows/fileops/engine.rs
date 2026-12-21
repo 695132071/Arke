@@ -146,11 +146,15 @@ pub(super) fn perform_recorded(
     };
     // A copy or move always: the engine asks about nothing (`run`), so every target is checked.
     // Run as administrator, an operation whose names the engine doesn't settle by renaming.
-    let guard = settled.and_then(|settled| match &settled.op {
-        FileOp::Copy { .. } | FileOp::Move { .. } => Some(Guard::new(settled.replaced.clone())),
-        _ if elevate && !settled.renames_on_collision() => Some(Guard::new(Vec::new())),
-        _ => None,
-    });
+    // A rename too, before the engine would ask: Arke says itself what it can do instead (#2150).
+    let guard = match op {
+        FileOp::Rename { .. } => Some(Guard::new(Vec::new())),
+        _ => settled.and_then(|settled| match &settled.op {
+            FileOp::Copy { .. } | FileOp::Move { .. } => Some(Guard::new(settled.replaced.clone())),
+            _ if elevate && !settled.renames_on_collision() => Some(Guard::new(Vec::new())),
+            _ => None,
+        }),
+    };
     if let Some(progress) = &progress {
         progress.log.ran(if elevate {
             "copy engine (admin)"
