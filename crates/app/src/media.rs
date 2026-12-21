@@ -657,24 +657,11 @@ impl MediaKey {
                 ..key
             });
         }
-        // A design file's own thumbnail (#365), until it turns out to have none: then its type's
-        // icon, below. Without thumbnails (Details) that icon at once.
+        // A design file's own thumbnail (#365), or a camera raw file's own preview (#333), until it
+        // turns out to have none: then a provider's or its type's icon, below. Without thumbnails
+        // (Details) that icon at once.
         if let Some(px) = thumbnail_px
-            && can_design_thumbnail(entry)
-            && !has_no_preview(&path, entry)
-        {
-            return Some(Self {
-                path,
-                modified: entry.modified,
-                size: entry.size,
-                kind: MediaKind::Thumbnail,
-                px,
-            });
-        }
-        // A camera raw file's own preview (#333), until it turns out to carry none this can show:
-        // then its type's icon, below.
-        if let Some(px) = thumbnail_px
-            && can_raw_thumbnail(entry)
+            && (can_design_thumbnail(entry) || can_raw_thumbnail(entry))
             && !has_no_preview(&path, entry)
         {
             return Some(Self {
@@ -686,11 +673,13 @@ impl MediaKey {
             });
         }
         // A type the theme has no icon for but Windows has a thumbnail provider for (a macro
-        // document, a Visio drawing, a font): the thumbnail Windows makes in the thumbnail host,
-        // until it turns out to have none for this file: then the type's icon, below.
+        // document, a Visio drawing, a font), and a design file that carried no thumbnail (the
+        // program that made it registers a provider): the thumbnail Windows makes in the thumbnail
+        // host, until it turns out to have none for this file: then the type's icon, below.
         if let Some(px) = thumbnail_px
-            && (can_handler_thumbnail(entry) || can_shell_archive_thumbnail(entry))
-            && !has_no_preview(&path, entry)
+            && ((can_design_thumbnail(entry) && asks_windows(&path, entry))
+                || ((can_handler_thumbnail(entry) || can_shell_archive_thumbnail(entry))
+                    && !has_no_preview(&path, entry)))
             && has_thumbnail_handler(entry.extension())
         {
             return Some(Self {
@@ -1706,6 +1695,11 @@ impl MediaStore {
                     }
                     if (design.is_some() || raw) && thumb.is_none() {
                         remember_no_preview(key);
+                        if design.is_some() {
+                            // No thumbnail of its own: the provider of the type, if there is one,
+                            // is asked from now on, as for a picture Arke can't decode.
+                            remember(&mut ASK_WINDOWS.lock(), key);
+                        }
                     }
                     let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
                 },

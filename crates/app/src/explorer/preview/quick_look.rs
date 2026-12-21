@@ -21,7 +21,7 @@ use super::pane::{
     PANE_IMAGE_RATIO, PreviewEvent, PreviewPane, archive_summary, media_placeholder, preview_icon,
 };
 use super::zoom::{
-    DOC_ZOOM_NORMAL, actual_size, fit_rect, pinch_notches, shown_rect, wheel_notches,
+    DOC_ZOOM_NORMAL, actual_size, fit_rect, pinch_notches, shown_rect, visible_part, wheel_notches,
 };
 use super::{PageTurn, PdfView, Preview, PreviewBody};
 use crate::a11y::A11yExt as _;
@@ -1109,21 +1109,43 @@ impl PreviewPane {
         let capture = canvas(move |bounds, _, _| view.set(bounds), |_, (), _, _| {})
             .absolute()
             .size_full();
+        // A zoomed-in SVG drawn again at the size shown: the part of it that is there goes over
+        // the picture that stands in, which is left out where the part covers what is visible (its
+        // transparent parts would show the coarse one through).
+        let mut sharp = None;
         let picture = if self.previewer.zoom.on {
+            let zoom = &self.previewer.zoom;
             let content = self.zoomed_size(width, height, window.scale_factor());
-            let source = self
-                .previewer
-                .zoom
-                .full
-                .clone()
-                .unwrap_or_else(|| Arc::clone(image));
-            img(source)
-                .absolute()
-                .left(self.previewer.zoom.pan.x)
-                .top(self.previewer.zoom.pan.y)
-                .w(content.width)
-                .h(content.height)
-                .into_any_element()
+            let source = zoom.full.clone().unwrap_or_else(|| Arc::clone(image));
+            if let Some(drawn) = &zoom.svg.sharp {
+                let at = |part: f32, whole: Pixels| whole * part;
+                sharp = Some(
+                    img(Arc::clone(&drawn.image))
+                        .absolute()
+                        .left(zoom.pan.x + at(drawn.part[0], content.width))
+                        .top(zoom.pan.y + at(drawn.part[1], content.height))
+                        .w(at(drawn.part[2] - drawn.part[0], content.width))
+                        .h(at(drawn.part[3] - drawn.part[1], content.height))
+                        .into_any_element(),
+                );
+            }
+            let visible = visible_part(zoom.pan, content, zoom.view.get().size);
+            if zoom
+                .svg
+                .sharp
+                .as_ref()
+                .is_some_and(|drawn| drawn.covers(visible))
+            {
+                div().into_any_element()
+            } else {
+                img(source)
+                    .absolute()
+                    .left(zoom.pan.x)
+                    .top(zoom.pan.y)
+                    .w(content.width)
+                    .h(content.height)
+                    .into_any_element()
+            }
         } else {
             // Compute the fit rect ourselves; GPUI's img sizes by the image ratio and crops
             // portrait photos.
@@ -1147,6 +1169,7 @@ impl PreviewPane {
             .when(!self.previewer.zoom.on, |d| d.cursor(gpui::CursorStyle::PointingHand))
             .child(capture)
             .child(picture)
+            .children(sharp)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| {

@@ -36,6 +36,8 @@ pub(super) struct Zoom {
     pub(super) press: Option<(Point<Pixels>, Point<Pixels>)>,
     /// Image area bounds, known after paint
     pub(super) view: Rc<Cell<Bounds<Pixels>>>,
+    /// A zoomed-in SVG drawn again from its vectors.
+    pub(super) svg: SvgZoom,
 }
 
 impl Default for Zoom {
@@ -50,8 +52,161 @@ impl Default for Zoom {
             pan: Point::default(),
             press: None,
             view: Rc::default(),
+            svg: SvgZoom::default(),
         }
     }
+}
+
+/// Whether `path` is an SVG drawing, by its extension.
+fn is_svg_path(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| arke_core::filetype::is_svg_extension(&ext.to_ascii_lowercase()))
+}
+
+/// A part of a picture as fractions of the whole: left, top, right, bottom.
+pub(super) type Part = [f32; 4];
+
+/// What Quick Look has of an SVG zoomed in: the file parsed while this preview is shown, so a zoom
+/// step doesn't read it again, and the part of it drawn sharp.
+#[derive(Default)]
+pub(super) struct SvgZoom {
+    parsed: Option<Arc<gpui::ParsedSvg>>,
+    pub(super) sharp: Option<SvgSharp>,
+    /// A draw is running; the next is asked for when it is done, from what is shown by then, so the
+    /// newest wish wins and only one runs at a time.
+    running: bool,
+    /// The file couldn't be drawn again: it is not asked again.
+    failed: bool,
+    /// The window's scale factor at the last ask, for the one asked for when a draw is done.
+    window_scale: f32,
+    /// What was drawn last: asking for the same again would give the same, also where it falls
+    /// short of what is shown (a view wider than one drawing can be).
+    asked: Option<SvgWish>,
+}
+
+/// A part of an SVG drawn at the size it is shown at (device pixels), kept on top of the picture
+/// that stands in until it is there.
+pub(crate) struct SvgSharp {
+    pub(super) image: Arc<RenderImage>,
+    /// The part of the picture it is, as fractions of the whole.
+    pub(super) part: Part,
+    /// Pixels of the whole picture's width it was drawn at.
+    full_width: i32,
+}
+
+impl SvgSharp {
+    /// Whether it is no coarser than `shown_width` device pixels for the whole picture and holds
+    /// all of `visible`: zooming a little or panning inside it asks nothing more.
+    fn serves(&self, visible: Part, shown_width: f32) -> bool {
+        // A pixel's rounding either way is not a coarser picture.
+        self.full_width as f32 + 1. >= shown_width && self.covers(visible)
+    }
+
+    /// Whether it holds all of `visible`.
+    pub(super) fn covers(&self, visible: Part) -> bool {
+        self.part[0] <= visible[0]
+            && self.part[1] <= visible[1]
+            && self.part[2] >= visible[2]
+            && self.part[3] >= visible[3]
+    }
+}
+
+/// What to draw of an SVG: a part of it, and the pixels per pixel of the preview's picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SvgWish {
+    pub(super) part: Part,
+    pub(super) scale: f32,
+}
+
+/// The part of the zoomed picture inside the image area, as fractions of it. `pan` is the
+/// picture's top-left in the area, `content` its size and `view` the area's.
+pub(super) fn visible_part(
+    pan: Point<Pixels>,
+    content: gpui::Size<Pixels>,
+    view: gpui::Size<Pixels>,
+) -> Part {
+    let span = |p: Pixels, c: Pixels, v: Pixels| {
+        if c <= px(0.) {
+            return (0., 1.);
+        }
+        (
+            ((px(0.) - p) / c).clamp(0., 1.),
+            ((v - p) / c).clamp(0., 1.),
+        )
+    };
+    let (left, right) = span(pan.x, content.width, view.width);
+    let (top, bottom) = span(pan.y, content.height, view.height);
+    [left, top, right, bottom]
+}
+
+/// What to draw of an SVG shown `shown` device pixels big (the whole picture) at zoom `zoom`, with
+/// `visible` on screen: the visible part and a quarter of it more each way, so a short pan is
+/// already drawn, a wheel notch finer than shown, so the next one is too, and nothing past
+/// `limit` pixels on a side, the most the renderer draws. Not finer than shown when the part
+/// would not fit otherwise.
+pub(super) fn svg_wish(visible: Part, shown: (f32, f32), zoom: f32, limit: f32) -> SvgWish {
+    // Less margin where the limit leaves no room for it: what is visible comes first.
+    let grow = |low: f32, high: f32, shown: f32| {
+        let room = (limit / shown.max(1.) - (high - low)) / 2.;
+        let margin = ((high - low) / 4.).min(room).max(0.);
+        ((low - margin).max(0.), (high + margin).min(1.))
+    };
+    let (left, right) = grow(visible[0], visible[2], shown.0);
+    let (top, bottom) = grow(visible[1], visible[3], shown.1);
+    let (width, height) = ((right - left) * shown.0, (bottom - top) * shown.1);
+    let finer = ZOOM_STEP
+        .min(limit / width.max(1.))
+        .min(limit / height.max(1.))
+        .max(1.);
+    SvgWish {
+        part: [left, top, right, bottom],
+        scale: zoom * finer,
+    }
+}
+
+/// Draws `wish` of `parsed`, a picture whose preview is `size` pixels: the pixels of the part at
+/// the scale wished, no more than the renderer's limit on a side (the part that is drawn is in
+/// the result).
+pub(super) fn draw_sharp(
+    renderer: &gpui::SvgRenderer,
+    parsed: &gpui::ParsedSvg,
+    size: (u32, u32),
+    wish: SvgWish,
+) -> Option<SvgSharp> {
+    use gpui::DevicePixels;
+    let limit = i32::try_from(gpui::MAX_SVG_SIDE).ok()?;
+    let whole = |side: u32| ((side as f32 * wish.scale).round() as i32).max(1);
+    let (full_width, full_height) = (whole(size.0), whole(size.1));
+    // The pixels of the part on one axis: from the one holding its start to the one holding its
+    // end, within the picture and the limit.
+    let span = |low: f32, high: f32, full: i32| {
+        let from = ((low * full as f32).floor() as i32).clamp(0, full - 1);
+        let to = ((high * full as f32).ceil() as i32).clamp(from + 1, full);
+        (from, (to - from).min(limit))
+    };
+    let (x, width) = span(wish.part[0], wish.part[2], full_width);
+    let (y, height) = span(wish.part[1], wish.part[3], full_height);
+    let image = renderer
+        .render_parsed_part(
+            parsed,
+            gpui::size(DevicePixels(full_width), DevicePixels(full_height)),
+            Bounds::new(
+                point(DevicePixels(x), DevicePixels(y)),
+                gpui::size(DevicePixels(width), DevicePixels(height)),
+            ),
+        )
+        .ok()?;
+    Some(SvgSharp {
+        image,
+        part: [
+            x as f32 / full_width as f32,
+            y as f32 / full_height as f32,
+            (x + width) as f32 / full_width as f32,
+            (y + height) as f32 / full_height as f32,
+        ],
+        full_width,
+    })
 }
 
 /// Quick Look's document zoom steps (text size, or PDF page size relative to fitting the stage).
@@ -158,9 +313,118 @@ impl PreviewPane {
         if let Some(image) = self.previewer.zoom.full.take() {
             crate::media::drop_image_later(image, cx);
         }
+        // The drawing and the parsed file go with the preview that had them.
+        if let Some(sharp) = self.previewer.zoom.svg.sharp.take() {
+            crate::media::drop_image_later(sharp.image, cx);
+        }
+        self.previewer.zoom.svg = SvgZoom::default();
         self.previewer.zoom.on = false;
         self.previewer.zoom.press = None;
         self.previewer.zoom.generation += 1;
+    }
+
+    /// A zoomed-in SVG drawn again at the size it is shown at, in the background, while the
+    /// picture it has stays on screen. Nothing is asked while what is drawn is no coarser than what
+    /// is shown and holds what is visible (a little zoom or pan), nor while a draw is running: the
+    /// one that ends asks again from what is shown by then. Rasters, and an SVG shown at most as
+    /// big as the preview's picture, have nothing to do here.
+    fn sharpen_svg(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let Some(Preview {
+            path,
+            body: PreviewBody::Image { width, height, .. },
+            ..
+        }) = &self.preview
+        else {
+            return;
+        };
+        let zoom = &mut self.previewer.zoom;
+        if !zoom.on || zoom.scale <= 1. || zoom.svg.failed || !is_svg_path(path) {
+            return;
+        }
+        zoom.svg.window_scale = scale;
+        if zoom.svg.running {
+            return;
+        }
+        let (width, height) = (*width, *height);
+        let content = self.zoomed_size(width, height, scale);
+        let zoom = &self.previewer.zoom;
+        let visible = visible_part(zoom.pan, content, zoom.view.get().size);
+        let shown = (
+            f32::from(content.width) * scale,
+            f32::from(content.height) * scale,
+        );
+        if zoom
+            .svg
+            .sharp
+            .as_ref()
+            .is_some_and(|sharp| sharp.serves(visible, shown.0))
+        {
+            return;
+        }
+        let wish = svg_wish(visible, shown, zoom.scale, gpui::MAX_SVG_SIDE as f32);
+        if zoom.svg.asked == Some(wish) {
+            return;
+        }
+        self.previewer.zoom.svg.asked = Some(wish);
+        self.draw_svg_again(wish, (width, height), cx);
+    }
+
+    fn draw_svg_again(&mut self, wish: SvgWish, size: (u32, u32), cx: &mut Context<Self>) {
+        let Some(preview) = &self.preview else {
+            return;
+        };
+        let (path, bytes) = (preview.path.clone(), preview.entry.size);
+        let zoom = &mut self.previewer.zoom;
+        zoom.svg.running = true;
+        let generation = zoom.generation;
+        let parsed = zoom.svg.parsed.clone();
+        let renderer = cx.svg_renderer();
+        let fs = Arc::clone(&self.services.fs);
+        let tx = self.events_tx.clone();
+        spawn_thread("zoom-svg", move || {
+            // The first draw parses the file; the ones after it use what that kept.
+            let parsed = parsed.or_else(|| {
+                super::load::parse_svg_file(fs.as_ref(), &renderer, &path, bytes).map(Arc::new)
+            });
+            let sharp = parsed
+                .as_ref()
+                .and_then(|parsed| draw_sharp(&renderer, parsed, size, wish));
+            let _ = tx.send(AppEvent::ZoomSvg {
+                generation,
+                parsed,
+                sharp,
+            });
+        });
+    }
+
+    pub(in crate::explorer) fn handle_zoom_svg(
+        &mut self,
+        generation: u64,
+        parsed: Option<Arc<gpui::ParsedSvg>>,
+        sharp: Option<SvgSharp>,
+        cx: &mut Context<Self>,
+    ) {
+        if generation != self.previewer.zoom.generation {
+            // Another item since: not this one's.
+            if let Some(sharp) = sharp {
+                crate::media::drop_image_later(sharp.image, cx);
+            }
+            return;
+        }
+        let svg = &mut self.previewer.zoom.svg;
+        svg.running = false;
+        svg.failed = sharp.is_none();
+        if parsed.is_some() {
+            svg.parsed = parsed;
+        }
+        if let Some(sharp) = sharp
+            && let Some(old) = svg.sharp.replace(sharp)
+        {
+            crate::media::drop_image_later(old.image, cx);
+        }
+        cx.notify();
+        // The wheel or a drag may have gone on while it was drawn.
+        self.sharpen_svg(self.previewer.zoom.svg.window_scale, cx);
     }
 
     pub(in crate::explorer) fn handle_zoom_image(
@@ -270,6 +534,7 @@ impl PreviewPane {
         self.previewer.zoom.scale = next;
         self.previewer.zoom.on = true;
         self.load_full_image(path, width, height);
+        self.sharpen_svg(scale, cx);
         cx.notify();
     }
 
@@ -330,6 +595,7 @@ impl PreviewPane {
             content,
             self.previewer.zoom.view.get().size,
         );
+        self.sharpen_svg(scale, cx);
         cx.notify();
     }
 
@@ -572,6 +838,56 @@ mod zoom_tests {
         assert!((out + 1.).abs() < 1e-5, "{out}");
         assert!((ZOOM_STEP.powf(pinch_notches(0.5)) - 1.5).abs() < 1e-5);
         assert_eq!(pinch_notches(0.), 0.);
+    }
+
+    /// Zoomed in, an SVG is drawn again from its vectors for the part on screen: at least as many
+    /// pixels wide as shown, however far the whole picture is past what one drawing can hold; a
+    /// little more zoom or a short pan asks nothing, a lot more does; a raster is not one.
+    #[test]
+    fn a_zoomed_svg_is_drawn_at_the_size_shown() {
+        let renderer = gpui::SvgRenderer::new(Arc::new(()));
+        let parsed = renderer
+            .parse_svg(
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="100" height="50" fill="red"/></svg>"#,
+            )
+            .expect("parsed");
+        let (picture, zoom) = ((1600_u32, 800_u32), 8.);
+        let content = gpui::size(px(1600. * zoom), px(800. * zoom));
+        let view = gpui::size(px(1000.), px(800.));
+        let visible = visible_part(point(px(-3000.), px(-1000.)), content, view);
+        let shown = (f32::from(content.width), f32::from(content.height));
+        let limit = gpui::MAX_SVG_SIDE as f32;
+        let wish = svg_wish(visible, shown, zoom, limit);
+        let sharp = draw_sharp(&renderer, &parsed, picture, wish).expect("drawn");
+        // The whole picture would be 12800 pixels wide, more than a drawing holds: the part is.
+        let drawn = sharp.image.size(0);
+        assert!(drawn.width.0 >= 1000 && drawn.height.0 >= 800, "{drawn:?}");
+        assert!(drawn.width.0 <= gpui::MAX_SVG_SIDE.cast_signed());
+        assert!(sharp.covers(visible));
+        assert!(sharp.full_width as f32 >= shown.0);
+        // A notch less than the one it was drawn with, or panning inside it: nothing to draw.
+        assert!(sharp.serves(visible, shown.0));
+        assert!(sharp.serves(visible, shown.0 * 1.1));
+        assert!(!sharp.serves(visible, shown.0 * 1.5));
+        // Panned out of what it holds: drawn again.
+        let away = visible_part(point(px(-9000.), px(-1000.)), content, view);
+        assert!(!sharp.serves(away, shown.0));
+        // Where one drawing can't hold the part, it is no finer than shown and no bigger than the
+        // limit.
+        let tight = svg_wish(visible, shown, zoom, 1100.);
+        assert!((tight.scale - zoom).abs() < f32::EPSILON, "{tight:?}");
+        // The margin gives way first: what is visible is in it whole.
+        let width = (tight.part[2] - tight.part[0]) * shown.0;
+        assert!(width <= 1101., "{width} px of 1100");
+        assert!(tight.part[0] <= visible[0] && tight.part[2] >= visible[2]);
+    }
+
+    /// Only an SVG is drawn again; a picture decoded from pixels keeps the way it zooms.
+    #[test]
+    fn only_svg_files_are_drawn_again() {
+        assert!(is_svg_path(std::path::Path::new(r"C:\art\Logo.SVG")));
+        assert!(!is_svg_path(std::path::Path::new(r"C:\art\photo.png")));
+        assert!(!is_svg_path(std::path::Path::new(r"C:\art\svg")));
     }
 
     /// Fit mode shrinks large images but leaves small ones at actual size, centered.

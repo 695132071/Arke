@@ -1021,6 +1021,69 @@ fn design_files_show_the_thumbnail_they_carry(cx: &mut TestAppContext) {
     );
 }
 
+/// A design file with no thumbnail of its own asks the provider Windows has for its type, once
+/// (#1567); one with its own never does, and a refusal leaves the type's icon and isn't asked again.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn design_files_without_a_thumbnail_ask_their_provider(cx: &mut TestAppContext) {
+    crate::media::start_handler_probe(|ext| matches!(ext, "psd" | "ai"), || {});
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\art1567",
+        vec![
+            file("broken.psd", 100),
+            file("plain.ai", 100),
+            file("poster.psd", 100),
+        ],
+    );
+    fs.set_content(
+        r"C:\art1567\poster.psd",
+        psd_with_thumbnail(&jpeg_bytes(160, 90)),
+    );
+    fs.set_content(r"C:\art1567\plain.ai", b"%PDF-1.6\nno metadata".to_vec());
+    fs.set_content(r"C:\art1567\broken.psd", b"8BPS no resources".to_vec());
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\art1567");
+    wait_until(cx, &view, "load", loaded(r"C:\art1567"));
+
+    cx.simulate_keystrokes("ctrl-shift-2");
+    let expected = vec![
+        (PathBuf::from(r"C:\art1567\plain.ai"), MediaKind::Video),
+        (
+            PathBuf::from(r"C:\art1567\poster.psd"),
+            MediaKind::Thumbnail,
+        ),
+    ];
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while loaded_media(&view, cx) != expected || shell.video_thumbs.lock().len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "{:?} {:?}",
+            loaded_media(&view, cx),
+            shell.video_thumbs.lock()
+        );
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Drawn on again: nothing is asked twice.
+    for _ in 0..20 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut asked = shell.video_thumbs.lock().clone();
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            PathBuf::from(r"C:\art1567\broken.psd"),
+            PathBuf::from(r"C:\art1567\plain.ai"),
+        ],
+        "the file with its own thumbnail is never asked for, the others once"
+    );
+}
+
 /// Songs get the cover art they hold, from the same host as video frames; one without keeps its
 /// icon (#449). Neither wears the play mark videos get in the icons view (#481).
 #[gpui::test]

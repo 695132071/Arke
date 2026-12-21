@@ -620,6 +620,13 @@ pub(crate) enum AppEvent {
         generation: u64,
         image: Option<Arc<gpui::RenderImage>>,
     },
+    /// An SVG drawn again at the size Quick Look shows it ([`preview::SvgSharp`]), with the parsed
+    /// file when this is the first draw.
+    ZoomSvg {
+        generation: u64,
+        parsed: Option<Arc<gpui::ParsedSvg>>,
+        sharp: Option<preview::SvgSharp>,
+    },
     /// A listing, change or failure for one of the column view's levels above the current folder
     /// (`column` tells which, and it apart from an earlier one's).
     ParentIo {
