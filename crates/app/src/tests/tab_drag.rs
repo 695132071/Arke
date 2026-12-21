@@ -798,6 +798,63 @@ fn files_from_explorer_dropped_on_a_pinned_row_edge_go_into_it(cx: &mut TestAppC
     assert_eq!(pinned, [p(r"C:\p")]);
 }
 
+/// #1444: a program from Explorer goes in the pinned list where the mark shows, once the check has
+/// told it from a folder.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn a_program_from_explorer_is_added_to_the_pinned_list(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\f", vec![file("tool.exe", 1)]);
+    for dir in [r"C:\a", r"C:\p"] {
+        fs.insert_many(dir, 1);
+    }
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\f");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "f", loaded(r"C:\f"));
+    with_settings(cx, |s| {
+        s.favorites = Some(vec![p(r"C:\a")]);
+        s.pinned = vec![p(r"C:\p")];
+    });
+    let row = cx.debug_bounds("pin-row-0").expect("the pinned row");
+    let top = point(row.center().x, row.top() + px(2.));
+    explorer_drag(cx, &[r"C:\f\tool.exe"], top);
+    let adds = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            crate::explorer::hovered_at(window.mouse_position(), cx).is_some_and(|p| {
+                p.decision.label == Some(crate::explorer::drop_policy::Label::AddFavorite)
+            })
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    // The check runs on its own thread.
+    while !adds(cx) {
+        assert!(Instant::now() < deadline, "the list offers to add it");
+        std::thread::sleep(Duration::from_millis(5));
+        explorer_move(cx, top);
+    }
+    cx.simulate_event(FileDropEvent::Submit { position: top });
+    let pinned = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let s = &SettingsStore::global(cx).read(cx).settings;
+            (s.pinned.clone(), s.favorite_files.clone())
+        })
+    };
+    while pinned(cx).0.len() < 2 {
+        assert!(Instant::now() < deadline, "the program should be added");
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        pinned(cx),
+        (
+            vec![p(r"C:\f\tool.exe"), p(r"C:\p")],
+            vec![p(r"C:\f\tool.exe")]
+        )
+    );
+    assert!(shell.ops().is_empty(), "nothing is moved");
+}
+
 /// Folders from Explorer keep their insertion mark after the check and are added where it shows.
 /// Among files they aren't added: the drop at the edge goes into the tile's folder, as on its
 /// middle (the drop policy adds only when every item is a folder).
