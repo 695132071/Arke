@@ -1449,7 +1449,10 @@ fn a_favorite_with_its_folder_gone_can_be_removed_everywhere(cx: &mut TestAppCon
     view.update(cx, |v, cx| {
         v.navigate(p("gone1"), NavKind::New, cx);
     });
-    wait_until(cx, &view, "the failure", |v| v.failed.is_some());
+    // With a folder already shown the failure is a notice; with none, the error page.
+    wait_until(cx, &view, "the failure", |v| {
+        v.failed.is_some() || v.error.is_some()
+    });
     refresh(cx);
     assert!(has_remove(cx, "tile-slot-0"), "a tile, after it failed");
     assert!(has_remove(cx, "pin-row-0"), "a list row, after it failed");
