@@ -679,12 +679,9 @@ impl Explorer {
     }
 
     /// A column picked in the flyout or the background menu: a plain click on its header (it
-    /// starts in its own direction, further keys are dropped). The column already sorted by keeps
-    /// its direction, which Ascending and Descending set.
+    /// starts in its own direction, further keys are dropped). The column already sorted by turns
+    /// the other way, as in both of File Explorer's Sort menus.
     pub(super) fn pick_sort_column(&mut self, column: SortColumn, cx: &mut Context<Self>) {
-        if self.sort.column == column {
-            return;
-        }
         let sort = self.sort.toggled(column);
         self.set_sort(sort, cx);
     }
