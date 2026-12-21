@@ -744,6 +744,22 @@ fail.too_long:
   it: Il percorso di “%{name}” è troppo lungo
   pl: Ścieżka elementu „%{name}” jest za długa
   uk: Шлях до «%{name}» задовгий
+fail.name_too_long:
+  en: "The name “%{name}” is longer than its destination allows"
+  zh-TW: "「%{name}」的名稱太長，目的地放不下這麼長的檔名"
+  zh-CN: "“%{name}”的名称太长，目标位置不支持这么长的文件名"
+  de: "Der Name „%{name}“ ist länger, als das Ziel zulässt"
+  es: "El nombre “%{name}” es más largo de lo que permite el destino"
+  pt-BR: "O nome “%{name}” é mais longo do que o destino permite"
+  ja: "「%{name}」の名前が長すぎて、保存先では使えません"
+  ru: "Имя «%{name}» длиннее, чем допускает место назначения"
+  fr: "Le nom « %{name} » est plus long que ce que la destination accepte"
+  ko: "“%{name}”의 이름이 대상 위치에서 허용하는 길이보다 깁니다"
+  th: "ชื่อ “%{name}” ยาวเกินกว่าที่ปลายทางรองรับ"
+  vi: "Tên “%{name}” dài hơn mức nơi đến cho phép"
+  it: "Il nome “%{name}” è più lungo di quanto consentito dalla destinazione"
+  pl: "Nazwa „%{name}” jest dłuższa, niż pozwala miejsce docelowe"
+  uk: "Назва «%{name}» довша, ніж дозволяє місце призначення"
 fail.no_recycle_bin:
   en: "“%{name}” can't go to the Recycle Bin"
   zh-TW: "「%{name}」無法移到資源回收筒"
@@ -1096,6 +1112,22 @@ fail.why_too_long:
   it: percorso troppo lungo
   pl: ścieżka jest za długa
   uk: задовгий шлях
+fail.why_name_too_long:
+  en: name too long for the destination
+  zh-TW: 名稱對目的地來說太長
+  zh-CN: 名称对目标位置来说太长
+  de: Name zu lang für das Ziel
+  es: nombre demasiado largo para el destino
+  pt-BR: nome longo demais para o destino
+  ja: 名前が保存先には長すぎます
+  ru: "слишком длинное имя для места назначения"
+  fr: "nom trop long pour la destination"
+  ko: "대상 위치에서 쓰기에 이름이 너무 김"
+  th: "ชื่อยาวเกินไปสำหรับปลายทาง"
+  vi: tên quá dài đối với nơi đến
+  it: nome troppo lungo per la destinazione
+  pl: nazwa za długa dla miejsca docelowego
+  uk: задовга назва для місця призначення
 fail.why_no_bin:
   en: can't go to the Recycle Bin
   zh-TW: 無法移到資源回收筒

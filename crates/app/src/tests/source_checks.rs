@@ -2291,6 +2291,8 @@ const TEST_HOOKS: &[(&str, &str)] = &[
         "app/workspace/whats_new_page.rs whats_new_for_test",
         REACHES,
     ),
+    // Stands in for a server that keeps no extended attributes (#2228).
+    ("platform/windows/fast_copy.rs refuse_eas_for_test", SETS_UP),
     // Stands in for security software that refuses Arke's own copy of a file.
     ("platform/windows/fast_copy.rs refuse_for_test", SETS_UP),
     // Stands in for a drive that refuses copy flags (Remote Desktop's redirected drives, #1804),

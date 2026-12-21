@@ -179,14 +179,16 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   such as TeraCopy (experimental). Many small files between local SSDs are copied several at a time,
   much faster than one by one; to and from Windows network shares too, four at a time, asking the
   network to compress files that aren't compressed already (text, code, disk images). Folders with
-  paths longer than 260 characters, which the Windows engine can't copy, are copied by Arke itself
-  to any drive.
+  paths longer than 260 characters, which the Windows engine can't copy or move, are copied and
+  moved by Arke itself to any drive. Hidden Windows attributes a NAS doesn't keep are left behind, as in File Explorer,
+  instead of stopping the copy.
 - Big folders go to the Recycle Bin at once on local drives, since Windows doesn't check every file
   first. Restore works as usual, and anything Arke can't vouch for (network drives, OneDrive, files
   in use, policies) is left to Windows. It can be turned off in Settings. Loose files take a few
   milliseconds each, still two to six times faster than Windows.
 - When some of what you delete doesn't fit the Recycle Bin, Arke asks before anything moves: delete
-  all of it, only what fits, or nothing.
+  all of it, only what fits, or nothing. Where a sync folder (a phone's, for one) lets nothing go to
+  the Recycle Bin, it asks whether to delete permanently.
 - Ctrl+drag in the same folder makes a copy beside the files ("name - Copy"), as in File Explorer.
 - While dragging, Shift moves, Ctrl copies and Ctrl+Shift makes shortcuts, on any drive, as in File
   Explorer; the drag card says so as soon as a key goes down or up.

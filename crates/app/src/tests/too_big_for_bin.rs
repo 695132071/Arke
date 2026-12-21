@@ -382,3 +382,37 @@ fn an_item_kept_back_after_all_is_asked_about_then(cx: &mut TestAppContext) {
     over(&view, cx, &["big.iso".to_owned()]);
     assert_eq!(shell.ops().len(), 1, "nothing else runs");
 }
+
+/// #2143: an item no Recycle Bin takes, as only trying it tells (a phone's folder), is asked about
+/// like one on a drive without a bin instead of failing, and nothing is deleted on a no.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn an_item_no_bin_takes_is_asked_about(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let fs = FakeFs::new();
+    let dir = Path::new(r"C:\tb");
+    fs.insert_dir(dir, vec![file("photo.jpg", 1)]);
+    apply_to_fake_fs(&fs, &shell);
+    shell
+        .fail_delete
+        .lock()
+        .push((dir.join("photo.jpg"), FailReason::NoRecycleBin, Vec::new()));
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\tb");
+    wait_until(cx, &view, "load", loaded(r"C:\tb"));
+    wait_watcher(&fs, dir);
+    cx.simulate_keystrokes("ctrl-a delete");
+    wait_until(cx, &view, "Arke asks", |v| {
+        v.running.count() == 0 && v.confirm_title().is_some()
+    });
+    view.update(cx, |v, _| {
+        let body = v.confirm_body().unwrap();
+        assert!(
+            body.contains(&*t!("confirm.no_bin_one", name = "photo.jpg")),
+            "{body}"
+        );
+        assert_eq!(v.error, None, "asked, not reported");
+    });
+    cx.simulate_keystrokes("escape");
+    over(&view, cx, &["photo.jpg".to_owned()]);
+    assert_eq!(shell.ops(), [delete(&["photo.jpg"], true)]);
+}

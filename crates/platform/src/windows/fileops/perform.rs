@@ -274,9 +274,11 @@ pub(super) fn engine_settled(
         elevate,
     );
     HIDE_PROGRESS.set(false);
-    // The one place every copy meets the engine, so the one place what it can't copy is taken over
-    // (#1905). An elevated run is another process's: its failures are reported as they are.
-    if !elevate && matches!(op.op, FileOp::Copy { .. }) && done.0.is_err() {
+    // The one place every copy and move meets the engine, so the one place what it can't take is
+    // taken over (#1905, #2234). An elevated run is another process's: its failures are reported as
+    // they are.
+    let is_transfer = matches!(op.op, FileOp::Copy { .. } | FileOp::Move { .. });
+    if !elevate && is_transfer && done.0.is_err() {
         return super::long_retry::complete(op, done, progress);
     }
     done
@@ -413,8 +415,8 @@ fn finish_copy(
 const TRY_FIRST: usize = 16;
 
 /// Has the `engine`, without administrator permission, copy what Windows refused Arke
-/// ([`fast_copy::Denied`], #993), and only that: each refused item into the folder it was going to,
-/// where nothing has its name. Permission is asked for only after this fails too. When it gets none
+/// ([`fast_copy::Denied`], #993, #2228), and only that: each refused item into the folder it was
+/// going to, where nothing has its name. Permission is asked for only after this fails too. When it gets none
 /// of the first few through, permission really is missing, and the others are reported as they
 /// were refused instead of failing one by one a second time. Also returns what the engine made;
 /// `None` when that went unrecorded ([`EngineUndo::Unrecorded`]).
@@ -706,7 +708,7 @@ mod tests {
 
     use super::*;
     use crate::types::OpProgress;
-    use crate::windows::fast_copy::REFUSED;
+    use crate::windows::fast_copy::{REFUSED, WITH_EAS};
 
     type Ran = (Result<OpOutcome, PlatformError>, Option<Undo>);
 
@@ -822,6 +824,34 @@ mod tests {
                 at.dst(&format!("{REFUSED}.txt")),
                 at.dst("tree"),
                 at.dst("z.txt"),
+            ]))
+        );
+    }
+
+    /// #2228: a file refused for extended attributes its destination doesn't keep goes through
+    /// Windows, which leaves them behind; a folder is made without them here.
+    #[test]
+    fn what_is_refused_for_its_extended_attributes_is_copied() {
+        let at = Place::new();
+        let file = format!("{WITH_EAS}.txt");
+        let inner = format!(r"{WITH_EAS}-folder\{WITH_EAS}-inner.txt");
+        let sources = vec![at.file(&file), at.src(&format!("{WITH_EAS}-folder"))];
+        at.file(&inner);
+        let mut asked = 0;
+        let (result, undo) = at.copy(sources, &mut |part| {
+            asked += part.items.len();
+            windows(part)
+        });
+        assert!(matches!(result, Ok(OpOutcome::Done)), "{result:?}");
+        assert_eq!(asked, 2, "the files only");
+        for rel in [&file, &inner] {
+            assert_eq!(fs::read_to_string(at.dst(rel)).unwrap(), *rel);
+        }
+        assert_eq!(
+            undo,
+            Some(Undo::Remove(vec![
+                at.dst(&file),
+                at.dst(&format!("{WITH_EAS}-folder")),
             ]))
         );
     }
