@@ -604,6 +604,14 @@ impl Shell for SystemShell {
         Ok(true)
     }
 
+    /// The desktop's own app chooser (the portal's, as every program on it gets), which opens the
+    /// file with the pick; closing it opens nothing and is no error.
+    fn choose_app(&self, path: &Path, _owner: Option<WindowRef>) -> Result<(), ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        arke_platform::linux::open_with_chooser::choose_app(path)?;
+        Ok(())
+    }
+
     fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {
         // A desktop entry dropped on: its app opens them.
         if program.extension().is_some_and(|e| e == "desktop") {

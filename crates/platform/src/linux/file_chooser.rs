@@ -16,8 +16,8 @@ use zbus::zvariant::{Array, OwnedObjectPath, OwnedValue, Signature, Structure, T
 
 use super::uri::path_of_uri;
 
-const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+pub(super) const PORTAL: &str = "org.freedesktop.portal.Desktop";
+pub(super) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const CHOOSER: &str = "org.freedesktop.portal.FileChooser";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 
@@ -41,6 +41,32 @@ pub fn pick(request: &Request<'_>) -> std::io::Result<Option<PathBuf>> {
 }
 
 fn pick_on_bus(request: &Request<'_>) -> zbus::Result<Option<PathBuf>> {
+    let answer = ask(|bus, token| {
+        let options = options(request, token)?;
+        bus.call_method(
+            Some(PORTAL),
+            PORTAL_PATH,
+            Some(CHOOSER),
+            "OpenFile",
+            // No parent window: the portal can't be told one on every display server.
+            &("", request.title, options),
+        )
+    })?;
+    // 0: chosen. 1: the user closed the dialog; anything else: it ended some other way.
+    Ok(answer.and_then(|(code, results)| if code == 0 { chosen(&results) } else { None }))
+}
+
+/// What a portal request answers with: the code (0 done, 1 the user closed its dialog, 2 it ended
+/// some other way) and its results.
+pub(super) type Answer = (u32, HashMap<String, OwnedValue>);
+
+/// Makes a call to the portal that shows a dialog (`call` makes it, given the session bus and the
+/// token that names the request), and waits for the user: the answer of the request it returns,
+/// `None` when the bus ended before it came. Every portal dialog goes through here, so the
+/// signal is listened for before the call, whatever it asks.
+pub(super) fn ask(
+    call: impl FnOnce(&Connection, &str) -> zbus::Result<zbus::Message>,
+) -> zbus::Result<Option<Answer>> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let bus = Connection::session()?;
     let token = format!(
@@ -56,15 +82,7 @@ fn pick_on_bus(request: &Request<'_>) -> zbus::Result<Option<PathBuf>> {
         .build();
     let answers = MessageIterator::for_match_rule(rule, &bus, None)?;
 
-    let options = options(request, &token)?;
-    let reply = bus.call_method(
-        Some(PORTAL),
-        PORTAL_PATH,
-        Some(CHOOSER),
-        "OpenFile",
-        // No parent window: the portal can't be told one on every display server.
-        &("", request.title, options),
-    )?;
+    let reply = call(&bus, &token)?;
     let handle: OwnedObjectPath = reply.body().deserialize()?;
 
     for message in answers {
@@ -73,9 +91,7 @@ fn pick_on_bus(request: &Request<'_>) -> zbus::Result<Option<PathBuf>> {
         if header.path().map(zbus::zvariant::ObjectPath::as_str) != Some(handle.as_str()) {
             continue;
         }
-        let (code, results): (u32, HashMap<String, OwnedValue>) = message.body().deserialize()?;
-        // 0: chosen. 1: the user closed the dialog; anything else: it ended some other way.
-        return Ok(if code == 0 { chosen(&results) } else { None });
+        return Ok(Some(message.body().deserialize()?));
     }
     Ok(None)
 }
