@@ -281,6 +281,9 @@ impl NetDialog {
             InputEvent::Confirm => self.submit(cx),
             InputEvent::Cancel => self.cancel(cx),
             InputEvent::Changed => {
+                if input == &self.host {
+                    self.take_password_from_host(cx);
+                }
                 // Another server or account: a pending host key no longer applies.
                 if (input == &self.host || input == &self.port) && self.pending_key.take().is_some()
                 {
@@ -302,6 +305,21 @@ impl NetDialog {
         // The window keeps it a moment to fade out (`Workspace::on_net_dialog`).
         self.leaving = true;
         cx.emit(NetDialogEvent::Closed);
+    }
+
+    /// An address with a password in it (`ftp://user:password@host:port/dir`, #2151), as the path
+    /// bar takes one (`arke_core::remote::split_password`): the password moves to the masked
+    /// Password field and the Server field keeps `user@host:port/dir`, so it is never on view,
+    /// nor in the Server field's Undo (`set_text` starts that over).
+    fn take_password_from_host(&mut self, cx: &mut Context<Self>) {
+        let text = self.host.read(cx).text().to_owned();
+        let Some((address, password)) = arke_core::remote::split_password(&text) else {
+            return;
+        };
+        self.host
+            .update(cx, |input, cx| input.set_text(address, cx));
+        self.password
+            .update(cx, |input, cx| input.set_text(password, cx));
     }
 
     fn clear_password(&mut self, cx: &mut Context<Self>) {
@@ -506,6 +524,8 @@ impl NetDialog {
         reason = "one flow: host key, plain-http consent, sign-in and the folder check in order"
     )]
     fn submit_remote(&mut self, cx: &mut Context<Self>) {
+        // Whatever got a password into the Server field without a change event.
+        self.take_password_from_host(cx);
         let url = match self.remote_url(cx) {
             Ok(url) => url,
             Err(why) => {
@@ -652,6 +672,12 @@ impl NetDialog {
     #[cfg(test)]
     pub(crate) fn remote_url_for_test(&self, cx: &App) -> Result<RemoteUrl, String> {
         self.remote_url(cx)
+    }
+
+    /// What the Password field holds, for tests (the field itself is masked).
+    #[cfg(test)]
+    pub(crate) fn password_for_test(&self, cx: &App) -> String {
+        self.password.read(cx).text().to_owned()
     }
 }
 
