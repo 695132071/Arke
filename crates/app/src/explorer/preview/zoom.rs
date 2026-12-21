@@ -80,6 +80,9 @@ pub(super) struct SvgZoom {
     failed: bool,
     /// The window's scale factor at the last ask, for the one asked for when a draw is done.
     window_scale: f32,
+    /// What was drawn last: asking for the same again would give the same, also where it falls
+    /// short of what is shown (a view wider than one drawing can be).
+    asked: Option<SvgWish>,
 }
 
 /// A part of an SVG drawn at the size it is shown at (device pixels), kept on top of the picture
@@ -143,12 +146,14 @@ pub(super) fn visible_part(
 /// `limit` pixels on a side, the most the renderer draws. Not finer than shown when the part
 /// would not fit otherwise.
 pub(super) fn svg_wish(visible: Part, shown: (f32, f32), zoom: f32, limit: f32) -> SvgWish {
-    let grow = |low: f32, high: f32| {
-        let margin = (high - low) / 4.;
+    // Less margin where the limit leaves no room for it: what is visible comes first.
+    let grow = |low: f32, high: f32, shown: f32| {
+        let room = (limit / shown.max(1.) - (high - low)) / 2.;
+        let margin = ((high - low) / 4.).min(room).max(0.);
         ((low - margin).max(0.), (high + margin).min(1.))
     };
-    let (left, right) = grow(visible[0], visible[2]);
-    let (top, bottom) = grow(visible[1], visible[3]);
+    let (left, right) = grow(visible[0], visible[2], shown.0);
+    let (top, bottom) = grow(visible[1], visible[3], shown.1);
     let (width, height) = ((right - left) * shown.0, (bottom - top) * shown.1);
     let finer = ZOOM_STEP
         .min(limit / width.max(1.))
@@ -357,6 +362,10 @@ impl PreviewPane {
             return;
         }
         let wish = svg_wish(visible, shown, zoom.scale, gpui::MAX_SVG_SIDE as f32);
+        if zoom.svg.asked == Some(wish) {
+            return;
+        }
+        self.previewer.zoom.svg.asked = Some(wish);
         self.draw_svg_again(wish, (width, height), cx);
     }
 
@@ -867,6 +876,10 @@ mod zoom_tests {
         // limit.
         let tight = svg_wish(visible, shown, zoom, 1100.);
         assert!((tight.scale - zoom).abs() < f32::EPSILON, "{tight:?}");
+        // The margin gives way first: what is visible is in it whole.
+        let width = (tight.part[2] - tight.part[0]) * shown.0;
+        assert!(width <= 1101., "{width} px of 1100");
+        assert!(tight.part[0] <= visible[0] && tight.part[2] >= visible[2]);
     }
 
     /// Only an SVG is drawn again; a picture decoded from pixels keeps the way it zooms.
