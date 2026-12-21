@@ -1343,14 +1343,14 @@ pub(crate) fn retry_of(op: &FileOp, error: &ShellError) -> Option<FileOp> {
 }
 
 /// Why a recycle kept `failure`'s item back for Arke to ask about deleting it permanently, if it
-/// did: too big for the Recycle Bin, or, off Windows, no usable trash on its file system (known
-/// only once it is tried; Windows tells drives without a Recycle Bin apart before,
-/// `Shell::has_recycle_bin`, and reports the rest as failures).
+/// did: too big for the Recycle Bin, or no Recycle Bin takes it, where that is known only once it is
+/// tried (`Shell::has_recycle_bin` tells Windows drives without one apart before): no usable trash
+/// on its file system, or a sync client that lets nothing out of its folder, as a phone's (#2143).
 fn kept_from_bin(failure: &crate::shell::ItemFailure) -> Option<super::confirm::NoBinWhy> {
     use arke_core::failure::FailReason;
     match failure.reason {
         FailReason::TooBigForBin => Some(super::confirm::NoBinWhy::TooBig),
-        FailReason::NoRecycleBin if !cfg!(windows) => Some(super::confirm::NoBinWhy::NoBin),
+        FailReason::NoRecycleBin => Some(super::confirm::NoBinWhy::NoBin),
         _ => None,
     }
 }
@@ -4004,7 +4004,7 @@ impl Explorer {
         // What a failure offers to try again: nothing after running as administrator.
         let failed_op = follow.op.as_deref().filter(|_| !follow.elevated);
         match result {
-            // Too big for the Recycle Bin (or, off Windows, no trash where they are): kept, and
+            // Too big for the Recycle Bin, or no Recycle Bin takes them: kept, and
             // Arke asks about deleting them permanently (instead of the error toast); other
             // failures still show theirs.
             Err(ShellError::Items { failed })

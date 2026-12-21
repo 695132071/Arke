@@ -184,7 +184,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   in use, policies) is left to Windows. It can be turned off in Settings. Loose files take a few
   milliseconds each, still two to six times faster than Windows.
 - When some of what you delete doesn't fit the Recycle Bin, Arke asks before anything moves: delete
-  all of it, only what fits, or nothing.
+  all of it, only what fits, or nothing. Where a sync folder (a phone's, for one) lets nothing go to
+  the Recycle Bin, it asks whether to delete permanently.
 - Ctrl+drag in the same folder makes a copy beside the files ("name - Copy"), as in File Explorer.
 - While dragging, Shift moves, Ctrl copies and Ctrl+Shift makes shortcuts, on any drive, as in File
   Explorer; the drag card says so as soon as a key goes down or up.
