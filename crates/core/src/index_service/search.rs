@@ -245,6 +245,47 @@ impl IndexService {
         })
     }
 
+    /// How many items [`Self::search_until`] would find without a limit; `None` once `cancel` is
+    /// set, and for a query with a folder condition, which isn't counted
+    /// ([`crate::index::SearchResult::count`]).
+    pub fn count_until(
+        &self,
+        input: &str,
+        clock: Clock,
+        names: NameMatch,
+        show_hidden: bool,
+        cancel: &AtomicBool,
+    ) -> Option<usize> {
+        let delta = self.shared.delta.read().clone();
+        let index = delta.as_ref().map(|d| Arc::clone(d.main()));
+        let Some(index) = index.or_else(|| self.shared.progress.partial.lock().clone()) else {
+            return Some(0);
+        };
+        let query = Query {
+            names,
+            ..Query::parse(input, clock)
+        };
+        let search = Search {
+            query: &query,
+            limit: 1,
+            show_hidden,
+            threads: std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
+            within: None,
+            collect_matched: false,
+            cancel: Some(cancel),
+        };
+        let mut count = 0;
+        let main = index.search_with(&search, delta.as_deref());
+        let fresh = delta
+            .as_deref()
+            .filter(|d| !d.is_empty())
+            .map(|delta| delta.search(&search));
+        for result in std::iter::once(main).chain(fresh) {
+            count += result.count.filter(|_| !result.cancelled)?;
+        }
+        Some(count)
+    }
+
     /// Visited items matching `input` that this index covers, read from disk: the index's top hits
     /// may not include the copy the user opens (see [`crate::rank::frecent_hits`]). Background
     /// threads only.

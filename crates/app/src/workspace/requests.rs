@@ -210,16 +210,23 @@ impl Workspace {
                 panes: tab
                     .panes
                     .iter()
-                    .map(|pane| PaneInput {
-                        explorer: pane.view.read(cx),
-                        // Every frame, every pane: which page, not its translated name.
-                        page: self
-                            .page_icon(pane.view.entity_id())
-                            .map(|icon| match icon {
-                                Icon::KfHome => Page::Home,
-                                Icon::Trash => Page::RecycleBin,
-                                _ => Page::Other,
-                            }),
+                    .map(|pane| {
+                        let explorer = pane.view.read(cx);
+                        PaneInput {
+                            explorer,
+                            // Every frame, every pane: which page, not its translated name.
+                            page: self
+                                .page_icon(pane.view.entity_id())
+                                .map(|icon| match icon {
+                                    Icon::KfHome => Page::Home,
+                                    Icon::Trash => Page::RecycleBin,
+                                    _ => Page::Other,
+                                }),
+                            rename: explorer
+                                .renaming
+                                .as_ref()
+                                .map(|r| (r.input.read(cx), r.hidden_ext.as_str())),
+                        }
                     })
                     .collect(),
             })
@@ -279,6 +286,13 @@ impl Workspace {
         self.focus_active(window, cx);
         let action = command.action();
         window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
+    }
+
+    /// The integration API's `rename_text` (`api.rs`): what the active pane's rename box holds,
+    /// if it is still open.
+    pub(crate) fn api_rename_text(&self, text: String, caret: usize, cx: &mut App) {
+        self.active_view()
+            .update(cx, |e, cx| e.set_rename_text(text, caret, cx));
     }
 
     /// `arke.exe --search <text>`: the active pane searches the whole computer for `text`.

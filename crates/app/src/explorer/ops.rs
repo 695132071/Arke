@@ -2878,6 +2878,19 @@ impl Explorer {
         }
     }
 
+    /// Puts `text` in the open rename box with the caret at byte `caret`, as if it had been typed
+    /// (one Undo takes it back); Enter still renames. For another program's request (`api.rs`).
+    pub(crate) fn set_rename_text(&mut self, text: String, caret: usize, cx: &mut Context<Self>) {
+        let Some(renaming) = self.renaming.as_ref() else {
+            return;
+        };
+        renaming.input.update(cx, |input, cx| {
+            input.replace_text(text, cx);
+            input.select_range(caret..caret, cx);
+        });
+        self.rename_edited(cx);
+    }
+
     fn cancel_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.renaming.take().is_some() {
             window.focus(&self.list_focus, cx);

@@ -73,6 +73,17 @@ fn apply_api(cx: &mut App, services: &Services, action: api::Action) {
             // No window open (only the notification area icon): one opens on it.
             open_target(cx, services, Target::Folder(path), &select, None);
         }
+        api::Action::RenameText {
+            target,
+            text,
+            caret,
+        } => {
+            if let Some(host) = api_window(cx, target) {
+                let _ = host.update(cx, |workspace, _, cx| {
+                    workspace.api_rename_text(text, caret, cx);
+                });
+            }
+        }
         api::Action::Run { target, id } => {
             let Some(command) = commands::find(id) else {
                 return;

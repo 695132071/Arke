@@ -282,6 +282,21 @@ impl IndexSet {
         Some(best(hits, limit))
     }
 
+    /// [`IndexService::count_until`] over every drive.
+    pub fn count_until(
+        &self,
+        input: &str,
+        clock: Clock,
+        names: NameMatch,
+        show_hidden: bool,
+        cancel: &AtomicBool,
+    ) -> Option<usize> {
+        self.parts()
+            .iter()
+            .map(|part| part.count_until(input, clock, names, show_hidden, cancel))
+            .sum()
+    }
+
     /// [`IndexService::frecent_hits`] over every drive.
     pub fn frecent_hits(
         &self,
