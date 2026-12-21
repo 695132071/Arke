@@ -618,6 +618,13 @@ struct FakeShell {
     native_properties: Mutex<Vec<Vec<PathBuf>>>,
     /// Drives holding a blank disc.
     blank_discs: Mutex<Vec<PathBuf>>,
+    /// Disc drives whose default command runs a program, as an `autorun.inf` makes it
+    /// (`run_disc_default`, #2316).
+    autorun_discs: Mutex<Vec<PathBuf>>,
+    /// The disc drives whose program was run, in order.
+    discs_run: Mutex<Vec<PathBuf>>,
+    /// Other disc drives, holding a disc that is opened as a folder.
+    optical_drives: Mutex<Vec<PathBuf>>,
     /// BitLocker drives that are locked; asking to unlock one (`unlock_drive`) lists it as asked
     /// and unlocks it.
     pub(crate) locked_drives: Mutex<Vec<PathBuf>>,
@@ -2036,7 +2043,18 @@ impl Shell for FakeShell {
     }
 
     fn is_optical(&self, root: &Path) -> bool {
-        self.blank_discs.lock().iter().any(|d| d == root)
+        [&self.blank_discs, &self.autorun_discs, &self.optical_drives]
+            .iter()
+            .any(|drives| drives.lock().iter().any(|d| d == root))
+    }
+
+    fn run_disc_default(&self, root: &Path) -> Result<bool, ShellError> {
+        assert!(!arke_core::fs::is_ui_thread());
+        let names_program = self.autorun_discs.lock().iter().any(|d| d == root);
+        if names_program {
+            self.discs_run.lock().push(root.to_path_buf());
+        }
+        Ok(names_program)
     }
 
     fn drive_look(&self, root: &Path) -> crate::drive_looks::DriveLook {

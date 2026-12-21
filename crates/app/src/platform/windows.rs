@@ -2385,6 +2385,24 @@ impl Shell for WinShell {
         }
     }
 
+    fn run_disc_default(&self, root: &Path) -> Result<bool, ShellError> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "run_disc_default must not run on the UI thread"
+        );
+        // Only a disc that names a program has a default other than opening it; any other is
+        // opened without reading its menu.
+        if !root.join("autorun.inf").is_file() {
+            return Ok(false);
+        }
+        // Read in the menu host, which the drive's menu code is kept in.
+        match crate::shell_host::run_drive_default(root) {
+            None => Err(ShellError::HostGone),
+            Some(Err(reason)) => Err(ShellError::Host(reason)),
+            Some(Ok(ran)) => Ok(ran),
+        }
+    }
+
     fn unlock_drive(&self, root: &Path) -> Result<bool, ShellError> {
         use std::time::{Duration, Instant};
         /// How long Arke waits for the unlock dialog's work to show, and how often it looks.

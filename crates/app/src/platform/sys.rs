@@ -219,6 +219,10 @@ pub(crate) use super::windows::shell_drop::bring_over_clipboard;
 // shell's `eject` or `unlock-bde` verb on the drive
 #[cfg(windows)]
 pub(crate) use super::windows::eject::run_shell_verb;
+// The menu host's side of a double-click on a disc drive: its default command, unless that opens
+// it (#2316)
+#[cfg(windows)]
+pub(crate) use super::windows::eject::run_drive_default;
 // The virtual files of the drop being handled (`None`: nothing to read), and setting a thread up
 // to read and write them, or the clipboard's
 #[cfg(not(windows))]

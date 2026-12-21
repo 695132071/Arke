@@ -438,6 +438,32 @@ impl Workspace {
                 self.open_settings_for_home(window, cx);
                 return;
             }
+            // A disc drive does what File Explorer's This PC does on a double-click: runs the
+            // program its `autorun.inf` names, or else opens it (#2316). Asked in the background:
+            // it reads the disc.
+            HomeEvent::OpenFolder(root)
+                if root.parent().is_none() && self.services.shell.is_optical(root) =>
+            {
+                let shell = Arc::clone(&self.services.shell);
+                let (tx, rx) = flume::bounded(1);
+                let disc = root.clone();
+                crate::explorer::spawn_thread("disc-default", move || {
+                    let _ = tx.send(shell.run_disc_default(&disc));
+                });
+                let event = event.clone();
+                cx.spawn_in(window, async move |this, cx| {
+                    match rx.recv_async().await {
+                        Ok(Ok(true)) => return,
+                        Ok(Err(e)) => log::warn!("disc's default command: {e}"),
+                        Ok(Ok(false)) | Err(_) => {}
+                    }
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.run_home_event(&event, window, cx);
+                    });
+                })
+                .detach();
+                return;
+            }
             _ => {}
         }
         self.run_home_event(event, window, cx);
@@ -680,6 +706,12 @@ impl Workspace {
         cx: &App,
     ) -> Option<(bool, Option<(f32, f32)>)> {
         Some(self.home_here()?.view.read(cx).card_drag_for_test(path))
+    }
+
+    /// The Home page the active tab shows, to send it what a click there would.
+    #[cfg(test)]
+    pub(crate) fn home_page_for_test(&self) -> Option<Entity<HomePage>> {
+        Some(self.home_here()?.view.clone())
     }
 
     /// Home page for the content area, or `None` when closed. Beside another folder Home takes

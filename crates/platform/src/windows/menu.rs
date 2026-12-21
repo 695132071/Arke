@@ -1563,7 +1563,7 @@ fn log_unusual_text(units: &[u16], ftype: u32, state: u32) {
 
 /// Canonical verb ("open", "copy", "delete", ...) used to spot items that duplicate Arke's
 /// own menu. Many extension items have none.
-fn item_verb(menu: &IContextMenu, id: u32) -> Option<String> {
+pub(crate) fn item_verb(menu: &IContextMenu, id: u32) -> Option<String> {
     let offset = (id as usize).checked_sub(1)?;
     let mut buf = [0u16; 64];
     // SAFETY: with GCS_VERBW pszname is a buffer of cchmax u16s; offset is the command ID

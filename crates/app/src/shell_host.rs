@@ -218,6 +218,12 @@ enum HostRequest {
         root: PathBuf,
         verb: String,
     },
+    /// A disc drive's default command, run unless it is opening the drive (#2316: the program an
+    /// `autorun.inf` names). The host retires after it, as after a command.
+    DiscDefault {
+        id: u64,
+        root: PathBuf,
+    },
     /// The apps Windows offers for `path`'s type, for a file's "Open with" submenu (#821;
     /// answered when ready, beside a whole menu being read).
     OpenWithApps {
@@ -258,6 +264,9 @@ enum Reply {
     Dropped,
     /// The verb was run on the drive.
     DriveVerbRan,
+    /// Whether the disc drive's default command was run ([`HostRequest::DiscDefault`]): `false`
+    /// when it is opening the drive.
+    DiscDefaultRan(bool),
     /// Where the files a virtual machine's tools brought over are ([`HostRequest::BringOver`]);
     /// `None` when the shell copied them itself.
     BroughtOver(Option<Vec<PathBuf>>),
@@ -425,6 +434,11 @@ where
                     invoked = true;
                     let ran = crate::platform::sys::run_shell_verb(root, verb);
                     host_reply(id, ran.map(|()| Reply::DriveVerbRan))
+                }
+                HostRequest::DiscDefault { id, root } => {
+                    invoked = true;
+                    let ran = crate::platform::sys::run_drive_default(root);
+                    host_reply(id, ran.map(Reply::DiscDefaultRan))
                 }
                 HostRequest::OpenWithInvoke {
                     id,
@@ -2381,28 +2395,46 @@ pub(crate) fn eject_with_verb(root: &std::path::Path) -> Option<Result<(), Strin
 /// the verb was started, not once the dialog it opens is closed. `None` when there is no host to
 /// run it in. Background thread.
 pub(crate) fn run_drive_verb(root: &std::path::Path, verb: &str) -> Option<Result<(), String>> {
+    let ran = on_drive(|id| HostRequest::DriveVerb {
+        id,
+        root: root.to_path_buf(),
+        verb: verb.to_owned(),
+    })?;
+    Some(ran.map(|_| ()))
+}
+
+/// Runs the disc drive at `root`'s default command in the host unless it is opening the drive
+/// (#2316), as [`run_drive_verb`] runs a verb: `Ok(false)` when the drive is to be opened. `None`
+/// when there is no host to ask. Background thread.
+pub(crate) fn run_drive_default(root: &std::path::Path) -> Option<Result<bool, String>> {
+    let ran = on_drive(|id| HostRequest::DiscDefault {
+        id,
+        root: root.to_path_buf(),
+    })?;
+    Some(ran.map(|reply| matches!(reply, Reply::DiscDefaultRan(true))))
+}
+
+/// Sends a request about a drive that runs the drive's own shell code, [`run_drive_verb`]'s or
+/// [`run_drive_default`]'s, and waits for the reply. The host then retires, as after a command.
+fn on_drive(request: impl FnOnce(u64) -> HostRequest) -> Option<Result<Reply, String>> {
     if !isolated() {
         return None;
     }
     let started = with_host(|h| {
-        // The verb may show a window of its own; let it come to the front.
+        // What it runs may show a window of its own; let it come to the front.
         crate::platform::sys::allow_foreground();
-        let wait = submit(h, |id| HostRequest::DriveVerb {
-            id,
-            root: root.to_path_buf(),
-            verb: verb.to_owned(),
-        })?;
+        let wait = submit(h, request)?;
         Ok((h.generation, wait))
     });
     let (generation, wait) = match started {
         Ok(started) => started,
         Err(e) => {
-            log::warn!("menu host unavailable for eject: {e}");
+            log::warn!("menu host unavailable for a drive's command: {e}");
             return None;
         }
     };
     let result = match wait.recv_timeout(QUERY_TIMEOUT) {
-        Ok(Ok(_)) => Ok(()),
+        Ok(Ok(reply)) => Ok(reply),
         Ok(Err(e)) => Err(e.to_string()),
         Err(flume::RecvTimeoutError::Timeout) => Err(ShellError::HostTimeout.to_string()),
         Err(flume::RecvTimeoutError::Disconnected) => Err(ShellError::HostGone.to_string()),

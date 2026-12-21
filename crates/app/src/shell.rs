@@ -1199,6 +1199,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = (path, verb);
         Err(ShellError::Unsupported)
     }
+    /// What File Explorer's double-click on the disc drive at `root` does when that isn't opening
+    /// it (#2316: the program the disc's `autorun.inf` names), run in the menu host. `false` when
+    /// the drive's default command is to open it, which the caller then does. Background thread.
+    fn run_disc_default(&self, root: &Path) -> Result<bool, ShellError> {
+        let _ = root;
+        Ok(false)
+    }
     /// Known folders and drive letters. Background thread; must not probe network drives.
     fn load_places(&self) -> Vec<Place>;
     /// The drives there are now, each with its kind as the system numbers it, to see whether one

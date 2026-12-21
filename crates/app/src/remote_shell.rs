@@ -2343,6 +2343,10 @@ impl Shell for RemoteShell {
         on_disk(path)?;
         self.inner.run_path_verb(path, verb)
     }
+    fn run_disc_default(&self, root: &Path) -> Result<bool, ShellError> {
+        on_disk(root)?;
+        self.inner.run_disc_default(root)
+    }
     fn file_details(&self, path: &Path) -> crate::shell::FileDetails {
         if off_disk(path) {
             return crate::shell::FileDetails::default();

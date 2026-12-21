@@ -312,6 +312,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Drives are drawn as what they are: a disk in the computer, one on a cable, a stick, a disc drive
   with or without a disc (which goes by the disc's name), a mapped drive. Servers show what they
   speak (SFTP, WebDAV, FTP). A drive that was given an icon in Windows keeps it.
+- Opening a disc drive from Home runs the program an installation disc names (its `autorun.inf`),
+  as a double-click in File Explorer's This PC does; the sidebar and "Open in new tab" browse it.
 - A BitLocker drive that is locked has an Unlock button where its contents would be, which shows
   Windows' own dialog and opens the drive once it is unlocked.
 - A drive Windows can't read (an unformatted or damaged stick) is listed like File Explorer lists

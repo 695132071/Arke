@@ -640,3 +640,48 @@ fn a_folder_that_fails_to_open_from_home_leaves_home(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// #2316: a disc drive opened from Home does what File Explorer's This PC does: runs the program
+/// the disc names (its default command), and Home stays; a disc that names none opens.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn a_disc_that_names_a_program_runs_it_from_home(cx: &mut TestAppContext) {
+    use crate::home::HomeEvent;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![file("a.txt", 1)]);
+    fs.insert_dir(r"E:\", vec![file("autorun.inf", 1)]);
+    fs.insert_dir(r"F:\", vec![file("song.mp3", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    shell.autorun_discs.lock().push(PathBuf::from(r"E:\"));
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    open_home(cx, false);
+    let pick = |cx: &mut VisualTestContext, root: &str| {
+        let home = ws
+            .update(cx, |ws, _| ws.home_page_for_test())
+            .expect("Home is open");
+        home.update(cx, |_, cx| {
+            cx.emit(HomeEvent::OpenFolder(PathBuf::from(root)));
+        });
+    };
+
+    pick(cx, r"E:\");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while shell.discs_run.lock().is_empty() {
+        cx.run_until_parked();
+        assert!(Instant::now() < deadline, "the disc's program was not run");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    cx.run_until_parked();
+    assert!(
+        ws.update(cx, |ws, _| ws.home_page_for_test()).is_some(),
+        "Home stays"
+    );
+
+    // An optical drive whose disc names nothing (its default is to open it) opens in Arke.
+    shell.optical_drives.lock().push(PathBuf::from(r"F:\"));
+    pick(cx, r"F:\");
+    wait_until(cx, &view, "the disc opens", loaded(r"F:\"));
+    assert_eq!(*shell.discs_run.lock(), [PathBuf::from(r"E:\")]);
+}
