@@ -4,12 +4,15 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::entry::{Entry, EntryKind};
 use crate::search::SearchHit;
 use crate::time::civil_from_days;
 
-/// Column a listing is sorted by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+/// Column a listing is sorted by. Serializable for the menu host, which opens a file from the
+/// view's order ("Open with", #2172).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum SortColumn {
     /// Name in natural order ("file2" before "file10"), case-insensitive.
     #[default]
@@ -55,7 +58,7 @@ impl SortColumn {
 }
 
 /// One sort key: a column and its direction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SortKey {
     /// Column compared.
     pub column: SortColumn,

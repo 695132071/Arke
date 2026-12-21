@@ -732,6 +732,10 @@ fn open_with_lists_the_types_apps_when_it_opens(cx: &mut TestAppContext) {
             r"C:\Windows\notepad.exe".to_owned()
         )]
     );
+    // From the view, in its order, as a double-click opens it: Photos opened this way steps
+    // through the folder as the list shows it (#2172).
+    let sort = view.update(cx, |v, _| v.sort);
+    assert_eq!(*shell.opened_with_sorts.lock(), [Some(sort)]);
     assert!(shell.chose_app.lock().is_empty());
     assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
 }

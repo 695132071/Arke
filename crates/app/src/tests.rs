@@ -598,6 +598,8 @@ struct FakeShell {
     type_apps_read: std::sync::atomic::AtomicUsize,
     /// Files opened with one of those apps: the file and the app's id.
     opened_with: Mutex<Vec<(PathBuf, String)>>,
+    /// The view order each of those was opened from (#2172), as `opened_sorts` for `open`.
+    opened_with_sorts: Mutex<Vec<Option<SortSpec>>>,
     /// Files the "choose the default app" dialog (Properties "Change...") was opened for.
     set_default_app_calls: Mutex<Vec<PathBuf>>,
     /// Attribute changes asked for (paths, bits set, bits cleared); they fail while
@@ -2208,13 +2210,19 @@ impl Shell for FakeShell {
             .collect()
     }
 
-    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
+    fn open_with_type_app(
+        &self,
+        path: &Path,
+        id: &str,
+        sort: Option<SortSpec>,
+    ) -> Result<bool, ShellError> {
         assert!(
             !arke_core::fs::is_ui_thread(),
             "open_with_type_app called on the UI thread"
         );
         let offered = self.type_apps.lock().iter().any(|(known, _)| known == id);
         if offered {
+            self.opened_with_sorts.lock().push(sort);
             self.opened_with
                 .lock()
                 .push((path.to_path_buf(), id.to_owned()));

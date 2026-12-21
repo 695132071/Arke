@@ -231,6 +231,10 @@ enum HostRequest {
         id: u64,
         path: PathBuf,
         app: String,
+        /// The sort of the folder view it is opened from (`SortSpec::keys`), `None` outside one
+        /// (#2172).
+        #[serde(default)]
+        view: Option<Vec<arke_core::SortKey>>,
     },
 }
 
@@ -422,9 +426,15 @@ where
                     let ran = crate::platform::sys::run_shell_verb(root, verb);
                     host_reply(id, ran.map(|()| Reply::DriveVerbRan))
                 }
-                HostRequest::OpenWithInvoke { id, path, app } => {
+                HostRequest::OpenWithInvoke {
+                    id,
+                    path,
+                    app,
+                    view,
+                } => {
                     invoked = true;
-                    let opened = crate::platform::context_menu::open_with_app(&path, &app);
+                    let opened =
+                        crate::platform::context_menu::open_with_app(&path, &app, view.as_deref());
                     host_reply(id, opened.map(Reply::OpenedWith))
                 }
                 // Told what to warm up with after warming up already: too late to matter.
@@ -2431,12 +2441,20 @@ pub(crate) fn open_with_apps(path: &Path) -> Result<Vec<AssocApp>, ShellError> {
 }
 
 /// Opens `path` with the app Windows names `app` (from [`open_with_apps`]) in the host, as File
-/// Explorer's "Open with" submenu does. `Ok(false)` when Windows no longer offers it for the
-/// type. That host then retires, as after a command (the app may have been started through
-/// objects of its own in it), and the spare takes its place. Background thread.
-pub(crate) fn open_with_invoke(path: &Path, app: &str) -> Result<bool, ShellError> {
+/// Explorer's "Open with" submenu does, from a folder view sorted by `sort` (`None` outside
+/// one), which a packaged app such as Photos steps through (#2172). `Ok(false)` when Windows no
+/// longer offers it for the type. That host then retires, as after a command (the app may have
+/// been started through objects of its own in it), and the spare takes its place. Background
+/// thread.
+pub(crate) fn open_with_invoke(
+    path: &Path,
+    app: &str,
+    sort: Option<arke_core::SortSpec>,
+) -> Result<bool, ShellError> {
+    let view: Option<Vec<arke_core::SortKey>> = sort.map(|sort| sort.keys().collect());
     if !isolated() {
-        return crate::platform::context_menu::open_with_app(path, app).map_err(ShellError::from);
+        return crate::platform::context_menu::open_with_app(path, app, view.as_deref())
+            .map_err(ShellError::from);
     }
     let (generation, wait) = with_host(|h| {
         // The app starts from the host; let it come to the front.
@@ -2445,6 +2463,7 @@ pub(crate) fn open_with_invoke(path: &Path, app: &str) -> Result<bool, ShellErro
             id,
             path: path.to_path_buf(),
             app: app.to_owned(),
+            view: view.clone(),
         })?;
         Ok((h.generation, wait))
     })?;
@@ -2747,6 +2766,11 @@ mod tests {
                 id: 3,
                 path,
                 app: "no such app".into(),
+                view: Some(
+                    arke_core::SortSpec::by(arke_core::SortColumn::Modified, false, false)
+                        .keys()
+                        .collect(),
+                ),
             },
             3,
         );

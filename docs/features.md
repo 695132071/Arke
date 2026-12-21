@@ -360,6 +360,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   were the last time for that kind of item; one picked before Windows has answered runs as soon as it
   has. The first menu of a type of file has the items every file's menu has; the ones that don't
   apply leave once Windows has answered.
+  A picture opened in Photos, with a double-click or from "Open with", steps through its folder in
+  Arke's sort order, as from File Explorer.
   "Copy path" writes paths in quotes, as they are, or with forward slashes, as you choose. "Add to
   Start menu", where the Windows menu has "Pin to Start", puts the item in the Start menu's list of
   apps.

@@ -601,7 +601,12 @@ impl Shell for SystemShell {
             .collect()
     }
 
-    fn open_with_type_app(&self, path: &Path, id: &str) -> Result<bool, ShellError> {
+    fn open_with_type_app(
+        &self,
+        path: &Path,
+        id: &str,
+        _sort: Option<arke_core::SortSpec>,
+    ) -> Result<bool, ShellError> {
         let Some(entry) = apps::find(id) else {
             return Ok(false);
         };
