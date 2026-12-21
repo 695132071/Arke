@@ -274,6 +274,8 @@ fn a_free_name_taken_meanwhile_is_asked_about_again(cx: &mut TestAppContext) {
     wait_until(cx, &view, "asked again", |v| {
         v.confirm_body().as_ref() == Some(&again.1)
     });
+    // The list hears of it only now: the question came from the disk.
+    fs.emit_changed(Path::new(R), &["two (2).txt"]);
     cx.simulate_keystrokes("enter");
     wait_names(&view, cx, &["two (2).txt", "two (3).txt", "two.txt"]);
     assert_eq!(view.update(cx, |v, _| selected_names(v)), ["two (3).txt"]);
