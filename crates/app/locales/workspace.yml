@@ -2625,6 +2625,22 @@ cmd.rename:
   it: Rinomina
   pl: Zmień nazwę
   uk: Перейменувати
+cmd.properties:
+  en: Properties
+  zh-TW: 內容
+  zh-CN: 属性
+  de: Eigenschaften
+  es: Propiedades
+  pt-BR: Propriedades
+  ja: プロパティ
+  ru: "Свойства"
+  fr: "Propriétés"
+  ko: "속성"
+  th: "คุณสมบัติ"
+  vi: Thuộc tính
+  it: Proprietà
+  pl: Właściwości
+  uk: Властивості
 cmd.new_folder:
   en: New folder
   zh-TW: 新增資料夾

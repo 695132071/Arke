@@ -562,11 +562,7 @@ fn closing_rows(rows: &mut Vec<MenuEntry>, new_folder: bool, rename: bool) {
             None,
             C::RevealInExplorer,
         ),
-        item(
-            lab("props", t!("menu.properties")),
-            Some("Alt+Enter"),
-            C::Properties,
-        ),
+        item(lab("props", t!("menu.properties")), KEYED, C::Properties),
         MenuEntry::Separator,
         more_options(),
         MenuEntry::Separator,
@@ -746,11 +742,7 @@ fn background() -> Vec<MenuEntry> {
         ),
         MenuEntry::Separator,
         item(pin_label(false), None, C::TogglePin),
-        item(
-            lab("props", t!("menu.properties")),
-            Some("Alt+Enter"),
-            C::Properties,
-        ),
+        item(lab("props", t!("menu.properties")), KEYED, C::Properties),
         MenuEntry::Separator,
         more_options(),
     ]
@@ -801,11 +793,7 @@ fn side() -> Vec<MenuEntry> {
         ),
         item(t!("menu.paste"), None, C::PasteInto),
         item(lab("copy_path", t!("menu.copy_path")), None, C::CopyPath),
-        item(
-            lab("props", t!("menu.properties")),
-            Some("Alt+Enter"),
-            C::Properties,
-        ),
+        item(lab("props", t!("menu.properties")), KEYED, C::Properties),
         more_options(),
         MenuEntry::Separator,
         side_row(t!("menu.remove_recent"), "remove_recent"),

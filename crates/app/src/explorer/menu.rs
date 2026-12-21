@@ -429,7 +429,7 @@ fn drop_shadowed_button_keys(entries: &mut [MenuEntry]) {
 
 /// The command (`commands.rs`) a menu row does as well as its key does, for the rows whose key the
 /// user can change. The shortcut column shows that key as it is now, or none. A row not here keeps
-/// the key it is built with: one that can't change (Enter opens, Alt+Enter is Properties).
+/// the key it is built with: one that can't change (Enter opens).
 pub(crate) const fn command_id(command: MenuCommand) -> Option<&'static str> {
     use MenuCommand as C;
     Some(match command {
@@ -453,6 +453,7 @@ pub(crate) const fn command_id(command: MenuCommand) -> Option<&'static str> {
         C::Copy => "copy",
         C::Rename => "rename",
         C::Delete => "delete",
+        C::Properties => "properties",
         C::Custom(key) => key,
         _ => return None,
     })

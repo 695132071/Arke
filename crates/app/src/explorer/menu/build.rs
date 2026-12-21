@@ -737,11 +737,7 @@ impl Explorer {
                 item(pin_label(pinned), None, C::TogglePin),
                 // The folder's own, as Alt+Enter with nothing selected; Windows' would open
                 // Explorer's dialog from "Show more options" otherwise.
-                item(
-                    lab("props", t!("menu.properties")),
-                    Some("Alt+Enter"),
-                    C::Properties,
-                ),
+                item(lab("props", t!("menu.properties")), KEYED, C::Properties),
                 MenuEntry::Separator,
                 // Windows background menu: New (file types), Open in Terminal, third-party items.
                 more_options(),
@@ -993,11 +989,7 @@ impl Explorer {
                 None,
                 C::RevealInExplorer,
             ),
-            item(
-                lab("props", t!("menu.properties")),
-                Some("Alt+Enter"),
-                C::Properties,
-            ),
+            item(lab("props", t!("menu.properties")), KEYED, C::Properties),
             MenuEntry::Separator,
             more_options(),
             MenuEntry::Separator,

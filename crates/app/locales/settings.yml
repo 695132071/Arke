@@ -6444,22 +6444,54 @@ shortcuts.press:
   it: Premi un tasto (Esc per annullare)
   pl: Naciśnij klawisz (Esc anuluje)
   uk: Натисніть клавішу (Esc — скасувати)
-shortcuts.clear:
-  en: "Remove the shortcut of %{name}"
-  zh-TW: 移除「%{name}」的快速鍵
-  zh-CN: 移除“%{name}”的快捷键
-  de: "Tastenkombination von %{name} entfernen"
-  es: "Quitar el atajo de %{name}"
-  pt-BR: "Remover o atalho de %{name}"
-  ja: "%{name} のショートカットを解除"
-  ru: "Убрать сочетание клавиш для «%{name}»"
-  fr: "Retirer le raccourci de %{name}"
-  ko: "%{name}의 단축키 제거"
-  th: "ลบแป้นพิมพ์ลัดของ %{name}"
-  vi: Loại bỏ phím tắt của %{name}
-  it: Rimuovi la scorciatoia di %{name}
-  pl: "Usuń skrót klawiaturowy: „%{name}”"
-  uk: Вилучити швидку клавішу для «%{name}»
+shortcuts.remove:
+  en: "Remove %{key} from %{name}"
+  zh-TW: 移除「%{name}」的 %{key}
+  zh-CN: 移除“%{name}”的 %{key}
+  de: "%{key} von %{name} entfernen"
+  es: "Quitar %{key} de %{name}"
+  pt-BR: "Remover %{key} de %{name}"
+  ja: "%{name} から %{key} を解除"
+  ru: "Убрать %{key} для «%{name}»"
+  fr: "Retirer %{key} de %{name}"
+  ko: "%{name}에서 %{key} 제거"
+  th: "ลบ %{key} ออกจาก %{name}"
+  vi: "Loại bỏ %{key} khỏi %{name}"
+  it: "Rimuovi %{key} da %{name}"
+  pl: "Usuń %{key}: „%{name}”"
+  uk: "Вилучити %{key} для «%{name}»"
+shortcuts.change:
+  en: "Change %{key}"
+  zh-TW: "變更 %{key}"
+  zh-CN: "更改 %{key}"
+  de: "%{key} ändern"
+  es: "Cambiar %{key}"
+  pt-BR: "Alterar %{key}"
+  ja: "%{key} を変更"
+  ru: "Изменить %{key}"
+  fr: "Modifier %{key}"
+  ko: "%{key} 변경"
+  th: "เปลี่ยน %{key}"
+  vi: "Thay đổi %{key}"
+  it: "Cambia %{key}"
+  pl: "Zmień %{key}"
+  uk: "Змінити %{key}"
+shortcuts.add:
+  en: "Add another shortcut for %{name}"
+  zh-TW: 為「%{name}」再加一組快速鍵
+  zh-CN: 为“%{name}”再加一组快捷键
+  de: "Weitere Tastenkombination für %{name} hinzufügen"
+  es: "Añadir otro atajo para %{name}"
+  pt-BR: "Adicionar outro atalho para %{name}"
+  ja: "%{name} にショートカットを追加"
+  ru: "Добавить ещё одно сочетание клавиш для «%{name}»"
+  fr: "Ajouter un autre raccourci pour %{name}"
+  ko: "%{name}에 단축키 추가"
+  th: "เพิ่มแป้นพิมพ์ลัดอีกชุดสำหรับ %{name}"
+  vi: "Thêm phím tắt khác cho %{name}"
+  it: "Aggiungi un'altra scorciatoia per %{name}"
+  pl: "Dodaj kolejny skrót klawiaturowy: „%{name}”"
+  uk: "Додати ще одну швидку клавішу для «%{name}»"
 shortcuts.none:
   en: Not set
   zh-TW: 未設定
@@ -6572,6 +6604,22 @@ shortcuts.swap:
   it: Scambia
   pl: Zamień
   uk: Поміняти місцями
+shortcuts.take:
+  en: Use here
+  zh-TW: 改用在這裡
+  zh-CN: 改用在这里
+  de: Hier verwenden
+  es: Usar aquí
+  pt-BR: Usar aqui
+  ja: ここで使う
+  ru: "Использовать здесь"
+  fr: "Utiliser ici"
+  ko: "여기에 사용"
+  th: "ใช้ที่นี่"
+  vi: Dùng ở đây
+  it: Usa qui
+  pl: Użyj tutaj
+  uk: Використати тут
 shortcuts.cancel:
   en: Cancel
   zh-TW: 取消

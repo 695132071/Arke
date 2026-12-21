@@ -381,14 +381,16 @@ pub(crate) static COMMANDS: &[Command] = &[
     command!(
         "copy",
         EXPLORER,
-        ["ctrl-c"],
+        // Ctrl+Insert and Shift+Insert as in File Explorer (#1425). Second, so the menus show the
+        // keys that also work with a screen reader, whose own key Insert is.
+        ["ctrl-c", "ctrl-insert"],
         crate::explorer::ops::CopyFiles
     ),
     command!("cut", EXPLORER, ["ctrl-x"], crate::explorer::ops::CutFiles),
     command!(
         files "paste",
         EXPLORER,
-        ["ctrl-v"],
+        ["ctrl-v", "shift-insert"],
         crate::explorer::ops::PasteFiles
     ),
     command!(
@@ -405,6 +407,12 @@ pub(crate) static COMMANDS: &[Command] = &[
         crate::explorer::ops::DeletePermanently
     ),
     command!("rename", EXPLORER, ["f2"], crate::explorer::ops::RenameFile),
+    command!(
+        "properties",
+        LIST,
+        ["alt-enter"],
+        crate::explorer::ShowProperties
+    ),
     command!(
         files "new_folder",
         EXPLORER,
@@ -743,22 +751,77 @@ pub(crate) fn holder(chord: &str, except: &str, overrides: &Overrides) -> Option
     })
 }
 
-/// Gives `chord` to `id` and nothing else; with `swap` the command that had it takes the key
-/// `id` gave up. Stores only what differs from the defaults.
-pub(crate) fn assign(overrides: &mut Overrides, id: &str, chord: &str, swap: bool) {
+/// Gives `chord` to `id`: in the place of its key `at`, or as one more key (#2399). With `take`
+/// the command that had it loses it, and gets the key it takes the place of. Stores only what
+/// differs from the defaults.
+pub(crate) fn assign(
+    overrides: &mut Overrides,
+    id: &str,
+    at: Option<usize>,
+    chord: &str,
+    take: bool,
+) {
     let Some(command) = find(id) else {
         return;
     };
-    let before = keys_of(command, overrides);
-    if swap && let Some(other) = holder(chord, id, overrides) {
-        let mut keys: Vec<String> = keys_of(other, overrides)
-            .into_iter()
-            .filter(|k| canonical(k).as_deref() != Some(chord))
-            .collect();
-        keys.extend(before.first().cloned());
-        set(overrides, other, keys);
+    let mut keys = keys_of(command, overrides);
+    let given_up = at.and_then(|at| keys.get(at)).cloned();
+    if take && let Some(other) = holder(chord, id, overrides) {
+        let mut left = without(keys_of(other, overrides), chord);
+        left.extend(given_up);
+        set(overrides, other, left);
     }
-    set(overrides, command, vec![chord.to_owned()]);
+    match at.and_then(|at| keys.get_mut(at)) {
+        Some(key) => chord.clone_into(key),
+        None => keys.push(chord.to_owned()),
+    }
+    // Once, where it was first: a key the command has already is not added again.
+    let mut seen = std::collections::HashSet::new();
+    keys.retain(|k| seen.insert(canonical(k)));
+    set(overrides, command, keys);
+}
+
+/// `keys` but `chord`.
+fn without(mut keys: Vec<String>, chord: &str) -> Vec<String> {
+    keys.retain(|k| canonical(k).as_deref() != Some(chord));
+    keys
+}
+
+/// Takes the key `at` away from `id`, and leaves it the others.
+pub(crate) fn remove_key(overrides: &mut Overrides, id: &str, at: usize) {
+    if let Some(command) = find(id) {
+        let mut keys = keys_of(command, overrides);
+        if at < keys.len() {
+            keys.remove(at);
+            set(overrides, command, keys);
+        }
+    }
+}
+
+/// The default keys of `id` that other commands have been given since, each with the command that
+/// has it now: what [`reset`] takes back from them (#2415).
+pub(crate) fn taken_defaults(id: &str, overrides: &Overrides) -> Vec<(String, &'static Command)> {
+    let Some(command) = find(id) else {
+        return Vec::new();
+    };
+    command
+        .keys
+        .iter()
+        .filter_map(|key| {
+            let chord = canonical(key)?;
+            let other = holder(&chord, id, overrides)?;
+            Some((chord, other))
+        })
+        .collect()
+}
+
+/// Gives `id` its default keys back; a command that was given one of them loses it.
+pub(crate) fn reset(overrides: &mut Overrides, id: &str) {
+    for (chord, other) in taken_defaults(id, overrides) {
+        let left = without(keys_of(other, overrides), &chord);
+        set(overrides, other, left);
+    }
+    overrides.remove(id);
 }
 
 /// Takes every key away from `id`: stored as an empty list, which is a change like any other

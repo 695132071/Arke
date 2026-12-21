@@ -308,6 +308,9 @@ const STAYS_LOCAL: &[&str] = &[
     "explorer/view/buttons.rs ghost_button",
     "explorer/view/buttons.rs ghost_button_turned",
     "explorer/view/buttons.rs ghost_button_signal",
+    // What a click on a command's key records in its place: a ghost around the Keycap, with an
+    // outline only while a key is waited for, which no Button has.
+    "workspace/settings_panel/shortcuts.rs key_button",
     // The context menu's rows carry access-key underlines, a pin that shows on hover, and
     // submenus that open after a pause; MenuRow is the same look without them.
     "explorer/menu/render.rs pin_button",

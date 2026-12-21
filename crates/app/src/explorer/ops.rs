@@ -65,8 +65,10 @@ pub(crate) fn bind_keys(cx: &mut App) {
     let root = Some("Explorer");
     cx.bind_keys([
         KeyBinding::new("ctrl-c", CopyFiles, root),
+        KeyBinding::new("ctrl-insert", CopyFiles, root),
         KeyBinding::new("ctrl-x", CutFiles, root),
         KeyBinding::new("ctrl-v", PasteFiles, root),
+        KeyBinding::new("shift-insert", PasteFiles, root),
         KeyBinding::new("delete", DeleteFiles, root),
         KeyBinding::new("ctrl-d", DeleteFiles, root),
         KeyBinding::new("shift-delete", DeletePermanently, root),
