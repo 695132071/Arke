@@ -718,6 +718,11 @@ impl Shell for SystemShell {
         super::admin::can_elevate(paths)
     }
 
+    /// A folder has one permission for all that is made in it.
+    fn refuses_new(&self, folder: &Path, _files: bool, _folders: bool) -> Option<std::io::Error> {
+        arke_platform::linux::admin::refuses_new(folder)
+    }
+
     /// Arke's own program as root, started by `pkexec`, runs it with the same engine
     /// (`admin.rs`).
     fn file_op_elevated(
@@ -807,6 +812,14 @@ impl Shell for SystemShell {
 
     fn type_icon(&self, ext: &str, px: u32) -> Option<arke_core::thumbs::Thumbnail> {
         super::icons::type_icon(ext, px)
+    }
+
+    fn system_icon(
+        &self,
+        of: &crate::shell::SystemIcon,
+        px: u32,
+    ) -> Option<arke_core::thumbs::Thumbnail> {
+        super::icons::system_icon(of, px)
     }
 
     fn icon_resource(

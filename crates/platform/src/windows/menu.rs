@@ -31,8 +31,8 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_FAILED, WPARAM};
@@ -115,6 +115,12 @@ enum Request {
         /// ([`Reader::defer`]).
         defer: Vec<String>,
         done: flume::Sender<Result<(ShellMenu, ReadTiming), PlatformError>>,
+    },
+    /// The menu of `path`, read so its extensions are loaded, and let go of at once ([`warm`]).
+    Warm {
+        path: PathBuf,
+        background: bool,
+        done: flume::Sender<Result<ShellMenu, PlatformError>>,
     },
     /// One extension's menu (on a thread of its own).
     QueryHandler {
@@ -346,11 +352,46 @@ impl MenuThread {
     }
 }
 
-fn menu_thread() -> Option<&'static MenuThread> {
-    static THREAD: OnceLock<Option<MenuThread>> = OnceLock::new();
-    THREAD
-        .get_or_init(|| MenuThread::spawn("shell-menu"))
-        .as_ref()
+/// The thread whole menus are read on; none before the first one is asked for.
+static MAIN: parking_lot::Mutex<Option<MenuThread>> = parking_lot::Mutex::new(None);
+
+fn menu_thread() -> Option<MenuThread> {
+    let mut main = MAIN.lock();
+    if main.is_none() {
+        *main = MenuThread::spawn("shell-menu");
+    }
+    main.clone()
+}
+
+/// Starts reading the menu of `path` (or of its empty space, when it is a folder), so that its
+/// extensions are loaded; it can't be picked from, as it is let go of once it is read. What it had
+/// comes on the channel. One that isn't waited for any more is left with [`leave_warming`].
+pub fn warm(
+    path: &Path,
+    background: bool,
+) -> Result<flume::Receiver<Result<ShellMenu, PlatformError>>, PlatformError> {
+    let thread = menu_thread().ok_or(PlatformError::MenuThreadStart)?;
+    let (done, result) = flume::bounded(1);
+    thread.send(Request::Warm {
+        path: path.to_path_buf(),
+        background,
+        done,
+    })?;
+    Ok(result)
+}
+
+/// What [`warm`] reads now goes on where it is, for as long as its extensions take, and the next
+/// menu gets a new thread instead of waiting behind it (#2394).
+pub fn leave_warming() {
+    let Some(left) = MAIN.lock().take() else {
+        return;
+    };
+    let wake = Arc::clone(&left.wake);
+    // The thread ends once it is done, as nothing can ask it for anything any more.
+    drop(left);
+    // It may be done already and asleep. Ignored: then it stays asleep, which harms nothing.
+    // SAFETY: the event lives as long as `wake`.
+    let _ = unsafe { SetEvent(*wake.0) };
 }
 
 /// A single extension's menu, waiting on its own thread.
@@ -521,7 +562,7 @@ pub fn invoke(
 ) -> Result<(), PlatformError> {
     let part = take_part(session);
     let thread = match &part {
-        Some(part) => &part.thread,
+        Some(part) => part.thread.clone(),
         None => menu_thread().ok_or(PlatformError::MenuThreadStart)?,
     };
     let (done, result) = flume::bounded(1);
@@ -720,6 +761,18 @@ fn handle(request: Request, window: HWND) {
             let built = build(&paths, background, extended, &defer, window);
             stuck::end();
             let _ = done.send(built);
+        }
+        Request::Warm {
+            path,
+            background,
+            done,
+        } => {
+            CURRENT.with(|c| c.borrow_mut().take());
+            let paths = [path];
+            stuck::stall_for_testing(&paths);
+            let read = build(&paths, background, false, &[], window);
+            CURRENT.with(|c| c.borrow_mut().take());
+            let _ = done.send(read.map(|(menu, _)| menu));
         }
         Request::QueryHandler {
             paths,
@@ -2628,6 +2681,26 @@ mod tests {
         assert_eq!(IDLE.lock().len(), 2);
         let held: Vec<ShellMenu> = (0..3).map(|_| read(9)).collect();
         assert_eq!((held.len(), made()), (3, 4), "one in its place");
+    }
+
+    /// #2394: a menu read only to load its extensions hangs. Left, it doesn't hold the next menu
+    /// up, and what it had still comes if it does go on. (Neither item is there: no extension of
+    /// this computer is loaded.)
+    #[test]
+    fn a_warm_up_that_hangs_can_be_left() {
+        let tmp_dir = crate::windows::long_tempdir("arke-warm-");
+        let missing = tmp_dir.path().join("missing.txt");
+        let (go_on, until) = flume::bounded(0);
+        menu_thread().unwrap().send(Request::Hang(until)).unwrap();
+        let warming = warm(&missing, false).unwrap();
+        leave_warming();
+        query(std::slice::from_ref(&missing), false, false).unwrap_err();
+        assert!(warming.is_empty(), "the one left is still held up");
+        drop(go_on);
+        warming
+            .recv_timeout(Duration::from_secs(30))
+            .unwrap()
+            .unwrap_err();
     }
 
     /// A thread an extension left without its window, or without its apartment, reads no other

@@ -650,6 +650,17 @@ pub(super) static ROWS: &[Row] = &[
         },
     })),
     Row::new(
+        (P::Appearance, G::Colors, 70),
+        "file-icons",
+        "settings.file_icons",
+        appearance::file_icons,
+    )
+    .words(&["icon theme", "folder icons", "explorer icons", "app icons"])
+    .holds(plain!(file_icons, |s| label_of(
+        &appearance::file_icons_options(),
+        &s.file_icons
+    ))),
+    Row::new(
         (P::Appearance, G::Type, 10),
         "font",
         "settings.font",
@@ -771,6 +782,22 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .words(&["settings.network_thumbnails_words"])
     .holds(on_off!(network_thumbnails)),
+    Row::new(
+        (P::Browsing, G::Shown, 65),
+        "status-marks",
+        "settings.status_marks",
+        files::status_marks,
+    )
+    .words(&[
+        "git",
+        "svn",
+        "tortoise",
+        "version control",
+        "overlay",
+        "badge",
+        "google drive",
+    ])
+    .holds(on_off!(status_marks)),
     Row::new(
         (P::Browsing, G::Shown, 70),
         "folder-sizes",

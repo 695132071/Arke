@@ -957,6 +957,11 @@ impl JobEnv {
         }
     }
 
+    /// Tells the pane it runs for. Background thread.
+    pub(super) fn tell(&self, event: AppEvent) {
+        let _ = self.asks.send(event);
+    }
+
     /// Runs the rename `op` as the list runs its own, or as administrator (#586). Background
     /// thread.
     pub(crate) fn rename(&self, op: &FileOp, as_admin: bool) -> RenameEnd {
@@ -1243,7 +1248,7 @@ impl JobEnv {
     /// a copy or move settles its name conflicts with the user first, without asking again about
     /// those the user answered when it ran without permission (`earlier`). Also returns, for a
     /// copy or move, the names its items landed under. Background thread.
-    fn run_elevated(
+    pub(super) fn run_elevated(
         &self,
         op: &FileOp,
         progress: &Arc<OpProgress>,
@@ -1951,7 +1956,7 @@ fn external_copy(line: &str) -> Option<crate::external::Command> {
 impl Explorer {
     /// Settings for a job thread. `transfer`: a copy or move the user started, which may go to
     /// the external copy program (undo and redo never do).
-    fn job_env(&self, transfer: bool, cx: &mut App) -> JobEnv {
+    pub(super) fn job_env(&self, transfer: bool, cx: &mut App) -> JobEnv {
         let settings = &crate::settings::SettingsStore::global(cx).read(cx).settings;
         JobEnv {
             shell: Arc::clone(&self.services.shell),
@@ -3760,7 +3765,7 @@ impl Explorer {
                     (Some(job), Some(op)) => {
                         let done = crate::op_center::item_count(op)
                             .saturating_sub(super::elevate::failed_items(op, error));
-                        crate::op_center::OpCenter::ask_admin(cx, job, elevate, done, pane);
+                        crate::op_center::OpCenter::ask_admin(cx, job, elevate, None, done, pane);
                     }
                     _ => self.admin_ask = Some(elevate),
                 }

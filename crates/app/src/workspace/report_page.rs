@@ -218,14 +218,15 @@ fn system_version() -> String {
 /// Main settings, excluding paths, recent folders and accounts.
 fn settings_summary(s: &Settings) -> String {
     format!(
-        "- theme {:?}, material {:?}, density {:?}, tabs {:?}\n\
+        "- theme {:?}, material {:?}, file icons {:?}, density {:?}, tabs {:?}\n\
          - view {:?}, sort {:?}{}, folders {:?}, groups {}, per-folder views {}\n\
-         - hidden {}, protected {}, extensions {}, thumbnails {} (network {}), folder sizes {}\n\
+         - hidden {}, protected {}, extensions {}, thumbnails {} (network {}), status marks {}, folder sizes {}\n\
          - single click {} (point to select {}), check boxes {}, status chip {}, preview {}, \
          search this PC {}\n\
          - keep running {}, start {:?}\n",
         s.theme,
         s.material,
+        s.file_icons,
         s.density,
         s.tab_layout,
         s.default_view,
@@ -243,6 +244,7 @@ fn settings_summary(s: &Settings) -> String {
         s.show_extensions,
         s.show_thumbnails,
         s.network_thumbnails,
+        s.status_marks,
         s.folder_sizes,
         s.single_click,
         s.point_to_select,

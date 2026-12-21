@@ -4,14 +4,14 @@
 use std::path::Path;
 
 use arke_core::archive_path::ArchivePath;
-use arke_core::file_look::Look;
 use arke_core::filetype::{FileKind, kind_for_extension};
 use arke_core::remote::{RemoteUrl, Scheme};
 pub(crate) use arke_ui::assets::{Assets, Icon, RING_TRACK, ring_arc};
 use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Pixels, Styled, div, svg};
 
 use crate::drive_looks::{self, DriveLook};
-use crate::theme;
+use crate::shell::{KnownFolder, SystemIcon};
+use crate::{system_look, theme};
 
 /// The padlock File Explorer puts on a BitLocker drive that is locked (#623): a small lock on a
 /// rounded patch of the surface colour, over the drive icon's bottom-right corner. `icon` is the
@@ -64,31 +64,70 @@ fn shown_as(path: &Path, icon: Icon) -> Icon {
     }
 }
 
-/// The icon the archive opened as the folder `path` has as a file in the list (a zip's own, a
-/// 7z's...); `None` for any other folder. A look at the path's first bytes for those.
-pub(crate) fn archive_look(path: &Path) -> Option<Look> {
+/// The lowercase extension of the archive opened as the folder `path`, whose icon it has as in the
+/// list (a zip's own, a 7z's...), drawn by [`archive_visual`]; `None` for any other folder. A look
+/// at the path's first bytes for those.
+pub(crate) fn archive_type(path: &Path) -> Option<String> {
     if !arke_core::archive_path::in_archive(path) {
         return None;
     }
     let place = ArchivePath::from_path(path).filter(ArchivePath::is_root)?;
-    let archive = place.archive();
-    let ext = archive.extension()?.to_string_lossy().to_lowercase();
-    Some(Look::of(kind_for_extension(&ext), &ext))
+    Some(
+        place
+            .archive()
+            .extension()?
+            .to_string_lossy()
+            .to_lowercase(),
+    )
+}
+
+/// The icon of an archive with the extension `ext` ([`archive_type`]).
+pub(crate) fn archive_visual(ext: &str, size: Pixels) -> AnyElement {
+    crate::explorer::typed_icon(kind_for_extension(ext), ext, size)
 }
 
 /// [`tinted`] for the place `path`, wherever it is shown: an archive opened as a folder has the
-/// icon its file has in the list ([`archive_look`]); a drive is drawn as what it is, or with the
+/// icon its file has in the list ([`archive_type`]); a drive is drawn as what it is, or with the
 /// icon it was given in Windows, and with a lock while BitLocker has it locked; a server by what
-/// it speaks.
+/// it speaks. With the system's icons ([`crate::system_look`]) a drive has the system's, which
+/// shows all of that itself.
 pub(crate) fn place_visual(
     path: &Path,
     icon: Icon,
     size: Pixels,
     color: impl Into<Hsla>,
 ) -> AnyElement {
-    if let Some(look) = archive_look(path) {
-        return crate::file_icons::icon(look, size);
+    if let Some(ext) = archive_type(path) {
+        return archive_visual(&ext, size);
     }
+    let color = color.into();
+    if is_drive(path, icon) && system_look::is_on() {
+        let root = path.to_path_buf();
+        let drive = SystemIcon::Drive(root.clone());
+        return system_look::icon(
+            || drive,
+            size,
+            move || own_place_visual(&root, icon, size, color),
+        );
+    }
+    own_place_visual(path, icon, size, color)
+}
+
+/// Whether the place `path` shown with `icon` is a drive with an icon of the system's: not a
+/// server or a share.
+fn is_drive(path: &Path, icon: Icon) -> bool {
+    match icon {
+        Icon::Drive => true,
+        // A mapped drive.
+        Icon::NetDrive => {
+            cfg!(windows) && RemoteUrl::from_path(path).is_none() && !arke_core::path::is_unc(path)
+        }
+        _ => false,
+    }
+}
+
+/// [`place_visual`] as Arke draws it.
+fn own_place_visual(path: &Path, icon: Icon, size: Pixels, color: Hsla) -> AnyElement {
     if !matches!(icon, Icon::Drive | Icon::NetDrive) {
         return tinted(icon, size, color);
     }
@@ -98,6 +137,20 @@ pub(crate) fn place_visual(
         with_lock_badge(visual, size)
     } else {
         visual
+    }
+}
+
+/// The known folder `icon` stands for.
+const fn known_folder_of(icon: Icon) -> Option<KnownFolder> {
+    match icon {
+        Icon::KfUser => Some(KnownFolder::Profile),
+        Icon::KfDesktop => Some(KnownFolder::Desktop),
+        Icon::KfDownload => Some(KnownFolder::Downloads),
+        Icon::KfDocuments => Some(KnownFolder::Documents),
+        Icon::KfPictures => Some(KnownFolder::Pictures),
+        Icon::KfMusic => Some(KnownFolder::Music),
+        Icon::KfVideos => Some(KnownFolder::Videos),
+        _ => None,
     }
 }
 
@@ -122,14 +175,21 @@ pub(crate) fn tinted(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> AnyEle
     if icon == Icon::Zip {
         return crate::explorer::kind_icon(FileKind::Archive, size);
     }
-    crate::file_icons::place(icon, size).unwrap_or_else(|| {
-        svg()
-            .path(icon.path())
-            .size(size)
-            .flex_none()
-            .text_color(color)
-            .into_any_element()
-    })
+    let color = color.into();
+    let own = move || {
+        crate::file_icons::place(icon, size).unwrap_or_else(|| {
+            svg()
+                .path(icon.path())
+                .size(size)
+                .flex_none()
+                .text_color(color)
+                .into_any_element()
+        })
+    };
+    match known_folder_of(icon) {
+        Some(folder) => system_look::icon(|| SystemIcon::Known(folder), size, own),
+        None => own(),
+    }
 }
 
 #[cfg(test)]

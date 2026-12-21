@@ -22,6 +22,7 @@
 //! - `commands.rs`: running what was picked;
 //! - `windows_menu.rs`: the Windows menu under "Show more options" and pinned commands;
 //! - `recall.rs`: its items as they were the last time, drawn until it is read;
+//! - `warmed.rs`: what the menus read ahead of the first right click had;
 //! - `new_types.rs`: the file types under a folder's "New";
 //! - `open_with.rs`: a file's "Open with" submenu and the apps it lists;
 //! - `archive.rs`: compressing and extracting;
@@ -59,16 +60,21 @@ mod render;
 mod sample;
 mod side;
 mod submenus;
+#[cfg(any(windows, test))]
+mod warmed;
 mod windows_menu;
 use access::own_access;
 pub(crate) use access::{Cues, assign_access};
 #[cfg(test)]
 use access::{button_key, button_text_access, drawn_text};
-pub(crate) use archive::Archives;
+pub(crate) use archive::{Archives, Pack, Placed};
 pub(super) use keys::SUBMENU_DELAY;
 pub(crate) use parts::ShellMenuEvent;
 #[cfg(test)]
 pub(crate) use parts::forget_absent;
+#[cfg(any(windows, test))]
+pub(crate) use warmed::learn_warmed_menu;
+
 use render::footer_start;
 pub(crate) use render::{
     access_key_text, access_text, action_label, action_room, submenu_chevron, widest,

@@ -74,6 +74,11 @@ icons![
     CloudPinned => "cloud-pinned",
     CloudSyncing => "cloud-syncing",
     CloudError => "cloud-error",
+    // What Git or Subversion says of a file (#271): square, as the cloud's marks are round
+    VersionModified => "version-modified",
+    VersionAdded => "version-added",
+    VersionUntracked => "version-untracked",
+    VersionConflict => "version-conflict",
     Shelf => "shelf",
     // Symlink/junction badge over an item's icon (fill, frame, arrow)
     LinkBadgeFill => "link-badge-fill",

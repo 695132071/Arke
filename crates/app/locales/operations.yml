@@ -4497,6 +4497,71 @@ verify.reason_unreadable:
   it: "%{name} (impossibile leggere: %{error})"
   pl: "%{name} (nie można odczytać: %{error})"
   uk: "%{name} (не вдалося прочитати: %{error})"
+# ─── What Git or Subversion says of an item (badge tooltips; a folder's tells what is in it)
+version.untracked:
+  en: "Not under version control"
+  zh-TW: "未加入版本控制"
+  zh-CN: "未纳入版本控制"
+  de: Nicht unter Versionskontrolle
+  es: Sin control de versiones
+  pt-BR: Fora do controle de versão
+  ja: バージョン管理の対象外
+  ru: "Не под контролем версий"
+  fr: "Hors gestion de versions"
+  ko: "버전 관리되지 않음"
+  th: "ไม่ได้อยู่ภายใต้การควบคุมเวอร์ชัน"
+  vi: Không thuộc quản lý phiên bản
+  it: Non sotto controllo di versione
+  pl: Poza kontrolą wersji
+  uk: Не під керуванням версіями
+version.added:
+  en: "Added, not committed yet"
+  zh-TW: "已加入，尚未提交"
+  zh-CN: "已添加，尚未提交"
+  de: Hinzugefügt, noch nicht committet
+  es: Añadido, sin confirmar
+  pt-BR: Adicionado, ainda sem commit
+  ja: 追加済み、未コミット
+  ru: "Добавлено, ещё не зафиксировано"
+  fr: "Ajouté, pas encore validé"
+  ko: "추가됨, 아직 커밋되지 않음"
+  th: "เพิ่มแล้ว ยังไม่ได้คอมมิต"
+  vi: Đã thêm, chưa commit
+  it: Aggiunto, non ancora sottoposto a commit
+  pl: Dodane, jeszcze niezatwierdzone
+  uk: Додано, ще не закомічено
+version.modified:
+  en: "Changed, not committed yet"
+  zh-TW: "已變更，尚未提交"
+  zh-CN: "已更改，尚未提交"
+  de: Geändert, noch nicht committet
+  es: Modificado, sin confirmar
+  pt-BR: Alterado, ainda sem commit
+  ja: 変更あり、未コミット
+  ru: "Изменено, ещё не зафиксировано"
+  fr: "Modifié, pas encore validé"
+  ko: "변경됨, 아직 커밋되지 않음"
+  th: "เปลี่ยนแปลงแล้ว ยังไม่ได้คอมมิต"
+  vi: Đã thay đổi, chưa commit
+  it: Modificato, non ancora sottoposto a commit
+  pl: Zmienione, jeszcze niezatwierdzone
+  uk: Змінено, ще не закомічено
+version.conflicted:
+  en: "Has a conflict to resolve"
+  zh-TW: "有衝突要解決"
+  zh-CN: "有冲突需要解决"
+  de: Enthält einen zu lösenden Konflikt
+  es: Tiene un conflicto por resolver
+  pt-BR: Tem um conflito a resolver
+  ja: 解決が必要な競合あり
+  ru: "Есть неразрешённый конфликт"
+  fr: "Contient un conflit à résoudre"
+  ko: "해결할 충돌 있음"
+  th: "มีข้อขัดแย้งที่ต้องแก้ไข"
+  vi: Có xung đột cần giải quyết
+  it: Ha un conflitto da risolvere
+  pl: Zawiera konflikt do rozwiązania
+  uk: Має конфлікт, який треба розв’язати
 # ─── Cloud file states (badge tooltips)
 cloud.online_only:
   en: "Online-only"
@@ -5234,6 +5299,54 @@ elevate.title_copy:
   it: La copia in “%{place}” richiede l’autorizzazione di un amministratore
   pl: Kopiowanie do „%{place}” wymaga uprawnień administratora
   uk: Для копіювання до «%{place}» потрібен дозвіл адміністратора
+elevate.title_compress:
+  en: "Compressing into “%{place}” needs administrator permission"
+  zh-TW: "壓縮到「%{place}」需要系統管理員權限"
+  zh-CN: "压缩到“%{place}”需要管理员权限"
+  de: "Komprimieren nach „%{place}“ erfordert Administratorrechte"
+  es: "Comprimir en “%{place}” requiere permiso de administrador"
+  pt-BR: "Compactar em “%{place}” requer permissão de administrador"
+  ja: "「%{place}」への圧縮には管理者の許可が必要です"
+  ru: "Для сжатия в «%{place}» нужны права администратора"
+  fr: "La compression vers « %{place} » nécessite des autorisations d'administrateur"
+  ko: "“%{place}”에 압축하려면 관리자 권한이 필요합니다"
+  th: "การบีบอัดไปยัง “%{place}” ต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Nén vào “%{place}” cần quyền quản trị viên
+  it: La compressione in “%{place}” richiede l’autorizzazione di un amministratore
+  pl: Kompresowanie do „%{place}” wymaga uprawnień administratora
+  uk: Для стиснення до «%{place}» потрібен дозвіл адміністратора
+elevate.title_extract:
+  en: "Extracting into “%{place}” needs administrator permission"
+  zh-TW: "解壓縮到「%{place}」需要系統管理員權限"
+  zh-CN: "解压到“%{place}”需要管理员权限"
+  de: "Extrahieren nach „%{place}“ erfordert Administratorrechte"
+  es: "Extraer en “%{place}” requiere permiso de administrador"
+  pt-BR: "Extrair em “%{place}” requer permissão de administrador"
+  ja: "「%{place}」への展開には管理者の許可が必要です"
+  ru: "Для извлечения в «%{place}» нужны права администратора"
+  fr: "L'extraction vers « %{place} » nécessite des autorisations d'administrateur"
+  ko: "“%{place}”에 압축을 풀려면 관리자 권한이 필요합니다"
+  th: "การแตกไฟล์ไปยัง “%{place}” ต้องใช้สิทธิ์ผู้ดูแลระบบ"
+  vi: Giải nén vào “%{place}” cần quyền quản trị viên
+  it: L’estrazione in “%{place}” richiede l’autorizzazione di un amministratore
+  pl: Wypakowywanie do „%{place}” wymaga uprawnień administratora
+  uk: Для видобування до «%{place}» потрібен дозвіл адміністратора
+elevate.no_room:
+  en: "there isn't enough space on %{drive}, where it is put together first"
+  zh-TW: "%{drive} 空間不足，要先在那裡做好才能放過去"
+  zh-CN: "%{drive} 空间不足，要先在那里做好才能放过去"
+  de: "auf %{drive}, wo es zuerst zusammengestellt wird, ist nicht genug Platz"
+  es: "no hay espacio suficiente en %{drive}, donde se prepara primero"
+  pt-BR: "não há espaço suficiente em %{drive}, onde é preparado primeiro"
+  ja: "先に作業する %{drive} の空き領域が足りません"
+  ru: "на %{drive}, где это сначала готовится, недостаточно места"
+  fr: "il n'y a pas assez d'espace sur %{drive}, où tout est d'abord préparé"
+  ko: "먼저 작업하는 %{drive}의 공간이 부족합니다"
+  th: "พื้นที่บน %{drive} ซึ่งใช้เตรียมไฟล์ก่อนไม่เพียงพอ"
+  vi: "không đủ dung lượng trên %{drive}, nơi chuẩn bị trước"
+  it: "spazio insufficiente su %{drive}, dove viene prima preparato"
+  pl: "za mało miejsca na %{drive}, gdzie najpierw wszystko powstaje"
+  uk: "недостатньо місця на %{drive}, де це спершу готується"
 elevate.title_move:
   en: "Moving to “%{place}” needs administrator permission"
   zh-TW: "移動到「%{place}」需要系統管理員權限"

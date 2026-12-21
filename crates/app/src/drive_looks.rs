@@ -118,6 +118,7 @@ pub(crate) fn set_locked(root: &Path, locked: bool, cx: &mut App) {
             }),
         }
     }
+    crate::system_look::reread_drives(cx);
     changed(cx);
 }
 

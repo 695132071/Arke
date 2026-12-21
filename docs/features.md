@@ -27,7 +27,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - File icons of Arke's own that tell about 40 kinds of file apart by shape; source code, PDF and
   scripts say what they are even in a list, and zip, rar and 7z differ in color. In the icons view
   they carry the icon of the app that opens the file in a corner. Types Arke has no icon for get
-  Windows' icon, or their extension on a page when Windows has none.
+  Windows' icon, or their extension on a page when Windows has none. "File icons" in Settings ›
+  Appearance draws files, folders and drives with Windows' own icons instead.
 - The Photos view (Ctrl+Shift+9) lays pictures out in close columns at their own shapes, none
   cropped, with the month on top and the years along the scrollbar.
 - The List view (Ctrl+Shift+5), as in File Explorer: small icons and names running down a column
@@ -258,6 +259,13 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Explorer, browsers, VS Code) get them straight from there; for the others Arke downloads the files
   (up to 4 GB) as you let go, with progress and Cancel.
 - OneDrive and other cloud folders with sync status. Previews never download online-only files.
+- In a Git or Subversion working copy, a mark after the name of what was changed, added, isn't under
+  version control yet or has a conflict, in every view; a folder has the mark of what is in it. Arke
+  reads the records itself, so neither program has to be installed, and unchanged items have none.
+- What other programs mark files with in File Explorer (Google Drive's sync state, the lock of a
+  program that encrypts files) stands there too. Each program is asked in a process of its own: a
+  slow one delays only its own marks, and one that hangs is left out until Arke is started again.
+  Both kinds can be turned off in Settings › Browsing.
 - Phones, e-book readers, cameras and other devices connected by USB show under This PC: browse
   them, open files, copy and move to and from them, and rename, delete (for good, after asking) and
   make folders on them, as far as each device allows. What a device can't do (an iPhone or camera
@@ -299,6 +307,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   File Explorer, whichever way they come out. RAR and the xz / bzip2 / zstd tars need Windows 11 (they use the
   libarchive built into it; 23H2 and later reads them all). The format is told by the file's first
   bytes, the extension only when they say nothing, so a compressed tar called `.tar` opens too.
+  Where only administrators may write, compressing and extracting ask for permission before they
+  start; the archive itself is read and written without it, and only the result is moved with it.
 
 ## Windows
 
@@ -313,7 +323,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   soon as the menu opens, and Shift+right-click shows the whole Windows menu at once, extended
   commands included, as in File Explorer. Other programs' items are in the menu from the start, as they
   were the last time for that kind of item; one picked before Windows has answered runs as soon as it
-  has.
+  has. The first menu of a type of file has the items every file's menu has; the ones that don't
+  apply leave once Windows has answered.
   "Copy path" writes paths in quotes, as they are, or with forward slashes, as you choose. "Add to
   Start menu", where the Windows menu has "Pin to Start", puts the item in the Start menu's list of
   apps.

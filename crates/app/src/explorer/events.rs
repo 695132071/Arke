@@ -228,16 +228,27 @@ impl Explorer {
                 result,
                 name,
                 dest,
+                placed,
             } => {
-                self.handle_compress_done(job, result, name, dest, cx);
+                if !self.placing_refused(job, &placed, cx) {
+                    let undo = !matches!(placed, super::menu::Placed::AsAdmin(_));
+                    self.handle_compress_done(job, result, name, dest, undo, cx);
+                }
             }
             AppEvent::ExtractDone {
                 job,
                 result,
                 folder,
+                placed,
                 undo,
             } => {
-                self.handle_extract_done(job, result, folder, undo, cx);
+                if !self.placing_refused(job, &placed, cx) {
+                    self.handle_extract_done(job, result, folder, undo, cx);
+                }
+            }
+            AppEvent::ArchiveJobPlacing(job) => {
+                crate::op_center::OpCenter::placing(cx, job);
+                cx.notify();
             }
             AppEvent::ArchiveJobDropped(job) => self.handle_archive_job_dropped(job, cx),
             AppEvent::ArchiveUnlocked => self.handle_archive_unlocked(cx),

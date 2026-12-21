@@ -310,6 +310,32 @@ fn the_box_takes_other_programs_items_and_says_what_it_does_not(cx: &mut TestApp
     assert!(settings(cx).menu_layout.is_empty(), "let go over nothing");
 }
 
+/// #2394: before anything was right-clicked the page has the other programs' items of the menus
+/// read ahead.
+#[gpui::test]
+fn items_of_menus_read_ahead_are_there_before_a_right_click(cx: &mut TestAppContext) {
+    let menu = crate::shell::ShellMenu {
+        session: 1,
+        entries: vec![crate::shell::ShellMenuEntry::Item {
+            access: None,
+            id: 7,
+            verb: None,
+            label: "Weigh it".into(),
+            enabled: true,
+            checked: false,
+            default: false,
+            icon: None,
+        }],
+        partial: false,
+        filling: Vec::new(),
+    };
+    crate::explorer::learn_warmed_menu("*", Path::new(r"C:\warm\item"), menu, &[]);
+    let cx = menu_order_page(cx);
+    change(cx, |st| st.expand_more_options = true);
+    refresh(cx);
+    assert!(cx.debug_bounds("menu-editor item Weigh it").is_some());
+}
+
 /// The rows of one entry ("Open" and "Open as folder", "Extract to" and "Extract here") move as one:
 /// the keyboard is on the first of them, and a screen reader is told that one only (#1431).
 #[gpui::test]

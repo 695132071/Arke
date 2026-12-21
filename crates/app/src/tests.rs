@@ -29,6 +29,7 @@ use crate::shell::{
 use crate::workspace::{CloseTab, NewTab, Workspace};
 
 mod a11y_tree;
+mod archive_admin;
 mod archive_in;
 mod archive_out;
 mod archive_password;
@@ -99,6 +100,7 @@ mod preview_resave;
 mod preview_select;
 mod preview_shelf;
 mod preview_text;
+mod program_marks;
 mod properties_card;
 mod properties_lost;
 mod properties_window;
@@ -124,6 +126,7 @@ mod small_behaviors;
 mod sort_options;
 mod status_chip;
 mod stuck_drag;
+mod system_look;
 mod tab_drag;
 mod tab_menu;
 mod tab_strip;
@@ -141,6 +144,7 @@ mod toast_layout;
 mod too_big_for_bin;
 mod top_bar;
 mod touch;
+mod version_marks;
 mod views;
 #[cfg(windows)]
 mod virtual_drop;
@@ -330,6 +334,9 @@ impl FakeVideoHost {
     }
 }
 
+/// A folder followed for what programs tell the shell of its items, and what hears them.
+type MarkNotices = (PathBuf, Box<dyn Fn() + Send>);
+
 #[derive(Default)]
 struct FakeShell {
     /// Drives other than `C:` that are local disks (plugged in), by root.
@@ -362,6 +369,8 @@ struct FakeShell {
     type_icons: Mutex<Vec<String>>,
     /// The sizes those type icons were asked at, in the same order.
     type_icon_sizes: Mutex<Vec<u32>>,
+    /// The system's own icons asked for (#500). A type with the extension `none` has none.
+    system_icons: Mutex<Vec<crate::shell::SystemIcon>>,
     /// Extensions whose default app's icon was asked for (#280).
     app_icons: Mutex<Vec<String>>,
     /// The extensions whose default app has an icon; none unless a test says so, so other tests'
@@ -531,6 +540,13 @@ struct FakeShell {
     /// What `cloud_scan` reports, and the folders and items it was asked about.
     cloud: Mutex<crate::shell::CloudScan>,
     cloud_scans: Mutex<Vec<(PathBuf, Vec<Arc<str>>)>>,
+    /// The programs that mark files, each with what the names of the files it marks start with;
+    /// `None`: it hangs.
+    mark_programs: Mutex<Vec<(crate::shell::MarkSource, Option<&'static str>)>>,
+    /// What each program was asked about.
+    mark_questions: Mutex<Vec<(usize, Vec<Arc<str>>)>>,
+    /// The folder followed for the programs' notices, and what hears them.
+    mark_notices: Mutex<Option<MarkNotices>>,
     /// Items `cloud_verify` finds to be placeholders although they listed as plain ones.
     cloud_placeholders: Mutex<Vec<Arc<str>>>,
     /// What panes told the shell they show (`None`: left), and the last visit's callbacks.
@@ -646,6 +662,10 @@ struct FakeShell {
     unsettled: Mutex<Vec<FileOp>>,
     /// Asking for administrator permission can help (`Shell::can_elevate`).
     elevation: std::sync::atomic::AtomicBool,
+    /// Folders the user may make no files in, and whether folders either (`Shell::refuses_new`).
+    locked_folders: Mutex<Vec<(PathBuf, bool)>>,
+    /// Does what an operation run as administrator does, where a test needs it.
+    on_elevated: HookSlot,
     /// While set, a file operation waits for a message on it before it does anything.
     op_gate: Mutex<Option<flume::Receiver<()>>>,
     /// When set, putting files on the clipboard waits for a message on it.
@@ -951,6 +971,18 @@ impl Shell for FakeShell {
         self.elevation.load(Ordering::Relaxed)
     }
 
+    fn refuses_new(&self, folder: &Path, files: bool, folders: bool) -> Option<std::io::Error> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "refuses_new called on the UI thread"
+        );
+        self.locked_folders
+            .lock()
+            .iter()
+            .any(|(locked, folders_too)| locked == folder && (files || (folders && *folders_too)))
+            .then(|| std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+    }
+
     fn file_op_elevated(
         &self,
         op: &crate::shell::SettledOp,
@@ -983,6 +1015,7 @@ impl Shell for FakeShell {
             progress.done.store(1, Ordering::Relaxed);
         }
         self.elevated.lock().push(op.clone());
+        self.on_elevated.call(&op.op);
         if let Some(gate) = gate {
             // The next item waits on the cancel, as the sink's does.
             loop {
@@ -1951,6 +1984,24 @@ impl Shell for FakeShell {
             .map_or_default(|(_, look)| *look)
     }
 
+    fn system_icon(
+        &self,
+        of: &crate::shell::SystemIcon,
+        px: u32,
+    ) -> Option<arke_core::thumbs::Thumbnail> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "system icon read on the UI thread"
+        );
+        self.system_icons.lock().push(of.clone());
+        let none = crate::shell::SystemIcon::Type("none".into());
+        (*of != none).then(|| arke_core::thumbs::Thumbnail {
+            width: px,
+            height: px,
+            rgba: vec![255; (px * px * 4) as usize],
+        })
+    }
+
     fn drive_icon(&self, root: &Path, _read_drive: bool) -> Option<(PathBuf, i32)> {
         assert!(!arke_core::fs::is_ui_thread());
         self.drive_icons
@@ -2155,6 +2206,44 @@ impl Shell for FakeShell {
                 description: "A tool".into(),
                 company: "Toolmakers".into(),
             })
+    }
+
+    fn mark_sources(&self) -> Vec<crate::shell::MarkSource> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "mark programs read on the UI thread"
+        );
+        let programs = self.mark_programs.lock();
+        programs.iter().map(|(source, _)| source.clone()).collect()
+    }
+
+    fn marks_from(
+        &self,
+        source: usize,
+        _: &Path,
+        items: &[(Arc<str>, u32)],
+        px: u32,
+    ) -> Option<Vec<Option<Arc<gpui::RenderImage>>>> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "marks asked on the UI thread"
+        );
+        let names = items.iter().map(|(name, _)| Arc::clone(name)).collect();
+        self.mark_questions.lock().push((source, names));
+        let marked = self.mark_programs.lock().get(source)?.1?;
+        let picture = crate::media::to_render_image(arke_core::thumbs::Thumbnail {
+            width: px,
+            height: px,
+            rgba: vec![255; (px * px * 4) as usize],
+        });
+        let mark =
+            |(name, _): &(Arc<str>, u32)| picture.clone().filter(|_| name.starts_with(marked));
+        Some(items.iter().map(mark).collect())
+    }
+
+    fn follow_marks(&self, dir: &Path, heard: Box<dyn Fn() + Send>) -> Option<Box<dyn Send>> {
+        *self.mark_notices.lock() = Some((dir.to_path_buf(), heard));
+        Some(Box::new(()))
     }
 
     fn file_details(&self, _: &Path) -> crate::shell::FileDetails {

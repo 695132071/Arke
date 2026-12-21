@@ -18,7 +18,6 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use arke_core::file_look::Look;
 use arke_core::filetype::FileKind;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Entity, Pixels, Point, ScrollHandle, SharedString,
@@ -28,7 +27,7 @@ use gpui::{
 use super::pindrop;
 use super::sidebar_keys::NavRow;
 use super::{Tab, Workspace};
-use crate::assets::{Icon, archive_look};
+use crate::assets::{Icon, archive_type};
 use crate::explorer::drop_policy::Target as DropTarget;
 use crate::explorer::{Added, DropPlace, Explorer, TakesDrops as _, kind_icon};
 use crate::redraw::Stores;
@@ -324,7 +323,7 @@ pub(super) struct TabRow {
     /// Each pane's title: the page's name over it (Home, Settings...) or its folder's.
     pub(super) titles: Vec<SharedString>,
     /// The icon of each pane that is on an archive opened as a folder, by the order of `titles`.
-    pub(super) archives: Vec<Option<Look>>,
+    pub(super) archives: Vec<Option<String>>,
     /// The drive or server each pane is on; `None` in any other folder and under a page.
     pub(super) roots: Vec<Option<Root>>,
     /// Each pane's folder, whose own icon the tab shows (#1176); `None` under a page.
@@ -353,9 +352,9 @@ impl TabRow {
     /// What the folder of pane `pane` is drawn as: a folder, an archive opened as one, with the
     /// icon its file has in the list, or a drive or a server, with the sidebar's.
     pub(super) fn folder_icon(&self, pane: usize) -> AnyElement {
-        match self.archives.get(pane).copied().flatten() {
-            Some(look) => crate::file_icons::icon(look, theme::icon()),
-            None => folder_or_root(self.root(pane)),
+        match self.archives.get(pane) {
+            Some(Some(ext)) => crate::assets::archive_visual(ext, theme::icon()),
+            _ => folder_or_root(self.root(pane)),
         }
     }
 
@@ -1092,7 +1091,7 @@ impl Workspace {
                 archives: tab
                     .panes
                     .iter()
-                    .map(|p| p.view.read(cx).display_path().and_then(archive_look))
+                    .map(|p| p.view.read(cx).display_path().and_then(archive_type))
                     .collect(),
                 roots: tab
                     .panes

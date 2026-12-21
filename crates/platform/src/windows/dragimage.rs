@@ -191,11 +191,7 @@ pub fn registered_type_icon(ext: &str, px: u32) -> Option<Thumbnail> {
     if index == blank {
         return None;
     }
-    let mut icon = pick_icon(
-        list_sizes_for(px)
-            .into_iter()
-            .map(|side| list_icon(list_of_size(side), index)),
-    )?;
+    let mut icon = sized_icon(index, px)?;
     if crate::windows::icons::is_link_extension(std::ffi::OsStr::new(ext)) {
         crate::windows::icons::add_link_arrow(&mut icon, px);
     }
@@ -415,7 +411,7 @@ mod registry {
 
 /// Index in the system image list of the icon for `name` with `attributes`, from the name's
 /// extension only (`SHGFI_USEFILEATTRIBUTES`: the file isn't accessed).
-fn icon_index(name: &std::ffi::OsStr, attributes: u32) -> Option<i32> {
+pub(crate) fn icon_index(name: &std::ffi::OsStr, attributes: u32) -> Option<i32> {
     let name = wide(name);
     let mut info = SHFILEINFOW::default();
     // SAFETY: name is NUL-terminated; info is a correctly sized out struct. With
@@ -464,6 +460,15 @@ pub(crate) fn list_sizes_for(px: u32) -> Vec<u32> {
     let mut sizes: Vec<u32> = LIST_SIDES.into_iter().filter(|&s| s >= px).collect();
     sizes.extend(LIST_SIDES.into_iter().rev().filter(|&s| s < px));
     sizes
+}
+
+/// The system image list's icon at `index` for one drawn `px` pixels wide ([`list_sizes_for`]).
+pub(crate) fn sized_icon(index: i32, px: u32) -> Option<Thumbnail> {
+    pick_icon(
+        list_sizes_for(px)
+            .into_iter()
+            .map(|side| list_icon(list_of_size(side), index)),
+    )
 }
 
 /// The first of `icons` (largest list first) whose picture fills at least [`FILLS`] of its

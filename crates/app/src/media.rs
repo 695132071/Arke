@@ -72,6 +72,7 @@ use crate::disk_turns::DiskTurns;
 use crate::explorer::Services;
 use crate::media_budget::{Decoded, Pins};
 use crate::shell::KnownFolder;
+use crate::system_look;
 use crate::type_facts::{OWN_ICON, THUMBNAILS};
 
 pub(crate) mod chosen;
@@ -706,8 +707,10 @@ impl MediaKey {
     /// Whether the icons view shows the pictures a folder holds on its icon (#324): a plain
     /// folder, not one with a custom icon of its own ([`Self::folder_icon`]), a link (it may lead
     /// anywhere, a network share included) or an online-only cloud folder (listing it downloads).
+    /// None with the system's icons, which have no front for them to be tucked behind.
     pub(crate) fn shows_pictures(entry: &Entry) -> bool {
         entry.kind == arke_core::EntryKind::Dir
+            && !system_look::is_on()
             && !entry.is_cloud_placeholder()
             && !crate::localized::may_have_name(entry.attributes)
     }
@@ -794,8 +797,12 @@ impl MediaKey {
     /// by every file of that type, and read from Windows' associations alone, so also on network
     /// shares. `None` for a file whose icon isn't Arke's own (folders, types Arke has no icon for,
     /// which show Windows' icon and with it the app's already), for programs (they open
-    /// themselves) and files that show their own icon, and without an extension.
+    /// themselves) and files that show their own icon, and without an extension. None at all with
+    /// the system's icons.
     pub(crate) fn app_badge(entry: &Entry, px: u32) -> Option<Self> {
+        if system_look::is_on() {
+            return None;
+        }
         let kind = arke_core::filetype::file_kind(entry);
         let arke_icon =
             !matches!(kind, FileKind::Folder | FileKind::Executable) && !wants_type_icon(entry);
@@ -1074,7 +1081,11 @@ fn folder_look(
     };
     let file = crate::localized::icon_file(dir, &spec.file, expand);
     if crate::localized::is_windows_default(&file, spec.index, &windows) {
-        return crate::localized::known_by_icon(&file, spec.index).map(FolderLook::Known);
+        let known = crate::localized::known_by_icon(&file, spec.index);
+        // With the system's icons, one Arke has none for (Contacts, Saved Games) is read too.
+        if known.is_some() || !system_look::is_on() {
+            return known.map(FolderLook::Known);
+        }
     }
     shell
         .icon_resource(&file, spec.index, px)
@@ -1551,6 +1562,11 @@ impl MediaStore {
         cx.try_global::<GlobalMedia>().map(|g| g.0.clone())
     }
 
+    /// What it asks the system through.
+    pub(crate) fn shell(&self) -> Arc<dyn crate::shell::Shell> {
+        Arc::clone(&self.services.shell)
+    }
+
     /// Get the global media cache, creating it on first use.
     pub(crate) fn global(services: &Services, cx: &mut App) -> Entity<Self> {
         if let Some(g) = cx.try_global::<GlobalMedia>() {
@@ -1996,6 +2012,7 @@ impl MediaStore {
     /// names is written over, so an icon read too early, or not there yet, stayed as it was until
     /// Arke was started again (#2364). What is shown stays until the new icon comes.
     pub(crate) fn reread_icons(cx: &mut App) {
+        system_look::reread(|_| true, cx);
         let Some(store) = Self::existing(cx) else {
             return;
         };

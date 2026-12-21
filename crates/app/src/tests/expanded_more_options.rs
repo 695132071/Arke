@@ -402,6 +402,110 @@ fn the_next_menu_opens_with_the_items_it_had(cx: &mut TestAppContext) {
     assert_eq!(rows(&view, cx), before, "and once they are");
 }
 
+/// The host read a menu of `kind` to warm up, of the file `item`, with a "Copy", 7-Zip's row, one
+/// blocked for File Explorer, and `items`.
+fn warmed(kind: &str, item_name: &str, items: Vec<ShellMenuEntry>) {
+    const BLOCKED: &str = "{11111111-2222-3333-4444-555555555555}";
+    let with_verb = |id, label: &str, verb: &str| ShellMenuEntry::Item {
+        access: None,
+        id,
+        verb: Some(verb.into()),
+        label: label.into(),
+        enabled: true,
+        checked: false,
+        default: false,
+        icon: None,
+    };
+    let mut entries = vec![
+        with_verb(90, "Copy", "copy"),
+        with_verb(91, "Blocked one", BLOCKED),
+        item(92, "Compress with 7-Zip"),
+        ShellMenuEntry::Separator,
+    ];
+    entries.extend(items);
+    let menu = crate::shell::ShellMenu {
+        session: 1,
+        entries,
+        partial: false,
+        filling: Vec::new(),
+    };
+    let blocked = [BLOCKED.trim_matches(['{', '}']).to_owned()];
+    let path = Path::new(r"C:\warm").join(item_name);
+    crate::explorer::learn_warmed_menu(kind, &path, menu, &blocked);
+}
+
+/// #2394: the first menu of a type of file nobody right-clicked yet has the items every file's
+/// menu has, as the menus read ahead had them, and no empty rows. Once it is read, the rows of the
+/// ones this type doesn't have go; one picked before that runs, wherever its row is by then.
+#[gpui::test]
+fn the_first_menu_of_a_type_opens_with_the_items_of_every_file(cx: &mut TestAppContext) {
+    let sent = |items| ShellMenuEntry::Submenu {
+        access: None,
+        label: "Send to".into(),
+        enabled: true,
+        icon: None,
+        children: items,
+        lazy: None,
+    };
+    let common = || {
+        let desktop = vec![item(93, "Desktop")];
+        vec![item(94, "Sign item"), item(95, "Weigh it"), sent(desktop)]
+    };
+    warmed("*", "item", common());
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\x", vec![file("a.txt", 1), file("b.pack", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\x");
+    wait_until(cx, &view, "load", loaded(r"C:\x"));
+    expand(cx, None, true);
+    *shell.extra_menu.lock() = vec![item(41, "Weigh it")];
+
+    let go = hold(&shell);
+    right_click(&view, cx, Some(0));
+    let shown = rows(&view, cx);
+    let first = at(&shown, "Compress with 7-Zip");
+    // The name of the file it was read of isn't in it.
+    assert_eq!(
+        texts(&shown)[first..first + 5],
+        [
+            "Compress with 7-Zip",
+            "—",
+            "Sign …",
+            "Weigh it",
+            "Send to ›"
+        ],
+        "{shown:?}"
+    );
+    assert!(!texts(&shown).contains(&"Blocked one"), "{shown:?}");
+    let_go(&shell, &go, &view, cx);
+    let now = rows(&view, cx);
+    assert!(!texts(&now).contains(&"Sign …"), "gone: {now:?}");
+    for (label, _) in shown.iter().filter(|(label, _)| label != "Sign …") {
+        assert!(texts(&now).contains(&label.as_str()), "{label}: {now:?}");
+    }
+    assert!(now[at(&now, "Weigh it")].1, "{now:?}");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    // Its own items are known now.
+    let go = hold(&shell);
+    right_click(&view, cx, Some(0));
+    assert!(!texts(&rows(&view, cx)).contains(&"Sign …"));
+    let_go(&shell, &go, &view, cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    let go = hold(&shell);
+    right_click(&view, cx, Some(1));
+    super::popup_menus::highlight_row(cx, "Weigh it");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(shell.shell_invoked.lock().is_empty(), "not read yet");
+    *shell.menu_gate.lock() = None;
+    let _ = go.send(());
+    wait_shell_in(cx, "it runs", || !shell.shell_invoked.lock().is_empty());
+    assert_eq!(shell.shell_invoked.lock()[0].1, 41);
+}
+
 /// What a menu had is known for that kind of item, not for every file.
 #[gpui::test]
 fn each_kind_of_item_has_items_of_its_own(cx: &mut TestAppContext) {

@@ -13,7 +13,7 @@ use crate::global_search::GlobalSearch;
 use crate::open_request::{answer_taken_over, note_open_by, open_fresh};
 use crate::{
     child_hosts, drive_check, explorer, media, menu_rows, paths, platform, remote_shell, settings,
-    theme, type_facts, update, update_route, workspace,
+    system_look, theme, type_facts, update, update_route, workspace,
 };
 
 /// Drives removed, locked or dismounted from outside Arke: watchers on them were already closed
@@ -66,6 +66,8 @@ pub(crate) fn drives_changed(cx: &mut App) {
     media::MediaStore::drives_changed(cx);
     // Volumes whose changes couldn't be followed are tried again (the drive may be another).
     explorer::sizes::drives_changed(cx);
+    // So is the icon a letter has.
+    system_look::reread_drives(cx);
     workspace::reload_places_everywhere(cx);
     if let Some(global) = GlobalSearch::global(cx) {
         global.read(cx).drives_changed();

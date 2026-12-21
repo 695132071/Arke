@@ -46,6 +46,7 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
     // The file list in pure white in the light theme.
     theme::set_white_paper(look.tint == crate::settings::Tint::White);
     crate::prefs::apply(&look, cx);
+    crate::system_look::set(look.file_icons == crate::settings::FileIcons::System, cx);
     theme::set_font(&look.font);
     theme::set_text_weight(look.font_weight);
     theme::set_text_size(look.text_size);

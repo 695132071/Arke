@@ -15,6 +15,27 @@ use crate::types::ProgramVersion;
 /// What the file at `path` says of itself, its texts in the language Windows is in where it has
 /// them; `None` without a version. Background thread.
 pub fn read(path: &Path) -> Option<ProgramVersion> {
+    let block = Block::of(path)?;
+    let languages = block.languages();
+    let found = ProgramVersion {
+        version: block.number().unwrap_or_default(),
+        description: block.first_text(&languages, "FileDescription"),
+        company: block.first_text(&languages, "CompanyName"),
+    };
+    (found != ProgramVersion::default()).then_some(found)
+}
+
+/// The program the file at `path` belongs to, "Google Drive"; `None` when it doesn't say.
+/// Background thread.
+pub fn product(path: &Path) -> Option<String> {
+    let block = Block::of(path)?;
+    let name = block.first_text(&block.languages(), "ProductName");
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// The version resource of the file at `path`, as Windows hands it over.
+fn load(path: &Path) -> Option<Vec<u32>> {
     let file = wide(path.as_os_str());
     let mut unused = 0u32;
     // SAFETY: `file` is NUL-terminated and outlives the call, `unused` is a valid place to write.
@@ -41,20 +62,7 @@ pub fn read(path: &Path) -> Option<ProgramVersion> {
         )
     }
     .ok()?;
-    let block = Block(block);
-    let languages = block.languages();
-    let text = |name: &str| {
-        languages
-            .iter()
-            .find_map(|language| block.text(*language, name))
-            .unwrap_or_default()
-    };
-    let found = ProgramVersion {
-        version: block.number().unwrap_or_default(),
-        description: text("FileDescription"),
-        company: text("CompanyName"),
-    };
-    (found != ProgramVersion::default()).then_some(found)
+    Some(block)
 }
 
 /// A version resource as Windows hands it over.
@@ -68,6 +76,19 @@ enum Counts {
 }
 
 impl Block {
+    /// The version resource of the file at `path`.
+    fn of(path: &Path) -> Option<Self> {
+        load(path).map(Self)
+    }
+
+    /// The text `name` in the first of `languages` that has it; empty for none.
+    fn first_text(&self, languages: &[(u16, u16)], name: &str) -> String {
+        languages
+            .iter()
+            .find_map(|language| self.text(*language, name))
+            .unwrap_or_default()
+    }
+
     /// The value at `key` as 16-bit words, or `None` for nothing there.
     fn at(&self, key: &str, counts: Counts) -> Option<Vec<u16>> {
         let key = wide(key);

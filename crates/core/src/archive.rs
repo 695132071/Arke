@@ -306,6 +306,40 @@ pub enum ArchiveError {
     CheckFailed,
 }
 
+impl ArchiveError {
+    /// The error with `to` in place of `from` where it names something in there: what is made in
+    /// one folder on behalf of another is told of by the place the user knows.
+    #[must_use]
+    pub fn told_of(mut self, from: &Path, to: &Path) -> Self {
+        if let Self::Exists { path }
+        | Self::Create { path, .. }
+        | Self::Write { path, .. }
+        | Self::Read { path, .. } = &mut self
+            && let Ok(rest) = path.strip_prefix(from)
+        {
+            *path = if rest.as_os_str().is_empty() {
+                to.to_path_buf()
+            } else {
+                to.join(rest)
+            };
+        }
+        self
+    }
+
+    /// The system's error under it, if it comes from one.
+    #[must_use]
+    pub fn system_error(&self) -> Option<&io::Error> {
+        let mut at: Option<&(dyn std::error::Error + 'static)> = Some(self);
+        while let Some(error) = at {
+            if let Some(io) = error.downcast_ref::<io::Error>() {
+                return Some(io);
+            }
+            at = error.source();
+        }
+        None
+    }
+}
+
 /// Why an archive can't be changed. Display is the localized, user-facing message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Unchangeable {
@@ -912,8 +946,9 @@ pub fn compress(
         .write(true)
         .create_new(true)
         .open(&partial)
+        // Told by the name the user knows, not by the temporary one.
         .map_err(|source| ArchiveError::Create {
-            path: partial.clone(),
+            path: dest.to_path_buf(),
             source,
         })?;
     let mut adding = Adding::new(total_size(&entries), opts);

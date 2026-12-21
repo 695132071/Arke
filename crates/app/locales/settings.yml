@@ -2597,6 +2597,70 @@ settings.ui_scale:
   it: Scala dell’interfaccia
   pl: Skala interfejsu
   uk: Масштаб інтерфейсу
+settings.file_icons:
+  en: File icons
+  zh-TW: 檔案圖示
+  zh-CN: 文件图标
+  de: Dateisymbole
+  es: Iconos de archivos
+  pt-BR: Ícones de arquivos
+  ja: ファイルのアイコン
+  ru: Значки файлов
+  fr: "Icônes des fichiers"
+  ko: 파일 아이콘
+  th: "ไอคอนไฟล์"
+  vi: Biểu tượng tệp
+  it: Icone dei file
+  pl: Ikony plików
+  uk: Піктограми файлів
+settings.file_icons_desc:
+  en: Files, folders and drives
+  zh-TW: 檔案、資料夾與磁碟機
+  zh-CN: 文件、文件夹和驱动器
+  de: Dateien, Ordner und Laufwerke
+  es: Archivos, carpetas y unidades
+  pt-BR: Arquivos, pastas e unidades
+  ja: ファイル、フォルダー、ドライブ
+  ru: Файлы, папки и диски
+  fr: Fichiers, dossiers et lecteurs
+  ko: 파일, 폴더 및 드라이브
+  th: "ไฟล์ โฟลเดอร์ และไดรฟ์"
+  vi: Tệp, thư mục và ổ đĩa
+  it: File, cartelle e unità
+  pl: Pliki, foldery i dyski
+  uk: Файли, папки та диски
+settings.file_icons_system:
+  en: Windows
+  zh-TW: Windows
+  zh-CN: Windows
+  de: Windows
+  es: Windows
+  pt-BR: Windows
+  ja: Windows
+  ru: Windows
+  fr: Windows
+  ko: Windows
+  th: Windows
+  vi: Windows
+  it: Windows
+  pl: Windows
+  uk: Windows
+settings.file_icons_system_trash:
+  en: System
+  zh-TW: 系統
+  zh-CN: 系统
+  de: System
+  es: Sistema
+  pt-BR: Sistema
+  ja: システム
+  ru: Системные
+  fr: Système
+  ko: 시스템
+  th: "ระบบ"
+  vi: Hệ thống
+  it: Sistema
+  pl: Systemowe
+  uk: Системні
 settings.list_density:
   en: List density
   zh-TW: 清單密度
@@ -4711,6 +4775,38 @@ settings.double_click_up:
   it: Doppio clic su uno spazio vuoto per salire di livello
   pl: Kliknij dwukrotnie puste miejsce, aby przejść w górę
   uk: Подвійне клацання на порожньому місці — на рівень вище
+settings.status_marks:
+  en: "Show status marks"
+  zh-TW: "顯示狀態標記"
+  zh-CN: "显示状态标记"
+  de: Statussymbole anzeigen
+  es: Mostrar marcas de estado
+  pt-BR: Mostrar marcas de status
+  ja: 状態マークを表示
+  ru: "Показывать значки состояния"
+  fr: "Afficher les marques d’état"
+  ko: "상태 표시 보기"
+  th: "แสดงเครื่องหมายสถานะ"
+  vi: Hiển thị dấu trạng thái
+  it: Mostra i segni di stato
+  pl: Pokaż znaczniki stanu
+  uk: Показувати позначки стану
+settings.status_marks_desc:
+  en: "Changes in Git and Subversion, and marks from programs such as Google Drive"
+  zh-TW: "Git 和 Subversion 的變更，以及 Google 雲端硬碟等程式的標記"
+  zh-CN: "Git 和 Subversion 的更改，以及 Google 云端硬盘等程序的标记"
+  de: Änderungen in Git und Subversion sowie Symbole von Programmen wie Google Drive
+  es: Cambios en Git y Subversion, y marcas de programas como Google Drive
+  pt-BR: Alterações no Git e no Subversion e marcas de programas como o Google Drive
+  ja: Git と Subversion の変更、および Google ドライブなどのアプリの表示
+  ru: "Изменения в Git и Subversion, а также значки программ, например Google Диска"
+  fr: "Modifications dans Git et Subversion, et marques de programmes comme Google Drive"
+  ko: "Git 및 Subversion의 변경 사항과 Google Drive 같은 프로그램의 표시"
+  th: "การเปลี่ยนแปลงใน Git และ Subversion รวมถึงเครื่องหมายจากโปรแกรมอย่าง Google ไดรฟ์"
+  vi: Thay đổi trong Git và Subversion, cùng dấu từ các chương trình như Google Drive
+  it: Modifiche in Git e Subversion e segni di programmi come Google Drive
+  pl: Zmiany w Git i Subversion oraz znaczniki programów takich jak Dysk Google
+  uk: Зміни в Git і Subversion, а також позначки програм, як-от Google Диска
 settings.folder_sizes:
   en: "Calculate folder sizes"
   zh-TW: "計算資料夾大小"

@@ -391,6 +391,16 @@ pub(crate) enum DarkShade {
     Gray,
 }
 
+/// Whose icons files, folders and drives have (#500).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FileIcons {
+    #[default]
+    Arke,
+    /// The system's, as in File Explorer.
+    System,
+}
+
 /// How "Copy path" writes a path to the clipboard (#408 #391).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1081,6 +1091,8 @@ pub(crate) struct Settings {
     pub(crate) theme: ThemeMode,
     /// Background of the dark theme.
     pub(crate) dark_shade: DarkShade,
+    /// Whose icons files, folders and drives have.
+    pub(crate) file_icons: FileIcons,
     /// The sidebar is collapsed to a column of icons (Ctrl+B).
     pub(crate) sidebar_collapsed: bool,
     /// The collapsed sidebar opens over the content while the pointer rests on it (#122).
@@ -1159,6 +1171,9 @@ pub(crate) struct Settings {
     /// default since settings version 4 ([`Settings::migrate_to_4`] switched it on once for older
     /// files); off before.
     pub(crate) network_thumbnails: bool,
+    /// Mark the files Git or Subversion says were changed or are new, and what other programs'
+    /// icon overlays say of a file.
+    pub(crate) status_marks: bool,
     /// Default sort for new tabs; changes also apply to tabs that have not picked their own sort.
     pub(crate) sort_by: SortBy,
     pub(crate) sort_descending: bool,
@@ -1439,6 +1454,7 @@ impl Default for Settings {
             tint: Tint::default(),
             material: Material::default(),
             dark_shade: DarkShade::default(),
+            file_icons: FileIcons::default(),
             sidebar_collapsed: false,
             sidebar_peek: false,
             sidebar_follow: false,
@@ -1467,6 +1483,7 @@ impl Default for Settings {
             show_extensions: true,
             show_thumbnails: true,
             network_thumbnails: true,
+            status_marks: true,
             sort_by: SortBy::default(),
             sort_descending: false,
             folders: FolderOrder::default(),

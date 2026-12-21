@@ -26,7 +26,7 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::keynav::KeyStop as _;
 use crate::settings::{
-    Accent, DarkShade, Density, Material, Settings, SettingsStore, ThemeMode, Tint,
+    Accent, DarkShade, Density, FileIcons, Material, Settings, SettingsStore, ThemeMode, Tint,
 };
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
@@ -81,6 +81,29 @@ pub(super) fn dark_style(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEle
             &dark_style_options(),
             p.s.dark_shade,
             |st, v| st.dark_shade = v,
+            p.ui,
+        ),
+    )
+}
+
+pub(super) fn file_icons_options() -> [(FileIcons, Cow<'static, str>); 2] {
+    [
+        (FileIcons::Arke, Cow::Borrowed("Arke")),
+        (FileIcons::System, t!("settings.file_icons_system")),
+    ]
+}
+
+/// Whose icons files, folders and drives have (#500).
+pub(super) fn file_icons(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Folder,
+        t!("settings.file_icons"),
+        Some(t!("settings.file_icons_desc")),
+        choice(
+            "file-icons",
+            &file_icons_options(),
+            p.s.file_icons,
+            |st, v| st.file_icons = v,
             p.ui,
         ),
     )

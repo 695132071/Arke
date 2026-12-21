@@ -60,6 +60,17 @@ use crate::types::{
     FileOp, Holder, ItemFailure, Landing, OpOutcome, OpProgress, Placed, Seen, SettledOp,
 };
 
+/// The refusal, when `folder`'s permissions keep the user from making anything in it; `None` when
+/// they don't, and when it can't be told. Writes nothing.
+pub fn refuses_new(folder: &Path) -> Option<io::Error> {
+    let name = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `name` is NUL-terminated and lives for the call; `access` only reads.
+    if unsafe { libc::access(name.as_ptr(), libc::W_OK | libc::X_OK) } == 0 {
+        return None;
+    }
+    Some(io::Error::last_os_error()).filter(|e| e.kind() == io::ErrorKind::PermissionDenied)
+}
+
 /// The argument that starts Arke's program as the helper (and as nothing else, under `pkexec`).
 pub const HELPER_ARG: &str = "--admin-helper";
 /// The polkit action the packages install for the helper ([`policy`]).

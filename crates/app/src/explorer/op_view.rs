@@ -237,10 +237,7 @@ impl Explorer {
                     .filter(|id| crate::explorer::RedoStack::has(cx, *id)),
                 retry: job.retry.is_some(),
                 // Approved, it runs like any job.
-                admin: job
-                    .admin
-                    .clone()
-                    .filter(|a| a.asks() || !job.progress.approved.load(Ordering::Relaxed)),
+                admin: job.admin_shown().cloned(),
                 failures: job.failures.clone(),
                 waits: job.queued() || job.asks(),
                 pause: job.can_pause().then(|| job.paused()),
@@ -829,7 +826,7 @@ fn admin_row(
     ask: &crate::op_center::AdminAsk,
     cx: &mut Context<Explorer>,
 ) -> AnyElement {
-    let sentence = super::elevate::sentence(&ask.op);
+    let sentence = super::elevate::card_sentence(ask);
     let status = super::elevate::status(ask);
     let label = crate::a11y::item_label(&sentence, &[&status]);
     let names_item = ask.phase == crate::op_center::AdminPhase::Asking && ask.of <= 1;

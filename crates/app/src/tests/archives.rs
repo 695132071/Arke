@@ -1089,16 +1089,11 @@ fn favorites_the_shelf_and_home(cx: &mut TestAppContext) {
 #[test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn an_archive_has_the_same_icon_as_a_folder_and_as_a_file() {
-    use arke_core::file_look::Look;
-    use arke_core::filetype::kind_for_extension;
-    let look = |path: &str| crate::assets::archive_look(Path::new(path));
-    let zip = Look::of(kind_for_extension("zip"), "zip");
-    let seven = Look::of(kind_for_extension("7z"), "7z");
-    assert_ne!(zip, seven, "told apart in the list");
-    assert_eq!(look(ROOTS[0]), Some(zip));
-    assert_eq!(look(ROOTS[1]), Some(seven));
+    let archive = |path: &str| crate::assets::archive_type(Path::new(path));
+    assert_eq!(archive(ROOTS[0]).as_deref(), Some("zip"));
+    assert_eq!(archive(ROOTS[1]).as_deref(), Some("7z"));
     for folder in [format!("{}/photos", ROOTS[0]), r"C:\t\docs".to_owned()] {
-        assert_eq!(look(&folder), None, "{folder}");
+        assert_eq!(archive(&folder), None, "{folder}");
     }
 }
 

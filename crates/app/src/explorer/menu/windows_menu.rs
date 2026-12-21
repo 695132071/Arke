@@ -280,7 +280,7 @@ impl ContextMenu {
         self.inline_len = new_len;
         // The rows it opened with stay where they are (`recall.rs`), also one whose name is
         // another now; only a pin makes them fewer.
-        let in_place = self.recalled() && new_len >= before.len();
+        let in_place = self.rows_stay() && new_len >= before.len();
         let moved = if in_place {
             (new_len > before.len()).then_some(before.len())
         } else {
@@ -734,7 +734,7 @@ impl Explorer {
 
 /// Whether `menu` was read only up to a point, the most items that are read: it is partly read, and
 /// not because of a submenu left to fill, so any item may be missing from it.
-fn cut_short(menu: &ShellMenu) -> bool {
+pub(super) fn cut_short(menu: &ShellMenu) -> bool {
     fn left_to_fill(entries: &[ShellMenuEntry]) -> bool {
         entries.iter().any(|entry| match entry {
             ShellMenuEntry::Submenu { children, lazy, .. } => {
@@ -897,7 +897,7 @@ fn is_class_id(verb: Option<&str>) -> bool {
 /// its own (`is_duplicate_submenu`), and so does the lone "Open with..." Windows shows for a type
 /// no app opens. A program that adds the same row twice, once the classic way and once as a
 /// packaged command (Bandizip's "New folder"), keeps the classic one (#941).
-fn without_duplicates(
+pub(super) fn without_duplicates(
     shell: Vec<ShellMenuEntry>,
     ours: &[MenuEntry],
     pinned: &[String],
@@ -1049,7 +1049,10 @@ fn covered_verbs(ours: &[MenuEntry]) -> Vec<&'static str> {
 /// The Windows menu without what is blocked for File Explorer (`Shell Extensions\Blocked`,
 /// #731): the rows whose canonical verb is a blocked class id (a packaged app's command), at any
 /// level. A submenu left with nothing goes too.
-fn without_blocked(entries: Vec<ShellMenuEntry>, blocked: &[String]) -> Vec<ShellMenuEntry> {
+pub(super) fn without_blocked(
+    entries: Vec<ShellMenuEntry>,
+    blocked: &[String],
+) -> Vec<ShellMenuEntry> {
     if blocked.is_empty() {
         return entries;
     }

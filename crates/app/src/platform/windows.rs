@@ -7,6 +7,7 @@ pub(crate) mod folder_com;
 pub(crate) mod folder_continue;
 pub(crate) mod folder_handler;
 pub(crate) mod machine_class;
+pub(crate) mod overlay_host;
 pub(crate) mod pipe;
 pub(crate) mod placeholders;
 mod remote_clip;
@@ -111,6 +112,19 @@ fn compressed_size(path: &Path) -> Option<u64> {
         return None;
     }
     Some((u64::from(high) << 32) | u64::from(low))
+}
+
+/// Windows' id for `folder`.
+const fn known_folder_id(folder: KnownFolder) -> &'static GUID {
+    match folder {
+        KnownFolder::Profile => &FOLDERID_Profile,
+        KnownFolder::Desktop => &FOLDERID_Desktop,
+        KnownFolder::Downloads => &FOLDERID_Downloads,
+        KnownFolder::Documents => &FOLDERID_Documents,
+        KnownFolder::Pictures => &FOLDERID_Pictures,
+        KnownFolder::Music => &FOLDERID_Music,
+        KnownFolder::Videos => &FOLDERID_Videos,
+    }
 }
 
 fn known_folder(id: &GUID) -> Option<PathBuf> {
@@ -1157,25 +1171,17 @@ impl Shell for WinShell {
             "load_places must not run on the UI thread"
         );
         let mut places = Vec::new();
-        let folders: [(&GUID, &str, KnownFolder); 7] = [
-            (&FOLDERID_Profile, "place.profile", KnownFolder::Profile),
-            (&FOLDERID_Desktop, "place.desktop", KnownFolder::Desktop),
-            (
-                &FOLDERID_Downloads,
-                "place.downloads",
-                KnownFolder::Downloads,
-            ),
-            (
-                &FOLDERID_Documents,
-                "place.documents",
-                KnownFolder::Documents,
-            ),
-            (&FOLDERID_Pictures, "place.pictures", KnownFolder::Pictures),
-            (&FOLDERID_Music, "place.music", KnownFolder::Music),
-            (&FOLDERID_Videos, "place.videos", KnownFolder::Videos),
+        let folders: [(&str, KnownFolder); 7] = [
+            ("place.profile", KnownFolder::Profile),
+            ("place.desktop", KnownFolder::Desktop),
+            ("place.downloads", KnownFolder::Downloads),
+            ("place.documents", KnownFolder::Documents),
+            ("place.pictures", KnownFolder::Pictures),
+            ("place.music", KnownFolder::Music),
+            ("place.videos", KnownFolder::Videos),
         ];
-        for (id, label, known) in folders {
-            if let Some(path) = known_folder(id) {
+        for (label, known) in folders {
+            if let Some(path) = known_folder(known_folder_id(known)) {
                 let label = if known == KnownFolder::Profile {
                     profile_label(&path)
                 } else {
@@ -1648,6 +1654,14 @@ impl Shell for WinShell {
                 .any(|p| arke_core::site::off_disk(p) || is_network_path(p))
     }
 
+    fn refuses_new(&self, folder: &Path, files: bool, folders: bool) -> Option<std::io::Error> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "refuses_new must not run on the UI thread"
+        );
+        arke_platform::windows::folder_access::refuses_new(folder, files, folders)
+    }
+
     fn file_op_elevated(
         &self,
         op: &crate::shell::SettledOp,
@@ -1930,6 +1944,23 @@ impl Shell for WinShell {
     fn type_icon(&self, ext: &str, px: u32) -> Option<arke_core::thumbs::Thumbnail> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::dragimage::registered_type_icon(ext, px)
+    }
+
+    fn system_icon(
+        &self,
+        of: &crate::shell::SystemIcon,
+        px: u32,
+    ) -> Option<arke_core::thumbs::Thumbnail> {
+        use arke_platform::windows::system_icons as icons;
+
+        use crate::shell::SystemIcon;
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        match of {
+            SystemIcon::Folder => icons::folder(px),
+            SystemIcon::Known(folder) => icons::known_folder(known_folder_id(*folder), px),
+            SystemIcon::Type(ext) => icons::of_type(ext, px),
+            SystemIcon::Drive(root) => icons::drive(root, px),
+        }
     }
 
     fn app_icon(&self, ext: &str, px: u32) -> Option<arke_core::thumbs::Thumbnail> {
@@ -2614,6 +2645,32 @@ impl Shell for WinShell {
     fn program_version(&self, path: &Path) -> Option<crate::shell::ProgramVersion> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         arke_platform::windows::program_version::read(path)
+    }
+
+    fn mark_sources(&self) -> Vec<crate::shell::MarkSource> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        overlay_host::sources()
+    }
+
+    fn marks_from(
+        &self,
+        source: usize,
+        dir: &Path,
+        items: &[(std::sync::Arc<str>, u32)],
+        px: u32,
+    ) -> Option<Vec<Option<std::sync::Arc<gpui::RenderImage>>>> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        let items: Vec<(PathBuf, u32)> = items
+            .iter()
+            .map(|(name, attributes)| (dir.join(&**name), *attributes))
+            .collect();
+        overlay_host::marks(source, &items, px)
+    }
+
+    fn follow_marks(&self, dir: &Path, heard: Box<dyn Fn() + Send>) -> Option<Box<dyn Send>> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        let following = arke_platform::windows::overlays::follow(dir, heard)?;
+        Some(Box::new(following))
     }
 
     fn file_details(&self, path: &Path) -> crate::shell::FileDetails {

@@ -1,0 +1,144 @@
+//! GPUI tests: what other programs mark the items shown with (#743, `explorer/program_marks.rs`).
+//! The processes that ask them are tested in `overlay_host.rs`.
+
+use super::version_marks::{draws_marks, repository};
+use super::*;
+use crate::explorer::ViewMode;
+use crate::settings::SettingsStore;
+use crate::shell::MarkSource;
+
+const DIR: &str = r"C:\work";
+const BY: &str = "marked by ";
+
+fn work() -> Arc<FakeFs> {
+    let fs = FakeFs::new();
+    let file = |name: &str| Entry::new(name, EntryKind::File, 1, None, 0);
+    fs.insert_dir(DIR, vec![file("locked.txt"), file("plain.txt")]);
+    fs.insert_dir(r"C:\other", vec![file("locked.txt")]);
+    fs
+}
+
+/// A shell with a program called `name` that marks the files whose names start with `marked`.
+fn program(name: &'static str, versions: bool, marked: Option<&'static str>) -> FakeShell {
+    let shell = FakeShell::default();
+    let source = MarkSource {
+        name: name.into(),
+        versions,
+    };
+    shell.mark_programs.lock().push((source, marked));
+    shell
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn every_view_shows_a_programs_marks(cx: &mut TestAppContext) {
+    let shell = Arc::new(program("Cipher", false, Some("locked")));
+    let (view, cx) = setup(cx, work(), Arc::clone(&shell), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    let marked = [("locked.txt", "Cipher")];
+    draws_marks(cx, BY, &marked);
+    for mode in [ViewMode::List, ViewMode::Icons, ViewMode::Photos] {
+        view.update(cx, |v, cx| v.pick_view_mode(mode, cx));
+        cx.run_until_parked();
+        draws_marks(cx, BY, &marked);
+    }
+    // Drawn again and again, each was asked for once.
+    let asked = |shell: &FakeShell| {
+        let questions = shell.mark_questions.lock().clone();
+        let mut names: Vec<String> = questions
+            .iter()
+            .flat_map(|(_, names)| names.iter().map(ToString::to_string))
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(asked(&shell), ["locked.txt", "plain.txt"]);
+    // Elsewhere they are asked for anew.
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\other"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "load", loaded(r"C:\other"));
+    draws_marks(cx, BY, &marked);
+    assert_eq!(asked(&shell), ["locked.txt", "locked.txt", "plain.txt"]);
+    // Turned off, nothing is drawn.
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.status_marks = false, cx));
+    });
+    draws_marks(cx, BY, &[]);
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn marks_are_asked_for_again_when_a_program_says_so(cx: &mut TestAppContext) {
+    let shell = Arc::new(program("Cipher", false, Some("locked")));
+    let (view, cx) = setup(cx, work(), Arc::clone(&shell), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    draws_marks(cx, BY, &[("locked.txt", "Cipher")]);
+    wait_shell_in(cx, "the folder is followed", || {
+        shell.mark_notices.lock().is_some()
+    });
+    // The program encrypted the other file and tells the shell.
+    shell.mark_programs.lock()[0].1 = Some("plain");
+    if let Some((dir, heard)) = &*shell.mark_notices.lock() {
+        assert_eq!(dir, Path::new(DIR));
+        heard();
+        heard();
+    }
+    draws_marks(cx, BY, &[("plain.txt", "Cipher")]);
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_program_that_hangs_leaves_the_others_marks(cx: &mut TestAppContext) {
+    let shell = Arc::new(program("Broken", false, None));
+    let cipher = MarkSource {
+        name: "Cipher".into(),
+        versions: false,
+    };
+    shell.mark_programs.lock().push((cipher, Some("locked")));
+    let fs = work();
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    draws_marks(cx, BY, &[("locked.txt", "Cipher")]);
+    fs.add_file(Path::new(DIR), "locked too.txt", 1);
+    fs.emit_changed(Path::new(DIR), &["locked too.txt"]);
+    draws_marks(
+        cx,
+        BY,
+        &[("locked too.txt", "Cipher"), ("locked.txt", "Cipher")],
+    );
+    let questions = shell.mark_questions.lock().clone();
+    let broken = questions.iter().filter(|(source, _)| *source == 0);
+    assert_eq!(broken.count(), 1, "asked nothing more");
+}
+
+/// What Arke reads from Git itself isn't asked of a program that marks it too, which is asked
+/// elsewhere.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn version_control_programs_are_not_asked_in_a_working_copy(cx: &mut TestAppContext) {
+    let fs = repository();
+    fs.insert_dir(
+        r"C:\plain",
+        vec![Entry::new("new.txt", EntryKind::File, 1, None, 0)],
+    );
+    let shell = Arc::new(program("Tortoise", true, Some("new")));
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\repo");
+    wait_until(cx, &view, "load", loaded(r"C:\repo"));
+    draws_marks(
+        cx,
+        "version: ",
+        &[
+            ("changed.txt", "Added"),
+            ("new.txt", "Untracked"),
+            ("src", "Added"),
+        ],
+    );
+    draws_marks(cx, BY, &[]);
+    assert_eq!(shell.mark_questions.lock().len(), 0);
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\plain"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "load", loaded(r"C:\plain"));
+    draws_marks(cx, BY, &[("new.txt", "Tortoise")]);
+}

@@ -22,9 +22,9 @@ use super::super::told_highlight;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::media::ItemPicture;
-use crate::shell::KnownFolder;
+use crate::shell::{KnownFolder, SystemIcon};
 use crate::text_input::TextInput;
-use crate::theme;
+use crate::{system_look, theme};
 
 /// Widest the rename problem message gets before wrapping.
 fn rename_balloon_w() -> gpui::Pixels {
@@ -646,6 +646,8 @@ pub(super) fn own_visual(
 /// two small prints on a transparent square (`pictures`, made by the media cache), between the
 /// folder's back and its front flap, so they look tucked into it. They replace the sheet of paper
 /// the plain large folder shows.
+///
+/// With the system's icons folders show none (`MediaKey::shows_pictures`).
 pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> AnyElement {
     let layer = |icon: Icon, color: gpui::Rgba| {
         svg()
@@ -677,9 +679,22 @@ pub(crate) fn folder_with_pictures(pictures: Arc<RenderImage>, size: Pixels) -> 
         .into_any_element()
 }
 
-/// A kind's icon: folders are two amber layers, files a picture of their kind
-/// (`crate::file_icons`). Where the file is known, [`entry_icon`] or [`typed_icon`] tell more.
+/// A kind's icon: folders are two amber layers, or the system's folder (`crate::system_look`), and
+/// files a picture of their kind (`crate::file_icons`). Where the file is known, [`entry_icon`] or
+/// [`typed_icon`] tell more.
 pub(crate) fn kind_icon(kind: FileKind, size: Pixels) -> AnyElement {
+    if kind == FileKind::Folder {
+        return system_look::icon(
+            || SystemIcon::Folder,
+            size,
+            move || own_kind_icon(kind, size),
+        );
+    }
+    own_kind_icon(kind, size)
+}
+
+/// Arke's own icon of `kind`.
+fn own_kind_icon(kind: FileKind, size: Pixels) -> AnyElement {
     let layer = |icon: Icon, color: gpui::Rgba| {
         svg()
             .absolute()
@@ -717,7 +732,12 @@ pub(crate) fn typed_icon(kind: FileKind, ext: &str, size: Pixels) -> AnyElement 
     if kind == FileKind::Folder {
         return kind_icon(kind, size);
     }
-    crate::file_icons::icon(Look::of(kind, ext), size)
+    let look = Look::of(kind, ext);
+    system_look::icon(
+        || SystemIcon::Type(ext.to_owned()),
+        size,
+        move || crate::file_icons::icon(look, size),
+    )
 }
 
 /// [`typed_icon`] for an item of a listing.

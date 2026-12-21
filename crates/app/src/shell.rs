@@ -840,7 +840,7 @@ pub(crate) enum CloudPin {
 }
 
 /// Known folder kind; picks the sidebar icon.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum KnownFolder {
     Profile,
     Desktop,
@@ -849,6 +849,18 @@ pub(crate) enum KnownFolder {
     Pictures,
     Music,
     Videos,
+}
+
+/// What an icon of the system's own is of ([`Shell::system_icon`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum SystemIcon {
+    /// An ordinary folder.
+    Folder,
+    Known(KnownFolder),
+    /// Files with this extension (lowercase, no dot; empty for none).
+    Type(String),
+    /// The drive with this root.
+    Drive(PathBuf),
 }
 
 /// The operation that redoes `op` once its undo `undo` has run: it replays what actually completed
@@ -1092,6 +1104,15 @@ pub(crate) const SHARE_VERB: &str = "Windows.ModernShare";
 /// be pinned ([`Shell::add_to_start`], #1050).
 pub(crate) const PIN_TO_START_VERB: &str = "pintostartscreen";
 
+/// A program that marks files with something of its own ([`Shell::mark_sources`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MarkSource {
+    /// What the program is called, "Google Drive".
+    pub(crate) name: gpui::SharedString,
+    /// Its marks are Git's or Subversion's, which Arke reads itself in a working copy.
+    pub(crate) versions: bool,
+}
+
 pub(crate) trait Shell: Send + Sync + 'static {
     /// Last access time and space on disk of an item. Reads attributes only: a cloud file that is
     /// not on this device is never downloaded. Background thread.
@@ -1272,6 +1293,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn can_elevate(&self, paths: &[PathBuf]) -> bool {
         let _ = paths;
         false
+    }
+    /// Why the user may not make a new file (`files`) or a new folder (`folders`) in `folder`, when
+    /// its permissions say so; `None` when they may, or when it can't be told. Writes nothing.
+    /// Background thread.
+    fn refuses_new(&self, folder: &Path, files: bool, folders: bool) -> Option<std::io::Error> {
+        let _ = (folder, files, folders);
+        None
     }
     /// Runs `op` as administrator: the system asks for permission (UAC), and that is the only
     /// window. Progress goes to `progress`, and setting `progress.cancel` stops it before the next
@@ -1583,6 +1611,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         None
     }
 
+    /// The system's own icon for `of`, for one drawn `px` physical pixels wide (#500); `None`
+    /// when it has none (Arke's stays). Reads no file but the icon's, and a local drive.
+    /// Background thread.
+    fn system_icon(&self, _of: &SystemIcon, _px: u32) -> Option<arke_core::thumbs::Thumbnail> {
+        None
+    }
+
     /// The icon of the app that opens files of type `ext` (lowercase, no dot) by default, about
     /// `px` physical pixels wide, for the badge on Arke's own type icons (#280); `None` when no
     /// app is associated or its icon can't be read. Reads no file of that type. Background thread.
@@ -1634,6 +1669,34 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// `arke_core::filetype::can_read_version` allows. Background thread. `None`: none.
     fn program_version(&self, path: &Path) -> Option<ProgramVersion> {
         let _ = path;
+        None
+    }
+
+    /// The programs that mark files with something of their own (a sync client's check, the lock
+    /// of one that encrypts files, #743). Background thread; none where the system has no such
+    /// thing.
+    fn mark_sources(&self) -> Vec<MarkSource> {
+        Vec::new()
+    }
+
+    /// The marks the program at `source` in [`Self::mark_sources`] has for `items` of `dir` (their
+    /// names and attributes), in their order, about `px` pixels wide. `None`: it hung or crashed,
+    /// and is asked nothing more. Background thread: it may take seconds.
+    fn marks_from(
+        &self,
+        source: usize,
+        dir: &Path,
+        items: &[(Arc<str>, u32)],
+        px: u32,
+    ) -> Option<Vec<Option<Arc<gpui::RenderImage>>>> {
+        let _ = (source, dir, px);
+        Some(vec![None; items.len()])
+    }
+
+    /// Calls `heard` when a program tells the system that an item in `dir` looks different now,
+    /// until what this returns is dropped. Background thread.
+    fn follow_marks(&self, dir: &Path, heard: Box<dyn Fn() + Send>) -> Option<Box<dyn Send>> {
+        let _ = (dir, heard);
         None
     }
 

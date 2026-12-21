@@ -462,6 +462,7 @@ impl Explorer {
         if let (Some(&lo), Some(&hi)) = (shown.first(), shown.last()) {
             self.folder_sizes_shown(entries, lo..hi + 1, cx);
             self.cloud_items_shown(entries, lo..hi + 1, cx);
+            self.marked_items_shown(entries, lo..hi + 1, cx);
         }
         let Some(dir) = self.current_path().map(Path::to_path_buf) else {
             return vec![None; shown.len()];

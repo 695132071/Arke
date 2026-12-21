@@ -127,7 +127,7 @@ settings! {
         insecure_http dav_redirects place_names favorite_names favorite_icons favorite_files hidden_places place_order sidebar_collapsed
         sidebar_peek sidebar_follow
         layout_tip_seen font font_weight text_size background_image background_opacity ui_scale sidebar_width
-        sidebar_split show_hidden show_extensions show_thumbnails network_thumbnails
+        sidebar_split show_hidden show_extensions show_thumbnails network_thumbnails status_marks
         sort_descending default_icon_size remember_folder_views keep_running open_folders_in_arke
         win_e_opens_arke single_window swipe_nav fast_recycle fast_copy confirm_recycle
         warn_extension_change queue_same_drive verify_copies external_copy double_click_up
@@ -144,7 +144,7 @@ settings! {
         whats_new_previewed open_with_extra autostart start_menu start_menu_offered
         onboarding_done onboarding_offered start_folder new_tab_folder;
     lenient:
-        tab_layout tab_strip_place new_tab last_tab density search_default theme dark_shade accent
+        tab_layout tab_strip_place new_tab last_tab density search_default theme dark_shade file_icons accent
         tint material copy_path_style start_location sort_by folders default_view nav_scope
         language drag_default update_channel_choice group_by;
     sections:

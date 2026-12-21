@@ -1044,6 +1044,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
          that draw drives follow (Stores::DRIVES)",
     ),
     (
+        "system_look.rs ON",
+        "whether the system's icons are drawn; a change redraws every window (WINDOW_REFRESHES)",
+    ),
+    (
         "net_space.rs SLOW",
         "network drives whose free-space read is still running, so it isn't started twice; \
          never drawn (the spaces reach the sidebar through the pane's events)",
@@ -1519,6 +1523,11 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "the keys shown in menu rows, each kept once as a text; never drawn itself",
     ),
     (
+        "platform/windows/overlay_host.rs PROGRAMS",
+        "the programs that mark files and their helper processes, found once; their marks reach \
+         the views through each tab's `program_marks`",
+    ),
+    (
         "thumb_host.rs PDF_MISSING",
         "Windows has no PDF component, found out once; PDFs are asked of no host after that, and \
          the previews say it; never drawn",
@@ -1708,6 +1717,10 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "file_icons.rs Drawn",
         "type and place icons already drawn, filled in as a view draws; the same look always \
          gives the same picture",
+    ),
+    (
+        "system_look.rs Icons",
+        "the system's icons as read; one that comes redraws every window (WINDOW_REFRESHES)",
     ),
     (
         "drive_looks.rs Reads",
@@ -2405,8 +2418,9 @@ fn test_hooks(source: &str) -> Vec<(usize, String)> {
 const ASKS_FOR_A_SERVER: &[(&str, usize, &str)] = &[
     (
         "app/assets.rs",
-        1,
-        "the icon of a network place says what its server speaks",
+        2,
+        "the icon of a network place says what its server speaks, and a mapped drive has one of \
+         the system's",
     ),
     (
         "app/explorer.rs",
@@ -2656,6 +2670,12 @@ fn the_remote_shell_keeps_other_paths_from_the_system() {
 /// drawn, or state no view can follow. Everything else changes a store or a global through `cx`,
 /// and the views that draw it follow it (`redraw::follow`).
 const WINDOW_REFRESHES: &[(&str, usize, &str)] = &[
+    (
+        "system_look.rs",
+        3,
+        "whose icons files, folders and drives have, and the system's as they are read: every \
+         view draws them",
+    ),
     (
         "follow_settings.rs",
         2,

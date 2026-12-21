@@ -71,6 +71,10 @@ pub(crate) use port::VirtualDrop;
 #[cfg(windows)]
 pub(crate) use windows::virtual_drop::VirtualDrop;
 
+/// The helper processes that ask other programs for their marks on files (#743).
+#[cfg(windows)]
+pub(crate) use windows::overlay_host;
+
 #[cfg(windows)]
 pub(crate) use gpui::SharedTexture;
 /// A ring of textures a video host draws frames into and shares with Arke, which GPUI draws as a

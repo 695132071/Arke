@@ -90,7 +90,7 @@ impl MenuKind {
     }
 
     /// Every row this kind of menu can have, as built.
-    fn built(self) -> Vec<MenuEntry> {
+    pub(super) fn built(self) -> Vec<MenuEntry> {
         match self {
             Self::File => file(false),
             Self::Folder => folder(),

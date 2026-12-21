@@ -77,6 +77,7 @@ mod path_bar;
 mod path_edit;
 pub(crate) mod photos;
 mod preview;
+mod program_marks;
 mod reads;
 mod refresh_flash;
 pub(crate) mod restore_undo;
@@ -101,6 +102,7 @@ mod top_bar;
 mod tree;
 #[cfg(test)]
 pub(crate) use sizes::{FolderSize, outdate as outdate_sizes};
+mod version_marks;
 mod view;
 mod viewopts;
 
@@ -120,7 +122,9 @@ pub(crate) use icons::{
     PINCH_PER_STEP, ZoomTarget, lines_per_notch, take_steps, wheel_notches, zoom as icon_zoom,
 };
 pub(crate) use layout::{SharedPreview, shared_preview};
-pub(crate) use menu::{app_name, open_in_file_manager_label};
+#[cfg(any(windows, test))]
+pub(crate) use menu::learn_warmed_menu;
+pub(crate) use menu::{Pack, app_name, open_in_file_manager_label};
 // The keys of a menu, which the window's own menus (`workspace/sidebar/menu.rs`) answer too.
 pub(crate) use menu::{
     MenuConfirm, MenuDismiss, MenuDown, MenuEnd, MenuHome, MenuLeft, MenuRight, MenuUp,
@@ -564,13 +568,18 @@ pub(crate) enum AppEvent {
         result: Result<arke_core::archive::CompressSummary, arke_core::archive::ArchiveError>,
         name: String,
         dest: PathBuf,
+        placed: menu::Placed,
     },
     ExtractDone {
         job: u64,
         result: Result<arke_core::archive::ExtractSummary, arke_core::archive::ArchiveError>,
         folder: Option<String>,
+        placed: menu::Placed,
         undo: extract_undo::ExtractUndo,
     },
+    /// The extraction or compression with this id made all of it, and asks the system for the
+    /// permission to move it to its folder.
+    ArchiveJobPlacing(u64),
     /// The queued extraction or compression with this id was cancelled before it started.
     ArchiveJobDropped(u64),
     /// The password of an archive that is open as a folder was given where one was missing.
@@ -1265,6 +1274,10 @@ pub(crate) struct Explorer {
     preview_edge: preview::PaneEdge,
     /// Cloud sync states of the current folder (`explorer/cloud.rs`).
     pub(crate) cloud: cloud::CloudStates,
+    /// What Git or Subversion says of what is shown (`explorer/version_marks.rs`).
+    pub(crate) version_marks: version_marks::VersionMarks,
+    /// What other programs mark the items shown with (`explorer/program_marks.rs`).
+    program_marks: program_marks::ProgramMarks,
     /// The window, pane, preview and column sizes the last render worked out (`view.rs` keeps
     /// them).
     pub(crate) measured: view::Measured,
@@ -1340,6 +1353,8 @@ pub(crate) struct DisplayPrefs {
     pub(crate) show_thumbnails: bool,
     /// Read images and exe icons on network locations too (settings, off by default).
     pub(crate) network_thumbnails: bool,
+    /// Mark what Git, Subversion and other programs say of an item (settings).
+    pub(crate) status_marks: bool,
     /// Names given to mapped drives and network places (settings), shown for their roots.
     pub(crate) place_names: crate::place_names::Names,
     /// Language currently used for input placeholders.
@@ -1367,6 +1382,7 @@ impl DisplayPrefs {
             group: settings.default_grouping(),
             show_thumbnails: settings.show_thumbnails,
             network_thumbnails: settings.network_thumbnails,
+            status_marks: settings.status_marks,
             place_names: settings.place_names.clone(),
             language: crate::settings::Language::System,
             show_hidden: settings.show_hidden,
@@ -1375,6 +1391,23 @@ impl DisplayPrefs {
             preview_pane: settings.preview_pane,
             search_in_path: top_bar::tabs_in_title_bar_of(settings),
             bar: crate::layout::Bar::of(settings),
+        }
+    }
+
+    /// Takes over what `settings` say of what only has to be drawn again. Changes that need more
+    /// than that are made where they are found (`on_settings_changed`).
+    fn follow(&mut self, settings: &crate::settings::Settings) {
+        self.density = settings.density;
+        self.preview_pane = settings.preview_pane;
+        self.search_in_path = top_bar::tabs_in_title_bar_of(settings);
+        self.show_extensions = settings.show_extensions;
+        self.show_checkboxes = settings.show_checkboxes;
+        self.status_chip = settings.status_chip;
+        self.show_thumbnails = settings.show_thumbnails;
+        self.network_thumbnails = settings.network_thumbnails;
+        self.status_marks = settings.status_marks;
+        if self.place_names != settings.place_names {
+            self.place_names = settings.place_names.clone();
         }
     }
 }
@@ -1514,7 +1547,10 @@ impl Explorer {
             // Quick Look is a transient overlay: switching to another window closes it, so it's
             // never found still open (and taking over clicks) on return.
             cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() {
+                if window.is_window_active() {
+                    this.reread_version_marks(cx);
+                    this.ask_marks_again(cx);
+                } else {
                     this.close_quick_look(cx);
                 }
             }),
@@ -1654,6 +1690,8 @@ impl Explorer {
             preview,
             preview_edge: preview::PaneEdge::default(),
             cloud: cloud::CloudStates::default(),
+            version_marks: version_marks::VersionMarks::default(),
+            program_marks: program_marks::ProgramMarks::default(),
             measured: view::Measured::new(),
             refresh_flash: refresh_flash::RefreshFlash::default(),
             show_loading: false,
@@ -1757,20 +1795,10 @@ impl Explorer {
                         .set_key_file(&url, place.key_file.clone());
                 }
             }
-            self.display.density = settings.density;
             if settings.preview_pane && !self.display.preview_pane {
                 self.preview_cue.fire();
             }
-            self.display.preview_pane = settings.preview_pane;
-            self.display.search_in_path = top_bar::tabs_in_title_bar_of(settings);
-            self.display.show_extensions = settings.show_extensions;
-            self.display.show_checkboxes = settings.show_checkboxes;
-            self.display.status_chip = settings.status_chip;
-            self.display.show_thumbnails = settings.show_thumbnails;
-            self.display.network_thumbnails = settings.network_thumbnails;
-            if self.display.place_names != settings.place_names {
-                self.display.place_names = settings.place_names.clone();
-            }
+            self.display.follow(settings);
             self.tree_setting(settings.details_tree);
             (
                 crate::layout::Bar::of(settings),

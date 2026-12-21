@@ -284,6 +284,8 @@ impl Explorer {
         self.sync_status_total();
         self.sync_asked_sizes();
         self.sync_cloud_states(window, cx);
+        self.sync_version_marks(cx);
+        self.sync_program_marks(cx);
     }
 }
 

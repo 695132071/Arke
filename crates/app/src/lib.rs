@@ -25,6 +25,8 @@
 //!   arke --video-host           (internal) hidden process playing Quick Look's videos, see `video_host.rs`
 //!   arke --phone-host           (internal) hidden process reaching phones and other portable
 //!                               devices, see `phone_host.rs`
+//!   arke --overlay-host         (internal) hidden process asking a program for its marks on files,
+//!                               see `platform/windows/overlay_host.rs`
 //!   arke --pick-file            (internal) one file dialog for Settings, see `platform/src/windows/picker.rs`
 //!   arke --admin-helper         (internal, Linux, started by pkexec as root) runs one operation as
 //!                               administrator, see `platform/linux/admin.rs`
@@ -159,6 +161,7 @@ mod shell;
 mod shell_host;
 mod spring;
 mod startup_wait;
+mod system_look;
 mod texts;
 #[cfg(windows)]
 mod thumb_host;
@@ -201,7 +204,8 @@ use crate::app_windows::open_explorer;
 use crate::assets::Assets;
 use crate::bench::Bench;
 use crate::child_hosts::{
-    prewarm_shell_host, run_phone_host, run_shell_host, run_thumb_host, run_video_host,
+    prewarm_shell_host, run_overlay_host, run_phone_host, run_shell_host, run_thumb_host,
+    run_video_host,
 };
 use crate::cli::{Args, BenchArg, edit_label, parse_args, text_args};
 use crate::explorer::Services;
@@ -360,7 +364,12 @@ fn hand_to_explorer(target: &str) {
     reason = "Startup order (args, handoff to the resident process, window, settings-driven pieces) reads best top to bottom in one place"
 )]
 fn app_main(mut args: Args) {
-    if run_shell_host() || run_thumb_host() || run_video_host() || run_phone_host() {
+    if run_shell_host()
+        || run_thumb_host()
+        || run_video_host()
+        || run_phone_host()
+        || run_overlay_host()
+    {
         return;
     }
     // Launched by the old version (auto-update): wait for it to exit before taking over residency.

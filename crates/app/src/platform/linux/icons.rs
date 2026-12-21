@@ -10,6 +10,8 @@ use arke_core::thumbs::Thumbnail;
 use arke_platform::linux::icons::{self, Icons};
 use arke_platform::linux::mime::{self, MimeDb};
 
+use crate::shell::{KnownFolder, SystemIcon};
+
 /// Icon names that are only a blank page, which Arke's own icon for the type says as well: as
 /// Windows' blank document, the theme's is left out for them.
 const BLANK: [&str; 3] = [
@@ -49,6 +51,33 @@ pub(crate) fn type_icon(ext: &str, px: u32) -> Option<Thumbnail> {
         return None;
     }
     fitted(icons::render(&path, px)?, px)
+}
+
+/// The icon theme's own icon for `of`, `px` wide (#500): for a type it draws as a blank page, that
+/// page. From names alone; nothing on the disk but the theme is read.
+pub(crate) fn system_icon(of: &SystemIcon, px: u32) -> Option<Thumbnail> {
+    debug_assert!(!arke_core::fs::is_ui_thread());
+    let themed = |names: &[&str]| {
+        let (_, icon) = Icons::system().icon(names, px)?;
+        fitted(icon, px)
+    };
+    match of {
+        SystemIcon::Folder => themed(&["folder"]),
+        SystemIcon::Known(folder) => themed(&[
+            match folder {
+                KnownFolder::Profile => "user-home",
+                KnownFolder::Desktop => "user-desktop",
+                KnownFolder::Downloads => "folder-download",
+                KnownFolder::Documents => "folder-documents",
+                KnownFolder::Pictures => "folder-pictures",
+                KnownFolder::Music => "folder-music",
+                KnownFolder::Videos => "folder-videos",
+            },
+            "folder",
+        ]),
+        SystemIcon::Type(ext) => type_icon(ext, px).or_else(|| themed(&BLANK)),
+        SystemIcon::Drive(_) => themed(&["drive-harddisk"]),
+    }
 }
 
 /// The icon of the file at `path`, `px` wide: a desktop entry's own (`Icon=`), an icon file's

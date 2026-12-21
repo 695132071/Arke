@@ -83,6 +83,14 @@ on_off_line!(
     network_thumbnails
 );
 on_off_row!(
+    status_marks,
+    Icon::VersionModified,
+    t!("settings.status_marks"),
+    Some(t!("settings.status_marks_desc")),
+    "status-marks",
+    status_marks
+);
+on_off_row!(
     folder_sizes,
     Icon::Drive,
     t!("settings.folder_sizes"),

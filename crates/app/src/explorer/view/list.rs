@@ -233,9 +233,10 @@ impl Explorer {
         self.row_a11y_label(&self.shown_name_of(entry), entry, None)
     }
 
-    /// What a screen reader reads of an item, in every view (#1687): its name as shown, then the
-    /// columns the view has, in their order. The views without columns show the name alone, so
-    /// that is all they read. `hit`: the item is that search result, with the location shown.
+    /// What a screen reader reads of an item, in every view (#1687): its name as shown, what
+    /// version control says of it, then the columns the view has, in their order. The views
+    /// without columns show no more than that, so it is all they read. `hit`: the item is that
+    /// search result, with the location shown.
     fn row_a11y_label(&self, name: &str, entry: &Entry, hit: Option<(&SearchHit, &str)>) -> String {
         // The line a content search found is in the Name column, after the name.
         let found = hit
@@ -245,7 +246,13 @@ impl Explorer {
             .shown_columns()
             .into_iter()
             .map(|col| self.cell_a11y_text(col, entry, hit));
-        let parts: Vec<String> = found.into_iter().chain(cells).collect();
+        // A hit is known by its path below the folder searched, which may be another one.
+        let version = self
+            .version_marks
+            .of(&entry.name)
+            .filter(|_| hit.is_none())
+            .map(|status| super::decor::version_words(status).into_owned());
+        let parts: Vec<String> = found.into_iter().chain(version).chain(cells).collect();
         crate::a11y::item_label(name, &parts)
     }
 
@@ -520,7 +527,7 @@ impl Explorer {
             .children(super::super::compare::compare_badge(
                 self.compare_mark(&entry.name),
             ))
-            .children(decor.state_badge(ix))
+            .children(states_together(decor, ix))
     }
 
     /// A row's Name column: checkbox, tree lead, icon and name, as wide as the header's Name
@@ -635,6 +642,7 @@ impl Explorer {
     ) -> Vec<Option<ItemPicture>> {
         self.folder_sizes_shown(entries, range.clone(), cx);
         self.cloud_items_shown(entries, range.clone(), cx);
+        self.marked_items_shown(entries, range.clone(), cx);
         let Some(dir) = self.current_path().map(Path::to_path_buf) else {
             return Vec::new();
         };
@@ -932,11 +940,11 @@ impl Explorer {
     }
 
     /// What a tile says in its top-right corner: how the item compares with the other folder's,
-    /// and its cloud state or lock.
+    /// what version control says of it, and its cloud state or lock.
     pub(super) fn corner_marks(&self, ix: usize, entry: &Entry, decor: &Decoration) -> Option<Div> {
         let compared = super::super::compare::compare_badge(self.compare_mark(&entry.name));
-        let state = decor.state_on_tile(ix);
-        (compared.is_some() || state.is_some()).then(|| {
+        let mut states = decor.states_on_tile(ix).peekable();
+        (compared.is_some() || states.peek().is_some()).then(|| {
             div()
                 .debug_selector(move || format!("corner-marks-{ix}"))
                 .absolute()
@@ -946,7 +954,7 @@ impl Explorer {
                 .items_center()
                 .gap(theme::s_4())
                 .children(compared)
-                .children(state)
+                .children(states)
         })
     }
 
@@ -1644,7 +1652,7 @@ impl Explorer {
                                     .child(SharedString::from(line))
                             }))
                             // At the end of the column, where Details has it.
-                            .children(decor.state_badge(ix).map(gpui::Styled::ml_auto)),
+                            .children(states_together(decor, ix).map(gpui::Styled::ml_auto)),
                     ),
             )
             .child(Self::location_cell(ix, &hit.rel, location, cx))
@@ -1923,6 +1931,19 @@ impl Explorer {
             // Input method text for the type-ahead, and what is being composed.
             .children(self.render_list_ime(focused, cx))
     }
+}
+
+/// The marks of an item's states, side by side at the end of its name ([`Decoration::state_badges`]).
+fn states_together(decor: &Decoration, ix: usize) -> Option<gpui::Div> {
+    let mut states = decor.state_badges(ix).peekable();
+    states.peek().is_some().then(|| {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(theme::s_4())
+            .children(states)
+    })
 }
 
 /// Outlined button ("Retry", "Up" on the error screen). With `focus` the keyboard can be put on
