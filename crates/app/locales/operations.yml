@@ -953,21 +953,21 @@ fail.offline:
   pl: Nie można połączyć się z lokalizacją sieciową elementu „%{name}”
   uk: Немає доступу до мережевого розташування «%{name}»
 fail.name_taken:
-  en: "An item named “%{name}” appeared there meanwhile and was left as it is"
-  zh-TW: "期間那裡出現了名為「%{name}」的項目，已保持原樣"
-  zh-CN: "期间那里出现了名为“%{name}”的项目，已保持原样"
-  de: "Dort ist inzwischen ein Element namens „%{name}“ entstanden; es bleibt, wie es ist"
-  es: "Mientras tanto apareció ahí un elemento llamado “%{name}”, que se dejó como estaba"
-  pt-BR: "Enquanto isso, apareceu ali um item chamado “%{name}”, que ficou como estava"
-  ja: "その間に「%{name}」という項目ができたため、そのままにしました"
-  ru: "Элемент с именем «%{name}» тем временем появился там и оставлен как есть"
-  fr: "Un élément nommé « %{name} » est apparu entre-temps à cet endroit et a été laissé tel quel"
-  ko: "그 사이에 “%{name}”(이)라는 항목이 생겨서 그대로 두었습니다"
-  th: "มีรายการชื่อ “%{name}” โผล่ขึ้นมาที่นั่นระหว่างนี้ และคงไว้ตามเดิม"
-  vi: Một mục tên “%{name}” đã xuất hiện ở đó trong lúc này và được giữ nguyên
-  it: Nel frattempo è comparso lì un elemento chiamato “%{name}”, lasciato com’è
-  pl: W międzyczasie pojawił się tam element o nazwie „%{name}” i pozostawiono go bez zmian
-  uk: Тим часом там з’явився елемент з іменем «%{name}»; його залишено без змін
+  en: "There is already an item named “%{name}” there, which was left as it is"
+  zh-TW: "那裡已經有名為「%{name}」的項目，已保持原樣"
+  zh-CN: "那里已经有名为“%{name}”的项目，已保持原样"
+  de: "Dort gibt es bereits ein Element namens „%{name}“; es bleibt, wie es ist"
+  es: "Ya hay ahí un elemento llamado “%{name}”, que se dejó como estaba"
+  pt-BR: "Já existe ali um item chamado “%{name}”, que ficou como estava"
+  ja: "「%{name}」という項目が既にあるため、そのままにしました"
+  ru: "Там уже есть элемент с именем «%{name}»; он оставлен как есть"
+  fr: "Il existe déjà un élément nommé « %{name} » à cet endroit, laissé tel quel"
+  ko: "“%{name}”(이)라는 항목이 이미 있어서 그대로 두었습니다"
+  th: "มีรายการชื่อ “%{name}” อยู่ที่นั่นแล้ว และคงไว้ตามเดิม"
+  vi: Đã có một mục tên “%{name}” ở đó và mục này được giữ nguyên
+  it: Lì è già presente un elemento chiamato “%{name}”, lasciato com’è
+  pl: Jest tam już element o nazwie „%{name}”, który pozostawiono bez zmian
+  uk: Там уже є елемент з іменем «%{name}»; його залишено без змін
 fail.properties_lost:
   en: "“%{name}” has properties the destination can't keep"
   zh-TW: "「%{name}」有些屬性在目的地無法保留"
@@ -1273,21 +1273,21 @@ fail.why_too_big_for_drive:
   pl: FAT32 nie pomieści plików większych niż 4 GB
   uk: FAT32 не може зберігати файли понад 4 ГБ
 fail.why_name_taken:
-  en: an item with the same name appeared there meanwhile
-  zh-TW: 期間那裡出現了同名的項目
-  zh-CN: 期间那里出现了同名的项目
-  de: dort ist inzwischen ein Element mit gleichem Namen entstanden
-  es: mientras tanto apareció ahí un elemento con el mismo nombre
-  pt-BR: enquanto isso, apareceu ali um item com o mesmo nome
-  ja: その間に同じ名前の項目ができました
-  ru: "элемент с таким же именем тем временем появился там"
-  fr: "un élément du même nom est apparu entre-temps à cet endroit"
-  ko: "그 사이에 같은 이름의 항목이 생김"
-  th: "มีรายการชื่อเดียวกันโผล่ขึ้นมาที่นั่นระหว่างนี้"
-  vi: một mục cùng tên đã xuất hiện ở đó trong lúc này
-  it: nel frattempo è comparso lì un elemento con lo stesso nome
-  pl: w międzyczasie pojawił się tam element o tej samej nazwie
-  uk: тим часом там з’явився елемент з таким самим іменем
+  en: there is already an item with the same name there
+  zh-TW: 那裡已經有同名的項目
+  zh-CN: 那里已经有同名的项目
+  de: dort gibt es bereits ein Element mit gleichem Namen
+  es: ya hay ahí un elemento con el mismo nombre
+  pt-BR: já existe ali um item com o mesmo nome
+  ja: 同じ名前の項目が既にあります
+  ru: "там уже есть элемент с таким же именем"
+  fr: "il existe déjà un élément du même nom à cet endroit"
+  ko: "같은 이름의 항목이 이미 있음"
+  th: "มีรายการชื่อเดียวกันอยู่ที่นั่นแล้ว"
+  vi: đã có một mục cùng tên ở đó
+  it: lì è già presente un elemento con lo stesso nome
+  pl: jest tam już element o tej samej nazwie
+  uk: там уже є елемент з таким самим іменем
 fail.why_properties_lost:
   en: "properties the destination can't keep"
   zh-TW: "有目的地無法保留的屬性"
