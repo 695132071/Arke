@@ -10,7 +10,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::rows::{
-    Flag, card, choice, choice_flagged, set, sub_row, switch, text_button, two_controls,
+    Flag, card, choice, choice_flagged, readable, set, sub_row, switch, text_button, two_controls,
 };
 use super::{Page, SettingsPanel};
 use crate::a11y::A11yExt as _;
@@ -274,7 +274,7 @@ pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
         div()
             .text_size(theme::fs_12())
             .text_color(theme::text_subtle())
-            .child(t!("settings.folder_views_none").to_string())
+            .child(readable(t!("settings.folder_views_none").into_owned()))
             .into_any_element()
     };
     card(

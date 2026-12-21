@@ -13,8 +13,8 @@ use rust_i18n::t;
 
 use super::exclude_box::exclude;
 use super::rows::{
-    card, card_min_h, choice, needs, row, row_control, row_desc, row_icon, row_path_text, set,
-    sub_row_with, switch, text_button, two_controls,
+    card, card_min_h, choice, needs, readable, row, row_control, row_desc, row_icon, row_path_text,
+    set, sub_row_with, switch, text_button, two_controls,
 };
 use super::{Page, SettingsPanel};
 use crate::assets::Icon;
@@ -264,7 +264,7 @@ fn hot_heading(newer: bool, cx: &mut Context<SettingsPanel>) -> AnyElement {
             div()
                 .text_size(theme::fs_13())
                 .font_weight(theme::FW_STRONG)
-                .child(t!("settings.index_hot").into_owned()),
+                .child(readable(t!("settings.index_hot").into_owned())),
         )
         .child(row_desc(t!(
             "settings.index_hot_desc",
@@ -283,7 +283,7 @@ fn sub_heading(text: Cow<'static, str>) -> AnyElement {
         .text_size(theme::fs_12())
         .font_weight(theme::FW_STRONG)
         .text_color(theme::text_muted())
-        .child(SharedString::from(text.into_owned()))
+        .child(readable(text.into_owned()))
         .into_any_element()
 }
 
@@ -597,7 +597,7 @@ fn search_history_card(s: &Settings, cx: &mut App) -> AnyElement {
         div()
             .text_size(theme::fs_12())
             .text_color(theme::text_subtle())
-            .child(t!("settings.search_history_none").to_string())
+            .child(readable(t!("settings.search_history_none").into_owned()))
             .into_any_element()
     };
     card(
@@ -631,14 +631,14 @@ fn service_control(cx: &App) -> AnyElement {
         return div()
             .text_size(theme::fs_12())
             .text_color(theme::text_muted())
-            .child(t!("settings.service_by_config").to_string())
+            .child(readable(t!("settings.service_by_config").into_owned()))
             .into_any_element();
     }
     if busy {
         return div()
             .text_size(theme::fs_12())
             .text_color(theme::text_muted())
-            .child(t!("search.service_busy").to_string())
+            .child(readable(t!("search.service_busy").into_owned()))
             .into_any_element();
     }
     let toggle = text_button(

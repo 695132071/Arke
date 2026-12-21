@@ -2418,8 +2418,27 @@ impl TextInput {
         move |builder| {
             // A field under a form label (see `a11y::label_scope`) is named by it, others by
             // their placeholder.
-            let label = crate::a11y::scope_label().unwrap_or(placeholder);
-            builder.parent_node().set_label(label.to_string());
+            let label = crate::a11y::scope_label();
+            let named = label.is_some();
+            builder
+                .parent_node()
+                .set_label(label.unwrap_or_else(|| placeholder.clone()).to_string());
+            if text.is_empty() && !placeholder.is_empty() {
+                // The placeholder shown is text in the box, as in Windows' own: read with the
+                // pointer on it (#2190), and with the box where its name says something else.
+                if named {
+                    builder
+                        .parent_node()
+                        .set_placeholder(placeholder.to_string());
+                }
+                let mut hint = gpui::accesskit::Node::new(gpui::Role::Label);
+                hint.set_value(placeholder.to_string());
+                if let Some(bounds) = builder.parent_node().bounds() {
+                    hint.set_bounds(bounds);
+                }
+                let id = builder.synthetic_node_id(1);
+                builder.push_child(id, hint);
+            }
             let mut run = gpui::accesskit::Node::new(gpui::Role::TextRun);
             run.set_character_lengths(
                 text.chars()

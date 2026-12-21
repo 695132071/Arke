@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use gpui::{AnyElement, Context, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{card, choice, expander};
+use super::rows::{card, choice, expander, readable};
 use super::{Page, SettingsPanel, backup};
 use crate::assets::Icon;
 use crate::settings::Language;
@@ -47,7 +47,7 @@ pub(super) fn portable_note(_: &Page<'_>, _: &mut Context<SettingsPanel>) -> Any
         .px(theme::s_4())
         .text_size(theme::fs_12())
         .text_color(theme::text_subtle())
-        .child(t!("settings.portable").to_string())
+        .child(readable(t!("settings.portable").into_owned()))
         .into_any_element()
 }
 

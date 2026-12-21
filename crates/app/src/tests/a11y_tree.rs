@@ -1772,23 +1772,84 @@ fn a_settings_rows_text_is_read_with_its_switch(cx: &mut TestAppContext) {
     let t = tree(cx);
     let title = t!("settings.keep_running");
     let switch = named_as(&t, "Switch", &title);
+    let desc = switch["aria"]["description"]
+        .as_str()
+        .expect("the row has a second line");
     assert!(
-        nodes(&t).any(|n| role(n) == "Label" && n["aria"]["value"].as_str() == Some(&*title)),
-        "the row's title is text of its own"
+        texts(&t).contains(&&*format!("{title}\n{desc}")),
+        "the row's title and the line the switch is told are text of their own"
     );
     assert!(
         !nodes(&t).any(|n| role(n) == "Label" && label(n) == title),
-        "and doesn't take the switch's name a second time"
+        "which doesn't take the switch's name a second time"
     );
-    let desc = switch["aria"]["description"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    assert!(
-        desc.is_empty()
-            || nodes(&t).any(|n| role(n) == "Label" && n["aria"]["value"].as_str() == Some(&desc)),
-        "the line the switch is told is text of its own too: {desc:?}"
-    );
+}
+
+/// The texts a screen reader reaches that aren't a control's name.
+fn texts(tree: &Value) -> Vec<&str> {
+    nodes(tree)
+        .filter(|n| role(n) == "Label")
+        .filter_map(|n| n["aria"]["value"].as_str())
+        .collect()
+}
+
+/// On every settings page, the row of each switch, dropdown and slider is text a screen reader
+/// reaches, and so is what an open card holds: exporting and importing the settings, whose path
+/// box reads its placeholder too (#2190).
+#[gpui::test]
+fn every_settings_page_is_text_a_reader_reaches(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(6000.)));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    let mut unread = Vec::new();
+    for page in [
+        "settings.page_general",
+        "settings.appearance",
+        "settings.page_browsing",
+        "settings.page_tabs_windows",
+        "settings.page_sidebar_home",
+        "settings.page_file_ops",
+        "settings.search",
+        "settings.context_menu",
+        "settings.page_integration",
+    ] {
+        settings_category(cx, &t!(page));
+        let t = tree(cx);
+        let texts = texts(&t);
+        let page_node = nodes(&t)
+            .find(|n| role(n) == "Group" && label(n) == "Settings")
+            .expect("the settings page");
+        let mut stack = vec![page_node];
+        while let Some(node) = stack.pop() {
+            if matches!(role(node), "Switch" | "ComboBox" | "Slider")
+                && !texts.iter().any(|x| x.lines().next() == Some(label(node)))
+            {
+                unread.push(format!("{page}: {} {}", role(node), label(node)));
+            }
+            if let Some(children) = node["children"].as_array() {
+                stack.extend(children.iter().map(|id| &t["nodes"][id.as_str().unwrap()]));
+            }
+        }
+    }
+    assert!(unread.is_empty(), "\n{}", unread.join("\n"));
+
+    settings_category(cx, &t!("settings.page_general"));
+    click_drawn_with(cx, "backup", gpui::Modifiers::none());
+    let t = tree(cx);
+    let texts = texts(&t);
+    for text in [
+        "backup.export_title",
+        "backup.export_desc",
+        "backup.import_title",
+        "backup.import_desc",
+    ] {
+        assert!(texts.contains(&&*t!(text)), "{text} isn't read");
+    }
+    let path = nodes(&t)
+        .filter(|n| role(n) == "TextInput")
+        .find(|n| texts.contains(&label(n)))
+        .expect("the empty path box says what goes in it");
+    assert!(!label(path).is_empty());
 }
 
 /// From the pane row, the keyboard goes to `name` (Right from the first button).
