@@ -6,7 +6,6 @@
 //! it is "no size" (not a picture this reads), so such a file isn't read again until it changes;
 //! a read that failed is not, since that says nothing about the file.
 
-use std::io::{Read as _, Seek as _};
 use std::path::Path;
 use std::time::SystemTime;
 
