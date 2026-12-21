@@ -144,11 +144,12 @@ mod tests {
         assert_eq!(on_current_desktop(&[window]).len(), 1);
         std::thread::sleep(WAIT);
 
+        let after = |window: HWND| {
+            // SAFETY: walks the message-only windows; a window that is gone ends the walk.
+            unsafe { FindWindowExW(Some(HWND_MESSAGE), Some(window), None, None) }
+        };
         let mut looked_at = HWND::default();
-        // SAFETY: walks the message-only windows; a window that is gone ends the walk.
-        while let Ok(next) =
-            unsafe { FindWindowExW(Some(HWND_MESSAGE), Some(looked_at), None, None) }
-        {
+        while let Ok(next) = after(looked_at) {
             looked_at = next;
             let mut pid = 0;
             // SAFETY: a plain handle and a valid out pointer.
