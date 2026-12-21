@@ -191,6 +191,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   shortcut to one they open with it.
 - Batch rename, "Move to new folder", and a move/copy/shortcut menu when you drag with the right mouse
   button or drop with Alt held.
+- A rename the system refuses (a name taken, a file in use) brings the rename box back with what you
+  typed, unless you have gone on to something else.
 - Files dragged in from FTP and SFTP programs that download them themselves once they know where
   they were let go are downloaded into that folder, as in File Explorer.
 - A mail attachment or other file dragged out of a web page is saved as the file the browser

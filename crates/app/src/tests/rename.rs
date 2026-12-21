@@ -893,3 +893,74 @@ fn a_folder_still_being_copied_into_is_not_renamed(cx: &mut TestAppContext) {
     });
     wait_until(cx, &view, "renamed", |v| names(v) == ["Trip", "Trip (2)"]);
 }
+
+/// A folder with `names`, where renaming `busy.txt` is refused as a file in use is.
+fn refusing_rename_setup<'a>(
+    cx: &'a mut TestAppContext,
+    names: &[&str],
+) -> (Entity<Explorer>, &'a mut VisualTestContext, Arc<FakeShell>) {
+    let fs = FakeFs::new();
+    let dir_path = Path::new(r"C:\r");
+    let mut entries: Vec<Entry> = names.iter().map(|n| file(n, 1)).collect();
+    entries.push(file("busy.txt", 1));
+    fs.insert_dir(dir_path, entries);
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    shell.fail_delete.lock().push((
+        PathBuf::from(r"C:\r\busy.txt"),
+        FailReason::InUse,
+        Vec::new(),
+    ));
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\r");
+    wait_until(cx, &view, "load", loaded(r"C:\r"));
+    wait_watcher(&fs, dir_path);
+    (view, cx, shell)
+}
+
+/// #2150: a rename the system refuses (a file in use, a name taken) doesn't lose what was typed:
+/// the box comes back on the item with the text, the caret at its end, and the notice says why.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_refused_rename_brings_the_box_back_with_the_typed_name(cx: &mut TestAppContext) {
+    let (view, cx, shell) = refusing_rename_setup(cx, &["a.txt"]);
+    // Sorted by name, `busy.txt` is the last.
+    cx.simulate_keystrokes("end f2");
+    cx.simulate_input("renamed");
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "the box is back", |v| v.renaming.is_some());
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Rename {
+            path: PathBuf::from(r"C:\r\busy.txt"),
+            new_name: "renamed.txt".into(),
+        }]
+    );
+    view.update(cx, |v, cx| {
+        let renaming = v.renaming.as_ref().expect("the box");
+        assert_eq!(renaming.name.as_ref(), "busy.txt");
+        let input = renaming.input.read(cx);
+        assert_eq!(input.text(), "renamed.txt");
+        let end = input.text().len();
+        assert_eq!(input.selection(), end..end, "the caret is at the end");
+        assert!(v.error.is_some(), "the notice says why");
+    });
+}
+
+/// The box doesn't come back over something the user went on to: here another item's rename
+/// (Shift+Tab), which keeps its own box and text, and the notice stays.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_refused_rename_leaves_a_box_the_user_went_on_to(cx: &mut TestAppContext) {
+    let (view, cx, _shell) = refusing_rename_setup(cx, &["a.txt"]);
+    cx.simulate_keystrokes("home f2 tab");
+    cx.simulate_input("renamed");
+    // Commits `busy.txt` (refused) and goes back to `a.txt`.
+    cx.simulate_keystrokes("shift-tab");
+    wait_until(cx, &view, "refused", |v| v.error.is_some());
+    cx.run_until_parked();
+    view.update(cx, |v, cx| {
+        let renaming = v.renaming.as_ref().expect("a box");
+        assert_eq!(renaming.name.as_ref(), "a.txt", "the other rename's box");
+        assert_eq!(renaming.input.read(cx).text(), "a.txt");
+    });
+}
