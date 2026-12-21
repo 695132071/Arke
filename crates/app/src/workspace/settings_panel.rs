@@ -107,6 +107,7 @@ pub(super) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-f6", OtherArea, Some("SettingsPage")),
     ]);
     reset::bind_keys(cx);
+    sorting::bind_keys(cx);
 }
 
 /// The Settings page open in a tab: which tab owns it (it closes if that tab's folder changes)
@@ -226,6 +227,8 @@ pub(crate) struct SettingsPanel {
     backdrop: Option<appearance::BackdropThumb>,
     /// Whether a slider (the background's opacity, the default icon size) is being dragged.
     slider_drag: Rc<Cell<bool>>,
+    /// The details columns' labels while one is dragged or moved by key (#2229).
+    column_moves: sorting::ColumnMoves,
     /// "Remove Arke from this PC" confirmation, when open.
     #[cfg(windows)]
     pub(super) uninstall: Option<super::uninstall_page::UninstallAsk>,
@@ -939,6 +942,7 @@ impl SettingsPanel {
             dropdown_window,
             backdrop: None,
             slider_drag: Rc::default(),
+            column_moves: sorting::ColumnMoves::default(),
             #[cfg(windows)]
             uninstall: None,
             #[cfg(windows)]
