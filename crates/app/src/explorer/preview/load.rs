@@ -497,6 +497,9 @@ fn photo_data(photo: arke_core::thumbs::Photo) -> PreviewData {
     })
 }
 
+/// Cases [`shell_picture`] logged as having no size to give in this run.
+static NO_SIZE_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
+
 /// A picture Arke has no decoder for (HEIC, AVIF, JPEG XL), or can't decode (too big, or damaged
 /// as far as it is concerned): the picture Windows' provider for it makes (#1392, #1657), at the
 /// preview's size, in the thumbnail host. With no provider there is none and the preview is
@@ -517,6 +520,15 @@ fn shell_picture(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> 
     let meta = arke_core::photo_meta::load(cache, fs, path, entry.modified, entry.size);
     if meta.aspect().is_none() {
         return if jxl {
+            // Windows made a picture but there is no size to give it: say so once, so the log
+            // tells this from a picture Windows made none of.
+            if NO_SIZE_LOGGED.first("jxl") {
+                log::info!(
+                    "preview: {} has no readable size (header not a JPEG XL one, or the read \
+                     failed), so no preview; it is read again next time",
+                    path.display()
+                );
+            }
             PreviewData::Nothing
         } else {
             picture_data(picture)

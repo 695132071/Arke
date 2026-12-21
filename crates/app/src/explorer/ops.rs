@@ -337,6 +337,63 @@ pub(crate) struct RenameInFlight {
     pub(crate) open: Option<bool>,
 }
 
+/// What a rename from the box needs to bring the box back when the system refuses the name, so
+/// the text the user typed is never lost (#2150).
+pub(crate) struct RenameAgain {
+    /// The item the box was on, by the name the list shows.
+    name: Arc<str>,
+    /// What the box held, without the extension it hides.
+    text: String,
+    /// A rename of several items: all of them, in display order, as in [`Renaming::batch`].
+    batch: Vec<Arc<str>>,
+    /// What the rename left selected. The box only comes back while the selection is still
+    /// this: another item picked meanwhile means the user went on to something else.
+    selected: Vec<Arc<str>>,
+}
+
+impl Renaming {
+    /// What follows this rename in the folder `dest`: `select` gets selected, and if it is refused
+    /// the box comes back with `text`, what it held.
+    fn follow_up(&self, dest: &Path, text: String, select: Vec<Arc<str>>) -> OpFollowUp {
+        let batch = if self.batch.len() > 1 {
+            self.batch.clone()
+        } else {
+            Vec::new()
+        };
+        OpFollowUp {
+            dest: Some(dest.to_path_buf()),
+            rename_again: Some(Box::new(RenameAgain {
+                name: Arc::clone(&self.name),
+                text,
+                batch,
+                selected: select.clone(),
+            })),
+            select,
+            ..OpFollowUp::default()
+        }
+    }
+}
+
+/// Whether a failed rename is one the user can answer by typing another name. Not when the item
+/// or its place is gone: there is nothing to type into.
+fn name_can_be_retyped(error: &ShellError) -> bool {
+    use arke_core::failure::{FailReason, from_hresult, from_io};
+    let gone = |reason: FailReason| {
+        matches!(
+            reason,
+            FailReason::Gone | FailReason::DriveGone | FailReason::Offline
+        )
+    };
+    match error {
+        ShellError::Items { failed } => {
+            !failed.is_empty() && !failed.iter().all(|f| gone(f.reason))
+        }
+        ShellError::Os(e) | ShellError::Path { source: e, .. } => !gone(from_hresult(e.code())),
+        ShellError::Io(e) => !gone(from_io(e)),
+        _ => false,
+    }
+}
+
 /// Item being renamed in place in the list.
 pub(crate) struct Renaming {
     pub(crate) name: Arc<str>,
@@ -448,6 +505,8 @@ pub(crate) struct OpFollowUp {
     /// Items of a recycle that don't fit the Recycle Bin, which the user agreed to delete
     /// permanently (#1132): next, by an operation of its own.
     purge: Vec<PathBuf>,
+    /// A rename from the box: if it is refused, the box comes back with what was typed.
+    rename_again: Option<Box<RenameAgain>>,
 }
 
 impl OpFollowUp {
@@ -615,11 +674,15 @@ pub(super) struct Awaited {
     create: Option<PendingCreate>,
     /// After delete, wait for the items to disappear, then select the item at this index.
     pub(crate) reselect: Option<(Vec<Arc<str>>, usize)>,
+    /// A rename the system refused: the box comes back on its item, with the typed text, unless
+    /// the user has gone on to something else (#2150).
+    rename_again: Option<RenameAgain>,
 }
 
 impl Awaited {
     pub(super) const fn new() -> Self {
         Self {
+            rename_again: None,
             rename_when_appears: None,
             rename_after_compress: None,
             create: None,
@@ -2795,6 +2858,8 @@ impl Explorer {
             }
         };
         let mut typed = renaming.input.read(cx).text().to_owned();
+        // What the box held, for bringing it back if the name is refused.
+        let visible = typed.clone();
         // An empty box cancels, whatever extension is hidden; otherwise the hidden extension goes
         // back on, so every check below sees the final full name.
         // Spaces typed at the end of the visible part would end up inside the name (#998); a name
@@ -2844,7 +2909,7 @@ impl Explorer {
             return false;
         };
         if renaming.batch.len() > 1 {
-            self.commit_batch_rename(&dir, &renaming, &new_name, cx);
+            self.commit_batch_rename(&dir, &renaming, &new_name, visible, cx);
             return true;
         }
         // The renamed row keeps its place in the tree.
@@ -2862,10 +2927,8 @@ impl Explorer {
             vec![new_name_arc]
         };
         let follow = OpFollowUp {
-            dest: Some(dir.clone()),
-            select,
             select_if_still: true,
-            ..OpFollowUp::default()
+            ..renaming.follow_up(&dir, visible, select)
         };
         let path = dir.join(&*renaming.name);
         // Confirm extension changes on files (can be disabled in settings). Folders have no
@@ -2939,6 +3002,7 @@ impl Explorer {
         dir: &Path,
         renaming: &Renaming,
         typed: &str,
+        visible: String,
         cx: &mut Context<Self>,
     ) {
         let Some(view) = self.view() else { return };
@@ -2985,11 +3049,7 @@ impl Explorer {
             })
             .collect();
         self.selection.select_names(select.clone());
-        let follow = OpFollowUp {
-            dest: Some(dir.to_path_buf()),
-            select,
-            ..OpFollowUp::default()
-        };
+        let follow = renaming.follow_up(dir, visible, select);
         self.run_op(FileOp::RenameMany { items }, follow, cx);
     }
 
@@ -3280,6 +3340,7 @@ impl Explorer {
     /// needs a Window.
     pub(super) fn poll_pending_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.poll_rename_after_compress(window, cx);
+        self.poll_rename_again(window, cx);
         let Some((name, fresh)) = self.awaited.rename_when_appears.clone() else {
             return;
         };
@@ -3311,6 +3372,56 @@ impl Explorer {
             && self.list_focus.is_focused(window)
         {
             self.start_rename(name, window, cx);
+        }
+    }
+
+    /// A rename the system refused (a name taken, a file in use, not allowed, a bad name): the
+    /// box comes back on that item with what was typed, the caret at its end, and the failure
+    /// notice says why (#2150). Only while the user is where they were: the list (or the notice
+    /// that just took the keyboard) still has it, nothing else is being renamed or asked, the
+    /// folder is the same (going elsewhere forgets this) and the selection is what the rename
+    /// left. Otherwise the notice alone stays. Decided at the first frame, so it never comes
+    /// back later.
+    fn poll_rename_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(again) = self.awaited.rename_again.take() else {
+            return;
+        };
+        let undisturbed = self.renaming.is_none()
+            && !self.search.mode
+            && !self.confirm_dialog.is_open()
+            && self.admin_ask.is_none()
+            && (self.list_focus.is_focused(window) || self.error_toast_held(window))
+            && self.selection.len() == again.selected.len()
+            && again
+                .selected
+                .iter()
+                .all(|name| self.selection.contains(name));
+        if !undisturbed {
+            return;
+        }
+        // Starting a rename clears the failure notice; it stays, since it says why.
+        let notice = (
+            self.error.take(),
+            self.error_action.take(),
+            self.error_failures.take(),
+        );
+        self.start_rename(Arc::clone(&again.name), window, cx);
+        (self.error, self.error_action, self.error_failures) = notice;
+        let Some(renaming) = self.renaming.as_mut() else {
+            return;
+        };
+        renaming.batch = again.batch;
+        let text = again.text;
+        renaming
+            .input
+            .update(cx, |input, cx| input.set_text(text, cx));
+        // `start_rename` selected only the item; a batch keeps its items selected.
+        if !renaming.batch.is_empty() {
+            let batch = renaming.batch.clone();
+            self.selection.select_names(batch);
+            self.cursor = self
+                .view()
+                .and_then(|v| v.iter().position(|e| e.name == again.name));
         }
     }
 
@@ -4000,6 +4111,7 @@ impl Explorer {
             follow.op.as_deref(),
             Some(FileOp::Delete { recycle: true, .. })
         );
+        let rename_again = follow.rename_again.take();
         // What a failure offers to try again: nothing after running as administrator.
         let failed_op = follow.op.as_deref().filter(|_| !follow.elevated);
         match result {
@@ -4073,7 +4185,18 @@ impl Explorer {
                     self.show_op_failure(verb, &rest, failed_op, follow.job, cx);
                 }
             }
-            Err(e) => self.show_op_failure(verb, &e, failed_op, follow.job, cx),
+            Err(e) => {
+                self.show_op_failure(verb, &e, failed_op, follow.job, cx);
+                // The typed name comes back in its box (see `poll_rename_again`), unless it was
+                // sent as administrator or the folder shown is another one by now.
+                if let Some(again) = rename_again
+                    && here
+                    && !follow.elevated
+                    && name_can_be_retyped(&e)
+                {
+                    self.awaited.rename_again = Some(*again);
+                }
+            }
             Ok(OpOutcome::Cancelled) => {
                 self.scroll_to_cursor = None;
                 self.notice.text = Some(t!("ops.cancelled", op = t!(verb)).into_owned());

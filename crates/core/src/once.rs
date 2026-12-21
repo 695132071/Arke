@@ -28,6 +28,13 @@ impl Seen {
     }
 }
 
+impl Seen {
+    /// Whether `case` was marked by [`Self::first`] before (without marking it).
+    pub fn has(&self, case: &str) -> bool {
+        self.0.lock().iter().any(|known| known == case)
+    }
+}
+
 impl Default for Seen {
     fn default() -> Self {
         Self::new()
