@@ -815,7 +815,6 @@ fn works_against_a_real_ftp_server() {
 /// without.
 #[test]
 #[ignore = "benchmark; run manually"]
-#[expect(clippy::print_stdout, reason = "the result")]
 fn sftp_speed() {
     let (root, _root) = temp_dir("speed");
     let (cache, _cache) = temp_dir("speed-cache");
@@ -826,21 +825,46 @@ fn sftp_speed() {
         Err(RemoteError::HostKeyUnknown(key)) => hub.trust(&key).unwrap(),
         other => panic!("expected an unknown host key, got {other:?}"),
     }
-    let median = |what: &str, times: usize, run: &dyn Fn()| {
-        let mut took: Vec<_> = (0..times)
-            .map(|_| {
-                let started = std::time::Instant::now();
-                run();
-                started.elapsed()
-            })
-            .collect();
-        took.sort();
-        println!("{what}: median {:?}, best {:?}", took[times / 2], took[0]);
-    };
     median("sign in", 21, &|| {
         hub.disconnect(&url);
         hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
     });
+    up_and_down(&hub, &url, &cache);
+}
+
+/// [`sftp_speed`] over FTP, which nothing encrypts: what is timed is this crate's own code.
+#[test]
+#[ignore = "benchmark; run manually"]
+fn ftp_speed() {
+    let (root, _root) = temp_dir("ftp-speed");
+    let (cache, _cache) = temp_dir("ftp-speed-cache");
+    let server = serve_ftp(root, FtpOptions::default());
+    let url = RemoteUrl::from_path(Path::new(&format!(
+        "ftp://{USER}@127.0.0.1:{}/",
+        server.port
+    )))
+    .unwrap();
+    let hub = remotes(&cache);
+    hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
+    up_and_down(&hub, &url, &cache);
+}
+
+/// Prints how long `run` takes, the median and the best of `times`.
+#[expect(clippy::print_stdout, reason = "the result of a benchmark")]
+fn median(what: &str, times: usize, run: &dyn Fn()) {
+    let mut took: Vec<_> = (0..times)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            run();
+            started.elapsed()
+        })
+        .collect();
+    took.sort();
+    println!("{what}: median {:?}, best {:?}", took[times / 2], took[0]);
+}
+
+/// Times 256 MB to the server and back.
+fn up_and_down(hub: &Remotes, url: &RemoteUrl, cache: &Path) {
     let data = vec![7u8; 256 * 1024 * 1024];
     let file = url.join("big.bin");
     median("256 MB up", 7, &|| {
