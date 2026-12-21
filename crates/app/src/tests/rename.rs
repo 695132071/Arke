@@ -845,11 +845,19 @@ fn a_folder_still_being_copied_into_is_not_renamed(cx: &mut TestAppContext) {
         names(v) == ["Other", "Photos"]
     });
 
-    let answered = |v: &Explorer| v.renaming.is_none() && v.running.count() == 1;
+    let answered = |v: &Explorer| v.error.is_some() && v.running.count() == 1;
     cx.simulate_keystrokes("end f2");
     cx.simulate_input("Trip");
     cx.simulate_keystrokes("enter");
     wait_until(cx, &view, "the rename is answered", answered);
+    // The name typed isn't lost (#2150); Esc gives the rename up.
+    wait_until(cx, &view, "the box is back", |v| v.renaming.is_some());
+    view.update(cx, |v, cx| {
+        let renaming = v.renaming.as_ref().expect("the box");
+        assert_eq!(renaming.input.read(cx).text(), "Trip");
+    });
+    cx.simulate_keystrokes("escape");
+    assert!(view.update(cx, |v, _| v.renaming.is_none()));
     assert!(
         shell.ops().is_empty(),
         "renamed while the copy still writes into it: {:?}",
