@@ -19,7 +19,7 @@ use windows::Win32::UI::Shell::{
     SEE_MASK_IDLIST, SEE_MASK_NOASYNC, SHCreateItemFromIDList, SHELLEXECUTEINFOW,
     SHGetIDListFromObject, SHParseDisplayName, SIGDN_DESKTOPABSOLUTEPARSING, ShellExecuteExW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, SW_SHOWNORMAL};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{IUnknown, Owned, Param, w};
 
 /// An item of the shell's: its absolute ID list, which can be kept and sent between threads.
@@ -139,10 +139,8 @@ impl ItemId {
             hkeyClass: *class,
             ..Default::default()
         };
-        // The window comes up in another process (File Explorer, Settings): let it come to the
-        // front. Ignored: it fails when this process isn't allowed to itself.
-        // SAFETY: plain Win32 call.
-        let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        // The window comes up in another process (File Explorer, Settings).
+        crate::windows::process::allow_foreground();
         // SAFETY: the ID list (only read) and the key stay valid for the call.
         unsafe { ShellExecuteExW(&raw mut info) }.is_ok()
     }

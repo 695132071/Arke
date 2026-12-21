@@ -2250,8 +2250,8 @@ fn invoke_once(
         .take_if(|h| h.generation == generation)
         .or_else(|| RETIRED.lock().take_if(|h| h.generation == generation))
         .ok_or(NotRun::NeverBegan(ShellError::MenuExpired))?;
-    // Arke owns the foreground; let the host bring any dialog the command opens to the front.
-    crate::platform::sys::allow_foreground(host.child.id());
+    // Arke owns the foreground; let the program or dialog the command opens come to the front.
+    crate::platform::sys::allow_foreground();
     let wait = submit(&host, |id| HostRequest::Invoke {
         id,
         session: session & 0xFFFF_FFFF,
@@ -2315,7 +2315,7 @@ pub(crate) fn drop_on_folder(
     }
     let (generation, wait) = with_host(|h| {
         // A handler may show a window of its own; let it come to the front.
-        crate::platform::sys::allow_foreground(h.child.id());
+        crate::platform::sys::allow_foreground();
         let wait = submit(h, |id| HostRequest::DropOn {
             id,
             folder: folder.to_path_buf(),
@@ -2356,7 +2356,7 @@ pub(crate) fn bring_over_clipboard(folder: &Path) -> Result<Option<Vec<PathBuf>>
     let (generation, wait) = with_host(|h| {
         // Should the shell copy after all, its errors are in a window of its own; let it come to
         // the front.
-        crate::platform::sys::allow_foreground(h.child.id());
+        crate::platform::sys::allow_foreground();
         let wait = submit(h, |id| HostRequest::BringOver {
             id,
             folder: folder.to_path_buf(),
@@ -2398,7 +2398,7 @@ pub(crate) fn run_drive_verb(root: &std::path::Path, verb: &str) -> Option<Resul
     }
     let started = with_host(|h| {
         // The verb may show a window of its own; let it come to the front.
-        crate::platform::sys::allow_foreground(h.child.id());
+        crate::platform::sys::allow_foreground();
         let wait = submit(h, |id| HostRequest::DriveVerb {
             id,
             root: root.to_path_buf(),
@@ -2462,7 +2462,7 @@ pub(crate) fn open_with_invoke(path: &Path, app: &str) -> Result<bool, ShellErro
     }
     let (generation, wait) = with_host(|h| {
         // The app starts from the host; let it come to the front.
-        crate::platform::sys::allow_foreground(h.child.id());
+        crate::platform::sys::allow_foreground();
         let wait = submit(h, |id| HostRequest::OpenWithInvoke {
             id,
             path: path.to_path_buf(),

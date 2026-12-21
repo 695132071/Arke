@@ -14,8 +14,8 @@ use windows::Win32::System::Memory::{
 use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible,
+    ASFW_ANY, AllowSetForegroundWindow, EnumWindows, GetForegroundWindow, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible,
 };
 use windows::core::{BOOL, Owned};
 
@@ -45,12 +45,16 @@ pub fn as_background_helper(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
 }
 
-/// Lets the process `pid` bring its windows to the front while Arke owns the foreground.
-pub fn allow_foreground(pid: u32) {
-    // Ignored: only a hint to Windows. When it is refused, the helper's window opens behind Arke's
-    // instead of in front, and there is nothing else to try.
-    // SAFETY: plain Win32 call taking the process's PID.
-    let _ = unsafe { AllowSetForegroundWindow(pid) };
+/// Lets what the user just asked for bring its window to the front, while Arke owns the foreground;
+/// Windows takes the leave back at the user's next click or key. Not for one process: the window
+/// is seldom the helper's own. A menu command runs in the menu host, a packaged app's in a process
+/// Windows starts for it, and that starts the program (#2337); leave given to the host alone does
+/// not reach the program.
+pub fn allow_foreground() {
+    // Ignored: only a hint to Windows. When it is refused (this process isn't in front itself),
+    // the window opens behind Arke's instead of in front, and there is nothing else to try.
+    // SAFETY: plain Win32 call, no pointers.
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
 }
 
 /// Whether the window in front on the desktop is one of this process's, and can be seen. A window
