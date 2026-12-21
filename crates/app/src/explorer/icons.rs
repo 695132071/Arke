@@ -48,12 +48,9 @@ pub(crate) fn wheel_notches(delta: ScrollDelta, lines_per_notch: f32) -> f32 {
 
 /// The system's lines per wheel notch. Tests send one line per notch.
 pub(crate) fn lines_per_notch() -> f32 {
-    #[cfg(test)]
-    {
+    if cfg!(test) {
         1.
-    }
-    #[cfg(not(test))]
-    {
+    } else {
         crate::platform::sys::wheel_lines_per_notch()
     }
 }
