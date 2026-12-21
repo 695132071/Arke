@@ -521,6 +521,36 @@ fn drag_preview_edge(cx: &mut VisualTestContext, dx: Pixels) {
     cx.run_until_parked();
 }
 
+/// #2210: columns that fit leave nothing to scroll sideways at any interface scale or density,
+/// so the bar along the bottom stays away.
+#[gpui::test]
+fn columns_that_fit_dont_scroll_at_any_scale(cx: &mut TestAppContext) {
+    use crate::settings::Density;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1), file("b.txt", 2)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\p");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    for density in [Density::Compact, Density::Standard] {
+        for scale in [80, 90, 100, 110, 125, 150] {
+            change_settings(cx, |st| {
+                st.density = density;
+                st.ui_scale = scale;
+            });
+            for width in [1728., 1601., 1600.] {
+                cx.simulate_resize(gpui::size(px(width), px(900.)));
+                cx.run_until_parked();
+                let max = view.update(cx, |v, _| v.list_scroll_max_for_test().x);
+                assert!(
+                    max < px(0.5),
+                    "{density:?} at {scale}%, {width} px: {max:?}"
+                );
+            }
+        }
+    }
+    change_settings(cx, |st| st.ui_scale = 100);
+}
+
 /// A reported layout: a 1600 px window with the sidebar, the preview pane dragged to 336 px,
 /// Date created on and some columns sized by hand. The columns fit beside the preview pane
 /// (Name gives way, the hand-sized columns keep their widths), also after widening the pane or a
