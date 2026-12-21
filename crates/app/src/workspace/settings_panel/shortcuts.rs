@@ -494,7 +494,8 @@ impl Row<'_> {
                     .flex_none()
                     .items_center()
                     .child(cap)
-                    .children(remove)
+                    // In the key's own padding: the keys stand closer together.
+                    .child(div().ml(-theme::s_8()).size(theme::s_20()).children(remove))
                     .into_any_element(),
             );
         }
@@ -504,6 +505,8 @@ impl Row<'_> {
                 self.waiting(&part("key", 0), first, cx)
             } else {
                 self.key_button(&part("key", 0), first, None, cx)
+                    // Under the keys of the other rows, which have an "×" after them.
+                    .mr(theme::s_20() - theme::s_8())
                     .text_color(theme::text_muted())
                     .child(t!("shortcuts.none").to_string())
                     .into_any_element()
@@ -511,8 +514,10 @@ impl Row<'_> {
         } else if slot == Some(Slot::New) {
             cells.push(self.waiting(&format!("key-{id}-new"), Slot::New, cx));
         } else if slot.is_none() && !self.command.global {
-            // The system takes one key for a command that works in every program.
-            cells.push(
+            // The system takes one key for a command that works in every program. Before the keys,
+            // so that they end at the same place in every row.
+            cells.insert(
+                0,
                 self.quiet_button(
                     (&format!("add-{id}"), Icon::Plus),
                     crate::components::IconButtonSize::Small,
@@ -665,6 +670,7 @@ fn command_row(
     };
     let key_buttons = parts.keys(cx);
     let choice = parts.choice(cx);
+    let asks = choice.is_some();
     // The same "↺" as the other settings' rows; the row's bar says its keys were changed.
     let reset = (changed && mine.is_none()).then(|| {
         parts.quiet_button(
@@ -719,6 +725,7 @@ fn command_row(
         .flex()
         .items_center()
         .gap(theme::s_12())
+        .when(asks, |d| d.flex_wrap().justify_end())
         .when(row > 0, |d| d.border_t_1().border_color(theme::line()))
         .when(changed, |d| {
             d.child(
@@ -734,7 +741,9 @@ fn command_row(
         })
         .child(
             div()
-                .flex_1()
+                // What there is to choose about has the row's width: the buttons and all the keys
+                // go under it.
+                .map(|d| if asks { d.w_full() } else { d.flex_1() })
                 .min_w_0()
                 .flex()
                 .flex_col()
