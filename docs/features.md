@@ -176,8 +176,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   such as TeraCopy (experimental). Many small files between local SSDs are copied several at a time,
   much faster than one by one; to and from Windows network shares too, four at a time, asking the
   network to compress files that aren't compressed already (text, code, disk images). Folders with
-  paths longer than 260 characters, which the Windows engine can't copy, are copied by Arke itself
-  to any drive. Hidden Windows attributes a NAS doesn't keep are left behind, as in File Explorer,
+  paths longer than 260 characters, which the Windows engine can't copy or move, are copied and
+  moved by Arke itself to any drive. Hidden Windows attributes a NAS doesn't keep are left behind, as in File Explorer,
   instead of stopping the copy.
 - Big folders go to the Recycle Bin at once on local drives, since Windows doesn't check every file
   first. Restore works as usual, and anything Arke can't vouch for (network drives, OneDrive, files

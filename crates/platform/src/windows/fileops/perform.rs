@@ -274,9 +274,11 @@ pub(super) fn engine_settled(
         elevate,
     );
     HIDE_PROGRESS.set(false);
-    // The one place every copy meets the engine, so the one place what it can't copy is taken over
-    // (#1905). An elevated run is another process's: its failures are reported as they are.
-    if !elevate && matches!(op.op, FileOp::Copy { .. }) && done.0.is_err() {
+    // The one place every copy and move meets the engine, so the one place what it can't take is
+    // taken over (#1905, #2234). An elevated run is another process's: its failures are reported as
+    // they are.
+    let is_transfer = matches!(op.op, FileOp::Copy { .. } | FileOp::Move { .. });
+    if !elevate && is_transfer && done.0.is_err() {
         return super::long_retry::complete(op, done, progress);
     }
     done

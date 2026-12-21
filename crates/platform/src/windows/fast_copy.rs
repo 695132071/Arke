@@ -31,7 +31,7 @@
 //!   every file and folder; otherwise the engine asks, as it does today.
 //!
 //! What the engine fails on for a path past `MAX_PATH` is the exception to the drive rules (#1905):
-//! it can't copy those at all, so after it ran, `perform.rs` hands each such failure to
+//! it can't copy or move those at all, so after it ran, `long_retry.rs` hands each such failure to
 //! [`copy_too_long`], which copies it here to any drive, one file at a time as the engine would, by
 //! the same steps below, so attributes, times and the rest come out as in any other copy made here.
 //! Nothing is looked at beforehand, so a copy with no long path costs nothing more.
@@ -278,7 +278,9 @@ fn copy_watched(
         Target::find(dest, &mut volumes)
     };
     let Some(target) = target else {
-        log::info!("fast copy: the destination doesn't take fast copies; left to Windows");
+        log::info!(
+            "fast copy: the destination isn't an SSD or a share that keeps streams; left to Windows"
+        );
         out.rest = everything();
         return out;
     };
@@ -310,6 +312,53 @@ pub(crate) fn copy_too_long(sources: &[PathBuf], dest: &Path, progress: &OpProgr
             },
         }
     })
+}
+
+/// Whether files keep their alternate data streams in the folder `dest`; `false` when that can't be
+/// told.
+pub(crate) fn keeps_streams(dest: &Path) -> bool {
+    Target::find_with(dest, &mut Volumes::new(false), true).is_some()
+}
+
+/// Whether the file at `path` (a `\\?\` path), or anything in the folder there, has alternate data
+/// streams that would be missed: the mark of the web isn't, which File Explorer drops without a
+/// word too. `true` when that can't be read. Looks at every item.
+pub(crate) fn holds_streams(path: &Path, cancel: &AtomicBool) -> bool {
+    let missed = |path: &Path| {
+        !named_streams(path).is_ok_and(|names| {
+            names
+                .iter()
+                .all(|name| name.eq_ignore_ascii_case("Zone.Identifier"))
+        })
+    };
+    let Some(entry) = find_one(path) else {
+        return true;
+    };
+    if missed(path) {
+        return true;
+    }
+    let mut folders = Vec::new();
+    if entry.is_dir() && !entry.is_link() {
+        folders.push(path.to_path_buf());
+    }
+    while let Some(folder) = folders.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            return true;
+        }
+        let Ok(entries) = list(&folder) else {
+            return true;
+        };
+        for entry in entries.iter().filter(|entry| !entry.is_link()) {
+            let path = folder.join(&entry.name);
+            if missed(&path) {
+                return true;
+            }
+            if entry.is_dir() {
+                folders.push(path);
+            }
+        }
+    }
+    false
 }
 
 /// [`copy_watched`] once the destination `target` is known (with the `volumes` looked up so far).
@@ -361,6 +410,17 @@ fn copy_to(
             "fast copy: none of {} items taken; left to Windows",
             out.rest.len()
         );
+        return out;
+    }
+    if plan.space() > target.free && one_at_a_time {
+        // The engine has failed on these already: nobody else asks, so this is the answer.
+        out.failed.extend(plan.items.iter().map(|item| {
+            ItemFailure::new(
+                sources[item.index].clone(),
+                arke_core::failure::FailReason::DiskFull,
+                String::new(),
+            )
+        }));
         return out;
     }
     if plan.space() > target.free {
@@ -485,7 +545,7 @@ impl Copied {
 
 /// `path` with 8.3 names (`RUNNER~1`) written out: Windows' engine reports what it made that way,
 /// whatever the destination was given as. Only a path that may hold one is looked up.
-fn long(path: &Path) -> std::borrow::Cow<'_, Path> {
+pub(crate) fn long(path: &Path) -> std::borrow::Cow<'_, Path> {
     if path.to_string_lossy().contains('~') {
         crate::windows::fileops::long_form(path).into()
     } else {
@@ -720,7 +780,8 @@ pub(crate) fn volume_root(path: &Path) -> Option<PathBuf> {
         // SAFETY: wide is NUL-terminated; the buffer and its length are passed together.
         unsafe { GetVolumePathNameW(&wide, buf) }.is_ok()
     }
-    let mut buf = [0u16; 1024];
+    // Windows works the root out in this buffer, so it has to hold the whole path first.
+    let mut buf = vec![0u16; path.as_os_str().len().max(arke_core::path::MAX_PATH) + 2];
     if !ask(path, &mut buf) && !ask(&arke_core::path::unverbatim(path), &mut buf) {
         return None;
     }
@@ -1408,7 +1469,7 @@ impl State<'_> {
         }
         let failure = ItemFailure::new(
             arke_core::path::unverbatim(path),
-            arke_core::failure::from_hresult(error.code().0),
+            reason_of(path, error),
             crate::windows::fileops::message(error),
         )
         .with_code(error.code().0.cast_unsigned());
@@ -1419,6 +1480,25 @@ impl State<'_> {
             no_eas: refuses_eas(error),
             failure,
         });
+    }
+}
+
+/// Why copying the item at `path` (`\\?\`) failed with `error`. No path is too long here, only a
+/// single name can be: a folder holds names of up to [`NAME_MAX`](arke_core::path::NAME_MAX) UTF-16
+/// units, and many servers only as many bytes, which a name in Chinese passes at 86 characters.
+fn reason_of(path: &Path, error: &windows::core::Error) -> arke_core::failure::FailReason {
+    use arke_core::failure::{FailReason, from_hresult};
+    use windows::Win32::Foundation::ERROR_INVALID_NAME;
+    let reason = from_hresult(error.code().0);
+    let about_length =
+        reason == FailReason::PathTooLong || error.code() == ERROR_INVALID_NAME.to_hresult();
+    let long_name = path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().len() > arke_core::path::NAME_MAX);
+    if about_length && long_name {
+        FailReason::NameTooLong
+    } else {
+        reason
     }
 }
 
@@ -2560,6 +2640,45 @@ mod tests {
             b"hidden"
         );
         assert!(file.exists());
+    }
+
+    /// #2234: with `\\?\` paths only a name can be too long, and the failure says so; an ordinary
+    /// name Windows refuses keeps its own reason.
+    #[test]
+    fn a_name_too_long_for_the_destination_is_said() {
+        use arke_core::failure::FailReason;
+        use windows::Win32::Foundation::WIN32_ERROR;
+        let reason = |name: &str, code: u32| {
+            let path = Path::new(r"\\?\C:\src").join(name);
+            reason_of(&path, &WIN32_ERROR(code).to_hresult().into())
+        };
+        let chinese = "報".repeat(86);
+        assert_eq!(reason(&chinese, 123), FailReason::NameTooLong);
+        assert_eq!(reason(&chinese, 206), FailReason::NameTooLong);
+        assert_eq!(reason(&chinese, 5), FailReason::AccessDenied);
+        assert_eq!(reason("a.txt", 123), FailReason::Other);
+        assert_eq!(reason("a.txt", 206), FailReason::PathTooLong);
+    }
+
+    /// Which streams would be missed where none are kept: a file's own, however deep, but not the
+    /// mark of the web.
+    #[test]
+    fn streams_that_would_be_missed_are_found() {
+        let sb = Scratch::new("missed");
+        let never = AtomicBool::new(false);
+        let holds = |rel: &str| holds_streams(&arke_core::path::verbatim(&sb.src(rel)), &never);
+        let file = sb.file(r"tree\in\a.txt", b"a");
+        assert!(!holds("tree"));
+        let stream = |name: &str| {
+            let mut path = file.clone().into_os_string();
+            path.push(name);
+            PathBuf::from(path)
+        };
+        fs::write(stream(":Zone.Identifier"), b"[ZoneTransfer]").unwrap();
+        assert!(!holds("tree"), "the mark of the web");
+        fs::write(stream(":note"), b"mine").unwrap();
+        assert!(holds("tree") && holds(r"tree\in\a.txt"));
+        assert!(holds("missing"), "what can't be read may hold some");
     }
 
     /// #2228: a folder whose extended attributes the destination doesn't keep is made without them,

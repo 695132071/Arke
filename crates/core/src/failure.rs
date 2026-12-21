@@ -20,6 +20,8 @@ pub enum FailReason {
     ReadOnly,
     /// The path is too long (for the item, or for its place in the Recycle Bin).
     PathTooLong,
+    /// The item's own name is longer than its destination takes, however short its path is.
+    NameTooLong,
     /// The item can't go to the Recycle Bin (none on that drive, or too big for it).
     NoRecycleBin,
     /// The item is bigger than its drive's Recycle Bin may hold, so Windows would delete it

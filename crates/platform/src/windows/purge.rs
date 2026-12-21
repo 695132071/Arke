@@ -530,7 +530,7 @@ fn remove_tree(
 }
 
 /// Removes `path`, clearing the read-only attribute and retrying if it was set (`readonly`).
-fn remove_writable(
+pub(crate) fn remove_writable(
     path: &Path,
     readonly: bool,
     remove: fn(&Path) -> io::Result<()>,

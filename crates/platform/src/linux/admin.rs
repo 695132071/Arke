@@ -346,11 +346,12 @@ impl Outcome {
 }
 
 /// Every [`FailReason`], for [`reason_of`]; in step with [`reason_name`]'s match.
-const REASONS: [FailReason; 17] = [
+const REASONS: [FailReason; 18] = [
     FailReason::InUse,
     FailReason::AccessDenied,
     FailReason::ReadOnly,
     FailReason::PathTooLong,
+    FailReason::NameTooLong,
     FailReason::NoRecycleBin,
     FailReason::TooBigForBin,
     FailReason::BadName,
@@ -372,6 +373,7 @@ const fn reason_name(reason: FailReason) -> &'static str {
         FailReason::AccessDenied => "access_denied",
         FailReason::ReadOnly => "read_only",
         FailReason::PathTooLong => "path_too_long",
+        FailReason::NameTooLong => "name_too_long",
         FailReason::NoRecycleBin => "no_recycle_bin",
         FailReason::TooBigForBin => "too_big_for_bin",
         FailReason::BadName => "bad_name",
