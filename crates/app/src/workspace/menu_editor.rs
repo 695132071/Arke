@@ -1035,8 +1035,17 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
         .when(a11y, |d| {
             d.child(crate::a11y::label_scope(t!("menuorder.kind").into_owned().into()))
         })
-        .child(div().min_w_0().child(kind))
+        .child(div().flex_none().child(kind))
         .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
+        // Changing one kind of menu changes the others too, which nothing else here says (#2360).
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(theme::fs_12())
+                .text_color(theme::text_muted())
+                .child(t!("menuorder.shared").into_owned()),
+        )
         .child(add)
         .into_any_element()
 }
