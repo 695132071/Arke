@@ -2706,6 +2706,10 @@ const KEY_IN_TEXT_ALLOWED: &[(&str, &str)] = &[
         "Shift+Alt (and Alt) with the arrows on a row of the menu order's lists: the rows' own \
          keys in their own key context (menu_editor::bind_keys), not Go up",
     ),
+    (
+        "menuorder.group_keys",
+        "the same rows' keys for groups, not Back, Forward and Rename",
+    ),
 ];
 
 /// The ways a default key chord (`ctrl-shift-n`) is written in a text: the modifiers as the

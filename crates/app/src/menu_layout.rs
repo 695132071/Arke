@@ -18,6 +18,13 @@
 //! (`cmd:<id>`), which every function here is given (`own`): one that is gone is left out, and one
 //! the layout doesn't place goes above "More options" and the pinned commands not placed.
 //!
+//! Rows can be put into submenus of the user's own (#218): `group:<id>:<name>` begins one, `/group`
+//! ends it, and what is between them is in it. They aren't nested, and what must always be shown
+//! ([`CORE`]), the icon row's buttons and "More options" are never in one ([`Token::goes_inside`]):
+//! [`resolve`] ends a submenu before such a token. A menu that has none of a submenu's rows
+//! doesn't have the submenu. A version that knows none of this has the rows in the same order
+//! without the submenus.
+//!
 //! The menus as built differ in their order (a file's "Add to favorites" is far down, a folder's
 //! is near the top), so no one layout draws them all. The first change made to one of them starts
 //! from the layout that draws that one as it was ([`of_menu`]): only what was changed changes in it.
@@ -26,6 +33,7 @@
 //! sorted by them as it is made ([`arrange`]).
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 
 /// Arke's own entries: each is a row of the menus (or a few rows that go together). No menu as
@@ -94,6 +102,16 @@ pub(crate) const LINE: &str = "-";
 const ICON: &str = "icon:";
 /// Before a pinned command's key.
 const PIN: &str = "pin:";
+
+/// Before the id of a submenu of the user's own, which its name follows after a colon.
+const SUBMENU: &str = "group:";
+/// The end of such a submenu.
+const SUBMENU_END: &str = "/group";
+
+/// Whether `key` is one of a submenu of the user's own ([`Token::Submenu`]).
+pub(crate) fn is_submenu_key(key: &str) -> bool {
+    key.starts_with(SUBMENU)
+}
 
 /// Before the name of another program's item in `Settings::menu_hidden`, beside the entries' keys.
 const ITEM: &str = "item:";
@@ -180,6 +198,14 @@ pub(crate) enum Token {
     Line,
     /// A command of another program pinned to the menu, by its pin key.
     Pin(String),
+    /// A submenu of the user's own begins: `key` (`group:<id>`) is what it is known by, as an
+    /// entry is by its own.
+    Submenu {
+        key: &'static str,
+        name: String,
+    },
+    /// The submenu ends.
+    End,
 }
 
 impl Token {
@@ -187,6 +213,15 @@ impl Token {
     pub(crate) fn parse(text: &str) -> Option<Self> {
         if text == LINE {
             return Some(Self::Line);
+        }
+        if text == SUBMENU_END {
+            return Some(Self::End);
+        }
+        if let Some(rest) = text.strip_prefix(SUBMENU) {
+            let (id, name) = rest.split_once(':')?;
+            let id: u32 = id.parse().ok()?;
+            let name = name.trim();
+            return (!name.is_empty()).then(|| Self::submenu(id, name));
         }
         if let Some(key) = text.strip_prefix(ICON) {
             return BUTTONS.iter().copied().find(|k| *k == key).map(Self::Icon);
@@ -211,14 +246,34 @@ impl Token {
             Self::Icon(key) => format!("{ICON}{key}"),
             Self::Line => LINE.to_owned(),
             Self::Pin(key) => format!("{PIN}{key}"),
+            Self::Submenu { key, name } => format!("{key}:{name}"),
+            Self::End => SUBMENU_END.to_owned(),
         }
     }
 
-    /// The entry it places, as a row or as a button.
+    fn submenu(id: u32, name: &str) -> Self {
+        Self::Submenu {
+            key: crate::custom_commands::intern(&format!("{SUBMENU}{id}")),
+            name: name.to_owned(),
+        }
+    }
+
+    /// The entry it places, as a row or as a button, or the submenu it begins.
     pub(crate) fn key(&self) -> Option<&'static str> {
         match self {
-            Self::Entry(key) | Self::Icon(key) => Some(*key),
-            Self::Line | Self::Pin(_) => None,
+            Self::Entry(key) | Self::Icon(key) | Self::Submenu { key, .. } => Some(*key),
+            Self::Line | Self::Pin(_) | Self::End => None,
+        }
+    }
+
+    /// Whether it can be in a submenu of the user's own. What can't be turned off can't, since the
+    /// submenu can; "More options" is where the pinned commands come from, and stays in the menu
+    /// itself.
+    pub(crate) fn goes_inside(&self) -> bool {
+        match self {
+            Self::Entry(key) => !CORE.contains(key) && *key != "more_options",
+            Self::Pin(_) | Self::Line => true,
+            Self::Icon(_) | Self::Submenu { .. } | Self::End => false,
         }
     }
 }
@@ -229,9 +284,9 @@ fn default_tokens() -> impl Iterator<Item = Token> {
 
 /// `stored` as a whole layout, with the user's commands `own` and the commands `pinned` now: the
 /// tokens it knows, each entry and pinned command once (one no longer there or pinned left out);
-/// each entry it doesn't mention right after the one before it in [`DEFAULT`]; each of `own` and
-/// then of `pinned` it doesn't place right above "More options", in order. Empty `stored` is
-/// [`DEFAULT`].
+/// each entry it doesn't mention right after the one before it in [`DEFAULT`] (after the submenu
+/// that one is in); each of `own` and then of `pinned` it doesn't place right above "More options",
+/// in order. Each submenu has an end, before what can't be in one. Empty `stored` is [`DEFAULT`].
 pub(crate) fn resolve(stored: &[String], own: &[&'static str], pinned: &[String]) -> Vec<Token> {
     let given: Vec<Token> = if stored.is_empty() {
         default_tokens().collect()
@@ -242,18 +297,36 @@ pub(crate) fn resolve(stored: &[String], own: &[&'static str], pinned: &[String]
             .collect()
     };
     let mut layout: Vec<Token> = Vec::with_capacity(DEFAULT.len() + pinned.len());
+    // Whether a submenu has begun and not ended.
+    let mut open = false;
     for token in given {
         let taken = match &token {
             Token::Line => false,
+            Token::End => !open,
             Token::Pin(key) => !pinned.contains(key) || layout.contains(&token),
             Token::Entry(key) if crate::custom_commands::is_key(key) => {
                 !own.contains(key) || layout.contains(&token)
             }
-            Token::Entry(key) | Token::Icon(key) => layout.iter().any(|t| t.key() == Some(*key)),
+            Token::Entry(key) | Token::Icon(key) | Token::Submenu { key, .. } => {
+                layout.iter().any(|t| t.key() == Some(*key))
+            }
         };
-        if !taken {
-            layout.push(token);
+        if taken {
+            continue;
         }
+        if open && token != Token::End && !token.goes_inside() {
+            layout.push(Token::End);
+            open = false;
+        }
+        match token {
+            Token::Submenu { .. } => open = true,
+            Token::End => open = false,
+            _ => {}
+        }
+        layout.push(token);
+    }
+    if open {
+        layout.push(Token::End);
     }
     let mut before: Option<&'static str> = None;
     for token in default_tokens() {
@@ -261,9 +334,10 @@ pub(crate) fn resolve(stored: &[String], own: &[&'static str], pinned: &[String]
             continue;
         };
         if !layout.iter().any(|t| t.key() == Some(key)) {
-            let at = before
-                .and_then(|b| layout.iter().position(|t| t.key() == Some(b)))
-                .map_or(0, |at| at + 1);
+            // Not into a submenu, which holds what the user put there.
+            let at = before.and_then(|b| place_of(&layout, b)).map_or(0, |at| {
+                span(&layout, submenu_of(&layout, at).unwrap_or(at)).end
+            });
             layout.insert(at, token);
         }
         before = Some(key);
@@ -367,7 +441,7 @@ fn add_missing(layout: &mut Vec<Token>) {
                 if let Some(at) = above.map(|at| at + 1).or(below) {
                     layout.insert(at, entry);
                 } else if let Some(at) = before.and_then(|key| place_of(layout, key)) {
-                    let end = end_of_group(layout, at);
+                    let end = end_of_group(layout, at, |token| *token == Token::Line);
                     layout.splice(end..end, [Token::Line, entry]);
                 } else {
                     layout.splice(0..0, [entry, Token::Line]);
@@ -384,41 +458,103 @@ fn add_missing(layout: &mut Vec<Token>) {
     }
 }
 
-/// Where the group the token at `at` of `layout` is in ends: its line, or the end.
-fn end_of_group(layout: &[Token], at: usize) -> usize {
-    layout[at..]
+/// Where the group the place at `at` of `level` is in ends: its line, or the end.
+fn end_of_group<T>(level: &[T], at: usize, is_line: impl Fn(&T) -> bool) -> usize {
+    level[at..]
         .iter()
-        .position(|token| *token == Token::Line)
-        .map_or(layout.len(), |n| at + n)
+        .position(is_line)
+        .map_or(level.len(), |n| at + n)
+}
+
+/// The place in `layout` of the submenu the token at `at` is in; `None` for one in the menu itself.
+pub(crate) fn submenu_of(layout: &[Token], at: usize) -> Option<usize> {
+    if matches!(layout.get(at), Some(Token::Submenu { .. })) {
+        return None;
+    }
+    let edge = |token: &Token| matches!(token, Token::Submenu { .. } | Token::End);
+    let begins = |at: &usize| matches!(layout[*at], Token::Submenu { .. });
+    layout.get(..at)?.iter().rposition(edge).filter(begins)
+}
+
+/// The tokens the row of the token at `at` stands for: a submenu's with all that is in it, else
+/// the one.
+fn span(layout: &[Token], at: usize) -> Range<usize> {
+    let end = match layout.get(at) {
+        Some(Token::Submenu { .. }) => layout[at..]
+            .iter()
+            .position(|token| *token == Token::End)
+            .map_or(layout.len(), |n| at + n + 1),
+        _ => at + 1,
+    };
+    at..end
 }
 
 /// `layout` without the line at `line` as a menu that has the entries `shown` shows it: what it has
-/// above and below the line is one group. Between them the layout may have groups that menu has
-/// none of, with lines of their own: they go after the group, so the menus that have them keep
-/// them.
+/// above and below the line, in the menu itself or in the submenu the line is in, is one group.
+/// Between them the layout may have groups that menu has none of, with lines of their own: they go
+/// after the group, so the menus that have them keep them.
 pub(crate) fn without_line(
     layout: &[Token],
     line: usize,
     shown: impl Fn(&Token) -> bool,
 ) -> Vec<Token> {
-    let above = layout[..line].iter().rposition(&shown);
-    let below = layout[line..].iter().position(&shown).map(|n| line + n);
-    let (Some(above), Some(below)) = (above, below) else {
-        return [&layout[..line], &layout[line + 1..]].concat();
+    // The places of the line's own level, a submenu being one in the menu itself.
+    let level = submenu_of(layout, line).map_or(0..layout.len(), |at| {
+        let all = span(layout, at);
+        all.start + 1..all.end - 1
+    });
+    let mut places: Vec<Range<usize>> = Vec::with_capacity(level.len());
+    let mut at = level.start;
+    while at < level.end {
+        let place = span(layout, at);
+        at = place.end;
+        places.push(place);
+    }
+    let Some(line) = places.iter().position(|place| place.start == line) else {
+        return layout.to_vec();
     };
-    let is_line = |token: &Token| *token == Token::Line;
-    let between = &layout[above..below];
-    let first = between.iter().position(is_line).map_or(line, |n| above + n);
+    let shown = |place: &Range<usize>| shown(&layout[place.start]);
+    let is_line = |place: &Range<usize>| layout[place.start] == Token::Line;
+    let joined = joined(&places, line, shown, is_line);
+    let tokens = |places: Vec<Range<usize>>| {
+        let tokens = places.into_iter().flat_map(|place| &layout[place]);
+        tokens.cloned().collect::<Vec<Token>>()
+    };
+    [
+        &layout[..level.start],
+        &tokens(joined),
+        &layout[level.end..],
+    ]
+    .concat()
+}
+
+/// [`without_line`] in one level.
+fn joined<T: Clone>(
+    level: &[T],
+    line: usize,
+    shown: impl Fn(&T) -> bool,
+    is_line: impl Fn(&T) -> bool,
+) -> Vec<T> {
+    let above = level[..line].iter().rposition(&shown);
+    let below = level[line..].iter().position(&shown).map(|n| line + n);
+    let (Some(above), Some(below)) = (above, below) else {
+        return [&level[..line], &level[line + 1..]].concat();
+    };
+    let between = &level[above..below];
+    let first = between
+        .iter()
+        .position(&is_line)
+        .map_or(line, |n| above + n);
     let last = between
         .iter()
-        .rposition(is_line)
+        .rposition(&is_line)
         .map_or(line, |n| above + n);
-    let end = end_of_group(layout, below);
+    let end = end_of_group(level, below, is_line);
     [
-        &layout[..first],
-        &layout[last + 1..end],
-        &layout[first..last],
-        &layout[end..],
+        &level[..first],
+        &level[last + 1..end],
+        &level[first..last],
+        &level[end..],
     ]
     .concat()
 }
@@ -434,41 +570,125 @@ pub(crate) fn stored(layout: &[Token], built: &[Token]) -> Vec<String> {
 
 /// `layout` with the token at `from` moved right after the one at `after`, or, with nothing
 /// above it, right before the one at `before`; to the end with neither. A row let go between two
-/// rows of a menu goes so (#1431): every menu's order is this one.
+/// rows of a menu goes so (#1431): every menu's order is this one. A submenu goes with all that is
+/// in it, and what goes after one goes after all of that; what can't be in a submenu
+/// ([`Token::goes_inside`]) isn't moved into one.
 pub(crate) fn dropped(
     layout: &[Token],
     from: usize,
     after: Option<usize>,
     before: Option<usize>,
 ) -> Vec<Token> {
+    let to = match (after, before) {
+        (Some(after), _) => span(layout, after).end,
+        (None, Some(before)) => before,
+        (None, None) => layout.len(),
+    };
+    moved(layout, from, to)
+}
+
+/// `layout` with a line right below what is at `above`, and where the line is.
+pub(crate) fn with_line(layout: &[Token], above: usize) -> (Vec<Token>, usize) {
+    let at = span(layout, above).end;
     let mut out = layout.to_vec();
-    if from >= out.len() || after == Some(from) || (after.is_none() && before == Some(from)) {
+    out.insert(at, Token::Line);
+    (out, at)
+}
+
+/// `layout` with the token at `from` moved into the submenu at `submenu`, below what is in it.
+pub(crate) fn put_in(layout: &[Token], from: usize, submenu: usize) -> Vec<Token> {
+    moved(layout, from, span(layout, submenu).end - 1)
+}
+
+/// `layout` with the row of the token at `from` moved before the token now at `to`.
+fn moved(layout: &[Token], from: usize, to: usize) -> Vec<Token> {
+    let mut out = layout.to_vec();
+    let Some(token) = layout.get(from) else {
+        return out;
+    };
+    let row = span(layout, from);
+    let to = to.min(layout.len());
+    let inside = matches!(layout.get(to), Some(Token::End)) || submenu_of(layout, to).is_some();
+    if (row.start..=row.end).contains(&to) || (inside && !token.goes_inside()) {
         return out;
     }
-    let token = out.remove(from);
-    let shifted = |at: usize| if at > from { at - 1 } else { at };
-    let at = match (after, before) {
-        (Some(after), _) => shifted(after) + 1,
-        (None, Some(before)) => shifted(before),
-        (None, None) => out.len(),
-    };
-    out.insert(at.min(out.len()), token);
+    let row: Vec<Token> = out.drain(row).collect();
+    let to = if to > from { to - row.len() } else { to };
+    out.splice(to..to, row);
     out
 }
 
-/// Where a row goes: its index in the layout (rows sort by it), and the group it is in (a line
-/// goes between rows of different groups).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `layout` with a new submenu `name` right above "More options", nothing in it yet, and what the
+/// submenu is known by. `hidden`: `Settings::menu_hidden`, which may still have one that is gone.
+pub(crate) fn with_submenu(
+    layout: &[Token],
+    name: &str,
+    hidden: &[String],
+) -> (Vec<Token>, &'static str) {
+    let id = |key: &str| key.strip_prefix(SUBMENU)?.parse::<u32>().ok();
+    let there = layout.iter().filter_map(|token| id(token.key()?));
+    let ids = there.chain(hidden.iter().filter_map(|key| id(key)));
+    let new = Token::submenu(ids.max().map_or(1, |id| id.saturating_add(1)), name);
+    let key = new.key().unwrap_or_default();
+    let mut out = layout.to_vec();
+    let at = place_of(layout, "more_options").unwrap_or(layout.len());
+    out.splice(at..at, [new, Token::End]);
+    (out, key)
+}
+
+/// `layout` with the submenu `key` taken apart: what is in it is in the menu itself, where the
+/// submenu was.
+pub(crate) fn taken_apart(layout: &[Token], key: &str) -> Vec<Token> {
+    let mut out = layout.to_vec();
+    if let Some(at) = place_of(layout, key).filter(|_| is_submenu_key(key)) {
+        out.remove(span(layout, at).end - 1);
+        out.remove(at);
+    }
+    out
+}
+
+/// Gives the submenu `key` of `layout` the name `name`.
+pub(crate) fn rename_submenu(layout: &mut [Token], key: &str, name: &str) {
+    for token in layout {
+        if let Token::Submenu { key: k, name: was } = token
+            && *k == key
+        {
+            name.clone_into(was);
+        }
+    }
+}
+
+/// The name of the submenu `key` of the stored layout.
+pub(crate) fn submenu_name(stored: &[String], key: &str) -> Option<String> {
+    let name = |text: &String| text.strip_prefix(key)?.strip_prefix(':').map(str::to_owned);
+    stored.iter().find_map(name)
+}
+
+/// Where a row goes: its index in the layout (rows sort by it), the group it is in (a line goes
+/// between rows of different groups), and the submenu it is in, by its place in
+/// [`Plan::submenus`]. A submenu counts its groups on its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Place {
     pub(crate) at: u16,
     pub(crate) group: u16,
+    pub(crate) inside: Option<u16>,
+}
+
+/// A submenu of the user's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Submenu {
+    pub(crate) key: &'static str,
+    pub(crate) name: String,
+    /// Where it is in the menu itself.
+    pub(crate) place: Place,
 }
 
 /// A layout, ready to sort menus by.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Plan {
-    /// Each entry that is a row, by key.
+    /// Each entry that is a row, by key, and each submenu by its own.
     rows: Vec<(&'static str, Place)>,
+    submenus: Vec<Submenu>,
     /// The buttons kept in the icon row, in its order.
     icons: Vec<&'static str>,
     /// Each pinned command, by pin key, in the layout's order.
@@ -478,20 +698,52 @@ pub(crate) struct Plan {
 impl Plan {
     pub(crate) fn of(layout: &[Token]) -> Self {
         let (mut rows, mut icons, mut pins) = (Vec::new(), Vec::new(), Vec::new());
-        let mut group: u16 = 0;
+        let mut submenus: Vec<Submenu> = Vec::new();
+        // The group in the menu itself, and the one in the submenu being read.
+        let (mut group, mut group_inside): (u16, u16) = (0, 0);
+        let mut inside: Option<u16> = None;
         for (at, token) in layout.iter().enumerate() {
             let place = Place {
                 at: u16::try_from(at).unwrap_or(u16::MAX),
-                group,
+                group: if inside.is_some() {
+                    group_inside
+                } else {
+                    group
+                },
+                inside,
             };
             match token {
+                Token::Line if inside.is_some() => group_inside = group_inside.saturating_add(1),
                 Token::Line => group = group.saturating_add(1),
                 Token::Entry(key) => rows.push((*key, place)),
                 Token::Icon(key) => icons.push(*key),
                 Token::Pin(key) => pins.push((key.clone(), place)),
+                Token::Submenu { key, name } => {
+                    rows.push((*key, place));
+                    inside = u16::try_from(submenus.len()).ok();
+                    group_inside = 0;
+                    let name = name.clone();
+                    submenus.push(Submenu { key, name, place });
+                }
+                Token::End => inside = None,
             }
         }
-        Self { rows, icons, pins }
+        Self {
+            rows,
+            submenus,
+            icons,
+            pins,
+        }
+    }
+
+    /// The submenus of the user's own, in the layout's order.
+    pub(crate) fn submenus(&self) -> &[Submenu] {
+        &self.submenus
+    }
+
+    /// The submenu a row placed at `place` is in.
+    pub(crate) fn submenu_at(&self, place: Place) -> Option<&Submenu> {
+        self.submenus.get(usize::from(place.inside?))
     }
 
     /// Where the rows of entry `key` go; `None` for one kept in the icon row.
@@ -577,17 +829,18 @@ pub(crate) enum Slot {
 /// `entries`, as a menu is built, in the order of `plan`, with its lines from `line`. Rows of one
 /// entry, and the rows following them, keep their order. Of the built lines only the ones above a
 /// row that follows stay (a drive's own rows, below "Add to favorites"): the plan knows nothing of
-/// them.
+/// them. The rows of a submenu of the user's own are put into the one row `fold` makes of them.
 pub(crate) fn arrange<T>(
     entries: Vec<T>,
     plan: &Plan,
     slot: impl Fn(&T) -> Slot,
     line: impl Fn() -> T,
+    fold: impl Fn(&Submenu, Vec<T>) -> T,
 ) -> Vec<T> {
     // (place, whether a line of its own is above it, row)
     let mut placed: Vec<(Place, bool, T)> = Vec::with_capacity(entries.len());
     let mut last: Vec<T> = Vec::new();
-    let mut place = Place { at: 0, group: 0 };
+    let mut place = Place::default();
     let mut parted = false;
     for entry in entries {
         let at = match slot(&entry) {
@@ -610,12 +863,26 @@ pub(crate) fn arrange<T>(
     placed.sort_by_key(|(place, ..)| place.at);
     let mut out = Vec::with_capacity(placed.len() + last.len() + 8);
     let mut group = None;
-    for (place, parted, entry) in placed {
-        if group.is_some_and(|g| g != place.group || parted) {
-            out.push(line());
+    let add = |level: &mut Vec<T>, group: &mut Option<u16>, own: u16, parted: bool, row: T| {
+        if group.is_some_and(|g| g != own || parted) {
+            level.push(line());
         }
-        group = Some(place.group);
-        out.push(entry);
+        *group = Some(own);
+        level.push(row);
+    };
+    let mut rows = placed.into_iter().peekable();
+    while let Some((place, parted, entry)) = rows.next() {
+        let Some(submenu) = plan.submenu_at(place) else {
+            add(&mut out, &mut group, place.group, parted, entry);
+            continue;
+        };
+        // Its rows are one after the other, as its tokens are.
+        let (mut inside, mut own) = (vec![entry], Some(place.group));
+        while let Some((place, parted, entry)) = rows.next_if(|(p, ..)| p.inside == place.inside) {
+            add(&mut inside, &mut own, place.group, parted, entry);
+        }
+        let row = fold(submenu, inside);
+        add(&mut out, &mut group, submenu.place.group, false, row);
     }
     if !last.is_empty() {
         if !out.is_empty() {
@@ -626,48 +893,80 @@ pub(crate) fn arrange<T>(
     out
 }
 
-/// Where each pinned command of `plan` is drawn among `entries` as [`arrange`] left them: before
-/// the row at the index given, never past `limit` ("More options", which the commands come from).
-/// One placed in a group of its own joins the group before it. In the plan's order.
-pub(crate) fn pin_spots<T>(
-    entries: &[T],
-    limit: usize,
-    plan: &Plan,
-    slot: impl Fn(&T) -> Slot,
-) -> Vec<(usize, String)> {
-    let limit = limit.min(entries.len());
-    // Each row's place up to "More options" (lines have none).
-    let mut places: Vec<Option<Place>> = Vec::with_capacity(limit + 1);
-    let mut place = Place { at: 0, group: 0 };
-    for entry in entries.iter().take(limit + 1) {
-        match slot(entry) {
-            Slot::Line | Slot::Last => {
-                places.push(None);
-                continue;
-            }
-            Slot::Entry(key) => {
-                if let Some(at) = plan.place(key) {
-                    place = at;
-                }
-            }
+/// The places of `rows` as [`arrange`] left them, one level of a menu: none for a line, the one of
+/// the row before it for a row that follows.
+pub(crate) fn places<T>(rows: &[T], plan: &Plan, slot: impl Fn(&T) -> Slot) -> Vec<Option<Place>> {
+    let mut place = Place::default();
+    let of = |row| {
+        match slot(row) {
+            Slot::Line | Slot::Last => return None,
+            Slot::Entry(key) => place = plan.place(key).unwrap_or(place),
             Slot::Follow => {}
         }
-        places.push(Some(place));
-    }
-    plan.pins()
-        .iter()
-        .map(|(key, pin)| {
-            let mut at = (0..limit)
-                .find(|&ix| places[ix].is_some_and(|p| p.at > pin.at))
-                .unwrap_or(limit);
-            // Right under a line: below it in the next row's group, else above it.
-            let next_group = places.get(at).copied().flatten().map(|p| p.group);
-            if at > 0 && places[at - 1].is_none() && next_group != Some(pin.group) {
-                at -= 1;
+        Some(place)
+    };
+    rows.iter().map(of).collect()
+}
+
+/// What is at a place of a level once rows were put [`among`] its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Put {
+    /// One of its own rows, or its lines.
+    Own(usize),
+    /// One of the rows added.
+    Added(usize),
+    /// A line there because of the rows added.
+    Line,
+}
+
+/// `rows`, the [`places`] of a level's rows, with the rows placed at `added` (in the layout's
+/// order) among them: the pinned commands, whose source answers once the menu is there, and the
+/// submenus that have nothing else. None goes past the end; what is there next is at `end`, if
+/// anything is ("More options", which the commands come from). The level's own lines stay as they
+/// are; a row added in a group of its own has a line on either side, as the layout says.
+pub(crate) fn among(rows: &[Option<Place>], end: Option<Place>, added: &[Place]) -> Vec<Put> {
+    let mut out = Vec::with_capacity(rows.len() + added.len() * 2);
+    let mut added = added.iter().copied().enumerate().peekable();
+    // The group of the last row put out.
+    let mut above: Option<u16> = None;
+    let mut at = 0;
+    loop {
+        // The lines before the next row, and that row.
+        let lines = at;
+        while rows.get(at).is_some_and(Option::is_none) {
+            at += 1;
+        }
+        let lines = lines..at;
+        let own = rows.get(at).copied().flatten();
+        let below = own.or(end);
+        let mut parted = lines.is_empty();
+        while let Some((ix, place)) = added.next_if(|(_, p)| own.is_none_or(|own| p.at < own.at)) {
+            // One the layout has further down than anything can go is with what is there next.
+            let past = below.filter(|below| own.is_none() && place.at > below.at);
+            let group = past.unwrap_or(place).group;
+            if !parted && below.is_some_and(|below| below.group == group) {
+                parted = true;
+                out.extend(lines.clone().map(Put::Own));
+            } else if above.is_some_and(|above| above != group) {
+                out.push(Put::Line);
             }
-            (at, key.clone())
-        })
-        .collect()
+            above = Some(group);
+            out.push(Put::Added(ix));
+        }
+        if !parted {
+            out.extend(lines.map(Put::Own));
+        } else if matches!(out.last(), Some(Put::Added(_)))
+            && below.is_some_and(|below| above != Some(below.group))
+        {
+            out.push(Put::Line);
+        }
+        let Some(own) = own else {
+            return out;
+        };
+        above = Some(own.group);
+        out.push(Put::Own(at));
+        at += 1;
+    }
 }
 
 /// The layout that draws the menus as the order `order` of Arke 0.13 and earlier (`menu_order`)
@@ -748,8 +1047,9 @@ pub(crate) fn from_old_order(order: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUTTONS, DEFAULT, ENTRIES, LINE, Plan, Slot, Token, arrange, dropped, from_old_order,
-        pin_spots, plans_made, stored, without_line,
+        BUTTONS, DEFAULT, ENTRIES, LINE, Place, Plan, Put, Slot, Submenu, Token, among, arrange,
+        dropped, from_old_order, places, plans_made, put_in, rename_submenu, stored, submenu_of,
+        taken_apart, with_submenu, without_line,
     };
 
     // Without commands of the user's own, as most of these are.
@@ -847,7 +1147,10 @@ mod tests {
     }
 
     fn arranged(rows: &[Row], plan: &Plan) -> Vec<&'static str> {
-        arrange(rows.to_vec(), plan, slot, || ("—", Some("-")))
+        let line = || ("—", Some("-"));
+        // A submenu is the one row, by its key.
+        let fold = |submenu: &Submenu, _| (submenu.key, Some(submenu.key));
+        arrange(rows.to_vec(), plan, slot, line, fold)
             .into_iter()
             .map(|(label, _)| label)
             .collect()
@@ -1189,11 +1492,9 @@ mod tests {
         ];
         let more = 6;
         assert_eq!(
-            pin_spots(&rows, more, &plan, slot),
+            with_pins(&rows, more, &plan),
             [
-                (1, "A".to_owned()),
-                (5, "B".to_owned()),
-                (6, "C".to_owned())
+                "Open", "A", "New tab", "—", "Pin", "Terminal", "B", "—", "C", "More"
             ]
         );
         // Never past "More options".
@@ -1211,8 +1512,235 @@ mod tests {
             &["A"],
         );
         assert_eq!(
-            pin_spots(&rows, more, &plan, slot),
-            [(more, "A".to_owned())]
+            with_pins(&rows, more, &plan),
+            ["Open", "New tab", "—", "Pin", "Terminal", "—", "A", "More"]
+        );
+        // In groups of their own, with the lines the layout has around them.
+        let plan = layout(
+            &[
+                "pin:A",
+                LINE,
+                "open",
+                "new_tab",
+                LINE,
+                "pin:B",
+                LINE,
+                "pin",
+                "terminal",
+                "pin:C",
+                LINE,
+                "pin:D",
+                LINE,
+                "more_options",
+            ],
+            &["A", "B", "C", "D"],
+        );
+        assert_eq!(
+            with_pins(&rows, more, &plan),
+            [
+                "A", "—", "Open", "New tab", "—", "B", "—", "Pin", "Terminal", "C", "—", "D", "—",
+                "More"
+            ]
+        );
+    }
+
+    /// The first rows of a menu, up to the one at `more`, with the pinned commands of `plan`.
+    fn with_pins(rows: &[Row], more: usize, plan: &Plan) -> Vec<String> {
+        let at = places(rows, plan, slot);
+        let pins: Vec<Place> = plan.pins().iter().map(|(_, place)| *place).collect();
+        let row = |from| match from {
+            Put::Own(ix) => rows[ix].0.to_owned(),
+            Put::Added(ix) => plan.pins()[ix].0.clone(),
+            Put::Line => "—".to_owned(),
+        };
+        (among(&at[..more], at[more], &pins).into_iter().map(row))
+            .chain([rows[more].0.to_owned()])
+            .collect()
+    }
+
+    fn tokens(texts: &[&str]) -> Vec<Token> {
+        texts.iter().filter_map(|t| Token::parse(t)).collect()
+    }
+
+    /// #218: a submenu holds the rows between its two ends. One left open, or with something in it
+    /// that must stay in the menu itself, ends before that; an end without a beginning, a submenu
+    /// in another and one there twice are left out, never a row.
+    #[test]
+    fn submenus_load_leniently() {
+        // The first `len` tokens from the first submenu on.
+        let head = |texts: &[&str], len: usize| {
+            let all = resolve(&self::texts(texts), &self::texts(&["A"]));
+            let begins = |token: &Token| matches!(token, Token::Submenu { .. });
+            let at = all.iter().position(begins).unwrap();
+            written(&all[at..at + len])
+        };
+        let placed = ["group:1:My tools", "terminal", "-", "pin:A", "/group"];
+        assert_eq!(head(&placed, 5), "group:1:My tools terminal - pin:A /group");
+        assert_eq!(
+            head(&["group:1:T", "terminal", "open", "shelf", "/group"], 3),
+            "group:1:T terminal /group"
+        );
+        assert_eq!(
+            head(&["group:1:T", "group:2:U", "shelf"], 5),
+            "group:1:T /group group:2:U shelf /group"
+        );
+        assert_eq!(
+            head(&["/group", "group:1:T", "/group", "group:1:U", "shelf"], 3),
+            "group:1:T /group shelf"
+        );
+        for bad in ["group:", "group:x:T", "group:1", "group:1: "] {
+            assert_eq!(Token::parse(bad), None, "{bad}");
+        }
+        // A name may have what the text uses.
+        let token = Token::parse("group:7:a:b / c").unwrap();
+        assert_eq!(token.key(), Some("group:7"));
+        assert_eq!(token.text(), "group:7:a:b / c");
+        assert_eq!(
+            super::submenu_name(&self::texts(&["group:7:a:b / c"]), "group:7").as_deref(),
+            Some("a:b / c")
+        );
+        // An entry added in a later version goes below the submenu the one before it is in.
+        let saved = ["open_with", "group:1:T", "shelf", "copy_path", "/group"];
+        let all = resolve(&self::texts(&saved), &[]);
+        let at = all.iter().position(|t| t.key() == Some("cloud")).unwrap();
+        assert_eq!(submenu_of(&all, at), None);
+        let end = all.iter().position(|t| *t == Token::End).unwrap();
+        assert!(end < at, "{}", written(&all));
+    }
+
+    /// A submenu moves with what is in it, what goes below it goes below all of that, and what
+    /// must stay in the menu itself never goes in.
+    #[test]
+    fn rows_go_into_a_submenu_and_out_of_it() {
+        let layout = tokens(&["open", "group:1:T", "terminal", "shelf", "/group", "reveal"]);
+        assert_eq!(
+            written(&dropped(&layout, 1, Some(5), None)),
+            "open reveal group:1:T terminal shelf /group"
+        );
+        assert_eq!(
+            written(&dropped(&layout, 5, Some(1), None)),
+            written(&layout),
+            "already right below it"
+        );
+        assert_eq!(
+            written(&dropped(&layout, 5, Some(2), Some(3))),
+            "open group:1:T terminal reveal shelf /group"
+        );
+        assert_eq!(
+            written(&dropped(&layout, 5, None, Some(2))),
+            "open group:1:T reveal terminal shelf /group"
+        );
+        assert_eq!(
+            written(&put_in(&layout, 5, 1)),
+            "open group:1:T terminal shelf reveal /group"
+        );
+        assert_eq!(
+            written(&dropped(&layout, 2, Some(1), None)),
+            "open group:1:T shelf /group terminal reveal"
+        );
+        assert_eq!(put_in(&layout, 0, 1), layout, "Open is always shown");
+        assert_eq!(dropped(&layout, 0, Some(2), None), layout);
+        assert_eq!(put_in(&layout, 1, 1), layout, "not into itself");
+        assert_eq!(submenu_of(&layout, 3), Some(1));
+        assert_eq!(submenu_of(&layout, 1), None);
+        assert_eq!(submenu_of(&layout, 5), None);
+        assert_eq!(
+            written(&taken_apart(&layout, "group:1")),
+            "open terminal shelf reveal"
+        );
+        assert_eq!(taken_apart(&layout, "open"), layout);
+    }
+
+    #[test]
+    fn a_new_submenu_goes_above_more_options() {
+        let layout = tokens(&["open", LINE, "group:3:T", "/group", "more_options"]);
+        let (out, key) = with_submenu(&layout, "New", &texts(&["group:8", "shelf"]));
+        assert_eq!(key, "group:9", "never the key of one hidden before");
+        assert_eq!(
+            written(&out),
+            "open - group:3:T /group group:9:New /group more_options"
+        );
+        let mut out = out;
+        rename_submenu(&mut out, key, "Tools");
+        assert_eq!(
+            written(&out),
+            "open - group:3:T /group group:9:Tools /group more_options"
+        );
+    }
+
+    /// The rows of a submenu are put into the one row for it, with the layout's lines between
+    /// them; a menu with none of them hasn't the row either.
+    #[test]
+    fn a_submenus_rows_are_folded_into_one() {
+        let plan = layout(
+            &[
+                "open",
+                "new_tab",
+                "group:1:T",
+                "copy_path",
+                LINE,
+                "terminal",
+                LINE,
+                "extract",
+                "/group",
+                LINE,
+                "new",
+                "search_folder",
+                "pin",
+                "search_network",
+                "properties",
+                "group:2:U",
+                "extract",
+                "/group",
+            ],
+            &[],
+        );
+        let inside = std::cell::RefCell::new(Vec::new());
+        let rows = arrange(
+            FOLDER.to_vec(),
+            &plan,
+            slot,
+            || ("—", Some("-")),
+            |submenu, rows| {
+                let rows: Vec<&str> = rows.into_iter().map(|(label, _)| label).collect();
+                inside.borrow_mut().push((submenu.name.clone(), rows));
+                (submenu.key, Some(submenu.key))
+            },
+        );
+        let rows: Vec<&str> = rows.into_iter().map(|(label, _)| label).collect();
+        assert_eq!(rows[..3], ["Open", "New tab", "group:1"]);
+        assert!(!rows.contains(&"group:2"));
+        assert_eq!(
+            *inside.borrow(),
+            [("T".to_owned(), vec!["Copy path", "—", "Terminal"])]
+        );
+    }
+
+    /// A line taken away in a submenu joins what the menu shows there, and one of the menu itself
+    /// leaves the submenus whole.
+    #[test]
+    fn a_line_is_taken_away_in_its_own_level() {
+        let layout = tokens(&[
+            "open",
+            LINE,
+            "group:1:T",
+            "shelf",
+            LINE,
+            "cloud",
+            LINE,
+            "reveal",
+            "/group",
+            LINE,
+            "properties",
+        ]);
+        let shown = |token: &Token| token.key().is_some_and(|key| key != "cloud");
+        assert_eq!(
+            written(&without_line(&layout, 6, shown)),
+            "open - group:1:T shelf reveal - cloud /group - properties"
+        );
+        assert_eq!(
+            written(&without_line(&layout, 1, shown)),
+            "open group:1:T shelf - cloud - reveal /group - properties"
         );
     }
 

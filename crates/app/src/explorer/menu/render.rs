@@ -643,11 +643,12 @@ impl Explorer {
     }
 
     /// Pin on Windows menu rows: shown while the row is under the pointer or the keys, and at
-    /// rest only where [`pin_at_rest`] says (accent when pinned). `flash`: shown for a moment,
-    /// once, to say where it is.
+    /// rest only where [`pin_at_rest`] says (accent when pinned). `main`: on a row of the main
+    /// menu, in one of the user's submenus too. `flash`: shown for a moment, once, to say where it
+    /// is.
     fn pin_button(
         key: usize,
-        level: usize,
+        main: bool,
         highlighted: bool,
         pin: String,
         pinned: &[String],
@@ -657,7 +658,7 @@ impl Explorer {
     ) -> AnyElement {
         let on = pinned.contains(&pin);
         let flashing = !on && flash.is_some();
-        let hidden = !pin_at_rest(on, level) && !highlighted && !flashing;
+        let hidden = !pin_at_rest(on, main) && !highlighted && !flashing;
         let button = div()
             .id(("menu-pin", key))
             .a11y_button(if on {
@@ -784,7 +785,7 @@ impl Explorer {
         let pin_button = pin.map(|pin| {
             Self::pin_button(
                 key,
-                level,
+                menu.is_main_level(level),
                 highlighted,
                 pin,
                 pinned,
@@ -1095,11 +1096,11 @@ pub(crate) fn submenu_chevron(left: bool) -> impl IntoElement {
 
 /// Whether a row's pin is drawn while the row is neither under the pointer nor under the keys:
 /// only a pinned command's, in "More options" and the submenus below it, where the lit pin says
-/// which commands are pinned. In the main menu, where pinned commands sit as rows of their own,
-/// a pin shows only on the row the pointer or the keys are on: lit on every pinned row, they
-/// made a column of pins down the menu (#822).
-const fn pin_at_rest(on: bool, level: usize) -> bool {
-    on && level > 0
+/// which commands are pinned. In the `main` menu and the user's submenus in it, where pinned
+/// commands sit as rows of their own, a pin shows only on the row the pointer or the keys are on:
+/// lit on every pinned row, they made a column of pins down the menu (#822).
+const fn pin_at_rest(on: bool, main: bool) -> bool {
+    on && !main
 }
 
 #[cfg(test)]
@@ -1109,12 +1110,11 @@ mod tests {
     #[test]
     fn pins_of_the_main_menu_show_only_on_the_row_in_use() {
         // The main menu: pinned or not, a pin waits for the pointer or the keys (#822).
-        assert!(!pin_at_rest(true, 0));
-        assert!(!pin_at_rest(false, 0));
+        assert!(!pin_at_rest(true, true));
+        assert!(!pin_at_rest(false, true));
         // "More options": a pinned command keeps its lit pin, the others show theirs on hover.
-        assert!(pin_at_rest(true, 1));
-        assert!(pin_at_rest(true, 2));
-        assert!(!pin_at_rest(false, 1));
+        assert!(pin_at_rest(true, false));
+        assert!(!pin_at_rest(false, false));
     }
 
     /// A key after a Western label waits for the keyboard outside Windows; one under a letter of

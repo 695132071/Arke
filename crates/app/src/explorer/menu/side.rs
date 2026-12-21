@@ -221,7 +221,7 @@ impl Explorer {
         let entries = self.without_empty_more_options(entries, &targets);
         let mut menu = ContextMenu::new(place.position, entries, cx.focus_handle(), targets, None);
         // A menu's icons go by command, which a row of the window's own has none of.
-        for entry in &mut menu.entries {
+        for entry in super::submenus::main_rows_mut(&mut menu.entries) {
             if let MenuEntry::Item(item) = entry
                 && let MenuCommand::Side(ix, _) = item.command
             {

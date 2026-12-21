@@ -148,7 +148,7 @@ impl Explorer {
             let apps = open_with_list(settings).into_iter().enumerate();
             programs.extend(apps.map(|(ix, app)| (MenuCommand::OpenWith(ix), app.exe)));
         }
-        for entry in &menu.entries {
+        for entry in super::submenus::main_rows(&menu.entries) {
             if let MenuEntry::Item(row) = entry
                 && let MenuCommand::Custom(key) = row.command
                 && let Some(command) = crate::custom_commands::find(&settings.commands, key)
@@ -259,7 +259,8 @@ impl Explorer {
         else {
             return;
         };
-        let Some(top) = menu.entries.iter().position(is_open_with) else {
+        // In the menu itself, or in one of the user's submenus.
+        let Some(path) = menu.main_row(is_open_with) else {
             return;
         };
         let apps = not_added(apps, &added);
@@ -269,7 +270,8 @@ impl Explorer {
             .map(|(ix, app)| type_app_row(ix, app))
             .collect();
         menu.type_apps = apps;
-        let Some(MenuEntry::Submenu { children, .. }) = menu.entries.get_mut(top) else {
+        let is_open = menu.open == path;
+        let Some(children) = menu.rows_at_mut(&path) else {
             return;
         };
         // "Loading…" is the first row until now.
@@ -290,7 +292,7 @@ impl Explorer {
         let after = children.len();
         let first_now = children.iter().position(MenuEntry::selectable);
         // Rows came or went at the top only: the ones below keep their distance from the end.
-        if menu.open == [top] {
+        if is_open {
             menu.highlighted = match menu.highlighted {
                 Some(h) if menu.keyboard && Some(h) == first_before => first_now,
                 Some(h) => (h + after).checked_sub(before),

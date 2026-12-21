@@ -365,21 +365,29 @@ impl Explorer {
             .iter()
             .position(|e| matches!(e, MenuEntry::Submenu { shell: true, .. }));
         // The pinned commands go where the layout puts them among Arke's rows (#1431).
-        if let Some(slot) = menu.shell_slot {
+        if menu.shell_slot.is_some() {
             let settings = &SettingsStore::global(cx).read(cx).settings;
-            // With Shift held what was turned off is there, as Arke's rows are (`as_set`).
-            if !menu.extended {
-                let hidden = settings.menu_hidden.iter();
-                let names = hidden.filter_map(|hidden| crate::menu_layout::item_of(hidden));
-                menu.hidden_items = names.map(str::to_owned).collect();
-            }
-            if let Some(plan) = crate::menu_layout::plan(
+            let plan = crate::menu_layout::plan(
                 &settings.menu_layout,
                 &crate::custom_commands::keys(&settings.commands),
                 &settings.menu_pinned,
-            ) {
-                menu.place_pins(&plan, slot);
+            );
+            // With Shift held what was turned off is there, as Arke's rows are (`as_set`).
+            if !menu.extended {
+                let hidden = &settings.menu_hidden;
+                let names = (hidden.iter()).filter_map(|key| crate::menu_layout::item_of(key));
+                menu.hidden_items = names.map(str::to_owned).collect();
+                // What is in a submenu that is turned off is, too.
+                let pins = plan.iter().flat_map(|plan| {
+                    let is_off = |place| {
+                        let submenu = plan.submenu_at(place);
+                        submenu.is_some_and(|s| hidden.iter().any(|key| key == s.key))
+                    };
+                    plan.pins().iter().filter(move |(_, place)| is_off(*place))
+                });
+                (menu.hidden_items).extend(pins.map(|(key, _)| key.clone()));
             }
+            menu.pin_rows = super::submenus::PinRows::new(plan);
         }
         // The items of "More options" in the main menu, asked for as the menu opens whatever the
         // prefetch setting says: there is no submenu to open them from. Empty rows hold their
@@ -1570,7 +1578,8 @@ pub(super) fn as_set(entries: Vec<MenuEntry>, extended: bool, cx: &mut App) -> V
     let entries = match plan {
         Some(plan) => {
             let rows = buttons_as_rows(entries, &plan, Some(&*cx));
-            crate::menu_layout::arrange(rows, &plan, order_slot, || MenuEntry::Separator)
+            let line = || MenuEntry::Separator;
+            crate::menu_layout::arrange(rows, &plan, order_slot, line, super::submenus::folded)
         }
         None => entries,
     };
@@ -1578,12 +1587,22 @@ pub(super) fn as_set(entries: Vec<MenuEntry>, extended: bool, cx: &mut App) -> V
     part_cloud_items(hide_entries(entries, hidden))
 }
 
-/// Removes entries disabled in settings, then tidies separators (none at the ends, no repeats).
+/// Removes entries disabled in settings, in the user's submenus too (one with nothing left goes as
+/// well), then tidies separators (none at the ends, no repeats).
 pub(super) fn hide_entries(entries: Vec<MenuEntry>, hidden: &[String]) -> Vec<MenuEntry> {
     let mut out: Vec<MenuEntry> = Vec::with_capacity(entries.len());
-    for entry in entries {
+    for mut entry in entries {
         if pref_key(&entry).is_some_and(|key| hidden.iter().any(|h| h == key)) {
             continue;
+        }
+        let own = entry.own_submenu().is_some();
+        if let MenuEntry::Submenu { children, .. } = &mut entry
+            && own
+        {
+            *children = hide_entries(std::mem::take(children), hidden);
+            if children.is_empty() {
+                continue;
+            }
         }
         let separator = matches!(entry, MenuEntry::Separator);
         if separator && out.last().is_none_or(|e| matches!(e, MenuEntry::Separator)) {

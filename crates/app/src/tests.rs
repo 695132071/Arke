@@ -76,6 +76,7 @@ mod live_search;
 mod made_undo;
 mod menu_content;
 mod menu_customize;
+mod menu_groups;
 mod menu_parts;
 mod motion;
 mod notice_timeout;

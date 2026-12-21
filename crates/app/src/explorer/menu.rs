@@ -58,6 +58,7 @@ mod recall;
 mod render;
 mod sample;
 mod side;
+mod submenus;
 mod windows_menu;
 use access::own_access;
 pub(crate) use access::{Cues, assign_access};
@@ -74,7 +75,8 @@ pub(crate) use render::{
 };
 pub(crate) use sample::sample as menu_sample;
 pub(crate) use sample::{
-    MenuKind, Owner as MenuOwner, Shown, ShownButton, ShownRow, built_layout as menu_built_layout,
+    Inside, MenuKind, Owner as MenuOwner, Shown, ShownButton, ShownRow,
+    built_layout as menu_built_layout,
 };
 pub(crate) use side::{PlaceMenu, SideMenu, SideRow};
 #[cfg(test)]
@@ -486,7 +488,7 @@ pub(crate) fn show_keys(entries: &mut [MenuEntry], cx: &App) {
 
 fn decorate(entries: &mut [MenuEntry]) {
     drop_shadowed_button_keys(entries);
-    for entry in entries {
+    for entry in submenus::main_rows_mut(entries) {
         match entry {
             MenuEntry::Item(item) if item.icon.is_none() => item.glyph = glyph_for(item.command),
             MenuEntry::Actions(items) => {
@@ -887,9 +889,9 @@ pub(crate) struct ContextMenu {
     /// "More options" ends with the one-time line about its pins; set once it has been shown.
     pin_hint: bool,
     pin_hint_shown: std::cell::Cell<bool>,
-    /// Where the pinned Windows commands are drawn among Arke's rows, before "Show more options"
-    /// (`windows_menu::PinSpot`): one spot right above it unless the layout places them.
-    pin_spots: Vec<windows_menu::PinSpot>,
+    /// Where the pinned Windows commands are drawn among Arke's rows, before "Show more options":
+    /// right above it unless the layout places them.
+    pin_rows: submenus::PinRows,
     /// Single extensions' menus read for pinned commands, by session, while they are held.
     parts: Vec<(u64, Vec<MenuEntry>)>,
     /// Id those were asked for with (the whole menu's request).
@@ -1080,7 +1082,7 @@ impl ContextMenu {
             pin_flash: false,
             pin_hint: false,
             pin_hint_shown: std::cell::Cell::new(false),
-            pin_spots: Vec::new(),
+            pin_rows: submenus::PinRows::default(),
             parts: Vec::new(),
             parts_request: None,
             drop_request: None,

@@ -300,9 +300,13 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Copy, Rename and Delete out of the icon row or back, pinned commands of other programs among
   Arke's own, add or remove separators, and drag what you don't use into Hidden items. From the
   keyboard the menu (its icon-row buttons first) and Hidden items are one Tab stop each, with Add
-  separator between them, which adds the line below the row you were on: the arrows go from row to
+  group and Add separator between them; Add separator adds the line below the row you were on: the arrows go from row to
   row, Alt (or Shift+Alt) with Up or Down moves the row, and Space hides it or shows it again; a
-  screen reader reads each row's key as in the menus themselves. The menus of
+  screen reader reads each row's key as in the menus themselves. Add group makes a submenu of your
+  own, named as you like and opening beside its row as it does in the menu: drag items onto it or
+  between its rows, pinned commands of other programs too, and rename it or take it apart below it.
+  From the keyboard Right goes into it and Left back, Alt+Right puts a row into it, Alt+Left takes
+  it out and F2 renames it. A menu leaves out a group that has nothing for it. The menus of
   tabs, the title bar, the sidebar's headings, the Recycle Bin page and the path bar keep their own
   order.
 - Custom commands (Settings › Context menu): your own programs and scripts, run on what is selected.
