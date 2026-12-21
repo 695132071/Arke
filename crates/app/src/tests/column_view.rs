@@ -1178,6 +1178,24 @@ fn the_levels_above_stay_in_view_where_they_fit(cx: &mut TestAppContext) {
     assert_eq!(parent_column(cx).left() - list.left(), px(240.));
 }
 
+/// The levels above stay beside an empty folder as beside any other, and a click there leaves it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_levels_above_stay_beside_an_empty_folder(cx: &mut TestAppContext) {
+    let (fs, _shell, view, cx) = open_deep(cx);
+    fs.insert_dir(r"C:\a\b\c\other", Vec::new());
+    let before = parent_column(cx);
+    view.update(cx, |v, cx| {
+        v.navigate(PathBuf::from(r"C:\a\b\c\other"), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "the empty folder", loaded(r"C:\a\b\c\other"));
+    redraw(cx);
+    assert_eq!(parent_column(cx), before);
+    let d = centre(cx, "parent-row-0");
+    cx.simulate_click(d, Modifiers::none());
+    wait_until(cx, &view, "out of it", loaded(r"C:\a\b\c\d"));
+}
+
 /// In a list with no room for more than the parent, a deep folder opens on the parent and the
 /// current folder and lists no more: the levels above are listed once they come on screen, each
 /// then, one by one.

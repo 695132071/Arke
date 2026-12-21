@@ -1726,7 +1726,7 @@ impl Explorer {
             }
         } else {
             let view_len = self.view().map(|v| v.len());
-            match &self.model {
+            let body = match &self.model {
                 _ if self.blank_disc.is_some() && view_len.unwrap_or(0) == 0 => {
                     Self::blank_disc_page(cx)
                 }
@@ -1778,20 +1778,20 @@ impl Explorer {
                     let list = self.flow_list(view_len.unwrap_or(0), focused, window, cx);
                     self.with_similar_below(list, focused, cx)
                 }
-                Some(_) => {
-                    let list = self.details_list(view_len.unwrap_or(0), focused, cx);
-                    if self.columns_active() {
-                        self.render_strip(list, cx)
-                    } else {
-                        list
-                    }
-                }
+                Some(_) => self.details_list(view_len.unwrap_or(0), focused, cx),
                 None if self.failed.is_some() => match &self.failed {
                     Some(failed) => self.render_failed(failed, cx),
                     None => message(t!("list.cannot_show").to_string().into()),
                 },
                 None if self.error.is_some() => message(t!("list.cannot_show").to_string().into()),
                 None => message(t!("info.loading").to_string().into()),
+            };
+            // The levels above stay beside whatever the folder has to say, too: that it is empty,
+            // or that nothing matches.
+            if self.model.is_some() && self.columns_active() {
+                self.render_strip(body, cx)
+            } else {
+                body
             }
         }
     }
