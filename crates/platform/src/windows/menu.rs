@@ -48,11 +48,11 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetMenuItemCount, GetMenuItemInfoW, HMENU, IsMenu, MENUITEMINFOW, MFS_CHECKED, MFS_DEFAULT,
-    MFS_DISABLED, MFT_BITMAP, MFT_SEPARATOR, MIIM_BITMAP, MIIM_CHECKMARKS, MIIM_FTYPE, MIIM_ID,
-    MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
-    PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW, SW_SHOWNORMAL, TranslateMessage,
-    WINDOW_EX_STYLE, WM_DRAWITEM, WM_INITMENUPOPUP, WM_MEASUREITEM, WM_MENUCHAR, WNDCLASSW,
-    WS_POPUP,
+    MFS_DISABLED, MFT_BITMAP, MFT_OWNERDRAW, MFT_SEPARATOR, MIIM_BITMAP, MIIM_CHECKMARKS,
+    MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW,
+    SW_SHOWNORMAL, TranslateMessage, WINDOW_EX_STYLE, WM_DRAWITEM, WM_INITMENUPOPUP,
+    WM_MEASUREITEM, WM_MENUCHAR, WNDCLASSW, WS_POPUP,
 };
 use windows::core::{Interface, Owned, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
@@ -1410,17 +1410,25 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Logs, once per distinct text, the raw code units and type flags of a row whose text is not
-/// plain ASCII. A row read as garbled text (#2293) is told apart in the log: ANSI bytes taken for
-/// UTF-16 show as pairs of ASCII codes, an owner-drawn row has `MFT_OWNERDRAW` in its type.
-/// Nothing is done with the text beyond this.
+/// Texts [`log_unusual_text`] has logged already.
+static UNUSUAL_TEXTS: parking_lot::Mutex<Option<std::collections::HashSet<Vec<u16>>>> =
+    parking_lot::Mutex::new(None);
+
+/// Logs, once per distinct text, the raw code units and type flags of a row whose text looks
+/// garbled (#2293): an owner-drawn row (`MFT_OWNERDRAW`), whose text may be no text at all, or
+/// pairs of ASCII codes, which is what ANSI bytes taken for UTF-16 look like. Any other text,
+/// Chinese or not, is ordinary. Nothing is done with the text beyond this.
 fn log_unusual_text(units: &[u16], ftype: u32, state: u32) {
-    if units.iter().all(|&unit| unit < 0x80) {
+    let printable = |byte: u16| (0x20..0x7f).contains(&byte);
+    let paired = !units.is_empty()
+        && units
+            .iter()
+            .all(|&unit| printable(unit >> 8) && printable(unit & 0xff));
+    let drawn = ftype & MFT_OWNERDRAW.0 != 0 && units.iter().any(|&unit| unit >= 0x80);
+    if !paired && !drawn {
         return;
     }
-    static SEEN: parking_lot::Mutex<Option<std::collections::HashSet<Vec<u16>>>> =
-        parking_lot::Mutex::new(None);
-    let first = SEEN
+    let first = UNUSUAL_TEXTS
         .lock()
         .get_or_insert_with(Default::default)
         .insert(units.to_vec());

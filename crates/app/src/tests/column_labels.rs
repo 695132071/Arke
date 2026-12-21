@@ -182,7 +182,8 @@ fn clicking_a_label_still_shows_or_hides_its_column(cx: &mut TestAppContext) {
     assert!(settings(cx).show_extension, "shown");
     assert!(settings(cx).column_order.is_empty(), "the order as it was");
     assert_eq!(label_order(cx), Col::MOVABLE);
-    cx.simulate_click(label(cx, Col::Extension).center(), Modifiers::none());
+    let extension = label(cx, Col::Extension);
+    cx.simulate_click(extension.center(), Modifiers::none());
     redraw(cx);
     assert!(!settings(cx).show_extension, "hidden again");
 }
@@ -197,7 +198,8 @@ fn a_label_moves_with_the_keyboard(cx: &mut TestAppContext) {
     let name = Col::Size.label().into_owned();
     // The keyboard onto Size's label, which the click shows and hides again.
     for _ in 0..2 {
-        cx.simulate_click(label(cx, Col::Size).center(), Modifiers::none());
+        let size = label(cx, Col::Size);
+        cx.simulate_click(size.center(), Modifiers::none());
         redraw(cx);
     }
     assert!(settings(cx).show_size);
