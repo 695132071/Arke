@@ -182,8 +182,9 @@ impl Mounts {
             below.retain(|m| m.point != mount.point);
             below.push(mount);
         }
-        // Folders before what is in them.
-        below.sort_by_key(|m| m.point.components().count());
+        // A subvolume whole before a folder of it bound elsewhere, whichever was mounted first: only
+        // the first mount of each is entered. Then the one nearest the root.
+        below.sort_by_key(|m| (m.root.components().count(), m.point.components().count()));
         let mut shown: Vec<&str> = base.subvolume().into_iter().collect();
         for mount in below {
             if !mount.same_fs(base) {
@@ -392,6 +393,21 @@ mod tests {
             ["/var/www"],
             "the other disk is left to its own root"
         );
+    }
+
+    /// `/docs` is a folder of `@home`, mounted before `/home` itself: the whole one is entered.
+    #[test]
+    fn a_whole_subvolume_goes_before_a_folder_of_it() {
+        let m = Mounts::parse(
+            b"\
+22 1 0:38 /@ / rw - btrfs /dev/sda2 rw,subvolid=256,subvol=/@
+23 22 0:56 /@home/me/Docs /docs rw - btrfs /dev/sda2 rw,subvolid=257,subvol=/@home
+24 22 0:56 /@home /home rw - btrfs /dev/sda2 rw,subvolid=257,subvol=/@home
+",
+        );
+        let plan = m.walk_plan(Path::new("/"));
+        assert_eq!(points(&plan.enter), ["/home"]);
+        assert_eq!(points(&plan.skip), ["/docs"]);
     }
 
     #[test]
