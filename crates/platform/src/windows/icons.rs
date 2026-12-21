@@ -66,7 +66,17 @@ pub fn is_fixed_disk(path: &Path) -> bool {
 }
 
 /// System icon for a file as straight-alpha RGBA. `None` means use the theme icon.
+///
+/// A program's icon is read from the program's own resources, every time: the shell keeps the icons
+/// it has made in the process, by name, and hands the old one back for a program that was written
+/// over with another (#2256). Only the icon list of the process holds them, so there is nothing
+/// for a refresh to flush. A program that has no icon of its own takes the shell's.
 pub fn file_icon(path: &Path, size: u32) -> Option<Thumbnail> {
+    if path.extension().is_some_and(is_program_extension)
+        && let Some(icon) = resource_icon(path, 0, size)
+    {
+        return Some(icon);
+    }
     let _com = Com::init().ok()?;
     let w = wide(path.as_os_str());
     // SAFETY: COM is initialized on this thread; w is NUL-terminated and outlives the call.
@@ -82,6 +92,11 @@ pub fn file_icon(path: &Path, size: u32) -> Option<Thumbnail> {
         add_link_arrow(&mut icon, size);
     }
     Some(icon)
+}
+
+/// Whether files with this extension are programs whose icon is in the file (`.exe`, `.scr`).
+fn is_program_extension(ext: &std::ffi::OsStr) -> bool {
+    ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("scr")
 }
 
 /// Whether files with this extension are shortcuts (`.lnk`, `.url`), which File Explorer draws
@@ -524,6 +539,23 @@ mod tests {
         assert!(resource_icon(&imageres, -3, 48).is_some(), "by resource id");
         assert!(resource_icon(&shell32, 100_000, 48).is_none());
         assert!(resource_icon(Path::new(r"C:\no\such\file.ico"), 0, 48).is_none());
+    }
+
+    /// A program written over with another under the same name shows the new one's icon at once,
+    /// in the same process that showed the old one (#2256).
+    #[test]
+    fn an_overwritten_program_shows_its_new_icon() {
+        let windir = std::env::var("windir").unwrap_or_else(|_| r"C:\Windows".into());
+        let system = Path::new(&windir).join("System32");
+        let dir = crate::windows::long_tempdir("arke-icon-");
+        let target = dir.path().join("app.exe");
+        std::fs::copy(system.join("cmd.exe"), &target).unwrap();
+        let before = file_icon(&target, 48).expect("the first icon");
+        std::fs::copy(system.join("mmc.exe"), &target).unwrap();
+        let after = file_icon(&target, 48).expect("the second icon");
+        let other = file_icon(&system.join("mmc.exe"), 48).expect("the other program's icon");
+        assert_ne!(before.rgba, after.rgba, "the icon was read again");
+        assert_eq!(after.rgba, other.rgba, "and is the new program's");
     }
 
     #[test]
