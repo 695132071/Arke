@@ -88,6 +88,42 @@ pub(super) fn refused(
     })
 }
 
+/// What the name of a [`Bench::inside`] folder starts with; the id of the process that made it
+/// and a number follow.
+const BENCH_PREFIX: &str = ".arke-extract-";
+
+/// Id of the process that made a [`Bench::inside`] folder called `name`, if it is one.
+fn bench_owner(name: &str) -> Option<u32> {
+    let (pid, n) = name.strip_prefix(BENCH_PREFIX)?.split_once('-')?;
+    n.parse::<u64>().ok()?;
+    pid.parse().ok()
+}
+
+/// Deletes the [`Bench::inside`] folders in `parent` that an Arke which ended mid-job (killed,
+/// crashed, a power cut) left there, hidden, with what it had taken out. Those of Arkes still
+/// running are theirs. Read only when names are to be asked about there: no listing pays for it.
+fn remove_left_benches(parent: &Path, own: u32) {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(bench_owner) else {
+            continue;
+        };
+        let is_folder = entry.file_type().is_ok_and(|t| t.is_dir());
+        if is_folder && pid != own && !crate::platform::sys::process_running(pid) {
+            match std::fs::remove_dir_all(entry.path()) {
+                Ok(()) => log::info!(
+                    "removed {}, left by an Arke that ended",
+                    entry.path().display()
+                ),
+                Err(e) => log::info!("{} is not removed: {e}", entry.path().display()),
+            }
+        }
+    }
+}
+
 /// Where a job works: in the folder it is for, or as administrator in one of Arke's own, which is
 /// deleted when this is dropped.
 pub(super) struct Bench {
@@ -129,9 +165,10 @@ impl Bench {
     /// with the names taken there asked about (#1818): on the same drive, so moving is renaming.
     pub(super) fn inside(parent: &Path, shell: &dyn Shell) -> Result<Self, ArchiveError> {
         let id = std::process::id();
+        remove_left_benches(parent, id);
         let mut n = 0_u64;
         let folder = loop {
-            let folder = parent.join(format!(".arke-extract-{id}-{n}"));
+            let folder = parent.join(format!("{BENCH_PREFIX}{id}-{n}"));
             match std::fs::create_dir(&folder) {
                 Ok(()) => break folder,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
@@ -292,5 +329,20 @@ impl Explorer {
         let pane = cx.entity_id();
         OpCenter::prepare_admin(cx, job, op, Pack::Extract(work.clone()), pane);
         self.run_extraction(work, password, Some((job, progress)), cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bench_owner;
+
+    #[test]
+    fn a_bench_is_known_by_its_name() {
+        assert_eq!(bench_owner(".arke-extract-8032-0"), Some(8032));
+        assert_eq!(bench_owner(".arke-extract-8032-17"), Some(8032));
+        assert_eq!(bench_owner(".arke-extract-notes"), None);
+        assert_eq!(bench_owner(".arke-extract-8032"), None);
+        assert_eq!(bench_owner(".arke-extract-x-0"), None);
+        assert_eq!(bench_owner("arke-extract-8032-0"), None);
     }
 }
