@@ -765,16 +765,10 @@ pub(super) fn load(
         .filter(|_| arke_core::filetype::can_design_thumbnail(entry))
         .filter(|_| !off_disk(path))
     {
-        if let Some(own) = arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE) {
-            return picture_data(own);
-        }
         // None of its own: the picture the type's provider makes (the program that made the file
-        // registers one), as the icons view asks it. Nothing if there is no provider.
-        return if windows_may_try(path, entry) {
-            shell_picture(fs, shell, path, entry)
-        } else {
-            PreviewData::Nothing
-        };
+        // registers one), as the icons view asks it.
+        return arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE)
+            .map_or_else(|| windows_picture(fs, shell, path, entry), picture_data);
     }
     // A camera raw file: the preview it carries (#333), as in the icons view, with the raw
     // file's size and capture info. Not on a server, where opening it could fetch all of it.
@@ -804,11 +798,7 @@ pub(super) fn load(
                     note_undecoded(path, size, &error);
                     // The thumbnail asks Windows for a picture Arke can't decode (#751, #824);
                     // so does the preview.
-                    if windows_may_try(path, entry) {
-                        shell_picture(fs, shell, path, entry)
-                    } else {
-                        PreviewData::Nothing
-                    }
+                    windows_picture(fs, shell, path, entry)
                 }
             }
         }
@@ -881,14 +871,19 @@ fn note_undecoded(path: &Path, size: u64, error: &arke_core::thumbs::DecodeError
     }
 }
 
-/// Whether Windows is asked for the picture of an image Arke couldn't decode: a file on this
-/// disk (not a server, and not a cloud placeholder, which making it would download) of a size
-/// Windows is asked about for a thumbnail.
-fn windows_may_try(path: &Path, entry: &Entry) -> bool {
-    !off_disk(path)
+/// The picture Windows makes ([`shell_picture`]) of a file Arke has none of itself, for a file on
+/// this disk (not a server, and not a cloud placeholder, which making it would download) of a
+/// size Windows is asked about for a thumbnail. Nothing for any other, or without a provider.
+fn windows_picture(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
+    let may_try = !off_disk(path)
         && !entry.is_cloud_placeholder()
         && entry.size > 0
-        && entry.size <= arke_core::filetype::MAX_OVERSIZED_SOURCE
+        && entry.size <= arke_core::filetype::MAX_OVERSIZED_SOURCE;
+    if may_try {
+        shell_picture(fs, shell, path, entry)
+    } else {
+        PreviewData::Nothing
+    }
 }
 
 /// Cases of [`note_decoding`] already logged in this run.

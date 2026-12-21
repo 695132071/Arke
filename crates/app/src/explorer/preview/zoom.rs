@@ -862,7 +862,7 @@ mod zoom_tests {
         // The whole picture would be 12800 pixels wide, more than a drawing holds: the part is.
         let drawn = sharp.image.size(0);
         assert!(drawn.width.0 >= 1000 && drawn.height.0 >= 800, "{drawn:?}");
-        assert!(drawn.width.0 <= gpui::MAX_SVG_SIDE as i32);
+        assert!(drawn.width.0 <= gpui::MAX_SVG_SIDE.cast_signed());
         assert!(sharp.covers(visible));
         assert!(sharp.full_width as f32 >= shown.0);
         // A notch less than the one it was drawn with, or panning inside it: nothing to draw.

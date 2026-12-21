@@ -657,41 +657,11 @@ impl MediaKey {
                 ..key
             });
         }
-        // A design file's own thumbnail (#365), until it turns out to have none: then its type's
-        // icon, below. Without thumbnails (Details) that icon at once.
+        // A design file's own thumbnail (#365), or a camera raw file's own preview (#333), until it
+        // turns out to have none: then a provider's or its type's icon, below. Without thumbnails
+        // (Details) that icon at once.
         if let Some(px) = thumbnail_px
-            && can_design_thumbnail(entry)
-            && !has_no_preview(&path, entry)
-        {
-            return Some(Self {
-                path,
-                modified: entry.modified,
-                size: entry.size,
-                kind: MediaKind::Thumbnail,
-                px,
-            });
-        }
-        // A design file that carried no thumbnail: the picture the provider registered for its
-        // type makes (the program that made the file), asked in the thumbnail host like a picture
-        // Arke can't decode, and only once a provider is known to exist. With none, or none for
-        // this file, the type's icon, below.
-        if let Some(px) = thumbnail_px
-            && can_design_thumbnail(entry)
-            && asks_windows(&path, entry)
-            && has_thumbnail_handler(entry.extension())
-        {
-            return Some(Self {
-                path,
-                modified: entry.modified,
-                size: entry.size,
-                kind: MediaKind::Video,
-                px,
-            });
-        }
-        // A camera raw file's own preview (#333), until it turns out to carry none this can show:
-        // then its type's icon, below.
-        if let Some(px) = thumbnail_px
-            && can_raw_thumbnail(entry)
+            && (can_design_thumbnail(entry) || can_raw_thumbnail(entry))
             && !has_no_preview(&path, entry)
         {
             return Some(Self {
@@ -703,11 +673,13 @@ impl MediaKey {
             });
         }
         // A type the theme has no icon for but Windows has a thumbnail provider for (a macro
-        // document, a Visio drawing, a font): the thumbnail Windows makes in the thumbnail host,
-        // until it turns out to have none for this file: then the type's icon, below.
+        // document, a Visio drawing, a font), and a design file that carried no thumbnail (the
+        // program that made it registers a provider): the thumbnail Windows makes in the thumbnail
+        // host, until it turns out to have none for this file: then the type's icon, below.
         if let Some(px) = thumbnail_px
-            && (can_handler_thumbnail(entry) || can_shell_archive_thumbnail(entry))
-            && !has_no_preview(&path, entry)
+            && ((can_design_thumbnail(entry) && asks_windows(&path, entry))
+                || ((can_handler_thumbnail(entry) || can_shell_archive_thumbnail(entry))
+                    && !has_no_preview(&path, entry)))
             && has_thumbnail_handler(entry.extension())
         {
             return Some(Self {
