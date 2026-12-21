@@ -2413,6 +2413,9 @@ impl Shell for RemoteShell {
         on_disk(path)?;
         self.inner.set_default_app(path, owner)
     }
+    fn sets_default_app(&self) -> bool {
+        self.inner.sets_default_app()
+    }
     fn open_terminal(&self, dir: &Path) -> Result<(), ShellError> {
         on_disk(dir)?;
         self.inner.open_terminal(dir)

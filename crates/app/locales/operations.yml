@@ -2330,22 +2330,22 @@ undo.missing:
   it: "Impossibile annullare: %{name} non c’è più"
   pl: "Nie można cofnąć: „%{name}” już tam nie ma"
   uk: "Не вдалося скасувати: %{name} більше немає"
-undo.unsupported:
-  en: "Undo isn't available here"
-  zh-TW: "這裡不能復原"
-  zh-CN: "此处无法撤销"
-  de: Rückgängig ist hier nicht verfügbar
-  es: Deshacer no está disponible aquí
-  pt-BR: Desfazer não está disponível aqui
-  ja: ここでは元に戻せません
-  ru: "Отмена здесь недоступна"
-  fr: "L'annulation n'est pas disponible ici"
-  ko: "여기에서는 실행 취소를 사용할 수 없습니다"
-  th: "ไม่สามารถเลิกทำได้ที่นี่"
-  vi: Không thể hoàn tác tại đây
-  it: L’annullamento non è disponibile qui
-  pl: Cofanie nie jest tutaj dostępne
-  uk: Тут скасування недоступне
+error.unsupported:
+  en: "This isn't available on this system"
+  zh-TW: "這個系統不支援這項功能"
+  zh-CN: "此系统不支持此功能"
+  de: Das ist auf diesem System nicht verfügbar
+  es: Esto no está disponible en este sistema
+  pt-BR: Isto não está disponível neste sistema
+  ja: このシステムでは利用できません
+  ru: "Это недоступно в этой системе"
+  fr: "Ce n'est pas disponible sur ce système"
+  ko: "이 시스템에서는 사용할 수 없습니다"
+  th: "ไม่รองรับบนระบบนี้"
+  vi: Không khả dụng trên hệ thống này
+  it: Non è disponibile su questo sistema
+  pl: To nie jest dostępne w tym systemie
+  uk: Це недоступно в цій системі
 # Ctrl+Z after something that can't be undone (an extraction among other files, an item restored
 # over another): nothing older is undone in its place.
 undo.blocked:

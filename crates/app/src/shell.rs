@@ -347,8 +347,9 @@ pub(crate) enum ShellError {
     /// allowed for the location: they are asked (#381, #1404).
     #[error("{}", arke_remote::RemoteError::Elsewhere(.0.clone()))]
     Elsewhere(String),
-    /// Not available on this shell (default trait implementations).
-    #[error("{}", t!("undo.unsupported"))]
+    /// Not available on this shell (default trait implementations). The text names no command: it
+    /// is shown for whichever one hit it (Undo, Choose another app, ...).
+    #[error("{}", t!("error.unsupported"))]
     Unsupported,
     /// The system has no way to ask for administrator permission (Linux: no `pkexec`, or no
     /// polkit agent to show its prompt), so nothing ran as administrator.
@@ -1957,6 +1958,11 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = (path, owner);
         Err(ShellError::Unsupported)
     }
+    /// Whether [`Self::set_default_app`] works here: Properties offers "Change..." only then. The
+    /// Linux desktops have no chooser for a type's default app that a program can ask for.
+    fn sets_default_app(&self) -> bool {
+        cfg!(windows)
+    }
     fn open_terminal(&self, dir: &Path) -> Result<(), ShellError> {
         let _ = dir;
         Err(ShellError::Unsupported)
@@ -2200,5 +2206,14 @@ mod direct_verb_tests {
         assert_eq!(direct_verb_target(&[]), None);
         let two = [PathBuf::from(r"C:\a"), PathBuf::from(r"C:\b")];
         assert_eq!(direct_verb_target(&two), None);
+    }
+
+    /// A command the shell lacks (Choose another app, Change...) says so in words of its own, not
+    /// the ones of Undo (#2306).
+    #[test]
+    fn an_unsupported_command_has_a_text_of_its_own() {
+        let text = ShellError::Unsupported.to_string();
+        assert_eq!(text, t!("error.unsupported"));
+        assert!(!text.is_empty() && !text.contains("Undo"), "{text}");
     }
 }

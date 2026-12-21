@@ -699,6 +699,22 @@ fn the_program_can_be_changed(cx: &mut TestAppContext) {
     assert!(shell.native_properties.lock().is_empty());
 }
 
+/// Where the system has no chooser for the default app (Linux), the program is shown and there is
+/// no "Change..." to fail with an error (#2325).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn no_change_button_where_the_default_app_cannot_be_set(cx: &mut TestAppContext) {
+    let fs = file_fs();
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .no_default_app_change
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let (view, cx) = props(cx, &fs, &shell, &[(r"C:\p\a.txt", false)]);
+    ready(cx, &view);
+    assert_eq!(info(cx, "Opens with").as_deref(), Some("Notepad"));
+    assert!(cx.debug_bounds("props-change-app").is_none());
+}
+
 /// A shortcut shows where it points.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
