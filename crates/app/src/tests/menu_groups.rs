@@ -82,6 +82,10 @@ fn a_group_is_added_and_named(cx: &mut TestAppContext) {
         s.menu_layout
     );
     assert_eq!(reads(cx), Some(row_text("Tools", 0)), "on its row");
+    assert!(
+        told(cx, &t!("menuorder.group_keys")),
+        "the first group's keys"
+    );
     let row = drawn(cx, "menu-editor entry group:1");
     let more = drawn(cx, "menu-editor entry more_options");
     assert!(row.bottom() <= more.top(), "above More options");
@@ -130,6 +134,7 @@ fn a_group_is_added_and_named(cx: &mut TestAppContext) {
     refresh(cx);
     assert!(settings(cx).menu_layout.is_empty(), "as built again");
     assert!(cx.debug_bounds("menu-editor-group").is_none());
+    assert!(reads(cx).is_some(), "the keyboard is still on the page");
 }
 
 /// In a window the menu is taller than, a row held at the edge of the page scrolls it to a place
@@ -413,6 +418,68 @@ fn groups_are_used_from_the_keyboard(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("right");
     assert_eq!(reads(cx), Some(row_text("Tools", 0)));
     assert!(told(cx, &t!("menuorder.group_elsewhere")));
+}
+
+/// What a screen reader makes of the page: the keys are told once, of the page and not again of
+/// each list the keyboard goes into; a row that is moved is still the same one, where it would
+/// else read the name of the row that takes its place; its place in its list is told, counted as
+/// Windows is told it (from 0, their number of the list); and so is a change taken back.
+#[gpui::test]
+fn a_screen_reader_is_told_the_keys_once_and_the_places_of_the_rows(cx: &mut TestAppContext) {
+    let cx = page_with_group(cx);
+    let place = |cx: &mut VisualTestContext| {
+        refresh(cx);
+        let screen = screen::Screen::read(cx);
+        let row = screen.focused().expect("a row has the keyboard");
+        let list = row.parent().expect("it is in a list");
+        let row = row.json();
+        (
+            row["accesskit_id"].clone(),
+            row["aria"]["position_in_set"].as_u64(),
+            list.json()["aria"]["size_of_set"].as_u64(),
+        )
+    };
+    on_row(cx, "menu-editor entry group:1");
+    let screen = screen::Screen::read(cx);
+    let title = t!("menuorder.title");
+    let keys = t!("menuorder.group_keys");
+    let told_keys: Vec<screen::Node<'_>> = screen
+        .in_order()
+        .into_iter()
+        .filter(|n| n.description().contains(&*keys))
+        .collect();
+    assert_eq!(told_keys.len(), 1);
+    assert_eq!(
+        (told_keys[0].role(), told_keys[0].label()),
+        ("Group", &*title)
+    );
+
+    cx.simulate_keystrokes("right down");
+    let (row, at, count) = place(cx);
+    assert_eq!((at, count), (Some(1), Some(2)));
+    cx.simulate_keystrokes("alt-up");
+    assert_eq!(place(cx), (row, Some(0), Some(2)), "the same row, moved");
+
+    // In the menu itself too, and its icon row.
+    for row in ["menu-editor entry open", "menu-editor icon 0"] {
+        on_row(cx, row);
+        let (id, from, count) = place(cx);
+        cx.simulate_keystrokes("alt-down");
+        let (now, to, still) = place(cx);
+        assert_eq!((now, still), (id, count), "{row}");
+        assert_ne!(to, from, "{row}");
+        assert!(to < count, "{row}");
+    }
+
+    for _ in 0..3 {
+        cx.simulate_keystrokes("ctrl-z");
+        refresh(cx);
+        assert!(told(cx, &t!("menu.undo")));
+    }
+    assert_eq!(inside(&settings(cx), "group:1"), ["shelf", "copy_path"]);
+    cx.simulate_keystrokes("ctrl-z");
+    refresh(cx);
+    assert!(told(cx, &t!("undo.nothing")));
 }
 
 /// Tab goes from the menu's row to the group's, then what can be done with the group, and the

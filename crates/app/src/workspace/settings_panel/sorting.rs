@@ -539,8 +539,7 @@ fn column_toggles(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
                 .debug_selector(move || format!("col-chip {}", col.key())),
         )
         .a11y_toggle(label.clone(), on)
-        .aria_position_in_set(ix + 1)
-        .aria_size_of_set(count)
+        .aria_position_in_set(ix)
         .key_stop()
         .key_context(COLUMN_CONTEXT)
         .relative();
@@ -598,6 +597,8 @@ fn column_toggles(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
         .id("column-chips")
         .debug_selector(|| "column-chips".to_owned())
         .a11y(gpui::Role::Group, t!("settings.columns"))
+        // Here and not on the labels: Windows is told the number of the list a label is in.
+        .aria_size_of_set(count)
         .a11y_announce_each(moves.turn, move || said)
         .flex()
         .flex_wrap()

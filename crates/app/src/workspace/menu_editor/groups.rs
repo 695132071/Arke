@@ -204,6 +204,9 @@ pub(super) struct Naming {
     /// Its group was just added: the page scrolls to what is under the group, once. The field is
     /// right above that, and scrolling to the field would leave the rest cut off.
     new: Cell<bool>,
+    /// It is the first group: the keys that go with groups are told once it has its name, as they
+    /// weren't when the keyboard came to the page.
+    first: bool,
     _events: [Subscription; 2],
 }
 
@@ -476,6 +479,7 @@ pub(super) fn name(
     let Some(now) = menu_layout::submenu_name(&settings.menu_layout, key) else {
         return;
     };
+    let first = new && all(&shown_now(weak, cx)).count() == 1;
     let _ = weak.update(cx, |panel, cx| {
         let input = cx.new(|cx| {
             let hint = t!("menuorder.group_name").into_owned();
@@ -504,6 +508,7 @@ pub(super) fn name(
                 key,
                 input,
                 new: Cell::new(new),
+                first,
                 _events: events,
             });
             if new {
@@ -527,7 +532,7 @@ fn named(
     let Some(naming) = panel.menu_editor.as_mut().and_then(|e| e.naming.take()) else {
         return;
     };
-    let key = naming.key;
+    let (key, first) = (naming.key, naming.first);
     let typed = naming.input.read(cx).committed_text().trim().to_owned();
     let weak = cx.entity().downgrade();
     cx.notify();
@@ -543,6 +548,9 @@ fn named(
         }
         if back {
             focus_group(&weak, key, window, cx);
+        }
+        if first {
+            say(&weak, t!("menuorder.group_keys").into_owned(), cx);
         }
     });
 }
@@ -631,9 +639,7 @@ pub(super) fn panel(
         .id("menu-editor-group")
         .debug_selector(|| "menu-editor-group".to_owned())
         .a11y(Role::List, row.label.clone())
-        .when(crate::a11y::active(), |d| {
-            d.aria_description(super::key_text(true))
-        })
+        .aria_size_of_set(keys.stops.len())
         .w_full()
         .flex_none()
         .map(super::menu_look)

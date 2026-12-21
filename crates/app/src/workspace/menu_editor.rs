@@ -36,9 +36,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, DragMoveEvent, FocusHandle, KeyBinding, Pixels,
-    RenderImage, Role, SharedString, Stateful, WeakEntity, Window, actions, div, img, prelude::*,
-    px, svg,
+    AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, FocusHandle, KeyBinding,
+    Pixels, RenderImage, Role, SharedString, Stateful, WeakEntity, Window, actions, div, img,
+    prelude::*, px, svg,
 };
 use groups::Level;
 use rust_i18n::t;
@@ -939,8 +939,18 @@ fn undo(weak: &WeakEntity<SettingsPanel>, cx: &mut App) {
     let Some(panel) = weak.upgrade() else {
         return;
     };
-    let last = panel.update(cx, |panel, _| {
-        panel.menu_editor.as_mut().and_then(|e| e.undo.pop())
+    let last = panel.update(cx, |panel, cx| {
+        let editor = panel.menu_editor.as_mut()?;
+        let last = editor.undo.pop();
+        let said = if last.is_some() {
+            t!("menu.undo")
+        } else {
+            t!("undo.nothing")
+        };
+        editor.said = Some(said.into_owned());
+        editor.turn = editor.turn.wrapping_add(1);
+        cx.notify();
+        last
     });
     let Some(last) = last else {
         return;
@@ -1100,12 +1110,18 @@ pub(super) fn draw(
         .child(kind_bar(editor, ui, &weak))
         .child(stage);
     let said = editor.said.clone();
+    let grouped = open.is_some();
     let page = div()
         .id("menu-editor")
         .debug_selector(|| "menu-editor".to_owned())
         .key_context(PAGE_CONTEXT)
         .track_focus(&editor.page)
         .a11y(Role::Group, t!("menuorder.title"))
+        // Of the page, not of its lists: a screen reader would read it again each time the
+        // keyboard goes from the menu into a group or back.
+        .when(crate::a11y::active(), |d| {
+            d.aria_description(key_text(grouped))
+        })
         .a11y_announce_each(editor.turn, move || said)
         .on_action(move |_: &UndoMenuChange, _, cx| undo(&weak, cx))
         .child(card)
@@ -1452,9 +1468,7 @@ fn menu_panel(
         .id("menu-editor-menu")
         .debug_selector(|| "menu-editor-menu".to_owned())
         .a11y(Role::List, editor.kind.sentence())
-        .when(crate::a11y::active(), |d| {
-            d.aria_description(key_text(grouped))
-        })
+        .aria_size_of_set(keys.stops.len())
         // Its own height, however tall the tray beside it grows.
         .self_start()
         .map(|d| {
@@ -1610,11 +1624,11 @@ fn keyed(
             }
         }
     };
-    let (at, count) = (keys.at, keys.stops.len());
-    // Drawn as the menu it arranges: the row the keyboard is on is lit as in a menu.
+    let at = keys.at;
+    // Drawn as the menu it arranges: the row the keyboard is on is lit as in a menu. Its list has
+    // the number of them, where a screen reader takes it from.
     let el = crate::keynav::list_row(el, keys.stops, at, crate::keynav::RowFocus::Menu)
-        .aria_position_in_set(at + 1)
-        .aria_size_of_set(count)
+        .aria_position_in_set(at)
         .key_context(ROW_CONTEXT)
         .on_action(toggle)
         .on_action(move |_: &MoveEarlier, _, cx| earlier(cx))
@@ -1717,7 +1731,9 @@ fn shown_row(
             d.child(crate::explorer::submenu_chevron(false))
         });
     let el = div()
-        .id(("menu-editor-row", ix))
+        // Known by what it is and not by its place: moved, it stays the row the keyboard is on,
+        // where a screen reader would else read the name of the one that takes its place.
+        .id(SharedString::from(format!("menu-editor-row {name}")))
         .debug_selector(move || format!("menu-editor {name}"))
         .a11y(
             Role::ListItem,
@@ -1920,7 +1936,11 @@ fn icon_row(
             .is_some_and(|k| drag.lifted == Some(&MenuOwner::Entry(k)));
         let lit = drag.target == Some(Target::Icon(ix));
         let cell = div()
-            .id(("menu-editor-icon", ix))
+            // As the rows: by what it is.
+            .id(button.key.map_or_else(
+                || ("menu-editor-icon", ix).into(),
+                |key| ElementId::from(SharedString::from(format!("menu-editor-icon {key}"))),
+            ))
             .debug_selector(move || format!("menu-editor icon {ix}"))
             .a11y(Role::ListItem, button.label.clone())
             .relative()
@@ -2063,9 +2083,7 @@ fn hidden_tray(
         .id("menu-editor-hidden")
         .debug_selector(|| "menu-editor-hidden".to_owned())
         .a11y(Role::List, t!("menuorder.hidden"))
-        .when(crate::a11y::active(), |d| {
-            d.aria_description(t!("menuorder.keys"))
-        })
+        .aria_size_of_set(keys.stops.len())
         .map(|d| {
             if drag.open.is_some() {
                 // Beside the menu and a group it gives up its room first.
@@ -2220,7 +2238,7 @@ fn hidden_item(
     let away = drag.lifted == Some(&row.owner);
     let selector = format!("menu-editor hidden {key}");
     let el = div()
-        .id(("menu-editor-hidden", ix))
+        .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector)
         .a11y(Role::ListItem, row.label.clone())
         .group(group.clone())
