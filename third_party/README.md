@@ -1088,6 +1088,14 @@ Zed's GPUI (Apache-2.0), unchanged except for:
   line wrappers' char width caches are emptied (the pool's entries stay, since handles out of it
   put their cache back under the same key). Arke calls it with `win::text_locale` when the UI
   language is applied (`crates/app/src/lib.rs` `apply_language`).
+- `src/direct_write.rs` `DirectWriteState::symbol_fallback` (`generate_symbol_fallback`,
+  `needs_symbol_fallback`, used by `set_locale` and `layout_line_without_separators`): when the
+  layout locale is not Chinese, Japanese or Korean, text is laid out with a font fallback that
+  takes CJK punctuation and full-width forms (U+3000-303F, U+FE30-FE4F, U+FF00-FFEF) from the
+  CJK UI fonts first and everything else from the system's fallback. With the system's alone,
+  an English UI on an English system drew `（）：` as boxes. Built once per locale change; text the
+  font covers never reaches the fallback. Test: `symbol_fallback_is_for_non_cjk_locales_only`.
+  Worth offering upstream. (#2249)
 - `src/elements/surface.rs` `SurfaceSource::SharedTexture`, `SharedTexture` and `surface` (now
   also on Windows), `src/scene.rs` `PaintSurface::texture` and `src/window.rs`
   `Window::paint_shared_texture` (all Windows only): the `surface` element draws a frame of a
