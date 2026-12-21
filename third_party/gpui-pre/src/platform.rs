@@ -3594,6 +3594,16 @@ pub struct Image {
     pub id: u64,
 }
 
+/// Decodes a picture for a platform crate, so that it uses GPUI's copy of the decoders: called
+/// from there, the `image` crate's own functions build every decoder once more in that crate.
+#[inline(never)]
+pub fn decode_image(
+    bytes: &[u8],
+    format: image::ImageFormat,
+) -> image::ImageResult<DynamicImage> {
+    image::ImageReader::with_format(Cursor::new(bytes), format).decode()
+}
+
 pub(crate) fn decode_static_image(
     bytes: &[u8],
     format: image::ImageFormat,

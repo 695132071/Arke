@@ -87,7 +87,7 @@ fn a_bitmap_is_pasted_as_a_png(cx: &mut TestAppContext) {
     let [(_, NewFill::Data(bytes))] = written.as_slice() else {
         panic!("one file filled with bytes, got {written:?}");
     };
-    let pixel = image::load_from_memory(bytes)
+    let pixel = arke_core::thumbs::load_any_image(bytes)
         .expect("what was written is a PNG")
         .to_rgba8();
     assert_eq!(pixel.get_pixel(0, 0).0, [255, 0, 0, 255]);

@@ -170,9 +170,24 @@ pub fn decode_thumbnail(bytes: &[u8], max_side: u32) -> Result<Thumbnail, Decode
 ///
 /// The other crates call this rather than the `image` crate: each crate that decodes a picture
 /// gets its own copy of every decoder in the exe, and the linker can't tell they are the same.
+/// `clippy.toml` holds them to it.
 #[inline(never)]
+#[expect(clippy::disallowed_methods, reason = "the one copy the others share")]
 pub fn load_image(bytes: &[u8], format: ImageFormat) -> image::ImageResult<DynamicImage> {
     image::load_from_memory_with_format(bytes, format)
+}
+
+/// [`load_image`] for a picture whose format is read from its first bytes.
+pub fn load_any_image(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    load_image(bytes, image::guess_format(bytes)?)
+}
+
+/// `image` as the bytes of a PNG file. Not `write_to`, which builds the encoder of every format
+/// into the exe, once more for each crate that calls it.
+pub fn to_png(image: &image::RgbaImage) -> image::ImageResult<Vec<u8>> {
+    let mut png = Vec::new();
+    image.write_with_encoder(image::codecs::png::PngEncoder::new(&mut png))?;
+    Ok(png)
 }
 
 /// A cursor file (`.cur`) has the layout of an icon file (`.ico`); only the type field in the

@@ -980,6 +980,11 @@ package by hand.
 
 Zed's GPUI (Apache-2.0), unchanged except for:
 
+- One copy of the picture decoders (`src/platform.rs` `decode_image`), called by gpui-pre-windows
+  `src/clipboard.rs` `convert_to_png`. That called `image::load_from_memory_with_format`, which is
+  `#[inline(always)]` and generic underneath, so gpui-pre-windows held a second WebP, JPEG, TIFF,
+  PNG and GIF decoder. It also writes its PNG with `PngEncoder` instead of `write_to`, which
+  brought in the encoder of every format. Worth offering upstream.
 - Atlas pages for images apart from glyphs (`src/platform.rs` `PlatformAtlas::remove_where` and
   `texture_bytes`, `AtlasBackend::insert`'s `is_image` and `texture_bytes`, `AtlasState`
   `remove_where` and `texture_bytes`, `HeadlessAtlasBackend`; test

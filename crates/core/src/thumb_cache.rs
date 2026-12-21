@@ -123,7 +123,7 @@ pub fn encode(thumb: &Thumbnail) -> Option<Vec<u8>> {
 
 /// Decodes what [`encode`] made.
 pub fn decode(bytes: &[u8]) -> Option<Thumbnail> {
-    let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let rgba = crate::thumbs::load_any_image(bytes).ok()?.to_rgba8();
     Some(Thumbnail {
         width: rgba.width(),
         height: rgba.height(),
