@@ -679,8 +679,8 @@ impl WorkspacesPanel {
         });
         let focus = name.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
-        let events = cx.subscribe_in(&name, window, |this, _, event, _, cx| match event {
-            InputEvent::Confirm => this.save(cx),
+        let events = cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
+            InputEvent::Confirm => this.save(window, cx),
             InputEvent::Cancel => this.close(cx),
             InputEvent::Changed => {
                 this.error = None;
@@ -710,7 +710,17 @@ impl WorkspacesPanel {
         }
     }
 
-    fn save(&mut self, cx: &mut Context<Self>) {
+    /// The panel's one "go" button and Enter in the name box: while a row is being renamed they
+    /// finish that rename, not save the open tabs under the name box's text (#2051).
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.renaming.is_some() {
+            self.finish_rename(window, cx);
+            return;
+        }
+        self.save_tabs(cx);
+    }
+
+    fn save_tabs(&mut self, cx: &mut Context<Self>) {
         let name = self.name.read(cx).committed_text();
         let (tabs, active) = (self.tabs.clone(), self.active);
         let result = WorkspaceStore::global(cx).update(cx, |store, cx| {
@@ -959,7 +969,9 @@ impl Render for WorkspacesPanel {
                         // Beside the name box, at its height.
                         crate::components::Button::new(
                             "workspaces-save",
-                            if replaces {
+                            if self.renaming.is_some() {
+                                t!("workspaces.rename").into_owned()
+                            } else if replaces {
                                 t!("workspaces.replace").into_owned()
                             } else {
                                 t!("workspaces.save").into_owned()
@@ -968,7 +980,9 @@ impl Render for WorkspacesPanel {
                         .variant(crate::components::ButtonVariant::Primary)
                         .size(crate::components::ButtonSize::Regular)
                         .key_stop()
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
+                        .on_click(
+                            cx.listener(|this, _: &ClickEvent, window, cx| this.save(window, cx)),
+                        ),
                     ),
             )
             // Read out as it appears: a screen reader hears why the name was refused.

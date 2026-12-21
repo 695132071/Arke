@@ -419,6 +419,42 @@ fn shown_workspace(cx: &mut VisualTestContext) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// #2051: with a row being renamed, the panel's Save button (now "Rename") finishes the rename
+/// instead of saving the open tabs as another workspace named after the box above the list.
+#[gpui::test]
+fn the_save_button_finishes_a_rename_in_progress(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\t", vec![dir("one")]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\t");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\t"));
+    let names = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            WorkspaceStore::global(cx)
+                .read(cx)
+                .workspaces()
+                .list()
+                .iter()
+                .map(|w| w.name.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    cx.dispatch_action(OpenWorkspaces);
+    cx.run_until_parked();
+    save_workspace_as(cx, "Work");
+    assert_eq!(names(cx), ["Work"]);
+
+    cx.dispatch_action(OpenWorkspaces);
+    cx.run_until_parked();
+    click_row_button(cx, "ws-rename-0");
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input("Office");
+    screen::connect(cx);
+    super::network::press(cx, &t!("workspaces.rename"));
+    assert_eq!(names(cx), ["Office"], "renamed, and no second workspace");
+    assert!(workspaces_panel_shown(cx), "the panel stays open");
+}
+
 #[gpui::test]
 fn saved_workspaces_save_open_and_show_in_ctrl_t(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
