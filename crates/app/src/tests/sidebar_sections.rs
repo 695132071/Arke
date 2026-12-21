@@ -423,6 +423,34 @@ fn the_tab_list_has_a_scrollbar_once_full(cx: &mut TestAppContext) {
     assert!(!tab_shown(cx, 0), "stays where it was paged to");
 }
 
+/// #2275: collapsed with the tabs first, the column has no empty block above the tabs where the
+/// places would be: they follow the buttons at the top, as in the full sidebar, and the line is
+/// under them (not over them).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_collapsed_sidebar_with_the_tabs_first_has_no_gap_above_them(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    change(cx, |st| {
+        st.sidebar_order = ["tabs", "home", "favorites", "this_pc", "network"]
+            .map(String::from)
+            .to_vec();
+        st.sidebar_collapsed = true;
+    });
+    open_tabs(&ws, cx, 3);
+    refresh(cx);
+    assert!(drawn(cx, "sidebar-rail"));
+    let toggle = bounds(cx, "sidebar-toggle");
+    let first = bounds(cx, "rail w");
+    // The back and forward buttons and a line sit between them; the block of two empty buttons
+    // that stood in the places' room is gone.
+    assert!(
+        first.top() - toggle.bottom() < px(36.) * 3.5,
+        "the first tab is {:?} under the toggle",
+        first.top() - toggle.bottom()
+    );
+    assert!(drawn(cx, "rail p00"), "the tabs are in the column");
+}
+
 /// #1866: with the tabs first in the sidebar, the line under them sets how tall their list is, as
 /// the line above them does for the places when they are last: it starts with room for several
 /// tabs, dragged it sets the height (saved), and a double click shares the room by itself again.

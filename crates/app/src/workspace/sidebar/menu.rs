@@ -622,7 +622,9 @@ impl Workspace {
 
         // Favorites. "Add" and "Remove" take the same row, so it stays put either way.
         items.push(row(
-            if settings.is_pinned(path, places) {
+            // A favorite's own menu always offers to remove it, whatever the folder it points at
+            // is doing (gone, slow, unreadable).
+            if favorite || settings.is_pinned(path, places) {
                 t!("sidebar.remove_favorite")
             } else {
                 t!("sidebar.add_favorite")

@@ -108,7 +108,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   everything back.
 - The sidebar can be made wider by dragging its edge and collapses to a column of icons (Ctrl+B,
   or its edge dragged most of the way in; the column's edge drags it open again), which can open
-  over the content when you rest the pointer at the window's left edge (off by default). Its
+  over the content when you rest the pointer at the window's left edge (off by default); the
+  column has the same places (drives, Linux distributions, phones, cloud folders), and a favorite's
+  button has the favorite's right-click menu. Its
   sections collapse with a click on their heading, and the folder tree follows the folder you're
   in (also when it is a favorite, which stays the marked row, or on a mapped drive under
   Network); what it opens on the way stays open until you close it. The Recycle Bin and the Shelf are sections of their own, and network drives show how full

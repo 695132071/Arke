@@ -480,6 +480,37 @@ fn the_collapsed_sidebar_uses_the_name(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("rail Backup (Z:)").is_some());
 }
 
+/// The collapsed sidebar lists every place the full one lists under This PC: a Linux distribution
+/// and a phone too, not only the drives (#2270).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn the_collapsed_sidebar_lists_the_distributions_and_phones(cx: &mut TestAppContext) {
+    let (_ws, cx) = window_with(
+        cx,
+        vec![
+            Place {
+                label: "Ubuntu".into(),
+                path: PathBuf::from(r"\\wsl.localhost\Ubuntu"),
+                kind: PlaceKind::Wsl,
+            },
+            Place {
+                label: "GFY-AL00".into(),
+                path: PathBuf::from("mtp://phone1"),
+                kind: PlaceKind::Phone,
+            },
+        ],
+    );
+    // Both are in the full sidebar's This PC.
+    assert!(sidebar_shows(cx, "Ubuntu"));
+    assert!(sidebar_shows(cx, "GFY-AL00"));
+    change(cx, |st| st.sidebar_collapsed = true);
+    refresh(cx);
+    assert!(cx.debug_bounds("rail Ubuntu").is_some());
+    assert!(cx.debug_bounds("rail GFY-AL00").is_some());
+    // The drives are still there.
+    assert!(cx.debug_bounds("rail Local Disk (C:)").is_some());
+}
+
 /// What the submenu of a place's menu shows once Windows' menu is in, waiting for it.
 fn windows_rows(cx: &mut VisualTestContext) -> Vec<String> {
     let loading = t!("menu.loading").to_string();
