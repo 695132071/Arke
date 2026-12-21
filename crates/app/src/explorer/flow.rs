@@ -7,7 +7,8 @@
 //!   name needs, as Explorer sizes its List columns (#1736), between [`min_cell()`] and the list's
 //!   width ([`max_cell()`]). Longer names are cut off and show whole in a tooltip. Only the
 //!   columns drawn are measured, a few of their longest names (by length, [`longest`]) each, kept
-//!   per name while the folder's list changes. The columns before them are only placed, from the
+//!   per name while the folder's list changes; and the names with tags after them, however short,
+//!   with those tags (a folder where nothing is tagged looks none up). The columns before them are only placed, from the
 //!   length of their longest name ([`column_estimate`]), and measured once drawn, the list scrolled
 //!   by what that changed so nothing on screen moves ([`FlowState::lay_out`]): End in a folder of
 //!   100,000 items costs a scan of the names' lengths and the measurements of a screen.
@@ -62,21 +63,42 @@ pub(crate) fn rows_in(height: Pixels, row_h: Pixels, margins: Margins) -> usize 
     }
 }
 
+/// The widest a row of `items` needs for its name and what is drawn after it (`extra`, its tags):
+/// of a few of the longest names (`width`), and of the items with something after their names,
+/// however short those are. `None` as soon as `width` has none, before anything else is looked
+/// at.
+fn widest_row(
+    items: &[Entry],
+    mut width: impl FnMut(&Entry) -> Option<Pixels>,
+    extra: &impl Fn(&Entry) -> Pixels,
+) -> Option<Pixels> {
+    let longest = longest(items, MEASURED);
+    let mut widest = Pixels::ZERO;
+    for &ix in &longest {
+        let entry = items.get(ix)?;
+        widest = widest.max(width(entry)? + extra(entry));
+    }
+    for (ix, entry) in items.iter().enumerate() {
+        let more = extra(entry);
+        if more > Pixels::ZERO && !longest.contains(&ix) {
+            widest = widest.max(width(entry)? + more);
+        }
+    }
+    Some(widest)
+}
+
 /// A column's cell for its `items`: what the widest of their longest names (`measure`) needs
-/// besides `chrome`, between `min` and `cap`; and whether a name is wider and cut off.
+/// besides `chrome` and what is drawn after the name (`extra`), between `min` and `cap`; and
+/// whether a name is wider and cut off.
 pub(crate) fn column_cell(
     items: &[Entry],
     chrome: Pixels,
-    (min, cap): (Pixels, Pixels),
-    measure: impl FnMut(&Entry) -> Pixels,
+    bounds: (Pixels, Pixels),
+    mut measure: impl FnMut(&Entry) -> Pixels,
+    extra: &impl Fn(&Entry) -> Pixels,
 ) -> (Pixels, bool) {
-    let widest = longest(items, MEASURED)
-        .into_iter()
-        .filter_map(|ix| items.get(ix))
-        .map(measure)
-        .max()
-        .unwrap_or(Pixels::ZERO);
-    fit(chrome + widest, (min, cap))
+    let widest = widest_row(items, |entry| Some(measure(entry)), extra).unwrap_or(Pixels::ZERO);
+    fit(chrome + widest, bounds)
 }
 
 /// A column's cell as [`column_cell`] has it, from names measured before (`known`); `None` as
@@ -85,12 +107,10 @@ pub(crate) fn column_known(
     items: &[Entry],
     chrome: Pixels,
     bounds: (Pixels, Pixels),
-    mut known: impl FnMut(&Entry) -> Option<Pixels>,
+    known: impl FnMut(&Entry) -> Option<Pixels>,
+    extra: &impl Fn(&Entry) -> Pixels,
 ) -> Option<(Pixels, bool)> {
-    let mut widest = Pixels::ZERO;
-    for ix in longest(items, MEASURED) {
-        widest = widest.max(known(items.get(ix)?)?);
-    }
+    let widest = widest_row(items, known, extra)?;
     Some(fit(chrome + widest, bounds))
 }
 
@@ -521,6 +541,8 @@ pub(super) struct WidthKey {
     pub(super) chrome: Pixels,
     /// The widest a column gets ([`max_cell()`]).
     pub(super) cap: Pixels,
+    /// What the tags drawn after the names come from ([`super::tagging::tags_stamp`]).
+    pub(super) tags: u64,
     /// Blank between two columns.
     pub(super) gap: Pixels,
 }
@@ -531,6 +553,16 @@ pub(super) struct Frame {
     pub(super) view: Size<Pixels>,
     pub(super) row_h: Pixels,
     pub(super) margins: Margins,
+}
+
+/// How wide the items' names are drawn, for [`FlowState::lay_out`].
+pub(super) struct Names<M, K, E> {
+    /// A name measured.
+    pub(super) measure: M,
+    /// A name as measured before, if it was.
+    pub(super) known: K,
+    /// What is drawn after an item's name (its tags), with the gap before it.
+    pub(super) extra: E,
 }
 
 /// How many times [`FlowState::lay_out`] measures the columns on screen anew after measuring
@@ -650,16 +682,24 @@ impl FlowState {
     /// moves the list by what it changed, so that column stays where it was and nothing on screen
     /// moves. Started over when the list or the key changed; columns measured stay so while the
     /// list is shown.
-    pub(super) fn lay_out(
+    pub(super) fn lay_out<M, K, E>(
         &self,
         list: &Arc<Vec<Entry>>,
         key: WidthKey,
         frame: Frame,
-        scroll: Pixels,
-        reveal: Option<(usize, ScrollStrategy)>,
-        mut measure: impl FnMut(&Entry) -> Pixels,
-        mut known: impl FnMut(&Entry) -> Option<Pixels>,
-    ) -> (Flow, Pixels) {
+        (scroll, reveal): (Pixels, Option<(usize, ScrollStrategy)>),
+        names: Names<M, K, E>,
+    ) -> (Flow, Pixels)
+    where
+        M: FnMut(&Entry) -> Pixels,
+        K: FnMut(&Entry) -> Option<Pixels>,
+        E: Fn(&Entry) -> Pixels,
+    {
+        let Names {
+            mut measure,
+            mut known,
+            extra,
+        } = names;
         // The geometry laid out last holds the widths too: let go of it, so they aren't copied.
         self.laid.borrow_mut().take();
         let mut slot = self.widths.borrow_mut();
@@ -707,7 +747,8 @@ impl FlowState {
                 let widths = Rc::make_mut(&mut kept.widths);
                 while widths.known() < shown.end {
                     let items = column_items(list, rows, widths.known());
-                    if let Some(cell) = column_known(items, key.chrome, bounds, &mut known) {
+                    let before = column_known(items, key.chrome, bounds, &mut known, &extra);
+                    if let Some(cell) = before {
                         widths.push(cell);
                     } else {
                         let cell = column_estimate(items, key.chrome, bounds, per_byte);
@@ -724,12 +765,13 @@ impl FlowState {
             let mut moved = Pixels::ZERO;
             for col in placed {
                 let items = column_items(list, rows, col);
-                let cell = column_cell(items, key.chrome, bounds, |entry: &Entry| {
+                let measure = |entry: &Entry| {
                     let width = measure(entry);
                     learned.0 += f32::from(width);
                     learned.1 += entry.name.len();
                     width
-                });
+                };
+                let cell = column_cell(items, key.chrome, bounds, measure, &extra);
                 let delta = widths.measured(col, cell);
                 if col < first {
                     moved += delta;
@@ -1057,12 +1099,52 @@ mod tests {
         // 10 px a letter, 20 more for the icon and padding; between 50 and 200.
         let measure = |e: &Entry| px(e.name.len() as f32 * 10.);
         let bounds = (px(50.), px(200.));
-        let cell = |names: &[&str]| column_cell(&named(names), px(20.), bounds, measure);
+        let none = |_: &Entry| Pixels::ZERO;
+        let cell = |names: &[&str]| column_cell(&named(names), px(20.), bounds, measure, &none);
         assert_eq!(cell(&["ab", "abcdef", "abc"]), (px(80.), false));
         assert_eq!(cell(&["a", "b"]), (px(50.), false), "the least");
         let thirty = "x".repeat(30);
         assert_eq!(cell(&["a", thirty.as_str()]), (px(200.), true), "cut off");
         assert_eq!(cell(&[]), (px(50.), false));
+    }
+
+    /// The tags after a name widen its column, a short name's too, which isn't among the
+    /// longest measured.
+    #[test]
+    fn a_column_makes_room_for_the_tags_after_a_name() {
+        let measure = |e: &Entry| px(e.name.len() as f32 * 10.);
+        let bounds = (px(50.), px(400.));
+        let tags = |e: &Entry| {
+            if &*e.name == "a" {
+                px(90.)
+            } else {
+                Pixels::ZERO
+            }
+        };
+        let list = named(&["a", "bcdef", "ghijk", "lmnop", "qrstu"]);
+        assert_eq!(
+            column_cell(&list, px(20.), bounds, measure, &tags),
+            (px(120.), false)
+        );
+        let known = |e: &Entry| Some(measure(e));
+        assert_eq!(
+            column_known(&list, px(20.), bounds, known, &tags),
+            Some((px(120.), false))
+        );
+        let none = |_: &Entry| Pixels::ZERO;
+        assert_eq!(
+            column_cell(&list, px(20.), bounds, measure, &none),
+            (px(70.), false)
+        );
+    }
+
+    /// The names measured by `measure`, looked up by `known`, with nothing after them.
+    fn plain<M, K>(measure: M, known: K) -> Names<M, K, fn(&Entry) -> Pixels> {
+        Names {
+            measure,
+            known,
+            extra: |_| Pixels::ZERO,
+        }
     }
 
     /// 10 rows to a column, as [`flow`]'s area.
@@ -1073,6 +1155,7 @@ mod tests {
             rows: 10,
             chrome: px(20.),
             cap: px(400.),
+            tags: 0,
             gap: px(10.),
         }
     }
@@ -1104,7 +1187,13 @@ mod tests {
         let shown_name = |entry: &Entry| SharedString::from(entry.name.to_string());
         let width = |entry: &Entry| state.name_width(&shown_name(entry), || measure(entry));
         let known = |entry: &Entry| state.known_width(&shown_name(entry));
-        let (flow, scroll) = state.lay_out(&list, key(), frame(), Pixels::ZERO, None, width, known);
+        let (flow, scroll) = state.lay_out(
+            &list,
+            key(),
+            frame(),
+            (Pixels::ZERO, None),
+            plain(width, known),
+        );
         assert_eq!(scroll, Pixels::ZERO);
         let drawn = flow.shown(scroll, 1000);
         assert!(drawn.end < 10, "{drawn:?} of 100 columns");
@@ -1112,11 +1201,23 @@ mod tests {
         let first = measured.get();
         assert!(first <= drawn.len() * MEASURED);
         // Again for the same list, and for the list with a name added past the screen: nothing.
-        state.lay_out(&list, key(), frame(), Pixels::ZERO, None, width, known);
+        state.lay_out(
+            &list,
+            key(),
+            frame(),
+            (Pixels::ZERO, None),
+            plain(width, known),
+        );
         let mut more = names;
         more.push("1000 new.txt".to_owned());
         let changed = list_of(&more);
-        state.lay_out(&changed, key(), frame(), Pixels::ZERO, None, width, known);
+        state.lay_out(
+            &changed,
+            key(),
+            frame(),
+            (Pixels::ZERO, None),
+            plain(width, known),
+        );
         assert_eq!(measured.get(), first);
     }
 
@@ -1138,14 +1239,15 @@ mod tests {
         // Scrolled across every column, then the list comes again (a watcher's change).
         let mut scroll = Pixels::ZERO;
         let mut flow = state
-            .lay_out(&list, key(), frame(), scroll, None, width, known)
+            .lay_out(&list, key(), frame(), (scroll, None), plain(width, known))
             .0;
         while scroll < flow.max_scroll(2000) {
             scroll += px(400.);
-            (flow, scroll) = state.lay_out(&list, key(), frame(), scroll, None, width, known);
+            (flow, scroll) =
+                state.lay_out(&list, key(), frame(), (scroll, None), plain(width, known));
         }
         let again = list_of(&names);
-        let (next, at) = state.lay_out(&again, key(), frame(), scroll, None, width, known);
+        let (next, at) = state.lay_out(&again, key(), frame(), (scroll, None), plain(width, known));
         assert!((at - scroll).abs() < px(0.5));
         assert!((next.column_left(150) - flow.column_left(150)).abs() < px(0.5));
         assert!(!next.widths.is_estimated(0));
@@ -1170,8 +1272,13 @@ mod tests {
         };
         let unknown = |_: &Entry| None;
         let end = Some((len - 1, ScrollStrategy::Bottom));
-        let (mut flow, mut scroll) =
-            state.lay_out(&list, key(), frame(), Pixels::ZERO, end, measure, unknown);
+        let (mut flow, mut scroll) = state.lay_out(
+            &list,
+            key(),
+            frame(),
+            (Pixels::ZERO, end),
+            plain(measure, unknown),
+        );
         assert!(
             (scroll - flow.max_scroll(len)).abs() < px(0.5),
             "at the end"
@@ -1193,7 +1300,13 @@ mod tests {
             let first = flow.column_at(asked);
             let x = flow.column_left(first) - asked;
             let before = measured.get();
-            let (next, at) = state.lay_out(&list, key(), frame(), asked, None, measure, unknown);
+            let (next, at) = state.lay_out(
+                &list,
+                key(),
+                frame(),
+                (asked, None),
+                plain(measure, unknown),
+            );
             assert!(
                 (next.column_left(first) - at - x).abs() < px(0.5),
                 "column {first} moved"

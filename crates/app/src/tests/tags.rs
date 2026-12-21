@@ -268,6 +268,41 @@ fn every_view_shows_an_items_tags(cx: &mut TestAppContext) {
     draws(cx, &marked);
 }
 
+/// The List view's columns are as wide as a name and the tags after it, so a short name with
+/// several tags isn't cut off for them.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_list_view_makes_room_for_the_tags(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::List, cx));
+    change_settings(cx, |s| s.tag_names = true);
+    draws(cx, &[]);
+    let column = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("list-column-0")
+            .expect("the first column")
+            .size
+            .width
+    };
+    let bare = column(cx);
+    for name in ["Work in progress", "Later this week", "Important"] {
+        let tag = make(cx, name);
+        put(cx, tag, &["a.txt"]);
+    }
+    draws(
+        cx,
+        &[(
+            "a.txt",
+            &["Tags: Work in progress, Later this week, Important"],
+        )],
+    );
+    let tagged = column(cx);
+    assert!(tagged > bare + px(100.), "{bare:?}, then {tagged:?}");
+    // Turned off, the room goes with them.
+    change_settings(cx, |s| s.tags_on = false);
+    draws(cx, &[]);
+    assert_eq!(column(cx), bare);
+}
+
 /// The column view's upper levels show them as well.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]

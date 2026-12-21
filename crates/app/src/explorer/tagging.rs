@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
-use arke_core::tags::{Tag, TagColor, TagId, row_key};
+use arke_core::tags::{Tag, TagColor, TagId, TagItems, row_key};
 use arke_core::{Entry, Gen};
 use gpui::{App, Context, SharedString, Window};
 use rust_i18n::t;
@@ -133,6 +133,45 @@ impl Holds {
 pub(crate) fn names_of<'a>(tags: impl IntoIterator<Item = &'a Tag>) -> String {
     let names: Vec<&str> = tags.into_iter().map(|tag| tag.name.as_str()).collect();
     names.join(&t!("tag.between"))
+}
+
+/// The tags of the items of a folder ([`Explorer::folder_tags`]).
+pub(in crate::explorer) struct FolderTags<'a> {
+    folder: String,
+    items: &'a TagItems,
+    known: &'a [Tag],
+    /// The tags' names are written out after the names.
+    pub(in crate::explorer) names: bool,
+}
+
+impl<'a> FolderTags<'a> {
+    /// The tags of the item `name` there.
+    pub(in crate::explorer) fn of(&self, name: &str) -> Vec<&'a Tag> {
+        let known = self.known;
+        self.items
+            .of(&row_key(&self.folder, name))
+            .iter()
+            .filter_map(|id| known.iter().find(|tag| tag.id == *id))
+            .collect()
+    }
+}
+
+/// A mark of what the tags drawn after names come from, which changes when an item's tags, a
+/// tag's name or how they are drawn does.
+pub(in crate::explorer) fn tags_stamp(cx: &App) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    if let Some(store) = TagStore::try_global(cx) {
+        store.read(cx).items().revision().hash(&mut hasher);
+    }
+    if let Some(settings) = SettingsStore::try_global(cx) {
+        let settings = &settings.read(cx).settings;
+        (settings.tags_on, settings.tag_names).hash(&mut hasher);
+        for tag in &settings.tags {
+            tag.name.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 impl ItemTags {
@@ -345,6 +384,24 @@ impl Explorer {
                 }
             })
             .collect()
+    }
+
+    /// What the items of the folder at `root` have of tags after their names, for the List
+    /// view's widths; `None` while none of them is tagged, so the rows aren't looked up.
+    pub(in crate::explorer) fn folder_tags<'a>(root: &Path, cx: &'a App) -> Option<FolderTags<'a>> {
+        let settings = &SettingsStore::try_global(cx)?.read(cx).settings;
+        if !settings.tags_on {
+            return None;
+        }
+        let items = TagStore::try_global(cx)?.read(cx).items();
+        let folder = arke_core::path::key(root);
+        items.directly_in(&folder).next()?;
+        Some(FolderTags {
+            folder,
+            items,
+            known: &settings.tags,
+            names: settings.tag_names,
+        })
     }
 
     /// The names of the tags of the item at `path`, for the preview pane.

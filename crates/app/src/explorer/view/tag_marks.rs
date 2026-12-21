@@ -8,7 +8,7 @@
 //!   be, and "+2". It does nothing under the pointer: tiles are crossed all the time.
 //! - A folder lit only for what it holds gets a hollow bookmark, and how many.
 
-use arke_core::tags::TagColor;
+use arke_core::tags::{Tag, TagColor};
 use gpui::{Context, Div, Pixels, SharedString, Svg, div, prelude::*, svg};
 
 use super::super::Explorer;
@@ -81,6 +81,36 @@ fn holds_mark(holds: &Holds, room: bool) -> Div {
         .whitespace_nowrap()
         .child(bookmark(Icon::TagMarkInside, holds.color, mark_w()))
         .child(holds.text(room))
+}
+
+/// How much wider a row's name is with `tags` after it ([`Explorer::row_tags`]), the gap before
+/// them too: for the List view, whose columns are as wide as their names. `names`: the tags' names
+/// are written out; `text` measures a text at the size they are drawn.
+pub(in crate::explorer) fn row_tags_width(
+    tags: &[&Tag],
+    names: bool,
+    text: impl Fn(&str) -> Pixels,
+) -> Pixels {
+    if tags.is_empty() {
+        return Pixels::ZERO;
+    }
+    let shown = tags.iter().take(SHOWN);
+    let (marks, gap) = if names {
+        let cap = theme::width_for_text(96.);
+        let pills = shown.map(|tag| text(&tag.name).min(cap) + theme::s_6() * 2.);
+        (pills.fold(Pixels::ZERO, |sum, w| sum + w), theme::s_4())
+    } else {
+        let one = mark_w() + theme::s_2() * 2.;
+        (one * shown.len() as f32, theme::s_2())
+    };
+    let left = tags.len().saturating_sub(SHOWN);
+    let more = if left > 0 {
+        text(&format!("+{left}")) + gap
+    } else {
+        Pixels::ZERO
+    };
+    let count = tags.len().min(SHOWN);
+    theme::s_6() + marks + gap * count.saturating_sub(1) as f32 + more
 }
 
 impl Explorer {

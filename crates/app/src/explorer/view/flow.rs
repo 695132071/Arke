@@ -11,11 +11,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::Entry;
-use gpui::{AnyElement, Context, Pixels, Size, Window, canvas, div, point, prelude::*, px, size};
+use gpui::{
+    AnyElement, App, Context, FontWeight, Pixels, Size, Window, canvas, div, point, prelude::*, px,
+    size,
+};
 
-use super::super::flow::{self, Flow, Frame, Margins, WidthKey};
-use super::super::{Explorer, layout};
+use super::super::flow::{self, Flow, Frame, Margins, Names, WidthKey};
+use super::super::{Explorer, details, layout, tagging};
 use super::list::{list_tail, scrollbar_gutter};
+use super::tag_marks::row_tags_width;
 use crate::theme;
 
 /// Sizes this close are the same: the area's size comes back from layout rounded to device pixels.
@@ -37,7 +41,7 @@ impl Explorer {
         // sideways scrollbar read too; only its sideways offset is used here.
         let handle = self.scroll.0.borrow().base_handle.clone();
         let asked = self.list_flow.reveal.take();
-        let (flow, scroll) = self.lay_out_flow(&entries, -handle.offset().x, asked, window);
+        let (flow, scroll) = self.lay_out_flow(&entries, -handle.offset().x, asked, window, cx);
         self.list_flow.set_laid(flow.clone());
         let offset = point(-scroll, Pixels::ZERO);
         if handle.offset() != offset {
@@ -110,6 +114,7 @@ impl Explorer {
         scroll: Pixels,
         reveal: Option<(usize, gpui::ScrollStrategy)>,
         window: &Window,
+        cx: &App,
     ) -> (Flow, Pixels) {
         let view = self.list_flow.seen.get().unwrap_or_else(|| {
             let laid = self.list_bounds.get().size;
@@ -148,6 +153,7 @@ impl Explorer {
             rows,
             chrome: snap(self.flow_name_chrome()),
             cap: snap(flow::max_cell(view.width, margins.left, gap)),
+            tags: tagging::tags_stamp(cx),
             gap,
         };
         let frame = Frame {
@@ -160,8 +166,24 @@ impl Explorer {
             let name = self.shown_name_of(entry);
             self.list_flow.known_width(&name).map(snap)
         };
+        // The tags after the names: none looked up in a folder where nothing is tagged.
+        let here = self
+            .current_path()
+            .and_then(|root| Self::folder_tags(root, cx));
+        let tag_text =
+            |text: &str| details::text_width(window, text, theme::fs_11(), FontWeight::NORMAL);
+        let extra = |entry: &Entry| {
+            here.as_ref().map_or(Pixels::ZERO, |here| {
+                snap(row_tags_width(&here.of(&entry.name), here.names, tag_text))
+            })
+        };
+        let names = Names {
+            measure,
+            known,
+            extra,
+        };
         self.list_flow
-            .lay_out(entries, key, frame, scroll, reveal, measure, known)
+            .lay_out(entries, key, frame, (scroll, reveal), names)
     }
 
     /// What a row of the List view takes besides its name: its padding, the check box and icon
