@@ -246,11 +246,14 @@ strip = "debuginfo"
 # fast as they are. Not `lopdf`: searching PDFs took half as long again. Not `arke-remote`: an FTP
 # folder listing took a fifth longer to read.
 [profile.release.package]
+crypto-bigint = { opt-level = "s" }
+crypto-primes = { opt-level = "s" }
 p256 = { opt-level = "s" }
 p384 = { opt-level = "s" }
 p521 = { opt-level = "s" }
 primeorder = { opt-level = "s" }
 regex-syntax = { opt-level = "s" }
+rsa = { opt-level = "s" }
 russh = { opt-level = "s" }
 russh-sftp = { opt-level = "s" }
 ssh-key = { opt-level = "s" }
