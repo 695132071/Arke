@@ -281,6 +281,9 @@ const STAYS_LOCAL: &[&str] = &[
     // A row of the network dialog's chips read as one radio group, one Tab stop whose arrows
     // pick (#795): the chips are the dialog's own, and the settings' radio group draws tiles.
     "net_dialog.rs chip_group",
+    // The Shelf over the sidebar's bottom row: a panel of rows with the paper's fill, not a
+    // settings card.
+    "workspace/shelf_view/card.rs shelf_card",
     // The open menu's rows as a screen reader is told them, never drawn: the menu draws its
     // rows with MenuRow in its own window.
     "workspace/sidebar/menu.rs told_menu_rows",
@@ -852,9 +855,9 @@ const DROPS: &[(&str, usize, usize, &str)] = &[
     ),
     (
         "workspace/menu_editor.rs",
-        2,
+        3,
         0,
-        "the menu order page's menu and its box of hidden entries: rows reordered",
+        "the menu order page's menu, its row of icons and its box of hidden entries: rows reordered",
     ),
     (
         "workspace/panes.rs",

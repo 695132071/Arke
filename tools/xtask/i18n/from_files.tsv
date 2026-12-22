@@ -239,7 +239,6 @@ it	settings.title
 it	settings.value_none
 it	settings.view_columns
 it	settings.view_details
-it	shelf.clear_short
 it	shelf.move_here
 it	shelf.remove
 it	shelf.title
@@ -517,7 +516,6 @@ pl	settings.title
 pl	settings.value_none
 pl	settings.view_columns
 pl	settings.view_details
-pl	shelf.clear_short
 pl	shelf.move_here
 pl	shelf.remove
 pl	shelf.title
@@ -789,7 +787,6 @@ uk	settings.theme_system
 uk	settings.title
 uk	settings.view_columns
 uk	settings.view_details
-uk	shelf.clear_short
 uk	shelf.move_here
 uk	shelf.remove
 uk	shelf.title
@@ -1064,7 +1061,6 @@ vi	settings.theme_system
 vi	settings.title
 vi	settings.view_columns
 vi	settings.view_details
-vi	shelf.clear_short
 vi	shelf.move_here
 vi	shelf.remove
 vi	shelf.title

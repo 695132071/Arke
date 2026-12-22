@@ -34,6 +34,11 @@ fn search(text: &str, scope: Scope, within: Option<&str>) -> SessionSearch {
     }
 }
 
+/// The settings were read: from here on the session is kept.
+fn settings_read(cx: &mut TestAppContext) {
+    cx.update(|cx| SettingsStore::global(cx).update(cx, SettingsStore::mark_loaded));
+}
+
 /// A saved tab on `path`, searched for `search`.
 fn searched_tab(path: &str, search: SessionSearch) -> SessionTab {
     SessionTab {
@@ -126,6 +131,7 @@ fn a_restart_brings_the_searches_back(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_search_is_saved_as_typed(cx: &mut TestAppContext) {
+    settings_read(cx);
     let (ws, cx) = setup_workspace(cx, fake_fs(), r"C:\a");
     let view = tab_view(&ws, cx, 0);
     wait_until(cx, &view, "load", loaded(r"C:\a"));
@@ -397,6 +403,7 @@ fn a_missing_scope_ends_the_search(cx: &mut TestAppContext) {
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn with_remembering_off_only_the_tab_keeps_it(cx: &mut TestAppContext) {
     use crate::search_history::SearchHistory;
+    settings_read(cx);
     let (ws, cx) = setup_workspace(cx, fake_fs(), r"C:\a");
     let view = tab_view(&ws, cx, 0);
     wait_until(cx, &view, "load", loaded(r"C:\a"));

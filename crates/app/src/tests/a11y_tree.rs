@@ -200,8 +200,10 @@ fn every_control_is_named(cx: &mut TestAppContext) {
             seen.insert(name.clone());
             cx.simulate_a11y_action(id, gpui::AccessibleAction::Expand);
             let after = tree(cx);
+            // What it opened may have its name (the Shelf's card).
+            let button = nodes(&after).find(|n| role(n) == "Button" && label(n) == name);
             assert_eq!(
-                named(&after, &name)["aria"]["expanded"],
+                button.expect("the button stays")["aria"]["expanded"],
                 Value::Bool(true),
                 "{page} › {name} opens with Expand"
             );

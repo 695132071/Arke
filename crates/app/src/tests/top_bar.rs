@@ -1018,21 +1018,21 @@ fn the_folded_toggles_take_access_keys(cx: &mut TestAppContext) {
     let (sync, compare) = menu(cx);
     assert_eq!(
         sync,
-        Some(('N', t!("compare.sync_tip").into_owned())),
+        Some(('Y', t!("compare.sync_tip").into_owned())),
         "{width} px"
     );
     assert_eq!(compare, Some(('M', t!("compare.compare_tip").into_owned())));
-    cx.simulate_keystrokes("n");
+    cx.simulate_keystrokes("y");
     settle(cx);
     assert!(
         right.update(cx, |v, _| v.context_menu.open.is_none()),
-        "N runs it"
+        "Y runs it"
     );
     assert!(right.update(cx, |v, _| v.pane.synced), "synchronized");
 
     rust_i18n::set_locale("zh-TW");
     let (sync, compare) = menu(cx);
-    assert_eq!(sync, Some(('N', "同步瀏覽(N)".to_owned())));
+    assert_eq!(sync, Some(('Y', "同步瀏覽(Y)".to_owned())));
     assert_eq!(compare, Some(('M', "比較資料夾(M)".to_owned())));
     cx.simulate_keystrokes("m");
     settle(cx);

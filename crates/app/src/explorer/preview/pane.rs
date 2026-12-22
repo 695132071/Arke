@@ -713,7 +713,8 @@ impl PreviewPane {
                 (key, value, date)
             })
             .collect();
-        let (label_w, stacked) = self.detail_columns(&rows, &location, window);
+        let calculating = SharedString::from(t!("props.calculating"));
+        let (label_w, stacked) = self.detail_columns(&rows, &location, &calculating, window);
         let column = (!stacked).then_some(label_w);
         let mut list = div()
             .flex()
@@ -735,6 +736,8 @@ impl PreviewPane {
                 .debug_selector(move || format!("pane-info-value-{ix}"))
                 .min_w_0()
                 .text_color(theme::text_muted())
+                // On one line, as the size that takes its place.
+                .when(shown == calculating, Styled::truncate)
                 .child(shown);
             let value = if link {
                 value
@@ -807,10 +810,13 @@ impl PreviewPane {
     /// How wide the Info list's labels are, and whether they go above their values: they do when
     /// the pane has no room beside them for the widest piece of a value that can't wrap, a word
     /// or a path's folder name. `rows`: label, value, and the date drawn instead of the value.
+    /// A value that says `calculating` is only there until a folder's size is known: the list
+    /// doesn't change its shape for it.
     fn detail_columns(
         &self,
         rows: &[(String, String, Option<SharedString>)],
         location: &str,
+        calculating: &str,
         window: &Window,
     ) -> (Pixels, bool) {
         let width = |text: &str| {
@@ -824,6 +830,7 @@ impl PreviewPane {
         let label_w = detail_label_w(rows.iter().map(|(key, _, _)| key.as_str()), width);
         let widest = rows
             .iter()
+            .filter(|(_, value, _)| value != calculating)
             .flat_map(|(key, value, date)| {
                 let text = date.as_ref().map_or(value.as_str(), AsRef::as_ref);
                 let path = key == location;

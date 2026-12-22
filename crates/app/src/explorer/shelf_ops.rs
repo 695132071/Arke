@@ -37,6 +37,8 @@ impl Explorer {
         }));
         self.locked = true;
         self.set_search_mode(true, cx);
+        // The card marks what the list leaves out: the files that are gone.
+        self.recheck_shelf(cx);
     }
 
     /// Lists what is on the shelf, less what the box's text leaves out. Each item is looked at

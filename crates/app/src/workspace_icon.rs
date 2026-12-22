@@ -231,17 +231,25 @@ pub(crate) fn draw(name: &str, icon: Option<&WorkspaceIcon>, size: Pixels) -> An
         }
         Some(WorkspaceIcon::Glyph(glyph)) => {
             if let Some((_, icon)) = GLYPHS.iter().find(|(name, _)| name == glyph) {
-                return svg()
-                    .path(icon.path())
-                    .size(size)
-                    .flex_none()
-                    .text_color(theme::text())
+                return tile(name, size)
+                    .child(draw_glyph(*icon, size))
                     .into_any_element();
             }
         }
         None => {}
     }
+    tile(name, size)
+        .text_size(size * 0.62)
+        .line_height(size)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .child(letter(name))
+        .into_any_element()
+}
+
+/// What a letter or a glyph is on, in the color of the workspace `name`.
+fn tile(name: &str, size: Pixels) -> gpui::Div {
     div()
+        .relative()
         .size(size)
         .flex_none()
         .flex()
@@ -250,11 +258,34 @@ pub(crate) fn draw(name: &str, icon: Option<&WorkspaceIcon>, size: Pixels) -> An
         .rounded(size * 0.25)
         .bg(theme::tag(color(name)))
         .text_color(theme::surface())
-        .text_size(size * 0.62)
-        .line_height(size)
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .child(letter(name))
-        .into_any_element()
+}
+
+/// `icon` in the middle of a tile of `size`. The ones made to go on a folder's front fill less
+/// than half of their own square, below its middle: as large as the others, they are drawn larger
+/// and moved up.
+fn draw_glyph(icon: Icon, size: Pixels) -> gpui::Svg {
+    let on_folder = matches!(
+        icon,
+        Icon::KfGlyphDesktop
+            | Icon::KfGlyphDocuments
+            | Icon::KfGlyphPictures
+            | Icon::KfGlyphMusic
+            | Icon::KfGlyphVideos
+            | Icon::KfGlyphDownload
+    );
+    let glyph = svg()
+        .path(icon.path())
+        .flex_none()
+        .text_color(theme::surface());
+    if !on_folder {
+        return glyph.size(size * 0.72);
+    }
+    let whole = size * 1.6;
+    glyph
+        .absolute()
+        .size(whole)
+        .left((size - whole) * 0.5)
+        .top(size * 0.5 - whole * 0.625)
 }
 
 /// The icon of the tabs no workspace holds: an empty, dashed square, `size` wide.

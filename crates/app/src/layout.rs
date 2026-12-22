@@ -1214,7 +1214,8 @@ mod tests {
             Some((4, 5))
         );
         assert!(s.pane_bar_order.is_empty(), "{:?}", s.pane_bar_order);
-        // The Shelf moves on its own (#1028).
+        // The Shelf, taken out of the bottom row, moves on its own (#1028).
+        assert!(move_foot(&mut s, Item::Shelf, false));
         assert_eq!(
             move_among(
                 &mut s,

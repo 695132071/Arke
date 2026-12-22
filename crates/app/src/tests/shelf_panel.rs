@@ -325,7 +325,8 @@ fn the_items_work_from_the_keyboard(cx: &mut TestAppContext) {
     cx.dispatch_action(ShowShelf);
     cx.run_until_parked();
     redraw(cx);
-    cx.simulate_keystrokes("down down");
+    assert_eq!(cursor(cx).as_deref(), Some("a.txt, one"), "on the first");
+    cx.simulate_keystrokes("down");
     assert_eq!(cursor(cx).as_deref(), Some("b.txt, one"));
     assert_eq!(picked(cx), Vec::<String>::new(), "the arrows only move");
     cx.simulate_keystrokes("space");

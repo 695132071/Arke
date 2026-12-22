@@ -52,6 +52,15 @@ impl Shape {
             Self::Rail => px(crate::workspace::rail::BUTTON),
         }
     }
+
+    /// The width of a workspace's button: closer together in the row, where they share the room
+    /// beside the other buttons.
+    fn workspace_w(self) -> Pixels {
+        match self {
+            Self::Row => (self.side() - theme::s_4()).max(theme::icon() + theme::s_8()),
+            Self::Rail => self.side(),
+        }
+    }
 }
 
 /// Where a control was drawn last, for the list that opens at it.
@@ -460,6 +469,15 @@ impl Sidebar {
         let icons = self.foot_workspaces(Shape::Row, cx);
         let none = icons.is_empty();
         self.reveal_current_workspace(cx);
+        let current = self.current_in_foot(cx);
+        let icons = icons.into_iter().enumerate().map(|(ix, icon)| {
+            if current != Some(ix) && self.more_beyond(ix) {
+                let faint = div().flex_none().opacity(0.5);
+                faint.child(icon).into_any_element()
+            } else {
+                icon
+            }
+        });
         div()
             .flex_1()
             .min_w_0()
@@ -487,6 +505,22 @@ impl Sidebar {
             })
             .children(self.foot_save(Shape::Row, cx))
             .into_any_element()
+    }
+
+    /// Whether the icon at `ix` was the last one in view on a side with more to scroll to: it is
+    /// drawn fainter, as nothing else tells that there are more.
+    fn more_beyond(&self, ix: usize) -> bool {
+        let scroll = &self.foot_scroll;
+        let room = scroll.bounds();
+        // Laid out unscrolled, and the wheel may have pushed past the ends (`fading_list`).
+        let offset = scroll.offset().x.clamp(-scroll.max_offset().x, px(0.));
+        let hidden = |ix: usize| {
+            scroll.bounds_for_item(ix).is_some_and(|b| {
+                b.left() + offset < room.left() - px(1.)
+                    || b.right() + offset > room.right() + px(1.)
+            })
+        };
+        !hidden(ix) && (hidden(ix + 1) || ix.checked_sub(1).is_some_and(hidden))
     }
 
     /// The saved workspaces' icons, and the one for tabs that are in none: while the window shows
@@ -560,6 +594,7 @@ impl Sidebar {
         };
         let (click, right) = (Rc::clone(&open), Rc::clone(&menu));
         let el = Self::foot_button(button, shape, icon)
+            .w(shape.workspace_w())
             .when(now, |d| d.child(self.foot_here.noted()))
             .tooltip(crate::workspace::tooltip(name))
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
@@ -595,6 +630,7 @@ impl Sidebar {
         let menu: RowMenu = Rc::new(move |_, cx| Workspace::unsaved_menu(now, cx));
         let (click, right) = (Rc::clone(&open), Rc::clone(&menu));
         let el = Self::foot_button(button, shape, workspace_icon::draw_unsaved(theme::icon()))
+            .w(shape.workspace_w())
             .when(now, |d| d.child(self.foot_here.noted()))
             .tooltip(crate::workspace::tooltip(label.to_string()))
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
@@ -630,6 +666,7 @@ impl Sidebar {
             lit: false,
         };
         let el = Self::foot_button(button, shape, icon)
+            .w(shape.workspace_w())
             .tooltip(crate::workspace::tooltip(label.to_string()))
             .on_click(self.on_window(|this, _: &ClickEvent, window, cx| {
                 this.open_workspaces(window, cx);
@@ -650,15 +687,19 @@ impl Sidebar {
             return;
         }
         self.foot_revealed.borrow_mut().clone_from(shown);
-        let Some(store) = WorkspaceStore::try_global(cx) else {
-            return;
-        };
-        let list = store.read(cx).workspaces().list();
-        let at = shown.as_ref().map_or(Some(list.len()), |name| {
-            list.iter().position(|w| w.name == *name)
-        });
-        if let Some(ix) = at {
+        if let Some(ix) = self.current_in_foot(cx) {
             self.foot_scroll.scroll_to_item(ix);
+        }
+    }
+
+    /// Where the icon of the workspace shown is among the icons: the one for tabs that are in
+    /// none is after the others.
+    fn current_in_foot(&self, cx: &App) -> Option<usize> {
+        let store = WorkspaceStore::try_global(cx)?.read(cx);
+        let list = store.workspaces().list();
+        match &self.props.workspace_name {
+            Some(name) => list.iter().position(|w| w.name == *name),
+            None => Some(list.len()),
         }
     }
 

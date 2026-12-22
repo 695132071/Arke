@@ -936,6 +936,7 @@ impl Explorer {
         crate::media::MediaStore::reread_icons(cx);
         if self.shows_shelf() {
             self.list_shelf(Fresh::Changed, cx);
+            self.recheck_shelf(cx);
             return;
         }
         self.revisit_cloud_folder();

@@ -579,10 +579,12 @@ impl Workspace {
         let name = to.workspace.as_ref().map(|w| w.name.as_str());
         let mut back = self.saved.take_away(name);
         let ids = self.restore_tabs(to, false, window, cx);
-        // Behind the ones they replace, which come back in the places they had.
-        let added = self.tabs.len().saturating_sub(replaced.len());
-        self.tabs.rotate_left(added);
-        self.active = self.active.saturating_sub(added);
+        // Behind the ones they replace, which come back in the places they had; the pinned ones
+        // among those kept the new ones from their order.
+        let front = self.tabs.get(self.active).map(|t| t.id);
+        let order = |t: &super::Tab| ids.iter().position(|id| *id == Some(t.id));
+        self.tabs.sort_by_key(order);
+        self.active = (self.tabs.iter().position(|t| Some(t.id) == front)).unwrap_or(0);
         // Closed before the new ones' pages open: Settings and the Recycle Bin are open once.
         match left {
             Left::Kept(name) => {

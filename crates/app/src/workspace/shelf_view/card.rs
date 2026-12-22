@@ -667,7 +667,7 @@ impl Sidebar {
             .rounded(theme::r_8())
             .map(|d| {
                 if selected {
-                    d.bg(theme::selection())
+                    d.bg(theme::list_selection(true))
                 } else {
                     d.hover(|s| s.bg(theme::wash()))
                 }

@@ -456,6 +456,25 @@ fn many_workspaces_scroll_in_the_row(cx: &mut TestAppContext) {
     );
 }
 
+/// A saved workspace with a pinned tab opens in its order while the window has that tab pinned.
+#[gpui::test]
+fn a_pinned_tab_leaves_the_others_in_order(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Horizontal);
+    for path in [r"C:\x", r"C:\y"] {
+        open(&ws, cx, path);
+    }
+    ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
+    refresh(cx);
+    let before = tabs(&ws, cx);
+    save_as(cx, "Work");
+    open(&ws, cx, r"C:\x");
+    save_as(cx, "Home");
+    for name in ["Work", "Home", "Work"] {
+        click(cx, &icon(name));
+    }
+    assert_eq!(tabs(&ws, cx), before);
+}
+
 /// Collapsed to icons, the same buttons are one above the other at the sidebar's foot, under the
 /// places.
 #[gpui::test]
