@@ -75,17 +75,24 @@ fn a_files_own_icon_fills_its_tile(cx: &mut TestAppContext) {
         view.update(cx, |v, cx| {
             v.pick_view_mode(crate::explorer::ViewMode::Photos, cx);
         });
-        cx.run_until_parked();
-        let shown = icon(cx);
+        // On the wall it fills the tile as a picture does (#2441).
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let (shown, drawn) = loop {
+            crate::explorer::drawn::take();
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            if let Some(shown) = cx.debug_bounds("photo-0-picture") {
+                break (shown, crate::explorer::drawn::take());
+            }
+            assert!(Instant::now() < deadline, "{name}: its icon fills the tile");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(
+            drawn.iter().all(|(_, marks)| !marks.contains("link arrow")),
+            "{name}: {drawn:?}"
+        );
         let tile = cx.debug_bounds("photo-0").expect("the tile");
-        assert!(
-            shown.size.width > tile.size.width / 2.,
-            "{name}: {shown:?} on {tile:?}"
-        );
-        assert!(
-            tile.contains(&shown.origin) && tile.contains(&shown.bottom_right()),
-            "{name}: {shown:?} on {tile:?}"
-        );
+        assert_eq!(shown, tile, "{name}");
     }
 }
 

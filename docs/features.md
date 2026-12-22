@@ -30,7 +30,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Windows' icon, or their extension on a page when Windows has none. "File icons" in Settings ›
   Appearance draws files, folders and drives with Windows' own icons instead.
 - The Photos view (Ctrl+Shift+9) lays pictures out in close columns at their own shapes, none
-  cropped, with the month on top and the years along the scrollbar.
+  cropped, with the month on top and the years along the scrollbar. A program's or a shortcut's
+  icon fills its tile as a picture does, unless Windows has it only small.
 - The List view (Ctrl+Shift+5), as in File Explorer: small icons and names running down a column
   and on into the next, so a folder of hundreds of files fits on a few screens side by side. It
   scrolls sideways, the mouse wheel too; Left and Right move between the columns. Each column is

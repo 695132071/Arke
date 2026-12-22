@@ -506,6 +506,15 @@ impl Decoration {
         matches!(self.icon, ItemIcon::OwnIcon(_))
     }
 
+    /// The file's own icon where it is big enough to fill a tile as a picture does: not one
+    /// Windows has only small.
+    pub(super) fn filling_icon(&self) -> Option<&Arc<RenderImage>> {
+        match &self.icon {
+            ItemIcon::OwnIcon(image) if !crate::media::is_small_art(image) => Some(image),
+            _ => None,
+        }
+    }
+
     /// The item's own picture, if that is what it shows ([`ItemIcon::Own`]).
     pub(super) fn picture(&self) -> Option<&Arc<RenderImage>> {
         if let ItemIcon::Own(image) = &self.icon {

@@ -55,10 +55,16 @@ fn name_room() -> Pixels {
     theme::s_32() + theme::s_12()
 }
 
-/// How big a program's or a shortcut's own icon is on a tile `w` by `h` where other icons are
+/// The physical size a program's or a shortcut's own icon is asked for on a tile `w` by `h`: it
+/// fills the tile as a picture does (#2441), up to the biggest Windows has.
+fn own_icon_px((w, h): (f32, f32), scale: f32) -> u32 {
+    icon_source_px(w.min(h), scale)
+}
+
+/// How big an own icon that Windows has only small is on a tile `w` by `h` where other icons are
 /// `icon` wide (#2315): what its name leaves of the tile, up to the picture of the largest tile in
-/// the icons view, which is as big as an icon file's icons get.
-fn own_icon((w, h): (f32, f32), icon: Pixels) -> Pixels {
+/// the icons view.
+fn small_own_icon((w, h): (f32, f32), icon: Pixels) -> Pixels {
     let room = px(h) - name_room() - theme::s_8();
     let largest = crate::explorer::IconSize::LARGEST.tile().image;
     room.min(px(w) - theme::s_16()).min(largest).max(icon)
@@ -323,7 +329,7 @@ impl Explorer {
             .map(|(entry, cell, t)| {
                 let px_size =
                     thumbnails.then(|| arke_core::thumbs::source_size(cell.w.max(cell.h), scale));
-                let own_px = icon_source_px(f32::from(own_icon((cell.w, cell.h), icon)), scale);
+                let own_px = own_icon_px((cell.w, cell.h), scale);
                 let image = allowed
                     .then(|| MediaKey::sized(&dir, &entry, px_size))
                     .flatten()
@@ -362,10 +368,12 @@ impl Explorer {
         let group = Self::check_group(ix);
         let radius = theme::r_photo();
         let scale = self.measured.ui_scale;
-        // A picture fills the tile; an icon (no thumbnail, or a program's) sits in its middle.
-        let picture = decor
+        // A picture fills the tile, and so does a program's or a shortcut's own icon; any other
+        // icon sits in its middle.
+        let thumbnail = decor
             .picture()
             .filter(|image| is_picture(image, icon, scale));
+        let picture = thumbnail.or_else(|| decor.filling_icon());
         let video = file_kind(entry) == FileKind::Video || maybe_transport_stream(entry);
         let pictured =
             picture.is_some() || awaits_picture(file_kind(entry) == FileKind::Image, state.unread);
@@ -382,12 +390,13 @@ impl Explorer {
                 .into_any_element(),
             None if pictured && decor.picture().is_none() => div().into_any_element(),
             None if decor.shows_own_icon() => {
-                let own = own_icon(state.size, icon);
+                let own = small_own_icon(state.size, icon);
                 icon_body(decor.visual(entry, own, icon, scale), name_room())
             }
             None => icon_body(decor.visual(entry, icon, icon, scale), theme::s_20()),
         };
-        let arrow = picture.and_then(|_| decor.arrow_on_picture(icon));
+        // An own icon has Windows' shortcut arrow in it already.
+        let arrow = thumbnail.and_then(|_| decor.arrow_on_picture(icon));
         // A picture's name shows when hovered (or always while it is renamed); anything else's
         // under its icon.
         let caption = match rename {
@@ -478,9 +487,10 @@ impl Explorer {
         let icon = tile_icon(laid.wall.col_w);
         let icon_px = icon_source_px(f32::from(icon), scale);
         let own_px = |ix: usize| {
-            laid.wall.cells.get(ix).map_or(icon_px, |cell| {
-                icon_source_px(f32::from(own_icon((cell.w, cell.h), icon)), scale)
-            })
+            laid.wall
+                .cells
+                .get(ix)
+                .map_or(icon_px, |cell| own_icon_px((cell.w, cell.h), scale))
         };
         let px_of = |ix: usize| -> Option<u32> {
             let cell = laid.wall.cells.get(ix)?;

@@ -449,19 +449,19 @@ pub(crate) fn sized_icon(index: i32, px: u32) -> Option<Thumbnail> {
     )
 }
 
-/// The first of `icons` (largest list first) whose picture fills at least [`FILLS`] of its
-/// side. A type whose icon exists only at small sizes gets that icon placed in a corner (or the
-/// middle) of the larger lists' bitmaps, and drawn from there at list size it shrinks to a dot,
-/// so those are skipped. When none fills its bitmap, the one with the largest picture, cropped
-/// to it.
+/// The first of `icons` (largest list first) whose picture fills its bitmap
+/// ([`Thumbnail::fills_canvas`]). A type whose icon exists only at small sizes gets that icon
+/// placed in a corner (or the middle) of the larger lists' bitmaps, and drawn from there at list
+/// size it shrinks to a dot, so those are skipped. When none fills its bitmap, the one with the
+/// largest picture, cropped to it.
 fn pick_icon(icons: impl IntoIterator<Item = Option<Thumbnail>>) -> Option<Thumbnail> {
     let mut best: Option<(u32, Thumbnail)> = None;
     for icon in icons.into_iter().flatten() {
-        let Some((x, y, w, h)) = content_box(&icon) else {
+        let Some((x, y, w, h)) = icon.content_box() else {
             continue;
         };
         let side = w.max(h);
-        if side * 100 >= icon.width.max(icon.height) * FILLS {
+        if icon.fills_canvas() {
             return Some(icon);
         }
         if best.as_ref().is_none_or(|(most, _)| side > *most) {
@@ -469,32 +469,6 @@ fn pick_icon(icons: impl IntoIterator<Item = Option<Thumbnail>>) -> Option<Thumb
         }
     }
     best.map(|(_, icon)| icon)
-}
-
-/// How much of its bitmap's side an icon's picture must cover, in percent, to be used as is.
-const FILLS: u32 = 60;
-
-/// The box (x, y, width, height) around the visible pixels, if any.
-fn content_box(image: &Thumbnail) -> Option<(u32, u32, u32, u32)> {
-    let width = image.width as usize;
-    let mut bounds: Option<(usize, usize, usize, usize)> = None;
-    for (i, p) in image.rgba.as_chunks::<4>().0.iter().enumerate() {
-        if p[3] == 0 {
-            continue;
-        }
-        let (x, y) = (i % width, i / width);
-        bounds = Some(match bounds {
-            None => (x, y, x, y),
-            Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
-        });
-    }
-    let (x0, y0, x1, y1) = bounds?;
-    Some((
-        x0 as u32,
-        y0 as u32,
-        (x1 - x0 + 1) as u32,
-        (y1 - y0 + 1) as u32,
-    ))
 }
 
 /// The part of `image` in the given box.

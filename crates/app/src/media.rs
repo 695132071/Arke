@@ -188,6 +188,16 @@ pub(crate) fn is_preview(image: &RenderImage) -> bool {
     !previews.is_empty() && previews.contains(&image.id)
 }
 
+/// The own icons decoded now that Windows had only small, by id ([`is_small_art`]).
+static SMALL_ART: LazyLock<Mutex<HashSet<ImageId>>> = LazyLock::new(Mutex::default);
+
+/// Whether `image` is a file's own icon that sits small in its bitmap: not one to stretch over a
+/// big tile (#2441). Asked per tile drawn, like [`is_preview`].
+pub(crate) fn is_small_art(image: &RenderImage) -> bool {
+    let small = SMALL_ART.lock();
+    !small.is_empty() && small.contains(&image.id)
+}
+
 /// What a view draws for an item once it is loaded.
 #[derive(Clone)]
 pub(crate) struct ItemPicture {
@@ -1991,7 +2001,12 @@ impl MediaStore {
     }
 
     fn insert(&mut self, key: MediaKey, thumb: Option<Thumbnail>) {
+        // Looked at once, as it comes in: a pass over at most 256 pixels square.
+        let small = key.is_own_icon() && thumb.as_ref().is_some_and(|t| !t.fills_canvas());
         let image = thumb.and_then(to_render_image);
+        if small && let Some(image) = &image {
+            SMALL_ART.lock().insert(image.id);
+        }
         let pixels = image.as_deref().map_or(0, image_bytes);
         let preview = key.kind == MediaKind::Preview;
         if preview && let Some(image) = &image {
