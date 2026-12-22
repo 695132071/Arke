@@ -2394,10 +2394,7 @@ pub(crate) fn shortcut_path(source: &Path, dest: &Path, taken: impl Fn(&Path) ->
 }
 
 /// What an item is called in the Start menu's list of apps: a file goes without its extension.
-#[cfg_attr(
-    all(not(windows), not(test)),
-    expect(dead_code, reason = "the Start menu is Windows'")
-)]
+#[cfg_attr(not(windows), expect(dead_code, reason = "the Start menu is Windows'"))]
 pub(crate) fn app_name(name: &str, is_dir: bool) -> String {
     match name.rsplit_once('.') {
         Some((stem, _)) if !is_dir && !stem.is_empty() => stem.to_owned(),

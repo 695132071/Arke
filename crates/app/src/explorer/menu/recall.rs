@@ -28,7 +28,7 @@
 //! submenu or not as before. Of two that say the same, none is taken for the other unless both are
 //! there again.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -98,7 +98,11 @@ pub(super) struct Moved {
 impl Recall {
     /// What a menu of `item`, of `kind`, with the items `read` teaches the next one of that kind.
     #[cfg(any(windows, test))]
-    pub(super) fn places_in(kind: &str, item: &Path, read: Vec<MenuEntry>) -> Vec<Place> {
+    pub(super) fn places_in(
+        kind: &str,
+        item: &std::path::Path,
+        read: Vec<MenuEntry>,
+    ) -> Vec<Place> {
         let mut recall = Self {
             kind: kind.to_owned(),
             names: menu_names::of_items([item]),
