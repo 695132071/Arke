@@ -621,6 +621,7 @@ impl PreviewPane {
         let audio = self.audio_shown(preview);
         let hint = |keys: &[&'static str], label: String| {
             div()
+                .h(theme::h_ctx())
                 .flex()
                 .flex_none()
                 .items_center()
@@ -639,20 +640,33 @@ impl PreviewPane {
             .pr(theme::s_8())
             .text_size(theme::fs_12())
             .text_color(theme::text_subtle_raised())
-            .when(width >= look_hints_min_w(), |d| {
-                // Pages are turned in a list that goes down, not where items are side by side.
-                let arrows = if video {
-                    Arrows::Seek
-                } else if pages && !self.props.side_by_side {
-                    Arrows::Turn
-                } else {
-                    Arrows::Step
-                };
-                // Only a picture has a fullscreen.
-                let hints = look_hints(arrows, pages, video && !audio);
-                d.children(hints.into_iter().map(|(keys, label)| hint(keys, label)))
-            })
-            .child(div().flex_1())
+            // One line of hints: those that don't fit, in a language of longer words, wrap below
+            // it and out of sight, so the position beside them always shows.
+            .child(
+                div()
+                    .debug_selector(|| "ql-hints".into())
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(theme::s_16())
+                    .overflow_hidden()
+                    .when(width >= look_hints_min_w(), |d| {
+                        // Pages are turned in a list that goes down, not where items are side by
+                        // side.
+                        let arrows = if video {
+                            Arrows::Seek
+                        } else if pages && !self.props.side_by_side {
+                            Arrows::Turn
+                        } else {
+                            Arrows::Step
+                        };
+                        // Only a picture has a fullscreen.
+                        let hints = look_hints(arrows, pages, video && !audio);
+                        d.children(hints.into_iter().map(|(keys, label)| hint(keys, label)))
+                    }),
+            )
             .child(
                 div()
                     .flex()
