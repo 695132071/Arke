@@ -466,7 +466,10 @@ fn store(s: &mut Settings, region: Region, order: &[Item]) {
         Region::Nav => {}
         Region::Sidebar => {
             let foot = self::foot(s);
-            s.sidebar_order = if order == region.items() {
+            // Where the ones in the bottom row stand among the sections isn't seen.
+            let seen = |i: &&Item| !foot.contains(i);
+            let built_in = region.items().iter().filter(seen);
+            s.sidebar_order = if order.iter().filter(seen).eq(built_in) {
                 Vec::new()
             } else {
                 keys(order)

@@ -47,6 +47,7 @@ use super::{
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::MenuRow;
+use crate::folder_icon::folder_icon;
 use crate::shell::Place;
 use crate::text_input::TextInput;
 use crate::theme::{self, UiFont as _};
@@ -682,7 +683,7 @@ impl Explorer {
             .filter(|s| !crate::place_names::listed_among(&self.places, s))
             .cloned()
             .collect();
-        shares.sort_by_cached_key(|s| s.to_string_lossy().to_lowercase());
+        shares.sort_by_cached_key(|s| arke_core::sort::NameKey::new(&s.to_string_lossy()));
         let mut group = true;
         for share in shares {
             let name = crate::place_names::shown_name(&self.display.place_names, &share)
@@ -1595,7 +1596,11 @@ impl Explorer {
                     .icon
                     .unwrap_or_else(|| crate::assets::folder_glyph(&dest));
                 let (size, color) = (theme::icon(), theme::text_muted());
-                let icon = crate::assets::place_visual(&dest, glyph, size, color);
+                let icon = if glyph == Icon::Folder {
+                    folder_icon(&self.media, dest.as_path(), size).into_any_element()
+                } else {
+                    crate::assets::place_visual(&dest, glyph, size, color)
+                };
                 let row = MenuRow::new(("path-drop-row", ix), item.name.clone())
                     .icon_element(icon)
                     .selector(format!("path-drop-row-{ix}"))
@@ -1629,6 +1634,10 @@ impl Explorer {
     ) -> Option<AnyElement> {
         let popup = self.path_bar.popup.as_ref()?;
         let owner = popup.popup.owner();
+        let media = &self.media;
+        // The popup's window is a new view each time: its icons are asked for under one that
+        // stays.
+        let asker = self.path_bar.input.entity_id();
         let body: AnyElement = match &popup.items {
             None => note(t!("info.loading").into_owned()),
             Some(items) if items.is_empty() => note(
@@ -1653,18 +1662,21 @@ impl Explorer {
                         .children(items.iter().enumerate().flat_map(|(ix, item)| {
                     let current =
                         popup.current.is_some() && item.path() == popup.current.as_deref();
-                    let icon = item.icon.map_or_else(
-                        || kind_icon(FileKind::Folder, theme::icon()),
-                        |icon| match item.path() {
-                            Some(path) => crate::assets::place_visual(
-                                path,
-                                icon,
-                                theme::icon(),
-                                theme::text_muted(),
-                            ),
-                            None => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
-                        },
-                    );
+                    let icon = match (item.icon, item.path()) {
+                        (None, Some(path)) => folder_icon(media, path, theme::icon())
+                            .asked_as(asker)
+                            .into_any_element(),
+                        (None, None) => kind_icon(FileKind::Folder, theme::icon()),
+                        (Some(icon), Some(path)) => crate::assets::place_visual(
+                            path,
+                            icon,
+                            theme::icon(),
+                            theme::text_muted(),
+                        ),
+                        (Some(icon), None) => {
+                            crate::assets::tinted(icon, theme::icon(), theme::text_muted())
+                        }
+                    };
                     let line = (item.group && ix > 0).then(|| {
                         div()
                             .h(px(1.))
@@ -1740,6 +1752,7 @@ impl Explorer {
                 folder_row(
                     ("path-suggest", ix),
                     name.clone(),
+                    folder_icon(&self.media, path.as_path(), theme::icon()),
                     self.path_bar.suggest.highlighted == Some(ix),
                     false,
                 )
@@ -2126,11 +2139,12 @@ fn menu_panel(id: &'static str) -> gpui::Stateful<gpui::Div> {
 fn folder_row(
     id: impl Into<gpui::ElementId>,
     name: String,
+    icon: impl IntoElement,
     highlighted: bool,
     current: bool,
 ) -> gpui::Stateful<gpui::Div> {
     MenuRow::new(id, name)
-        .icon_element(kind_icon(FileKind::Folder, theme::icon()))
+        .icon_element(icon)
         .highlighted(highlighted)
         .bold(current)
         .into_div()

@@ -22,6 +22,7 @@
 //! File names: valid UTF-8 is used as is, otherwise the caller's legacy decoder is used (the system
 //! ANSI code page on Windows), so names in old non-UTF-8 zips stay readable.
 
+use crate::sort::NameKey;
 use rust_i18n::t;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
@@ -1364,11 +1365,21 @@ impl ArchiveListing {
         }
         self.dirs += implied.len();
         self.items.extend(implied);
-        let mut keyed: Vec<(Vec<String>, ArchiveItem)> = self
+        // Each name's key is made once, however many paths it is in.
+        let mut made = std::collections::HashMap::<String, NameKey>::new();
+        let mut keyed: Vec<(Vec<NameKey>, ArchiveItem)> = self
             .items
             .into_iter()
             .map(|item| {
-                let parts = item.path.split('/').map(str::to_lowercase).collect();
+                let parts = item
+                    .path
+                    .split('/')
+                    .map(|part| {
+                        made.entry(part.to_owned())
+                            .or_insert_with(|| NameKey::new(part))
+                            .clone()
+                    })
+                    .collect();
                 (parts, item)
             })
             .collect();
@@ -1378,8 +1389,9 @@ impl ArchiveListing {
     }
 }
 
-/// Tree order of two archive items, given their lowercased path components.
-fn tree_cmp(a: &[String], x: &ArchiveItem, b: &[String], y: &ArchiveItem) -> std::cmp::Ordering {
+/// Tree order of two archive items, given the keys of their path components: folders first at
+/// each level, then by name as the file list has them.
+fn tree_cmp(a: &[NameKey], x: &ArchiveItem, b: &[NameKey], y: &ArchiveItem) -> std::cmp::Ordering {
     let x_raw: Vec<&str> = x.path.split('/').collect();
     let y_raw: Vec<&str> = y.path.split('/').collect();
     for (k, (pa, pb)) in a.iter().zip(b).enumerate() {
@@ -1388,7 +1400,7 @@ fn tree_cmp(a: &[String], x: &ArchiveItem, b: &[String], y: &ArchiveItem) -> std
         let b_dir = k + 1 < b.len() || y.is_dir;
         let order = b_dir
             .cmp(&a_dir)
-            .then_with(|| crate::sort::natural_cmp(pa, pb))
+            .then_with(|| pa.cmp(pb))
             .then_with(|| x_raw[k].cmp(y_raw[k]));
         if order.is_ne() {
             return order;
@@ -2651,6 +2663,15 @@ mod tests {
                 "Z.txt",
             ]
         );
+    }
+
+    /// Names in any script come in the file list's order, not by their code points.
+    #[test]
+    fn archive_names_are_in_the_file_list_s_order() {
+        let mut names = ["张.txt", "阿.txt", "李.txt", "a-c.txt", "ab.txt", "Å.txt"];
+        let ordered = tree_paths(&names.map(|name| (name, false)));
+        names.sort_by(|a, b| crate::sort::text_cmp(a, b));
+        assert_eq!(ordered, names);
     }
 
     #[test]

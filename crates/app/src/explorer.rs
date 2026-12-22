@@ -178,7 +178,7 @@ pub(crate) use view::cells::date_cell;
 pub(crate) use view::cells::location_box;
 pub(crate) use view::cells::shown_file_name;
 pub(crate) use view::cells::{
-    entry_icon, entry_visual, file_icon, kind_icon, path_icon, typed_icon,
+    entry_icon, entry_visual, file_icon, kind_icon, known_folder_icon, path_icon, typed_icon,
 };
 #[cfg(test)]
 pub(crate) use view::decor::drawn;

@@ -62,7 +62,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   icon: the first letter of its name, one of Arke's, or any picture, icon file, program or shortcut,
   which can be let go right on it. A click on the one you are in lists them all.
 - Tabs you can pin or name, in the sidebar, on top or in the title bar. A tab
-  shows its folder's own icon, as the favorites do. Desktop, Downloads and the other user folders
+  shows its folder's own icon, as the favorites do, and so do the folders of the sidebar's tree, the
+  path bar's lists, the shelf and the name conflict dialog. Desktop, Downloads and the other user folders
   keep their names and icons in the list, path bar and tabs wherever they were moved to. A folder
   renamed through its desktop.ini (read-only or system folders only, as in File Explorer) has that
   name in the tab and path bar once it is open, not only in the list.
@@ -190,6 +191,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - A resizable preview pane and Quick Look (Space) for images (SVG too), camera raw files, PDF, Word,
   Excel and PowerPoint, text and code with syntax highlighting, Markdown, archives, `.gz` files and
   folders. Quick Look also plays videos and audio files.
+- The details under the preview stand beside their labels, or under them where the pane is too
+  narrow for both (long labels, as in German or Russian).
 - Camera raw files (CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2 and more) show the preview they carry,
   with the camera and exposure, without any raw codec installed.
 - HEIC, AVIF and JPEG XL pictures show what Windows makes of them, as File Explorer does (it needs

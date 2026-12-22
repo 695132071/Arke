@@ -111,14 +111,83 @@ fn narrow_preview_pane_shows_every_detail_in_full(cx: &mut TestAppContext) {
         actions.top() >= name.bottom(),
         "actions below the name: {actions:?} / {name:?}"
     );
-    // The type label is wider than the value column: it takes two lines where the size takes one.
+    // A word of the type label is wider than the room beside the labels: each value goes under
+    // its label.
+    let label = bounds(cx, "pane-info-label-0");
     let kind = bounds(cx, "pane-info-value-0");
-    let size = bounds(cx, "pane-info-value-1");
-    assert!(
-        kind.size.height > size.size.height * 1.5,
-        "the type wraps: {kind:?} / {size:?}"
-    );
+    assert!(kind.top() >= label.bottom(), "{kind:?} / {label:?}");
     assert!(kind.right() <= name.right() + px(1.), "inside the pane");
+}
+
+/// Width of `text` as the Info list draws it.
+fn info_text_width(cx: &mut VisualTestContext, text: &str) -> Pixels {
+    let run = gpui::TextRun {
+        len: text.len(),
+        font: crate::theme::ui_font_at(gpui::FontWeight::NORMAL),
+        color: gpui::Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let text = gpui::SharedString::from(text.to_owned());
+    cx.update(|window, _| {
+        window
+            .text_system()
+            .shape_line(text, crate::theme::fs_12(), &[run], None)
+            .width
+    })
+}
+
+/// In the narrowest pane, languages with long labels leave no value squeezed: each one is as wide
+/// as its widest word, beside its label or under it. With room, they are beside again.
+#[gpui::test]
+fn long_labels_never_squeeze_a_value(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![long_file()]);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    cx.simulate_resize(gpui::size(px(1600.), px(900.)));
+    cx.update(|_, cx| crate::prefs::set_preview_width(Some(px(220.)), cx));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("down");
+    wait_until_app(cx, &view, "previewed", previewed);
+    for locale in ["de", "ru", "uk"] {
+        rust_i18n::set_locale(locale);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let rows = info_rows(cx);
+        assert_eq!(rows.len(), 5, "{locale}: {rows:?}");
+        for (ix, (_, value)) in rows.iter().enumerate() {
+            let id: &'static str = Box::leak(format!("pane-info-value-{ix}").into_boxed_str());
+            let id_label: &'static str =
+                Box::leak(format!("pane-info-label-{ix}").into_boxed_str());
+            let drawn = bounds(cx, id);
+            let label = bounds(cx, id_label);
+            assert!(
+                drawn.left() >= label.right() || drawn.top() >= label.bottom(),
+                "{locale}: {drawn:?} over {label:?}"
+            );
+            for piece in value.split(|c: char| c.is_whitespace() || c == '\\') {
+                let needed = info_text_width(cx, piece);
+                assert!(
+                    drawn.size.width + px(1.) >= needed,
+                    "{locale}: {piece:?} needs {needed:?}, has {drawn:?}"
+                );
+            }
+        }
+    }
+
+    rust_i18n::set_locale("en");
+    cx.update(|_, cx| crate::prefs::set_preview_width(Some(px(420.)), cx));
+    view.update(cx, |_, cx| cx.notify());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let label = bounds(cx, "pane-info-label-0");
+    let kind = bounds(cx, "pane-info-value-0");
+    assert!(kind.left() >= label.right(), "{kind:?} / {label:?}");
 }
 
 /// A short window: the preview gives up height so the name and every detail below it stay inside

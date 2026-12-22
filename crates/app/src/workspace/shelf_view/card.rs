@@ -29,6 +29,8 @@ use crate::explorer::{
     DragPreview, DraggedFiles, OnRelease, ShelfDrag, TakesDrops as _, kind_icon, path_icon,
     press_selection,
 };
+use crate::folder_icon::folder_icon;
+use crate::media::MediaStore;
 use crate::press_guard::is_double_click;
 use crate::shelf::{Shelf, ShelfItem, ShelfStore};
 use crate::theme;
@@ -521,13 +523,20 @@ impl Sidebar {
         let items: Vec<ShelfItem> = ShelfStore::global_ref(cx)
             .and_then(|store| store.shelf().items().get(range.clone()))
             .map_or_default(<[ShelfItem]>::to_vec);
+        let media = (self.props.view.as_ref()).map(|view| view.read(cx).media.clone());
         range
             .zip(items)
-            .map(|(ix, item)| self.shelf_item_row(ix, &item, cx))
+            .map(|(ix, item)| self.shelf_item_row(ix, &item, media.as_ref(), cx))
             .collect()
     }
 
-    fn shelf_item_row(&self, ix: usize, item: &ShelfItem, cx: &mut Context<Self>) -> AnyElement {
+    fn shelf_item_row(
+        &self,
+        ix: usize,
+        item: &ShelfItem,
+        media: Option<&Entity<MediaStore>>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let name = item_name(&item.path);
         let selected = self.shelf.selection.contains(&name);
         let group: SharedString = format!("shelf-item-{ix}").into();
@@ -544,8 +553,16 @@ impl Sidebar {
         } else {
             arke_core::path::shown_text(&item.path)
         };
-        let row = self
-            .shelf_row_frame(ix, item, selected, group.clone())
+        let icon = match media {
+            // A folder that is gone has nothing to read.
+            Some(media) if item.is_dir && !item.missing => {
+                folder_icon(media, item.path.as_path(), theme::icon()).into_any_element()
+            }
+            _ if item.is_dir => kind_icon(FileKind::Folder, theme::icon()),
+            _ => path_icon(&item.path, theme::icon()),
+        };
+        let row = Self::shelf_row_frame(ix, item, selected, group.clone())
+            .child(icon)
             .child(Self::shelf_row_text(shown, folder, item))
             .child(Self::shelf_row_remove(ix, item.path.clone(), group))
             .tooltip(crate::workspace::tooltip(tip))
@@ -616,9 +633,8 @@ impl Sidebar {
         }
     }
 
-    /// An item's row, with its icon.
+    /// An item's row.
     fn shelf_row_frame(
-        &self,
         ix: usize,
         item: &ShelfItem,
         selected: bool,
@@ -658,11 +674,6 @@ impl Sidebar {
                 }
             })
             .when(missing, |d| d.opacity(0.5))
-            .child(if item.is_dir {
-                kind_icon(FileKind::Folder, theme::icon())
-            } else {
-                path_icon(&item.path, theme::icon())
-            })
     }
 
     /// An item's name over its folder. Each has a line of its own, so a long folder takes nothing
