@@ -502,7 +502,7 @@ impl Explorer {
                 .into_iter()
                 .filter(Entry::is_dir_like)
                 .collect();
-            folders.sort_by(|a, b| arke_core::sort::natural_cmp(&a.sort_key, &b.sort_key));
+            folders.sort_by(arke_core::sort::name_cmp);
             let _ = tx.send(AppEvent::PathFolders {
                 request,
                 dir,

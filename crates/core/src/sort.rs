@@ -954,13 +954,24 @@ fn type_cmp(a: &Entry, b: &Entry, types: &TypeKeys) -> Ordering {
 
 /// File Explorer's name order (`collate.rs`), or the natural, case-insensitive order where Windows
 /// can't give it; then the exact name so the order is total.
-fn name_cmp(a: &Entry, b: &Entry) -> Ordering {
+pub fn name_cmp(a: &Entry, b: &Entry) -> Ordering {
     let ord = if crate::collate::available() {
         a.collation().cmp(b.collation())
     } else {
         natural_cmp(&a.shown_key(), &b.shown_key())
     };
     ord.then_with(|| a.name.cmp(&b.name))
+}
+
+/// [`name_cmp`] for two names on their own, in any case. It makes both keys each time: to sort a
+/// list, sort its entries.
+pub fn text_cmp(a: &str, b: &str) -> Ordering {
+    let ord = if crate::collate::available() {
+        crate::collate::key(a).cmp(&crate::collate::key(b))
+    } else {
+        natural_cmp(&a.to_lowercase(), &b.to_lowercase())
+    };
+    ord.then_with(|| a.cmp(b))
 }
 
 /// Natural sort: digit runs compare numerically (file2 < file10), everything else per char, with
