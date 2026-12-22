@@ -24,8 +24,8 @@ use super::{
     AnyElement, App, Button, ButtonVariant, Change, ClickEvent, Context, Drag, DragMoveEvent,
     DraggedRow, Editor, FocusHandle, MenuKind, MenuOwner, Pixels, Role, Roving, Settings,
     SettingsPanel, SettingsStore, SharedString, Shown, ShownRow, Target, Token, WeakEntity, Window,
-    aim, div, edit, hidden_key, keep_focus, line_fits, menu_layout, menu_sample, owner_key,
-    owner_of, px, row_h, rows_of, t, take_drops, theme,
+    aim, div, edit, hidden_key, icon_owners, in_layout, keep_focus, line_fits, menu_layout,
+    menu_sample, owner_key, owner_of, px, row_h, rows_of, t, take_drops, theme,
 };
 use crate::a11y::A11yExt as _;
 use crate::explorer::Inside;
@@ -266,13 +266,11 @@ fn over_open(weak: &WeakEntity<SettingsPanel>, over: bool, cx: &mut App) {
 }
 
 /// What `owner` is known by once it is in the menu: an item of another program is pinned then, or
-/// shows under "More options" alone.
+/// shows under "More options" alone. The icon row is in the menu itself.
 fn in_menu(shown: &[Shown], owner: &MenuOwner) -> Option<(Level, MenuOwner)> {
-    let owner = match owner {
-        MenuOwner::Item(text) => MenuOwner::Pin(text.clone()),
-        _ => owner.clone(),
-    };
-    Some((level_of(shown, &owner)?, owner))
+    let owner = in_layout(owner);
+    let button = icon_owners(shown).contains(&owner).then_some(None);
+    Some((button.or_else(|| level_of(shown, &owner))?, owner))
 }
 
 /// Opens the group the row moving `owner` is in, if it is in one, so that it is seen.

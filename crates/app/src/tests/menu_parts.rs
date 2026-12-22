@@ -931,6 +931,100 @@ fn a_pinned_row_of_an_uninstalled_program_is_not_shown(cx: &mut TestAppContext) 
     crate::explorer::forget_absent_pins();
 }
 
+/// The pinned commands `keys` as buttons of the icon row, after Cut.
+fn pins_as_buttons(cx: &mut VisualTestContext, keys: &[&str]) {
+    let mut buttons = vec!["cut".to_owned()];
+    buttons.extend(keys.iter().map(|key| format!("pin:{key}")));
+    super::menu_customize::change(cx, move |st| {
+        let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
+        st.menu_layout = super::menu_customize::layout_with_buttons(&buttons);
+    });
+}
+
+/// #2350: a pinned command in the icon row has its button as the menu opens, one never seen before
+/// too, greyed: the row has icons only from the start, and no button moves when the programs answer
+/// or when the whole Windows menu is in.
+#[gpui::test]
+fn a_pinned_commands_button_keeps_its_place(cx: &mut TestAppContext) {
+    use super::menu_customize::{four_buttons, icon_buttons};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = shell_offering_none();
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    pin_known(cx, &[(GIT, "verb:git_shell"), (OTHER, OTHER_OWNER)]);
+    super::menu_customize::change(cx, |st| st.menu_pinned.push("Never seen".into()));
+    pins_as_buttons(cx, &[GIT, "Never seen", OTHER]);
+    let row = |known: bool| {
+        let [cut, copy, rename, delete] = four_buttons();
+        let buttons = vec![
+            (cut, true),
+            (GIT.to_owned(), known),
+            ("Never seen".to_owned(), false),
+            (OTHER.to_owned(), known),
+            (copy, true),
+            (rename, true),
+            (delete, true),
+        ];
+        (true, buttons)
+    };
+
+    let (whole, parts) = hold_both(&shell);
+    let event = right_press();
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_row_right_down(0, &event, window, cx);
+            v.right_press_released(event.position, window, cx);
+        });
+    });
+    assert_eq!(icon_buttons(&view, cx), row(true));
+    let rows = rows_above_more_options(&view, cx);
+    assert!(!rows.contains(&GIT.to_owned()), "no row too: {rows:?}");
+    answer_parts(&shell, &parts, 2, &view, cx);
+    assert_eq!(icon_buttons(&view, cx), row(false));
+    answer_whole(&shell, &whole, &view, cx);
+    assert_eq!(icon_buttons(&view, cx), row(false));
+}
+
+/// #2350: a command in the icon row whose program is not on this PC any more has no button, not even
+/// a greyed one, in the menu that finds out and from the start in the next.
+#[gpui::test]
+fn a_button_of_an_uninstalled_program_is_not_shown(cx: &mut TestAppContext) {
+    use super::menu_customize::{four_buttons, icon_buttons};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    crate::explorer::forget_absent_pins();
+    let shell = shell_offering_none();
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    pin_known(cx, &[(OTHER, OTHER_OWNER)]);
+    pins_as_buttons(cx, &[OTHER]);
+    shell.unregistered.lock().push(OTHER_OWNER.to_owned());
+    let is_other = |handler: &MenuHandler| handler.clsid.eq_ignore_ascii_case(OTHER_OWNER);
+    shell.extensions.lock().retain(|(h, _)| !is_other(h));
+    let names = |cx: &mut VisualTestContext| -> Vec<String> {
+        let buttons = icon_buttons(&view, cx).1;
+        buttons.into_iter().map(|(name, _)| name).collect()
+    };
+
+    let (whole, _parts) = hold_both(&shell);
+    right_click(&view, cx, Some(0));
+    wait_for(cx, "the uninstalled button is taken out", |cx| {
+        names(cx) == four_buttons()
+    });
+    answer_whole(&shell, &whole, &view, cx);
+    assert_eq!(names(cx), four_buttons());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    let (_whole, _parts) = hold_both(&shell);
+    right_click(&view, cx, Some(0));
+    assert_eq!(names(cx), four_buttons());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    crate::explorer::forget_absent_pins();
+}
+
 fn pin_seen(cx: &mut VisualTestContext) -> std::collections::BTreeMap<String, Vec<String>> {
     cx.update(|_, cx| {
         crate::settings::SettingsStore::global(cx)

@@ -79,12 +79,13 @@ pub(crate) use warmed::learn_warmed_menu;
 
 use render::footer_start;
 pub(crate) use render::{
-    access_key_text, access_text, action_label, action_room, submenu_chevron, widest,
+    access_key_text, access_text, action_label, action_name, action_room, icon_row_holds,
+    submenu_chevron, widest,
 };
 pub(crate) use sample::sample as menu_sample;
 pub(crate) use sample::{
     Inside, MenuKind, Owner as MenuOwner, Shown, ShownButton, ShownRow,
-    built_layout as menu_built_layout,
+    built_layout as menu_built_layout, most_buttons,
 };
 pub(crate) use side::{PlaceMenu, SideMenu, SideRow};
 #[cfg(test)]
@@ -417,11 +418,12 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
     })
 }
 
-/// Adds icons to Arke's own items; items read from Windows bring their own.
-/// A top-row button whose letter an enabled row of the same menu has keeps no letter: the key only
-/// highlights the row (`access_hit`), so underlining it on the button would promise too much.
-fn drop_shadowed_button_keys(entries: &mut [MenuEntry]) {
-    let rows: Vec<Access> = entries
+/// A button of the icon row whose letter an enabled row of the same menu has keeps no letter: the key
+/// only highlights the row (`access_hit`), so underlining it on the button would promise too much.
+/// Nor does one whose letter another button has: neither would run. Only the buttons `which` picks
+/// give theirs up, to the others and to the ones before them.
+fn drop_shadowed_button_keys(entries: &mut [MenuEntry], which: impl Fn(&MenuItem) -> bool) {
+    let mut taken: Vec<Access> = entries
         .iter()
         .filter_map(|entry| match entry {
             MenuEntry::Item(i) if i.enabled => i.access,
@@ -435,12 +437,16 @@ fn drop_shadowed_button_keys(entries: &mut [MenuEntry]) {
         .collect();
     for entry in entries {
         if let MenuEntry::Actions(items) = entry {
-            for item in items {
-                if item
-                    .access
-                    .is_some_and(|a| rows.iter().any(|r| r.matches(a.key)))
-                {
+            let stay = items.iter().filter(|item| item.enabled && !which(item));
+            taken.extend(stay.filter_map(|item| item.access));
+            for item in items.iter_mut().filter(|item| which(item)) {
+                let Some(access) = item.access else {
+                    continue;
+                };
+                if taken.iter().any(|other| other.matches(access.key)) {
                     item.access = None;
+                } else if item.enabled {
+                    taken.push(access);
                 }
             }
         }
@@ -508,13 +514,14 @@ pub(crate) fn show_keys(entries: &mut [MenuEntry], cx: &App) {
     }
 }
 
+/// Adds icons to Arke's own items; items read from Windows, and the user's commands, bring their own.
 fn decorate(entries: &mut [MenuEntry]) {
-    drop_shadowed_button_keys(entries);
+    drop_shadowed_button_keys(entries, |_| true);
     for entry in submenus::main_rows_mut(entries) {
         match entry {
             MenuEntry::Item(item) if item.icon.is_none() => item.glyph = glyph_for(item.command),
             MenuEntry::Actions(items) => {
-                for item in items {
+                for item in items.iter_mut().filter(|item| item.icon.is_none()) {
                     item.glyph = glyph_for(item.command);
                 }
             }
@@ -574,8 +581,8 @@ pub(crate) enum MenuEntry {
         /// [`pin_key`]), as for an item (#88).
         pin: Option<String>,
     },
-    /// Row of icon buttons (a folder's new folder, cut, copy, rename, delete) at the bottom, as in
-    /// the Windows 11 menu.
+    /// Row of icon buttons (cut, copy, rename, delete, and what the user put there) at the bottom,
+    /// as in the Windows 11 menu.
     Actions(Vec<MenuItem>),
     Separator,
 }
@@ -929,6 +936,11 @@ pub(crate) struct ContextMenu {
     /// Where the pinned Windows commands are drawn among Arke's rows, before "Show more options":
     /// right above it unless the layout places them.
     pin_rows: submenus::PinRows,
+    /// The icon row's buttons have no names under them, but one for the one under the pointer or
+    /// the keys: the user put another command among the ones it is built with (#2350).
+    icons_only: bool,
+    /// Pinned commands whose program is not on this PC any more: no button is held for one.
+    absent: Vec<String>,
     /// Single extensions' menus read for pinned commands, by session, while they are held.
     parts: Vec<(u64, Vec<MenuEntry>)>,
     /// Id those were asked for with (the whole menu's request).
@@ -1123,6 +1135,8 @@ impl ContextMenu {
             pin_hint: false,
             pin_hint_shown: std::cell::Cell::new(false),
             pin_rows: submenus::PinRows::default(),
+            icons_only: false,
+            absent: Vec::new(),
             parts: Vec::new(),
             parts_request: None,
             drop_request: None,
@@ -1444,6 +1458,18 @@ impl ContextMenu {
                 (text.to_string(), button_key(i.access, self.cues))
             })
             .collect()
+    }
+
+    /// Test helper: whether the icon buttons have no names under them, and each one's name and
+    /// whether it can be pressed.
+    #[cfg(test)]
+    pub(crate) fn icon_buttons_for_test(&self) -> (bool, Vec<(String, bool)>) {
+        let buttons = self.entries.iter().filter_map(|e| match e {
+            MenuEntry::Actions(items) => Some(items),
+            _ => None,
+        });
+        let named = buttons.flatten().map(|i| (i.label.to_string(), i.enabled));
+        (self.icons_only, named.collect())
     }
 
     /// Test helper: where `level` was drawn, and how far it is scrolled.

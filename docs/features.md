@@ -398,11 +398,17 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   empty space's, several items', in an archive, on a server or phone, a search result's, the
   sidebar's) as a right click shows it: drag its rows into one order shared by all of them, Cut,
   Copy, Rename and Delete out of the icon row or back, pinned commands of other programs among
-  Arke's own, add or remove separators, and drag what you don't use into Hidden items. From the
-  keyboard the menu (its icon-row buttons first, New folder among them, which says that it stays
-  where it is) and Hidden items are one Tab stop each, with Add
-  group and Add separator between them; Add separator adds the line below the row you were on: the arrows go from row to
-  row, Alt (or Shift+Alt) with Up or Down moves the row, and Space hides it or shows it again; a
+  Arke's own, add or remove separators, and drag what you don't use into Hidden items. Any item with
+  an icon and no submenu can go into the icon row too, pinned commands of other programs included.
+  With anything but Cut, Copy, Rename and Delete there the row shows icons only, in every language,
+  each with its name while the pointer rests on it or the keyboard is on it; without, the names are
+  back. It is one line: when it is full, an item let go on a button swaps with it. What is there
+  isn't in the menu below; another program's button is there, grayed out, until the program answers.
+  From the keyboard the menu (its icon-row buttons first) and Hidden items are one Tab stop each,
+  with Add group and Add separator between them; Add separator adds the line below the row you were
+  on: the arrows go from row to row, Alt (or Shift+Alt) with Up or Down moves the row (Up from the
+  first place puts it into the icon row, Down from the row's end takes it out), and Space hides it or
+  shows it again; a
   screen reader reads each row's key as in the menus themselves. Add group makes a submenu of your
   own, named as you like and opening beside its row as it does in the menu: drag items onto it or
   between its rows, pinned commands of other programs too, and rename it or take it apart below it.

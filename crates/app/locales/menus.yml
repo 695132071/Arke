@@ -1195,7 +1195,7 @@ menu.new_folder:
   it: Nuova cartella
   pl: Nowy folder
   uk: Нова папка
-  sk: Priečinok
+  sk: Nový priečinok
   cs: Nová složka
 menu.new_sub_folder:
   en: Folder
@@ -3284,19 +3284,19 @@ access.new_folder:
   zh-TW: "N"
   zh-CN: "N"
   de: "O"
-  es: "T"
+  es: "E"
   pt-BR: "T"
   ja: "N"
-  ru: "Н"
-  fr: "N"
+  ru: "Я"
+  fr: "V"
   ko: "N"
   th: "N"
-  vi: M
-  it: "N"
+  vi: T
+  it: C
   pl: "Y"
   uk: Н
-  sk: "N"
-  cs: "N"
+  sk: E
+  cs: S
 access.new_sub_folder:
   en: "F"
   zh-TW: "F"
@@ -3400,7 +3400,7 @@ access.search_folder:
   ko: "S"
   th: "S"
   vi: G
-  it: C
+  it: Q
   pl: S
   uk: Ц
   sk: H
@@ -3857,7 +3857,7 @@ access.copy_rel:
   it: R
   pl: G
   uk: Л
-  sk: E
+  sk: L
   cs: R
 access.reveal:
   en: "X"
@@ -3910,7 +3910,7 @@ access.props:
   fr: "R"
   ko: "R"
   th: "R"
-  vi: T
+  vi: U
   it: O
   pl: A
   uk: І
@@ -4622,28 +4622,28 @@ access.drop_cancel:
   sk: Z
   cs: R
 access.sync:
-  en: "N"
-  zh-TW: "N"
-  zh-CN: "N"
+  en: "Y"
+  zh-TW: "Y"
+  zh-CN: "Y"
   de: "Y"
   es: "Z"
   pt-BR: "Z"
-  ja: "N"
+  ja: "Y"
   ru: "Х"
   fr: "Y"
-  ko: "N"
-  th: "N"
-  vi: U
+  ko: "Y"
+  th: "Y"
+  vi: Đ
   it: S
-  pl: "Y"
+  pl: "-"
   uk: Х
-  sk: L
+  sk: É
   cs: É
 access.compare:
   en: "M"
   zh-TW: "M"
   zh-CN: "M"
-  de: "O"
+  de: "L"
   es: "-"
   pt-BR: "-"
   ja: "M"

@@ -335,6 +335,18 @@ pub(crate) fn icon(text: &str) -> Option<Arc<RenderImage>> {
     found
 }
 
+/// Whether the item known by `text` was a submenu in a menu with it.
+pub(crate) fn is_submenu(text: &str) -> bool {
+    let memory = MEMORY.lock();
+    let found = memory
+        .kinds
+        .iter()
+        .flat_map(|(_, layout)| layout.rows())
+        .any(|(_, row)| row.submenu && row.text == text);
+    drop(memory);
+    found
+}
+
 /// A menu of `kind` had the items `now`; `before` was known as it opened (see [`Layout::after`]).
 /// May be told again of the same menu as more of it comes in.
 pub(crate) fn remember(kind: &str, before: Option<&Layout>, now: Vec<Place>, all_in: bool) {

@@ -9,6 +9,10 @@
 //!   rows, it goes right after the upper one in the one order (before the lower one at the top).
 //! - A row of another program's item that isn't pinned is pinned where it is let go; the icon
 //!   row's buttons are rows once dragged out of it and buttons again when dragged back.
+//! - Any single command with an icon can be a button of the icon row (#2350); over the row, what
+//!   can't says why. While the row has only the buttons it is built with, their names are under
+//!   them; with another among them it is icons alone. It is one line: when that is full, what is
+//!   let go on a button takes its place, and the button goes where that was.
 //! - The box beside the menu holds the entries turned off: dragged there a row is hidden, another
 //!   program's item too, and a line taken away; over it, the entries that can't be turned off
 //!   are said to be always shown. Dragged back, a hidden one is shown again: an entry or a pinned
@@ -18,6 +22,7 @@
 //!   between the two lists and puts the line below the row the keyboard was last on. Up, Down,
 //!   Home, End, Page Up and Page Down go from row to row, Alt with Up or Down,
 //!   Home or End moves the row (Shift+Alt too, as in the other lists that are reordered, #836),
+//!   from the first row up into the icon row and from its last button down out of it,
 //!   Space or Delete puts it into the box (or, in the box, back), Ctrl+Z takes the last change
 //!   back. Screen readers are told what happened.
 //! - Rows can be put into submenus of the user's own (`groups.rs`, #218), one of them open beside
@@ -36,9 +41,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, FocusHandle, KeyBinding,
-    Pixels, RenderImage, Role, SharedString, Stateful, WeakEntity, Window, actions, div, img,
-    prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Context, DragMoveEvent, FocusHandle, KeyBinding, Pixels,
+    RenderImage, Role, SharedString, Stateful, WeakEntity, Window, actions, div, img, prelude::*,
+    px, svg,
 };
 use groups::Level;
 use rust_i18n::t;
@@ -48,11 +53,12 @@ use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::{Button, ButtonVariant};
 use crate::explorer::{
-    Cues, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_room,
-    menu_built_layout, menu_sample, widest_menu,
+    Cues, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_name,
+    action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons, pin_is_submenu,
+    widest_menu,
 };
 use crate::key_reorder::{KeyMove, MoveEarlier, MoveFirst, MoveLast, MoveLater};
-use crate::menu_layout::{self, BUTTONS, CORE, Token};
+use crate::menu_layout::{self, CORE, Token};
 use crate::settings::{Settings, SettingsStore};
 use crate::theme::{self, UiFont as _};
 
@@ -111,6 +117,14 @@ pub(crate) fn bind_keys(cx: &mut App) {
     crate::key_reorder::bind_keys(cx, ROW_CONTEXT, crate::key_reorder::Layout::Column);
 }
 
+/// The places that say so when what is dragged over them can't go there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Over {
+    /// The box of hidden entries.
+    Box,
+    Icons,
+}
+
 /// The page's own state while it is open.
 pub(in crate::workspace) struct Editor {
     /// Which kind of menu is shown.
@@ -119,8 +133,10 @@ pub(in crate::workspace) struct Editor {
     target: Option<Target>,
     /// What is being dragged.
     dragging: Option<DraggedRow>,
-    /// It is over the box.
-    over_box: bool,
+    /// It is over a place that says when it doesn't take it.
+    over: Option<Over>,
+    /// The icon row is full without it ([`swaps`]).
+    swaps: bool,
     /// The menu settings before each change, for Ctrl+Z.
     undo: Vec<Snapshot>,
     /// Each row's keyboard focus, by what it moves ([`owner_key`]), so the keyboard stays on a
@@ -164,7 +180,8 @@ impl Editor {
             kind: MenuKind::File,
             target: None,
             dragging: None,
-            over_box: false,
+            over: None,
+            swaps: false,
             undo: Vec::new(),
             focus: RefCell::default(),
             taken: RefCell::default(),
@@ -274,42 +291,25 @@ impl RowKeys {
     }
 }
 
-/// New folder, as the keyboard has it: the one button of the icon row that stays where it is, so
-/// no entry of the layout is known by this.
-const NEW_FOLDER: MenuOwner = MenuOwner::Entry("new_folder");
-
-/// The icon row's buttons as the keyboard goes along them, left to right: New folder too, which
-/// doesn't move.
-fn icon_stops(shown: &[Shown]) -> Vec<MenuOwner> {
-    shown
-        .iter()
-        .filter_map(|place| match place {
-            Shown::Icons(buttons) => Some(buttons),
-            Shown::Row(_) | Shown::Line(_) => None,
-        })
-        .flatten()
-        .map(|button| button.key.map_or(NEW_FOLDER, MenuOwner::Entry))
-        .collect()
+/// The buttons of the icon row of the menu `shown`, left to right; none when it hasn't one.
+fn icons_of(shown: &[Shown]) -> &[ShownButton] {
+    let icons = shown.iter().find_map(|place| match place {
+        Shown::Icons(buttons) => Some(buttons.as_slice()),
+        Shown::Row(_) | Shown::Line(_) => None,
+    });
+    icons.unwrap_or_default()
 }
 
-/// The icon row's buttons that move (New folder stays in the row), left to right.
+/// What the icon row's buttons move, left to right.
 fn icon_owners(shown: &[Shown]) -> Vec<MenuOwner> {
-    shown
-        .iter()
-        .filter_map(|place| match place {
-            Shown::Icons(buttons) => Some(buttons),
-            Shown::Row(_) | Shown::Line(_) => None,
-        })
-        .flatten()
-        .filter_map(|button| button.key)
-        .map(MenuOwner::Entry)
-        .collect()
+    let icons = icons_of(shown).iter();
+    icons.map(|button| button.owner.clone()).collect()
 }
 
 /// The things the menu `shown` moves, top to bottom, each once: the icon row's buttons first, as
 /// the menu has them, so the keyboard reaches them too (#2013).
 fn menu_owners(shown: &[Shown]) -> Vec<MenuOwner> {
-    let mut owners = icon_stops(shown);
+    let mut owners = icon_owners(shown);
     owners.append(&mut groups::owners_at(shown, None));
     owners
 }
@@ -320,7 +320,8 @@ enum Target {
     /// Before row `n` of the menu (the icon row aside) or of a group; after the last for their
     /// number.
     Row(Level, usize),
-    /// Before button `n` of the icon row; after the last for their number.
+    /// Before button `n` of the icon row; after the last for their number. In the place of button
+    /// `n`, or of the last, when the row is full ([`swaps`]).
     Icon(usize),
     /// Into the group known by this key, below what is in it.
     Into(&'static str),
@@ -360,8 +361,7 @@ impl Place {
                 Some(Target::Into(key))
             }
             Self::Group(_, ix) => Some(Target::Row(None, ix + after)),
-            // Only a button lands in the icon row.
-            Self::Icon(ix) => row.is_button().then_some(Target::Icon(ix)),
+            Self::Icon(ix) => row.can_be_button().then_some(Target::Icon(ix)),
         }
     }
 }
@@ -381,11 +381,25 @@ struct DraggedRow {
     label: SharedString,
     glyph: Option<Icon>,
     image: Option<Arc<RenderImage>>,
+    /// It opens a submenu.
+    submenu: bool,
     /// It is in the box of hidden entries.
     hidden: bool,
 }
 
 impl DraggedRow {
+    /// The row `row` of a menu, which moves `owner`.
+    fn of(row: &ShownRow, owner: &MenuOwner) -> Self {
+        Self {
+            owner: owner.clone(),
+            label: row.label.clone(),
+            glyph: row.glyph,
+            image: row.image.clone(),
+            submenu: row.submenu,
+            hidden: false,
+        }
+    }
+
     /// Whether the box takes it: what isn't in it already, the entries always shown aside.
     fn hideable(&self) -> bool {
         !self.hidden && !self.always_shown()
@@ -402,10 +416,16 @@ impl DraggedRow {
         self.hidden && matches!(self.owner, MenuOwner::Item(_))
     }
 
-    /// Whether it is one of the icon row's buttons (in the row or a row of the menu now): the
-    /// only thing the icon row takes.
-    fn is_button(&self) -> bool {
-        !self.hidden && matches!(&self.owner, MenuOwner::Entry(key) if BUTTONS.contains(key))
+    /// Whether the icon row takes it (#2350): one command, which needs an icon to be known by
+    /// there, and no submenu, which has no place to open from. Another program's command can
+    /// have no icon.
+    fn can_be_button(&self) -> bool {
+        let one = match &self.owner {
+            MenuOwner::Entry(key) => menu_layout::can_be_button(key),
+            MenuOwner::Pin(_) | MenuOwner::Item(_) => !self.submenu,
+            MenuOwner::Line(_) => false,
+        };
+        one && (self.glyph.is_some() || self.image.is_some())
     }
 }
 
@@ -524,10 +544,10 @@ impl Change {
     fn index(&self, owner: &MenuOwner) -> Option<usize> {
         match owner {
             MenuOwner::Entry(key) => self.layout.iter().position(|t| t.key() == Some(*key)),
-            MenuOwner::Pin(key) => self
-                .layout
-                .iter()
-                .position(|t| matches!(t, Token::Pin(k) if k == key)),
+            MenuOwner::Pin(key) => {
+                let pin = Some(key.as_str());
+                self.layout.iter().position(|t| t.pin() == pin)
+            }
             MenuOwner::Line(at) => (self.layout.get(*at) == Some(&Token::Line)).then_some(*at),
             // Not in it: it comes where "More options" is.
             MenuOwner::Item(_) => self.index(&MenuOwner::Entry("more_options")),
@@ -547,16 +567,70 @@ impl Change {
                 self.layout.push(Token::Pin(text.clone()));
                 Some(self.layout.len() - 1)
             }
-            MenuOwner::Entry(_) => {
+            MenuOwner::Entry(_) | MenuOwner::Pin(_) => {
                 let at = self.index(owner)?;
-                if let Token::Icon(button) = &self.layout[at] {
-                    let button = *button;
-                    self.layout[at] = Token::Entry(button);
-                }
+                self.layout[at] = self.layout[at].as_row();
                 Some(at)
             }
-            MenuOwner::Pin(_) | MenuOwner::Line(_) => self.index(owner),
+            MenuOwner::Line(_) => self.index(owner),
         }
+    }
+
+    /// `owner` made a button of the icon row, before button `at` of the menu that has the buttons
+    /// `icons` there; after the last for their number. Whether it was.
+    fn put_button(&mut self, owner: &MenuOwner, icons: &[MenuOwner], at: usize) -> bool {
+        let Some(from) = self.take(owner) else {
+            return false;
+        };
+        let Some(button) = self.layout[from].as_button() else {
+            return false;
+        };
+        self.layout[from] = button;
+        let place = |change: &Self, ix: Option<usize>| change.index(icons.get(ix?)?);
+        let mut after = place(self, at.min(icons.len()).checked_sub(1));
+        let mut before = place(self, Some(at));
+        if after.is_none() && before.is_none() {
+            // This menu has none: after the ones the others have.
+            let icon = |(ix, token): (usize, &Token)| ix != from && matches!(token, Token::Icon(_));
+            after = self.layout.iter().enumerate().rposition(icon);
+            before = Some(0);
+        }
+        self.layout = menu_layout::dropped(&self.layout, from, after, before);
+        true
+    }
+
+    /// `owner` made the button of the icon row that `button` is, which becomes a row where `owner`
+    /// was: right below the group for one that can't be in it.
+    fn swap_button(&mut self, owner: &MenuOwner, button: &MenuOwner) -> bool {
+        let Some(mut from) = self.take(owner) else {
+            return false;
+        };
+        if matches!(owner, MenuOwner::Item(_)) {
+            // It was one of the items in the place of "More options".
+            let more = self.index(owner);
+            self.layout = menu_layout::dropped(&self.layout, from, None, more);
+            from = more.unwrap_or(from);
+        }
+        let Some((to, new)) = self.index(button).zip(self.layout[from].as_button()) else {
+            return false;
+        };
+        let row = std::mem::replace(&mut self.layout[to], new).as_row();
+        let group = menu_layout::submenu_of(&self.layout, from).filter(|_| !row.goes_inside());
+        self.layout[from] = row;
+        if group.is_some() {
+            self.layout = menu_layout::dropped(&self.layout, from, group, None);
+        }
+        true
+    }
+
+    /// `owner`, a button of the icon row, made the first row of the menu `shown`.
+    fn out_of_icons(&mut self, owner: &MenuOwner, shown: &[Shown]) {
+        let Some(from) = self.take(owner) else {
+            return;
+        };
+        let first = groups::owners_at(shown, None);
+        let first = first.first().and_then(|first| self.index(first));
+        self.layout = menu_layout::dropped(&self.layout, from, None, first);
     }
 
     fn save(self, s: &mut Settings) {
@@ -626,7 +700,7 @@ fn landing(rows: &[&Shown], at: usize) -> usize {
 /// ([`DraggedRow::goes_home`]), but in a group it is pinned there.
 fn drop_row(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow, (level, at): (Level, usize)) {
     if dragged.goes_home() && level.is_none() {
-        show_hidden(s, &dragged.owner);
+        show_hidden(s, kind, &dragged.owner);
         return;
     }
     if !groups::fits(&dragged.owner, level) {
@@ -667,43 +741,66 @@ fn line_fits(above: &MenuOwner, below: &MenuOwner) -> bool {
     !line(above) && !line(below) && !matches!(above, MenuOwner::Item(_))
 }
 
-/// `dragged`, one of the buttons, let go before button `at` of the icon row in the menu of `kind`:
-/// a button there, in that place.
-fn drop_button(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow, at: usize) {
-    let MenuOwner::Entry(key) = &dragged.owner else {
-        return;
-    };
-    if !BUTTONS.contains(key) {
-        return;
+/// Whether the icon row has no room for `dragged` in the menu of `kind`: it is one line in every
+/// menu, and takes as many buttons as fit there ([`icon_row_holds`]). What is let go in it then
+/// takes a button's place.
+fn swaps(s: &Settings, kind: MenuKind, dragged: &DraggedRow) -> bool {
+    let shown = menu_sample(kind, s);
+    let icons = icon_owners(&shown);
+    if !dragged.can_be_button() || icons.contains(&dragged.owner) {
+        return false;
     }
-    let icons: Vec<ShownButton> = menu_sample(kind, s)
-        .into_iter()
-        .find_map(|place| match place {
-            Shown::Icons(buttons) => Some(buttons),
-            Shown::Row(_) | Shown::Line(_) => None,
-        })
-        .unwrap_or_default();
+    let mut with = s.clone();
     let mut change = Change::of(s, kind);
-    let Some(mut from) = change.index(&dragged.owner) else {
-        return;
-    };
-    // Out of its group first: the icon row is the menu's own.
-    if let Some(group) = menu_layout::submenu_of(&change.layout, from) {
-        change.layout = menu_layout::dropped(&change.layout, from, Some(group), None);
-        let Some(now) = change.index(&dragged.owner) else {
-            return;
-        };
-        from = now;
+    change.put_button(&dragged.owner, &icons, icons.len());
+    change.save(&mut with);
+    let count = most_buttons(&with);
+    count > icon_row_holds() && count > most_buttons(s)
+}
+
+/// `dragged` let go before button `at` of the icon row in the menu of `kind`: a button there
+/// (#2350), or, when the row is full ([`swaps`]), in the place of that button, or of the last for
+/// their number; of the last one of the fullest menu when this one has none. What screen readers
+/// are told; `None` when it was a button already or can't be one.
+fn drop_button(
+    s: &mut Settings,
+    kind: MenuKind,
+    dragged: &DraggedRow,
+    at: usize,
+) -> Option<String> {
+    if !dragged.can_be_button() {
+        return None;
     }
-    change.layout[from] = Token::Icon(key);
-    let place = |button: Option<&ShownButton>| {
-        let key = button.and_then(|b| b.key)?;
-        change.index(&MenuOwner::Entry(key))
+    let shown = menu_sample(kind, s);
+    let owners = icon_owners(&shown);
+    let was = owners.contains(&dragged.owner);
+    let fullest = if owners.is_empty() {
+        let menus = MenuKind::ALL.into_iter().map(|kind| menu_sample(kind, s));
+        menus.max_by_key(|menu| icons_of(menu).len())
+    } else {
+        None
     };
-    let after = place(at.checked_sub(1).and_then(|i| icons.get(i)));
-    let before = place(icons.get(at));
-    change.layout = menu_layout::dropped(&change.layout, from, after, before);
+    let icons = icons_of(fullest.as_ref().unwrap_or(&shown));
+    let swapped = if swaps(s, kind, dragged) {
+        icons.get(at).or_else(|| icons.last())
+    } else {
+        None
+    };
+    let mut change = Change::of(s, kind);
+    let done = match swapped {
+        Some(button) => change.swap_button(&dragged.owner, &button.owner),
+        None => change.put_button(&dragged.owner, &owners, at),
+    };
+    if !done {
+        return None;
+    }
     change.save(s);
+    (!was).then(|| {
+        swapped.map_or_else(
+            || t!("menuorder.group_in", name = t!("menuorder.icon_row")).into_owned(),
+            |button| t!("menuorder.icons_swapped", name = button.label).into_owned(),
+        )
+    })
 }
 
 /// `dragged` put into the box: an entry or another program's item turned off, a line taken away. A
@@ -733,10 +830,18 @@ fn hide(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow) -> String {
     }
 }
 
-/// The hidden `owner` shown again, where it was in the order.
-fn show_hidden(s: &mut Settings, owner: &MenuOwner) {
+/// The hidden `owner` shown again, where it was in the order; a button of the icon row that has
+/// become full since is the first row of the menu of `kind`.
+fn show_hidden(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) {
     let key = hidden_key(owner);
+    let before = most_buttons(s);
     s.menu_hidden.retain(|k| Some(k) != key.as_ref());
+    let count = most_buttons(s);
+    if count > before && count > icon_row_holds() {
+        let mut change = Change::of(s, kind);
+        change.out_of_icons(owner, &menu_sample(kind, s));
+        change.save(s);
+    }
 }
 
 /// A line put into the menu of `kind`: right below `below`, the row selected (#2013), where it
@@ -814,15 +919,10 @@ fn move_icon_by_key(
     let buttons = icon_owners(&shown);
     let at = buttons.iter().position(|o| o == owner)?;
     let place = crate::key_reorder::target(at, buttons.len(), to)?;
-    // Told as a place of the whole list the keyboard goes along, which the buttons start, New
-    // folder before those that move.
+    // Told as a place of the whole list the keyboard goes along, which the buttons start.
     let count = menu_owners(&shown).len();
-    let fixed = icon_stops(&shown).len() - buttons.len();
     let mut change = Change::of(s, kind);
     let from = change.index(owner)?;
-    if let Token::Entry(key) = change.layout[from] {
-        change.layout[from] = Token::Icon(key);
-    }
     let (after, before) = if place < at {
         let after = place.checked_sub(1).and_then(|p| change.index(&buttons[p]));
         (after, change.index(&buttons[place]))
@@ -832,11 +932,57 @@ fn move_icon_by_key(
     change.layout = menu_layout::dropped(&change.layout, from, after, before);
     change.save(s);
     Some(Moved {
-        place: fixed + place,
+        place,
         count,
         before: 0,
         owner: owner.clone(),
     })
+}
+
+/// Shift+Alt with Up on the menu's first row, and with Down on the icon row's last button: into the
+/// icon row, last (in the place of its last button when it is full, [`swaps`]), and out of it.
+/// What `owner` is known by then, and what screen readers are told: also why it can't go there.
+/// `None` when it isn't such a move.
+fn cross_by_key(
+    s: &mut Settings,
+    kind: MenuKind,
+    owner: &MenuOwner,
+    to: KeyMove,
+) -> Option<(MenuOwner, String)> {
+    let shown = menu_sample(kind, s);
+    match to {
+        KeyMove::Earlier | KeyMove::Above => {
+            let first = rows_of(&shown).into_iter().find_map(|place| match place {
+                Shown::Row(row) => Some(row),
+                Shown::Line(_) | Shown::Icons(_) => None,
+            })?;
+            if first.owner.as_ref() != Some(owner) {
+                return None;
+            }
+            let row = DraggedRow::of(first, owner);
+            if !row.can_be_button() {
+                return Some((owner.clone(), t!("menuorder.icons_refused").into_owned()));
+            }
+            let said = drop_button(s, kind, &row, icons_of(&shown).len())?;
+            Some((in_layout(owner), said))
+        }
+        KeyMove::Later | KeyMove::Below if icon_owners(&shown).last() == Some(owner) => {
+            let mut change = Change::of(s, kind);
+            change.out_of_icons(owner, &shown);
+            change.save(s);
+            let said = t!("menuorder.group_out", name = t!("menuorder.icon_row"));
+            Some((owner.clone(), said.into_owned()))
+        }
+        _ => None,
+    }
+}
+
+/// What `owner` is known by once it was put somewhere: an item of another program is pinned then.
+fn in_layout(owner: &MenuOwner) -> MenuOwner {
+    match owner {
+        MenuOwner::Item(text) => MenuOwner::Pin(text.clone()),
+        owner => owner.clone(),
+    }
 }
 
 /// Shift+Alt with an arrow, Home or End on the row moving `owner`: it moves one place (or to an
@@ -848,11 +994,7 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
         return move_icon_by_key(s, kind, owner, to);
     }
     let level = groups::level_of(&shown, owner)?;
-    let icons = if level.is_none() {
-        icon_stops(&shown).len()
-    } else {
-        0
-    };
+    let icons = if level.is_none() { buttons.len() } else { 0 };
     let mut owners = groups::owners_at(&shown, level);
     let count = owners.len();
     let at = owners.iter().position(|o| o == owner)?;
@@ -891,15 +1033,11 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
     };
     change.layout = menu_layout::dropped(&change.layout, from, after, before);
     change.save(s);
-    let owner = match owner {
-        MenuOwner::Item(text) => MenuOwner::Pin(text.clone()),
-        owner => owner.clone(),
-    };
     Some(Moved {
         place,
         count,
         before: icons,
-        owner,
+        owner: in_layout(owner),
     })
 }
 
@@ -948,7 +1086,7 @@ fn edit(
             editor.undo.extend(changed.then_some(before));
             editor.target = None;
             editor.dragging = None;
-            editor.over_box = false;
+            editor.over = None;
             editor.over_group = false;
             editor.held = None;
             editor.said = said;
@@ -1014,13 +1152,13 @@ fn leave(weak: &WeakEntity<SettingsPanel>, level: Level, cx: &mut App) {
     }
 }
 
-/// Notes whether the row dragged now is `over` the box, which says when it doesn't take it.
-fn over_box(weak: &WeakEntity<SettingsPanel>, over: bool, cx: &mut App) {
+/// Notes whether the row dragged now is `inside` the place `over`.
+fn note_over(weak: &WeakEntity<SettingsPanel>, over: Over, inside: bool, cx: &mut App) {
     let _ = weak.update(cx, |panel, cx| {
         if let Some(editor) = panel.menu_editor.as_mut()
-            && editor.over_box != over
+            && (editor.over == Some(over)) != inside
         {
-            editor.over_box = over;
+            editor.over = inside.then_some(over);
             cx.notify();
         }
     });
@@ -1054,12 +1192,11 @@ pub(super) fn draw(
     let shown = menu_sample(editor.kind, s);
     let dragging = cx.has_active_drag();
     let lifted = editor.dragging.as_ref().filter(|_| dragging);
-    // The icon row only shows where a button lands: any other row isn't taken there, so nothing
-    // lights up beside the icons for it (#2013).
+    // The icon row only shows where something it takes lands (#2013).
     let target = editor.target.filter(|target| {
         lifted.is_some_and(|row| match target {
             Target::Row(level, _) => level.is_some() || !row.goes_home(),
-            Target::Icon(_) => row.is_button(),
+            Target::Icon(_) => row.can_be_button(),
             Target::Into(_) => true,
         })
     });
@@ -1444,29 +1581,32 @@ fn take_drops(
             leave(&left, level, cx);
         }
     })
-    .on_drop(move |row: &DraggedRow, window, cx| {
-        let target = weak
-            .upgrade()
-            .and_then(|p| p.read(cx).menu_editor.as_ref().and_then(|e| e.target));
-        edit(&weak, cx, |s, kind| {
-            match target {
-                Some(Target::Into(key)) => {
-                    return groups::put_into(s, kind, &row.owner, Some(key))
-                        .then(|| groups::said_in(s, Some(key)));
-                }
-                Some(Target::Row(level @ Some(_), at)) => drop_row(s, kind, row, (level, at)),
-                _ if row.goes_home() => {
-                    show_hidden(s, &row.owner);
-                    return Some(t!("menuorder.shown").into_owned());
-                }
-                Some(Target::Row(None, at)) => drop_row(s, kind, row, (None, at)),
-                Some(Target::Icon(at)) => drop_button(s, kind, row, at),
-                None => {}
+    .on_drop(move |row: &DraggedRow, window, cx| let_go(&weak, row, window, cx))
+}
+
+/// `row` was let go in the menu or a group: it goes where the drag says it lands.
+fn let_go(weak: &WeakEntity<SettingsPanel>, row: &DraggedRow, window: &mut Window, cx: &mut App) {
+    let target = weak
+        .upgrade()
+        .and_then(|p| p.read(cx).menu_editor.as_ref().and_then(|e| e.target));
+    edit(weak, cx, |s, kind| {
+        match target {
+            Some(Target::Into(key)) => {
+                return groups::put_into(s, kind, &row.owner, Some(key))
+                    .then(|| groups::said_in(s, Some(key)));
             }
-            None
-        });
-        groups::follow(&weak, &row.owner, window, cx);
-    })
+            Some(Target::Icon(at)) => return drop_button(s, kind, row, at),
+            Some(Target::Row(level @ Some(_), at)) => drop_row(s, kind, row, (level, at)),
+            _ if row.goes_home() => {
+                show_hidden(s, kind, &row.owner);
+                return Some(t!("menuorder.shown").into_owned());
+            }
+            Some(Target::Row(None, at)) => drop_row(s, kind, row, (None, at)),
+            None => {}
+        }
+        None
+    });
+    groups::follow(weak, &row.owner, window, cx);
 }
 
 /// The menu as a right click shows it, every row draggable; for the keyboard and screen readers a
@@ -1479,15 +1619,12 @@ fn menu_panel(
     weak: &WeakEntity<SettingsPanel>,
     (window, cx): (&Window, &mut Context<SettingsPanel>),
 ) -> AnyElement {
-    let icons: &[ShownButton] = shown
-        .iter()
-        .find_map(|s| match s {
-            Shown::Icons(buttons) => Some(buttons.as_slice()),
-            Shown::Row(_) | Shown::Line(_) => None,
-        })
-        .unwrap_or_default();
+    let icons = icons_of(shown);
     let rows = rows_of(shown);
     let grouped = drag.open.is_some();
+    let refused = drag.on
+        && editor.over == Some(Over::Icons)
+        && (editor.dragging.as_ref()).is_some_and(|row| !row.can_be_button());
     let el = div()
         .id("menu-editor-menu")
         .debug_selector(|| "menu-editor-menu".to_owned())
@@ -1511,8 +1648,10 @@ fn menu_panel(
             }
         })
         .map(menu_look)
-        .when(!icons.is_empty(), |d| {
-            d.child(icon_row(editor, icons, drag, keys, weak))
+        .map(|d| match (icons, drag.on) {
+            ([], true) => d.relative().child(empty_icon_row(drag, refused, weak)),
+            ([], false) => d,
+            _ => d.child(icon_row(editor, (icons, refused), drag, keys, weak, window)),
         })
         .children(list_rows(
             editor,
@@ -1594,6 +1733,10 @@ fn keyed(
         move |cx: &mut App| {
             let mut now = None;
             edit(&weak, cx, |s, kind| {
+                if let Some((owner, said)) = cross_by_key(s, kind, &owner, to) {
+                    now = Some(owner);
+                    return Some(said);
+                }
                 let moved = move_by_key(s, kind, &owner, to)?;
                 now = Some(moved.owner);
                 // Counted as the list is: the icon row's buttons come first in it.
@@ -1619,7 +1762,7 @@ fn keyed(
             let mut went = false;
             edit(&weak, cx, |s, kind| {
                 if hidden {
-                    show_hidden(s, &owner);
+                    show_hidden(s, kind, &owner);
                     went = true;
                     return Some(t!("menuorder.shown").into_owned());
                 }
@@ -1628,6 +1771,7 @@ fn keyed(
                     label: SharedString::default(),
                     glyph: None,
                     image: None,
+                    submenu: false,
                     hidden,
                 };
                 went = row.hideable();
@@ -1660,45 +1804,6 @@ fn keyed(
         .on_action(move |_: &MoveFirst, _, cx| first(cx))
         .on_action(move |_: &MoveLast, _, cx| last(cx));
     group_keys(el, owner, within, weak)
-}
-
-/// The keyboard of New folder in the icon row: the arrows go past it as past the other buttons,
-/// but it can't be moved or turned off. A screen reader reads that with it, and the keys that
-/// would move or hide it say so (#2013).
-fn stays(
-    el: Stateful<gpui::Div>,
-    keys: Option<RowKeys>,
-    weak: &WeakEntity<SettingsPanel>,
-) -> Stateful<gpui::Div> {
-    let Some(keys) = keys else {
-        return el;
-    };
-    let say = |text: &'static str| {
-        let weak = weak.clone();
-        move |cx: &mut App| edit(&weak, cx, |_, _| Some(t!(text).into_owned()))
-    };
-    let (shown, earlier, later, first, last, into, out) = (
-        say("menuorder.always_shown"),
-        say("menuorder.stays"),
-        say("menuorder.stays"),
-        say("menuorder.stays"),
-        say("menuorder.stays"),
-        say("menuorder.stays"),
-        say("menuorder.stays"),
-    );
-    crate::keynav::list_row(el, keys.stops, keys.at, crate::keynav::RowFocus::Menu)
-        .aria_position_in_set(keys.at)
-        .when(crate::a11y::active(), |d| {
-            d.aria_description(t!("menuorder.stays"))
-        })
-        .key_context(ROW_CONTEXT)
-        .on_action(move |_: &HideOrShow, _, cx| shown(cx))
-        .on_action(move |_: &MoveEarlier, _, cx| earlier(cx))
-        .on_action(move |_: &MoveLater, _, cx| later(cx))
-        .on_action(move |_: &MoveFirst, _, cx| first(cx))
-        .on_action(move |_: &MoveLast, _, cx| last(cx))
-        .on_action(move |_: &IntoGroup, _, cx| into(cx))
-        .on_action(move |_: &OutOfGroup, _, cx| out(cx))
 }
 
 /// Which list a row is in, for its keys.
@@ -1845,13 +1950,7 @@ fn shown_row(
     let Some(owner) = owner else {
         return el.child(tail).into_any_element();
     };
-    let dragged = DraggedRow {
-        owner: owner.clone(),
-        label: row.label.clone(),
-        glyph: row.glyph,
-        image: row.image.clone(),
-        hidden: false,
-    };
+    let dragged = DraggedRow::of(row, owner);
     // Under the pointer the grip takes the place of the key and the arrow; not while a drag goes
     // on.
     let tail = tail.when(!dragging, |d| {
@@ -1899,6 +1998,7 @@ fn line_row(
         label: t!("menuorder.line").into_owned().into(),
         glyph: None,
         image: None,
+        submenu: false,
         hidden: false,
     };
     let row_keys = keys.of(editor, &owner);
@@ -1950,12 +2050,14 @@ fn draggable(
             if let Some(Place::Row(Some(key), _)) = place {
                 groups::focus_group(&start, key, window, cx);
             }
+            let settings = SettingsStore::global(cx);
             let _ = start.update(cx, |panel, cx| {
                 if let Some(editor) = panel.menu_editor.as_mut() {
+                    editor.swaps = swaps(&settings.read(cx).settings, editor.kind, row);
                     editor.dragging = Some(row.clone());
                     // Not where the last one was let go outside.
                     editor.target = None;
-                    editor.over_box = false;
+                    editor.over = None;
                     editor.over_group = false;
                     editor.held = None;
                 }
@@ -1981,101 +2083,206 @@ fn draggable(
         })
 }
 
+/// Why the icon row doesn't take what is over it.
+fn icons_refusal() -> gpui::Div {
+    div()
+        .debug_selector(|| "menu-editor-icons-refused".to_owned())
+        .map(theme::type_detail)
+        .text_center()
+        .child(t!("menuorder.icons_refused").into_owned())
+}
+
+/// Where the icon row goes in a menu that has none, while something is dragged: right above the
+/// menu, so that no row moves under the pointer.
+fn empty_icon_row(drag: Drag<'_>, refused: bool, weak: &WeakEntity<SettingsPanel>) -> AnyElement {
+    let lit = drag.target == Some(Target::Icon(0));
+    let (over, drop) = (weak.clone(), weak.clone());
+    div()
+        .id("menu-editor-icon-row")
+        .debug_selector(|| "menu-editor-icon-row".to_owned())
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(gpui::relative(1.))
+        .px(theme::s_12())
+        .py(theme::s_4())
+        .flex()
+        .justify_center()
+        .rounded(theme::r_8())
+        .border_1()
+        .border_color(if lit {
+            theme::signal_line()
+        } else {
+            theme::line()
+        })
+        .bg(if lit {
+            theme::signal_wash()
+        } else {
+            theme::overlay()
+        })
+        .child(if refused {
+            icons_refusal()
+        } else {
+            div()
+                .map(theme::type_detail)
+                .child(t!("menuorder.icon_row").into_owned())
+        })
+        .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
+            let inside = e.bounds.contains(&e.event.position);
+            note_over(&over, Over::Icons, inside, cx);
+            if inside {
+                let to = e.drag(cx).can_be_button().then_some(Target::Icon(0));
+                aim(&over, to, cx);
+            }
+        })
+        .on_drop(move |row: &DraggedRow, window, cx| let_go(&drop, row, window, cx))
+        .into_any_element()
+}
+
+/// What a button of the full icon row has over it when what is dragged takes its place: all of it is
+/// marked, as a place that takes what is dragged.
+fn swap_mark() -> impl IntoElement {
+    div()
+        .debug_selector(|| "menu-editor-swap".to_owned())
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .rounded(theme::r_8())
+        .bg(theme::signal_wash())
+        .border_1()
+        .border_color(theme::signal_line())
+}
+
+/// Button `ix` of the icon row's `icons`: its icon, with its name under it or while the pointer
+/// is on it, as the menu has it.
+fn icon_cell(
+    editor: &Editor,
+    (icons, ix): (&[ShownButton], usize),
+    drag: Drag<'_>,
+    row_keys: Option<RowKeys>,
+    weak: &WeakEntity<SettingsPanel>,
+) -> Option<AnyElement> {
+    let button = icons.get(ix)?;
+    let (count, owner) = (icons.len(), &button.owner);
+    let letters: usize = icons.iter().map(|b| b.label.chars().count()).sum();
+    let away = drag.lifted == Some(owner);
+    let lit = drag.target == Some(Target::Icon(ix));
+    // Of a full row the last is also what the place after it stands for.
+    let past = ix + 1 == count && drag.target == Some(Target::Icon(count));
+    let image = button.image.clone();
+    let image = image.map(|image| img(image).size(theme::icon()));
+    let glyph = button.glyph.map(|glyph| {
+        svg()
+            .path(glyph.path())
+            .size(theme::icon())
+            .text_color(theme::text())
+    });
+    let cell = div()
+        // As the rows: by what it is.
+        .id(SharedString::from(format!(
+            "menu-editor-icon {}",
+            owner_key(owner)
+        )))
+        .debug_selector(move || format!("menu-editor icon {ix}"))
+        .a11y(Role::ListItem, button.label.clone())
+        .relative()
+        .flex_1()
+        .px(action_room())
+        .py(theme::s_6())
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(theme::s_4())
+        .rounded(theme::r_8())
+        .text_size(theme::fs_12())
+        .text_color(theme::text_muted())
+        .when(lit && !editor.swaps, |d| d.child(icon_insertion()))
+        .when(editor.swaps && (lit || past), |d| d.child(swap_mark()))
+        .child(emptied(div(), away).children(image).children(glyph))
+        .when(button.named, |d| {
+            let name = button.label.clone().into_any_element();
+            let name = action_label(name, &button.label, letters, count);
+            d.child(emptied(name, away))
+        })
+        .when(!button.named && !drag.on, |d| {
+            d.tooltip(crate::workspace::tooltip(button.label.clone()))
+        });
+    let group = SharedString::from(format!("menu-editor-icon-{ix}"));
+    let dragged = DraggedRow {
+        owner: owner.clone(),
+        label: button.label.clone(),
+        glyph: button.glyph,
+        image: button.image.clone(),
+        submenu: false,
+        hidden: false,
+    };
+    let el = draggable(
+        cell.group(group.clone()),
+        group,
+        dragged,
+        Some(Place::Icon(ix)),
+        drag.on,
+        weak,
+    );
+    // The keyboard reaches the buttons as the rows: they are the first of the menu's list
+    // (#2013).
+    Some(keyed(el, owner, (row_keys, List::of(None, drag)), weak).into_any_element())
+}
+
 /// The icon row on top, as the menu opening down from the pointer has it, its line under it. Its
 /// buttons are dragged as the rows are, into the rows and back; where a button lands is the
-/// insertion mark every reordered row of tiles has, upright in the gap before it.
+/// insertion mark every reordered row of tiles has, upright in the gap before it. `refused`: what
+/// is over it can't go there, which is said over the buttons.
 fn icon_row(
     editor: &Editor,
-    icons: &[ShownButton],
+    (icons, refused): (&[ShownButton], bool),
     drag: Drag<'_>,
     keys: &Roving,
     weak: &WeakEntity<SettingsPanel>,
+    window: &Window,
 ) -> AnyElement {
     let count = icons.len();
-    let letters: usize = icons.iter().map(|b| b.label.chars().count()).sum();
-    let cells = icons.iter().enumerate().map(|(ix, button)| {
-        let away = button
-            .key
-            .is_some_and(|k| drag.lifted == Some(&MenuOwner::Entry(k)));
-        let lit = drag.target == Some(Target::Icon(ix));
-        let cell = div()
-            // As the rows: by what it is.
-            .id(button.key.map_or_else(
-                || ("menu-editor-icon", ix).into(),
-                |key| ElementId::from(SharedString::from(format!("menu-editor-icon {key}"))),
-            ))
-            .debug_selector(move || format!("menu-editor icon {ix}"))
-            .a11y(Role::ListItem, button.label.clone())
-            .relative()
-            .flex_1()
-            .px(action_room())
-            .py(theme::s_6())
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(theme::s_4())
-            .rounded(theme::r_8())
-            .text_size(theme::fs_12())
-            .text_color(theme::text_muted())
-            .when(lit, |d| d.child(icon_insertion()))
-            .children(button.glyph.map(|glyph| {
-                emptied(svg(), away)
-                    .path(glyph.path())
-                    .size(theme::icon())
-                    .text_color(theme::text())
-            }))
-            .child(emptied(
-                action_label(
-                    button.label.clone().into_any_element(),
-                    &button.label,
-                    letters,
-                    count,
-                ),
-                away,
-            ));
-        let Some(key) = button.key else {
-            let row_keys = keys.of(editor, &NEW_FOLDER);
-            return stays(cell, row_keys, weak).into_any_element();
-        };
-        let group = SharedString::from(format!("menu-editor-icon-{ix}"));
-        let owner = MenuOwner::Entry(key);
-        let dragged = DraggedRow {
-            owner: owner.clone(),
-            label: button.label.clone(),
-            glyph: button.glyph,
-            image: None,
-            hidden: false,
-        };
-        let el = draggable(
-            cell.group(group.clone()),
-            group,
-            dragged,
-            Some(Place::Icon(ix)),
-            drag.on,
-            weak,
-        );
-        // The keyboard reaches the buttons as the rows: they are the first of the menu's list
-        // (#2013).
-        let row_keys = keys.of(editor, &owner);
-        keyed(el, &owner, (row_keys, List::of(None, drag)), weak).into_any_element()
-    });
+    // The button the keyboard is on, whose name isn't under it.
+    let mut named: Option<(&SharedString, usize)> = None;
+    let cells: Vec<AnyElement> = icons
+        .iter()
+        .enumerate()
+        .filter_map(|(ix, button)| {
+            let row_keys = keys.of(editor, &button.owner);
+            let stop = row_keys.as_ref().and_then(|keys| keys.stops.get(keys.at));
+            if !button.named && stop.is_some_and(|stop| stop.is_focused(window)) {
+                named = Some((&button.label, ix));
+            }
+            icon_cell(editor, (icons, ix), drag, row_keys, weak)
+        })
+        .collect();
+    let name = named.filter(|_| !drag.on && window.last_input_was_keyboard());
     let end = {
         let weak = weak.clone();
         div()
             .id("menu-editor-icon-end")
             .relative()
             .w(theme::s_8())
-            .when(drag.target == Some(Target::Icon(count)), |d| {
-                d.child(icon_insertion())
-            })
+            .when(
+                drag.target == Some(Target::Icon(count)) && !editor.swaps,
+                |d| d.child(icon_insertion()),
+            )
             .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
                 if e.bounds.contains(&e.event.position) {
-                    let to = e.drag(cx).is_button().then_some(Target::Icon(count));
+                    let to = e.drag(cx).can_be_button().then_some(Target::Icon(count));
                     aim(&weak, to, cx);
                 }
             })
     };
+    let over = weak.clone();
     div()
+        .id("menu-editor-icon-row")
+        .debug_selector(|| "menu-editor-icon-row".to_owned())
+        .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
+            let inside = e.bounds.contains(&e.event.position);
+            note_over(&over, Over::Icons, inside, cx);
+        })
         .relative()
         .mx(theme::menu_inset())
         .mb(theme::s_4())
@@ -2087,6 +2294,23 @@ fn icon_row(
         .gap(theme::s_2())
         .children(cells)
         .child(end)
+        .children(name.map(|(name, ix)| action_name(name, (ix, count), true)))
+        // Over the buttons, so that nothing moves for it.
+        .when(refused, |d| {
+            d.child(gpui::deferred(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .min_h(gpui::relative(1.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme::overlay())
+                    .child(icons_refusal()),
+            ))
+        })
         // Also with no group yet: the first one is then in its place at once.
         .child(measured(Rc::clone(&editor.icons_h)))
         .into_any_element()
@@ -2128,7 +2352,7 @@ fn hidden_tray(
         .collect();
     let count = rows.len();
     let refused = cx.has_active_drag()
-        && editor.over_box
+        && editor.over == Some(Over::Box)
         && (editor.dragging.as_ref()).is_some_and(DraggedRow::always_shown);
     let empty = div()
         .flex_1()
@@ -2194,7 +2418,8 @@ fn hidden_tray(
             }
         })
         .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
-            over_box(&over, e.bounds.contains(&e.event.position), cx);
+            let inside = e.bounds.contains(&e.event.position);
+            note_over(&over, Over::Box, inside, cx);
         })
         .on_drop(move |row: &DraggedRow, window, cx| {
             let line = matches!(row.owner, MenuOwner::Line(_));
@@ -2249,6 +2474,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             label: label.into(),
             glyph: None,
             image: crate::menu_pin_looks::icon(&name).or_else(|| crate::menu_rows::icon(&name)),
+            submenu: pin_is_submenu(&name) || crate::menu_rows::is_submenu(&name),
             owner: if pinned {
                 MenuOwner::Pin(name)
             } else {
@@ -2264,6 +2490,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             label: name.into(),
             glyph: None,
             image: None,
+            submenu: true,
             hidden: true,
         });
     }
@@ -2275,6 +2502,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             label: command.name.clone().into(),
             glyph: image.is_none().then_some(Icon::Bolt),
             image,
+            submenu: false,
             hidden: true,
         });
     }
@@ -2285,6 +2513,8 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
         label: label.into(),
         glyph: Some(icon),
         image: None,
+        // An entry with a submenu is known by its key (`menu_layout::can_be_button`).
+        submenu: false,
         hidden: true,
     })
 }
@@ -2338,10 +2568,15 @@ fn hidden_item(
 
 #[cfg(test)]
 mod tests {
-    use super::{DraggedRow, MenuOwner, add_line, drop_hidden, landing, move_by_key, rows_of};
-    use crate::explorer::{MenuKind, Shown, menu_built_layout, menu_sample};
+    use super::{
+        DraggedRow, MenuOwner, add_line, cross_by_key, drop_button, drop_hidden, icon_owners,
+        icons_of, landing, move_by_key, rows_of, swaps,
+    };
+    use crate::explorer::{
+        MenuKind, Shown, icon_row_holds, menu_built_layout, menu_sample, most_buttons,
+    };
     use crate::key_reorder::KeyMove;
-    use crate::menu_layout::Token;
+    use crate::menu_layout::{self, Token};
     use crate::settings::Settings;
 
     fn dragged(owner: MenuOwner) -> DraggedRow {
@@ -2350,8 +2585,41 @@ mod tests {
             label: gpui::SharedString::default(),
             glyph: None,
             image: None,
+            submenu: false,
             hidden: false,
         }
+    }
+
+    /// The entry `key`, which has an icon, dragged.
+    fn with_icon(key: &'static str) -> DraggedRow {
+        DraggedRow {
+            glyph: Some(crate::assets::Icon::Plus),
+            ..dragged(MenuOwner::Entry(key))
+        }
+    }
+
+    /// What is in the icon row of `kind`'s menu, and whether the names are there.
+    fn buttons(kind: MenuKind, s: &Settings) -> (Vec<MenuOwner>, bool) {
+        let shown = menu_sample(kind, s);
+        let named = icons_of(&shown).iter().all(|button| button.named);
+        (icon_owners(&shown), named)
+    }
+
+    /// Puts entries of a file's menu into the icon row until no more fit, and says which ones are
+    /// left.
+    fn fill(s: &mut Settings) -> Vec<&'static str> {
+        let mut left: Vec<&'static str> = entries(MenuKind::File)
+            .into_iter()
+            .filter_map(|owner| match owner {
+                MenuOwner::Entry(key) => menu_layout::can_be_button(key).then_some(key),
+                _ => None,
+            })
+            .collect();
+        while !swaps(s, MenuKind::File, &with_icon(left[0])) {
+            let at = buttons(MenuKind::File, s).0.len();
+            drop_button(s, MenuKind::File, &with_icon(left.remove(0)), at);
+        }
+        left
     }
 
     /// `dragged` let go before row `at` of the menu itself.
@@ -2615,7 +2883,7 @@ mod tests {
         &[
             (
                 K::Folder,
-                "open new_tab - new search_folder - archive move_new_folder - panes \
+                "open new_tab - new_folder new search_folder - archive move_new_folder - panes \
                  - new_window open_split paste_into target pin search_network terminal tags shelf cloud \
                  copy_path relative_path reveal properties - more_options",
             ),
@@ -2684,7 +2952,7 @@ mod tests {
             ),
             (
                 K::Folder,
-                "open new_tab - new search_folder - archive move_new_folder - panes \
+                "open new_tab - new_folder new search_folder - archive move_new_folder - panes \
                  - new_window open_split paste_into target tags shelf cloud copy_path \
                  relative_path reveal terminal - pin search_network properties - more_options",
             ),
@@ -2732,7 +3000,7 @@ mod tests {
             ),
             (
                 K::Folder,
-                "open new_tab new_window open_split - new search_folder - archive \
+                "open new_tab new_window open_split - new_folder new search_folder - archive \
                  move_new_folder - panes - pin - search_network - terminal reveal paste_into \
                  target tags shelf cloud copy_path relative_path properties more_options",
             ),
@@ -2862,8 +3130,128 @@ mod tests {
         let sign = MenuOwner::Pin("Sign".into());
         drop_hidden(&mut s, file, &dragged(sign.clone()));
         assert_eq!(labels(file, &s), without(&pinned, "Sign"));
-        super::show_hidden(&mut s, &sign);
+        super::show_hidden(&mut s, file, &sign);
         assert_eq!(labels(file, &s), pinned);
+    }
+
+    /// A row let go in the icon row is a button where it was let go and no row any more, in every
+    /// menu that has it, and the names go; back among the rows, they come back (#2350).
+    #[test]
+    fn a_row_let_go_in_the_icon_row_is_a_button() {
+        let mut s = Settings::default();
+        let (file, folder) = (MenuKind::File, MenuKind::Folder);
+        let four = buttons(file, &s);
+        assert!(four.1, "the names as built");
+        let copy_path = MenuOwner::Entry("copy_path");
+        let before = labels(file, &s);
+        assert!(drop_button(&mut s, file, &with_icon("copy_path"), 1).is_some());
+        let mut with = four.0.clone();
+        with.insert(1, copy_path.clone());
+        for kind in [file, folder] {
+            assert_eq!(buttons(kind, &s), (with.clone(), false), "{kind:?}");
+            assert!(!owners(kind, &s).contains(&Some(copy_path.clone())));
+        }
+        let last = labels(file, &s).len();
+        drop_row(&mut s, file, &with_icon("copy_path"), last);
+        assert_eq!(buttons(file, &s), four);
+        assert_eq!(labels(file, &s).len(), before.len(), "a row again");
+    }
+
+    /// A submenu, and an item without an icon, can't go into the icon row (#2350).
+    #[test]
+    fn the_icon_row_takes_no_submenu_and_nothing_without_an_icon() {
+        let submenu = DraggedRow {
+            submenu: true,
+            ..with_icon("copy_path")
+        };
+        let item = MenuOwner::Item("Print".into());
+        for row in [
+            with_icon("new"),
+            with_icon("open_with"),
+            dragged(item.clone()),
+            DraggedRow {
+                owner: item,
+                ..submenu
+            },
+        ] {
+            let mut s = Settings::default();
+            assert_eq!(drop_button(&mut s, MenuKind::File, &row, 0), None);
+            assert!(s.menu_layout.is_empty() && s.menu_pinned.is_empty());
+        }
+    }
+
+    /// The icon row is one line: a row let go on a button of a full one takes its place, and the
+    /// button is a row where that was. By key it is the last button's (#2350).
+    #[test]
+    fn a_full_icon_row_swaps() {
+        let mut s = Settings::default();
+        let file = MenuKind::File;
+        let left = fill(&mut s);
+        assert_eq!(most_buttons(&s), icon_row_holds());
+        let (mut icons, _) = buttons(file, &s);
+        let row = MenuOwner::Entry(left[left.len() / 2]);
+        let was = at(file, &s, &row);
+        let count = labels(file, &s).len();
+        drop_button(&mut s, file, &with_icon(left[left.len() / 2]), 1);
+        let out = std::mem::replace(&mut icons[1], row);
+        assert_eq!(buttons(file, &s).0, icons);
+        assert_eq!(at(file, &s, &out), was, "where the other was");
+        assert_eq!(labels(file, &s).len(), count);
+
+        let first = MenuOwner::Entry(left[0]);
+        move_by_key(&mut s, file, &first, KeyMove::First);
+        assert!(cross_by_key(&mut s, file, &first, KeyMove::Earlier).is_some());
+        let out = std::mem::replace(icons.last_mut().unwrap(), first);
+        assert_eq!(buttons(file, &s).0, icons);
+        assert_eq!(at(file, &s, &out), 0);
+    }
+
+    /// A button turned off and shown again once its place was taken is a row: the line has no room
+    /// for it (#2350).
+    #[test]
+    fn a_button_shown_again_in_a_full_icon_row_is_a_row() {
+        let mut s = Settings::default();
+        let file = MenuKind::File;
+        let shelf = MenuOwner::Entry("shelf");
+        drop_button(&mut s, file, &with_icon("shelf"), 0);
+        drop_hidden(&mut s, file, &dragged(shelf.clone()));
+        assert!(buttons(file, &s).1, "not in the row while it is off");
+        while most_buttons(&s) < icon_row_holds() {
+            let next = entries(file).into_iter().find_map(|owner| match owner {
+                MenuOwner::Entry(key) => {
+                    let free = menu_layout::can_be_button(key) && key != "shelf";
+                    (free && !buttons(file, &s).0.contains(&owner)).then_some(key)
+                }
+                _ => None,
+            });
+            drop_button(&mut s, file, &with_icon(next.unwrap()), 0);
+        }
+        super::show_hidden(&mut s, file, &shelf);
+        assert_eq!(most_buttons(&s), icon_row_holds());
+        assert_eq!(at(file, &s, &shelf), 0);
+    }
+
+    /// The icon row's last button goes out with the key that puts the first row in, and what isn't
+    /// there stays an ordinary move (#2350).
+    #[test]
+    fn a_row_crosses_into_the_icon_row_by_key() {
+        let mut s = Settings::default();
+        let file = MenuKind::File;
+        let (four, before) = (buttons(file, &s), labels(file, &s));
+        let open = MenuOwner::Entry("open");
+        assert!(cross_by_key(&mut s, file, &open, KeyMove::Later).is_none());
+        let (now, _) = cross_by_key(&mut s, file, &open, KeyMove::Earlier).unwrap();
+        assert_eq!(now, open);
+        assert_eq!(buttons(file, &s).0.last(), Some(&open));
+        assert!(cross_by_key(&mut s, file, &open, KeyMove::Earlier).is_none());
+        assert!(cross_by_key(&mut s, file, &open, KeyMove::Later).is_some());
+        assert_eq!((buttons(file, &s), labels(file, &s)), (four, before));
+
+        // The first row of the empty space's menu is "New", a submenu: said, and not taken.
+        let new = MenuOwner::Entry("new");
+        let mut s = Settings::default();
+        assert!(cross_by_key(&mut s, MenuKind::Background, &new, KeyMove::Earlier).is_some());
+        assert!(s.menu_layout.is_empty());
     }
 
     /// Shift+Alt with the arrows moves a row one place among the menu's rows; a line added shows

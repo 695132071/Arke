@@ -14,8 +14,9 @@ use super::recall::grey;
 use super::submenus::main_rows;
 use super::{
     ContextMenu, MenuCommand, MenuEntry, MenuItem, ShellMenuEvent, error_line, item, next_request,
-    placeholder,
+    placeholder, text_row,
 };
+use crate::assets::Icon;
 use crate::explorer::{AppEvent, Explorer, spawn_thread};
 use crate::media::MenuIcon;
 use crate::settings::SettingsStore;
@@ -49,6 +50,7 @@ impl ContextMenu {
         self.coming.retain(|key| !keys.contains(key));
         self.apart.retain(|key| !keys.contains(key));
         self.gone_pins.retain(|key| !keys.contains(key));
+        self.absent.extend(keys.iter().cloned());
         if self.pending.as_ref().is_some_and(|key| keys.contains(key)) {
             self.pending = None;
         }
@@ -398,6 +400,37 @@ impl ContextMenu {
         grey(&mut row);
         Some(row)
     }
+
+    /// The icon row's button of the command `key` (#2350): as its row ([`Self::pinned_row_of`]), or
+    /// its place held, greyed, while nothing says it is in this menu, so that the buttons beside it
+    /// don't move when it comes. `None` for one no button is held for: not pinned any more, left
+    /// out in Settings, a submenu, or of a program that is gone.
+    pub(super) fn pinned_button_of(&self, key: &str, pinned: &[String]) -> Option<MenuItem> {
+        let key = pinned.iter().find(|pin| *pin == key)?;
+        if self.hides_name(key) || pin_is_submenu(key) || self.shell_children().is_none() {
+            return None;
+        }
+        let item = match self.pinned_row_of(key, pinned) {
+            Some(MenuEntry::Item(item)) => item,
+            Some(_) => return None,
+            None if self.absent.contains(key) => return None,
+            None => {
+                let label = pin_label_of(key).to_owned();
+                // Just pinned, it has the icon it had as an item.
+                let icon = crate::menu_pin_looks::icon(key).or_else(|| crate::menu_rows::icon(key));
+                MenuItem {
+                    icon: icon.map(MenuIcon::new),
+                    ..text_row(label.into(), None, MenuCommand::MoreOptions, false)
+                }
+            }
+        };
+        Some(MenuItem {
+            glyph: item.icon.is_none().then_some(Icon::OpenWith),
+            // Greyed ones too: what the button is known by.
+            pin: Some(key.clone()),
+            ..item
+        })
+    }
 }
 
 impl Explorer {
@@ -571,18 +604,21 @@ impl Explorer {
         let Some(key) = menu.pending.clone() else {
             return;
         };
-        let real = main_rows(&menu.entries).find_map(|e| match e {
-            MenuEntry::Item(i)
-                if i.pin.as_deref() == Some(key.as_str())
-                    && !matches!(
-                        i.command,
-                        MenuCommand::PinPending(_) | MenuCommand::Recalled(_)
-                    ) =>
-            {
-                Some((i.command, i.enabled))
-            }
-            _ => None,
+        // Its row, or its button in the icon row.
+        let items = main_rows(&menu.entries).flat_map(|e| match e {
+            MenuEntry::Item(item) => std::slice::from_ref(item),
+            MenuEntry::Actions(items) => items.as_slice(),
+            _ => &[][..],
         });
+        let real = items
+            .filter(|i| i.pin.as_deref() == Some(key.as_str()))
+            .find(|i| {
+                !matches!(
+                    i.command,
+                    MenuCommand::PinPending(_) | MenuCommand::Recalled(_)
+                )
+            })
+            .map(|i| (i.command, i.enabled));
         match real {
             Some((command, enabled)) => {
                 menu.pending = None;
@@ -1536,11 +1572,16 @@ pub(crate) fn pin_is_submenu(key: &str) -> bool {
     crate::menu_pin_looks::is_submenu(key)
 }
 
+/// The command's own name in the pin key `key`, without the submenus it is in.
+fn pin_label_of(key: &str) -> &str {
+    key.rsplit(" › ").next().unwrap_or(key).trim()
+}
+
 /// The row of a pinned command known to show, before its source answers: its label from the
 /// pin key (left out when the key shortened a quoted part), its icon as last seen. A pinned
 /// submenu shows "Loading…" inside until it is in.
 fn coming_row(key: &str, ix: usize) -> Option<MenuEntry> {
-    let label = key.rsplit(" › ").next()?.trim();
+    let label = pin_label_of(key);
     if label.is_empty() || label.contains('…') {
         return None;
     }

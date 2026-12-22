@@ -7,12 +7,17 @@
 //! either end.
 //!
 //! `Settings::menu_layout` holds it as text, one token per place: an entry's key (`open`, ...,
-//! `cut`), `icon:<key>` for a button kept in the icon row, `-` for a line and `pin:<key>` for a
-//! command of another program pinned to the menu (`Settings::menu_pinned`). It stays empty while
+//! `cut`), `icon:<key>` for a button of the icon row, `-` for a line and `pin:<key>` for a command
+//! of another program pinned to the menu (`Settings::menu_pinned`), which is `icon:pin:<key>` as a
+//! button. Four entries are buttons as built ([`BUTTONS`]), and any other that is one click with an
+//! icon of its own can be ([`can_be_button`], #2350); an older version, which knows no such
+//! button, has it as a row in its built-in place. It stays empty while
 //! the menus are as built, so such a menu is drawn just as it is built. Tokens it doesn't know
 //! (from a newer version, or edited by hand) are left out; an entry it doesn't mention (one added
 //! since) goes right after the one before it in [`DEFAULT`], and a pinned command it doesn't place
-//! right above "More options".
+//! right above "More options". "New folder" was a fixed button of a folder's icon row, which no
+//! layout says anything of, until it became an entry (#2350): a layout from before then has it
+//! right above "New".
 //!
 //! The user's own commands (`custom_commands.rs`) are entries too, each by its key
 //! (`cmd:<id>`), which every function here is given (`own`): one that is gone is left out, and one
@@ -44,10 +49,11 @@ use std::rc::Rc;
 /// whole-PC search", `paste` and `undo` (Redo too) the rows of the folder's menu and the empty
 /// space's, which have them in other places, and `move_place` to `secure` and `remove_recent` the
 /// rows only a place's menu in the sidebar or on Home has.
-pub(crate) const ENTRIES: [&str; 45] = [
+pub(crate) const ENTRIES: [&str; 46] = [
     "open",
     "open_as_folder",
     "new_tab",
+    "new_folder",
     "new",
     "paste",
     "paste_shortcut",
@@ -92,18 +98,58 @@ pub(crate) const ENTRIES: [&str; 45] = [
     "delete",
 ];
 
-/// The entries that are buttons of the icon row as built, and can be rows instead.
+/// The entries that are buttons of the icon row as built, and can be rows instead. While the row has
+/// no other, its buttons have their names under them ([`Plan::names_buttons`]).
 pub(crate) const BUTTONS: [&str; 4] = ["cut", "copy", "rename", "delete"];
+
+/// The entries that are rows only: submenus, rows without an icon, and those of several rows that
+/// go together, which are no one button.
+const ROWS_ONLY: [&str; 19] = [
+    "new",
+    "view",
+    "move_place",
+    "rename_place",
+    "hide_place",
+    "disconnect",
+    "eject",
+    "format",
+    "cleanup",
+    "forget",
+    "secure",
+    "extract",
+    "panes",
+    "target",
+    "open_with",
+    "tags",
+    "cloud",
+    "more_options",
+    "remove_recent",
+];
+
+/// Whether the entry `key` can be a button of the icon row (#2350): one click, with an icon.
+pub(crate) fn can_be_button(key: &str) -> bool {
+    !is_submenu_key(key) && !ROWS_ONLY.contains(&key)
+}
 
 /// Entries that can be moved but not turned off.
 pub(crate) const CORE: [&str; 6] = ["open", "new", "cut", "copy", "rename", "delete"];
 
 /// A line between rows.
 pub(crate) const LINE: &str = "-";
-/// Before a button's key: it stays in the icon row.
+/// Before a button's key: it is in the icon row.
 const ICON: &str = "icon:";
 /// Before a pinned command's key.
 const PIN: &str = "pin:";
+
+/// What the button of the pinned command `pin` is known by among the icon row's.
+pub(crate) fn pin_button(pin: &str) -> &'static str {
+    crate::custom_commands::intern(&format!("{PIN}{pin}"))
+}
+
+/// The pinned command the icon row's button `key` runs; `None` for an entry's.
+pub(crate) fn button_pin(key: &str) -> Option<&str> {
+    key.strip_prefix(PIN)
+}
 
 /// Before the id of a submenu of the user's own, which its name follows after a colon.
 const SUBMENU: &str = "group:";
@@ -133,7 +179,7 @@ pub(crate) fn item_of(hidden: &str) -> Option<&str> {
 /// they fit, in groups as there. It draws none of the others just as built; what a layout lacks is
 /// added by it. Only lines every menu with the rows around them has are in it: the one below the
 /// cloud's rows comes with them (`part_cloud_items`).
-pub(crate) const DEFAULT: [&str; 56] = [
+pub(crate) const DEFAULT: [&str; 57] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
@@ -142,6 +188,7 @@ pub(crate) const DEFAULT: [&str; 56] = [
     "open_as_folder",
     "new_tab",
     LINE,
+    "new_folder",
     "new",
     "paste",
     "paste_shortcut",
@@ -197,7 +244,8 @@ pub(crate) const DEFAULT: [&str; 56] = [
 pub(crate) enum Token {
     /// One of [`ENTRIES`], as a row (or rows) of its own, or a command of the user's by its key.
     Entry(&'static str),
-    /// One of [`BUTTONS`], kept in the icon row.
+    /// A button of the icon row: an entry ([`can_be_button`]) by its key, or a pinned command
+    /// ([`pin_button`]).
     Icon(&'static str),
     Line,
     /// A command of another program pinned to the menu, by its pin key.
@@ -228,7 +276,7 @@ impl Token {
             return (!name.is_empty()).then(|| Self::submenu(id, name));
         }
         if let Some(key) = text.strip_prefix(ICON) {
-            return BUTTONS.iter().copied().find(|k| *k == key).map(Self::Icon);
+            return Self::parse(key)?.as_button();
         }
         if let Some(key) = text.strip_prefix(PIN) {
             return (!key.is_empty()).then(|| Self::Pin(key.to_owned()));
@@ -262,11 +310,41 @@ impl Token {
         }
     }
 
+    /// It as a button of the icon row; `None` for what can't be one.
+    pub(crate) fn as_button(&self) -> Option<Self> {
+        match self {
+            Self::Entry(key) => can_be_button(key).then_some(Self::Icon(key)),
+            Self::Pin(pin) => Some(Self::Icon(pin_button(pin))),
+            Self::Icon(key) => Some(Self::Icon(key)),
+            Self::Line | Self::Submenu { .. } | Self::End => None,
+        }
+    }
+
+    /// It as a row, which a button is once it is out of the icon row.
+    pub(crate) fn as_row(&self) -> Self {
+        match self {
+            Self::Icon(key) => {
+                button_pin(key).map_or(Self::Entry(key), |p| Self::Pin(p.to_owned()))
+            }
+            _ => self.clone(),
+        }
+    }
+
     /// The entry it places, as a row or as a button, or the submenu it begins.
     pub(crate) fn key(&self) -> Option<&'static str> {
         match self {
+            Self::Icon(key) if button_pin(key).is_some() => None,
             Self::Entry(key) | Self::Icon(key) | Self::Submenu { key, .. } => Some(*key),
             Self::Line | Self::Pin(_) | Self::End => None,
+        }
+    }
+
+    /// The pinned command it places, as a row or as a button.
+    pub(crate) fn pin(&self) -> Option<&str> {
+        match self {
+            Self::Pin(pin) => Some(pin),
+            Self::Icon(key) => button_pin(key),
+            _ => None,
         }
     }
 
@@ -304,16 +382,13 @@ pub(crate) fn resolve(stored: &[String], own: &[&'static str], pinned: &[String]
     // Whether a submenu has begun and not ended.
     let mut open = false;
     for token in given {
-        let taken = match &token {
-            Token::Line => false,
-            Token::End => !open,
-            Token::Pin(key) => !pinned.contains(key) || layout.contains(&token),
-            Token::Entry(key) if crate::custom_commands::is_key(key) => {
-                !own.contains(key) || layout.contains(&token)
-            }
-            Token::Entry(key) | Token::Icon(key) | Token::Submenu { key, .. } => {
-                layout.iter().any(|t| t.key() == Some(*key))
-            }
+        let taken = if let Some(pin) = token.pin() {
+            !pinned.iter().any(|key| key == pin) || layout.iter().any(|t| t.pin() == Some(pin))
+        } else if let Some(key) = token.key() {
+            (crate::custom_commands::is_key(key) && !own.contains(&key))
+                || place_of(&layout, key).is_some()
+        } else {
+            token == Token::End && !open
         };
         if taken {
             continue;
@@ -332,19 +407,35 @@ pub(crate) fn resolve(stored: &[String], own: &[&'static str], pinned: &[String]
     if open {
         layout.push(Token::End);
     }
+    // The entry before it, and the last before it that is a row: a row doesn't go by a button.
     let mut before: Option<&'static str> = None;
+    let mut row_before: Option<&'static str> = None;
     for token in default_tokens() {
         let Some(key) = token.key() else {
             continue;
         };
-        if !layout.iter().any(|t| t.key() == Some(key)) {
-            // Not into a submenu, which holds what the user put there.
-            let at = before.and_then(|b| place_of(&layout, b)).map_or(0, |at| {
-                span(&layout, submenu_of(&layout, at).unwrap_or(at)).end
+        let at = place_of(&layout, key).unwrap_or_else(|| {
+            let button = matches!(token, Token::Icon(_));
+            // The first of its group, not the last of the one above.
+            let above_new = (key == "new_folder")
+                .then(|| place_of(&layout, "new"))
+                .flatten();
+            let above = if button { before } else { row_before };
+            let first = |t: &Token| !button && matches!(t, Token::Icon(_));
+            let at = above_new.unwrap_or_else(|| {
+                above.and_then(|b| place_of(&layout, b)).map_or_else(
+                    || layout.iter().take_while(|t| first(t)).count(),
+                    // Not into a submenu, which holds what the user put there.
+                    |at| span(&layout, submenu_of(&layout, at).unwrap_or(at)).end,
+                )
             });
             layout.insert(at, token);
-        }
+            at
+        });
         before = Some(key);
+        if !matches!(layout[at], Token::Icon(_)) {
+            row_before = Some(key);
+        }
     }
     add_above_more(&mut layout, own, pinned);
     layout
@@ -355,7 +446,7 @@ pub(crate) fn resolve(stored: &[String], own: &[&'static str], pinned: &[String]
 fn add_above_more(layout: &mut Vec<Token>, own: &[&'static str], pinned: &[String]) {
     let missing: Vec<Token> = (own.iter().map(|key| Token::Entry(key)))
         .chain(pinned.iter().cloned().map(Token::Pin))
-        .filter(|token| !layout.contains(token))
+        .filter(|token| !(layout.iter()).any(|t| t.key() == token.key() && t.pin() == token.pin()))
         .collect();
     let more = place_of(layout, "more_options").unwrap_or(layout.len());
     layout.splice(more..more, missing);
@@ -693,9 +784,9 @@ pub(crate) struct Plan {
     /// Each entry that is a row, by key, and each submenu by its own.
     rows: Vec<(&'static str, Place)>,
     submenus: Vec<Submenu>,
-    /// The buttons kept in the icon row, in its order.
+    /// The buttons of the icon row, in its order: entries, and pinned commands ([`pin_button`]).
     icons: Vec<&'static str>,
-    /// Each pinned command, by pin key, in the layout's order.
+    /// Each pinned command that is a row, by pin key, in the layout's order.
     pins: Vec<(String, Place)>,
 }
 
@@ -750,7 +841,7 @@ impl Plan {
         self.submenus.get(usize::from(place.inside?))
     }
 
-    /// Where the rows of entry `key` go; `None` for one kept in the icon row.
+    /// Where the rows of entry `key` go; `None` for a button of the icon row.
     pub(crate) fn place(&self, key: &str) -> Option<Place> {
         self.rows
             .iter()
@@ -758,17 +849,33 @@ impl Plan {
             .map(|(_, place)| *place)
     }
 
-    /// The buttons kept in the icon row, in its order.
-    pub(crate) fn icons(&self) -> &[&'static str] {
-        &self.icons
+    /// Where in the icon row the button `key` is ([`pin_button`] for a pinned command's); `None` for
+    /// what isn't in it.
+    pub(crate) fn icon_at(&self, key: &str) -> Option<usize> {
+        self.icons.iter().position(|icon| *icon == key)
     }
 
-    /// Whether button `key` stays in the icon row.
-    pub(crate) fn is_icon(&self, key: &str) -> bool {
-        self.icons.contains(&key)
+    /// The pinned commands that are buttons of the icon row, by pin key, each with its place in it.
+    pub(crate) fn icon_pins(&self) -> impl Iterator<Item = (usize, &'static str)> {
+        let pin = |(at, key): (usize, &&'static str)| button_pin(key).map(|pin| (at, pin));
+        self.icons.iter().enumerate().filter_map(pin)
     }
 
-    /// The pinned commands, by pin key, with their places, in the layout's order.
+    /// Whether the icon row's buttons have their names under them: only while it has none but the
+    /// ones it is built with (#2350). It goes by what was put into the row, the ones of `hidden`
+    /// (`Settings::menu_hidden`) aside, not by what the menu at hand has of it or how long the
+    /// names are, so the row looks the same in every menu and every language.
+    pub(crate) fn names_buttons(&self, hidden: &[String]) -> bool {
+        let is_hidden = |key: &str| {
+            button_pin(key).map_or_else(
+                || hidden.iter().any(|h| h == key),
+                |pin| hidden.iter().any(|h| item_of(h) == Some(pin)),
+            )
+        };
+        (self.icons.iter()).all(|key| BUTTONS.contains(key) || is_hidden(key))
+    }
+
+    /// The pinned commands that are rows, by pin key, with their places, in the layout's order.
     pub(crate) fn pins(&self) -> &[(String, Place)] {
         &self.pins
     }
@@ -1244,6 +1351,78 @@ mod tests {
         assert_eq!(tokens[at + 1], Token::Entry("tags"));
     }
 
+    /// #2350: "New folder" was no entry, so a layout saved before says nothing of it, wherever the
+    /// user moved the rest: it is the first of the group "New" is in. Where it was put since, it
+    /// stays, as a row and as a button.
+    #[test]
+    fn new_folder_goes_above_new_in_a_layout_from_before() {
+        let saved = |order: &[&str]| -> Vec<String> {
+            let known = DEFAULT.iter().filter(|text| !order.contains(text));
+            let rest = known.filter(|text| **text != "new_folder");
+            order.iter().chain(rest).map(ToString::to_string).collect()
+        };
+        let above = |stored: &[String]| {
+            let tokens = resolve(stored, &[]);
+            let new = tokens.iter().position(|t| t.key() == Some("new")).unwrap();
+            assert_eq!(tokens[new - 1], Token::Entry("new_folder"), "{stored:?}");
+            tokens
+        };
+        let default = above(&saved(&[]));
+        assert_eq!(default, resolve(&[], &[]), "only saved, never moved");
+        let moved = above(&saved(&["properties", LINE, "copy", "new"]));
+        assert_eq!(moved[0], Token::Entry("properties"));
+        // The order of 0.13 has no word of it either.
+        above(&super::from_old_order(&texts(&["new", "open"])));
+        for own in ["new_folder", "icon:new_folder"] {
+            let tokens = resolve(&saved(&[own, "properties"]), &[]);
+            assert_eq!(tokens[0].text(), own);
+        }
+    }
+
+    /// Any entry that is one click with an icon can be a button, and a pinned command (#2350); the
+    /// others are rows wherever a layout says they are buttons.
+    #[test]
+    fn other_entries_and_pinned_commands_can_be_buttons() {
+        let pinned = texts(&["A", "B"]);
+        let mut stored = texts(&["icon:pin:A", "icon:copy_path", "icon:new", "icon:pin:Gone"]);
+        stored.extend(BUTTONS.map(|key| format!("icon:{key}")));
+        let tokens = resolve(&stored, &pinned);
+        assert_eq!(
+            written(&tokens[..7]),
+            "icon:pin:A icon:copy_path icon:cut icon:copy icon:rename icon:delete open"
+        );
+        assert_eq!(tokens[0].pin(), Some("A"));
+        assert_eq!(tokens[0].as_row(), Token::Pin("A".into()));
+        // A row the layout doesn't mention goes by the row before it, not by the button.
+        let path = (tokens.iter()).position(|t| *t == Token::Entry("relative_path"));
+        let above = (tokens.iter()).position(|t| *t == Token::Entry("cloud"));
+        assert_eq!(path, above.map(|at| at + 1));
+        assert!(tokens.contains(&Token::Entry("new")), "a submenu is a row");
+        let of = |pin: &str| tokens.iter().filter(|t| t.pin() == Some(pin)).count();
+        assert_eq!((of("A"), of("B"), of("Gone")), (1, 1, 0));
+        let plan = Plan::of(&tokens);
+        assert_eq!(plan.place("copy_path"), None, "not a row too");
+        assert_eq!(plan.icon_at("copy_path"), Some(1));
+        assert_eq!(plan.icon_pins().collect::<Vec<_>>(), [(0, "A")]);
+        assert_eq!(plan.pins().len(), 1);
+    }
+
+    /// The names go by what is in the icon row alone (#2350): the four it is built with, or fewer,
+    /// have them; one other takes them all away, and hidden it isn't in the row.
+    #[test]
+    fn the_buttons_have_names_while_only_the_first_four_are_there() {
+        let pinned = texts(&["A"]);
+        let names = |stored: &[&str], hidden: &[&str]| {
+            Plan::of(&resolve(&texts(stored), &pinned)).names_buttons(&texts(hidden))
+        };
+        assert!(names(&["icon:cut", "icon:copy"], &[]));
+        assert!(names(&["cut", "copy", "rename", "delete"], &[]));
+        assert!(!names(&["icon:cut", "icon:shelf"], &[]));
+        assert!(!names(&["icon:pin:A"], &[]));
+        assert!(names(&["icon:shelf", "icon:pin:A"], &["shelf", "item:A"]));
+        assert!(!names(&["icon:shelf", "icon:pin:A"], &["shelf"]));
+    }
+
     /// The rows that were not entries of their own once (#2240): each went with the row before it.
     const ONCE_FOLLOWING: [&str; 16] = [
         "open_as_folder",
@@ -1344,7 +1523,7 @@ mod tests {
         assert_eq!(
             written(&layout),
             "icon:cut icon:copy icon:rename icon:delete open open_as_folder new_tab \
-             - new paste paste_shortcut undo search_folder - view \
+             - new_folder new paste paste_shortcut undo search_folder - view \
              - extract - set_background - import_settings - archive move_new_folder - panes \
              - new_window open_split paste_into target open_with pin move_place rename_place hide_place \
              disconnect eject format cleanup search_network forget secure terminal tags shelf cloud \

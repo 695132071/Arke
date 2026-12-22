@@ -58,6 +58,17 @@ fn is_absent(owner: &str) -> bool {
     ABSENT.lock().contains(owner)
 }
 
+/// The pinned commands whose program the last check found gone from this PC.
+pub(super) fn absent_pins(settings: &crate::settings::Settings) -> Vec<String> {
+    (settings.menu_pinned.iter())
+        .filter(|key| {
+            let owner = settings.menu_pin_owners.get(*key);
+            owner.is_some_and(|owner| is_absent(owner))
+        })
+        .cloned()
+        .collect()
+}
+
 /// Forgets what the checks found, for a test that shares its process with others.
 #[cfg(test)]
 pub(crate) fn forget_absent() {
