@@ -2,10 +2,10 @@
 default: patch
 ---
 
-In the Photos view, the icons of programs and shortcuts now fill their tiles as pictures do (#2441)
+In the Photos view, the icons of programs and shortcuts are bigger: they take all the room above the name (#2441)
 
 <!-- zh-TW -->
-相片檢視中，程式和捷徑的圖示現在會像圖片一樣填滿格子 (#2441)
+相片檢視中，程式和捷徑的圖示變大了：會用滿名稱上方的空間 (#2441)
 
 <!-- zh-CN -->
-照片视图中，程序和快捷方式的图标现在会像图片一样填满格子 (#2441)
+照片视图中，程序和快捷方式的图标变大了：会用满名称上方的空间 (#2441)

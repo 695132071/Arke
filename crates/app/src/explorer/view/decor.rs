@@ -510,18 +510,9 @@ impl Decoration {
         matches!(self.icon, ItemIcon::OwnIcon(_))
     }
 
-    /// The file's own icon where it is big enough to fill a tile as a picture does: not one
-    /// Windows has only small.
-    pub(super) fn filling_icon(&self) -> Option<&Arc<RenderImage>> {
-        match &self.icon {
-            ItemIcon::OwnIcon(image) if !crate::media::is_small_art(image) => {
-                // The wall draws it as a picture, not through `visual`.
-                #[cfg(test)]
-                self.drew("icon: own");
-                Some(image)
-            }
-            _ => None,
-        }
+    /// Whether the file's own icon is one Windows has only small, not to be stretched.
+    pub(super) fn has_small_icon(&self) -> bool {
+        matches!(&self.icon, ItemIcon::OwnIcon(image) if crate::media::is_small_art(image))
     }
 
     /// The item's own picture, if that is what it shows ([`ItemIcon::Own`]).

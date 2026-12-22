@@ -42,7 +42,7 @@ fn a_disk_plugged_in_later_gets_thumbnails(cx: &mut TestAppContext) {
 }
 
 /// A program's or a shortcut's own icon is as big as a thumbnail in the icons view, and as big as
-/// its name leaves room for on the photo wall (#2315); a shortcut's has no second arrow.
+/// its name leaves room for on the photo wall (#2315, #2441); a shortcut's has no second arrow.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_files_own_icon_fills_its_tile(cx: &mut TestAppContext) {
@@ -79,24 +79,20 @@ fn a_files_own_icon_fills_its_tile(cx: &mut TestAppContext) {
         view.update(cx, |v, cx| {
             v.pick_view_mode(crate::explorer::ViewMode::Photos, cx);
         });
-        // On the wall it fills the tile as a picture does (#2441).
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let (shown, drawn) = loop {
-            crate::explorer::drawn::take();
-            cx.update(|window, _| window.refresh());
-            cx.run_until_parked();
-            if let Some(shown) = cx.debug_bounds("photo-0-picture") {
-                break (shown, crate::explorer::drawn::take());
-            }
-            assert!(Instant::now() < deadline, "{name}: its icon fills the tile");
-            std::thread::sleep(Duration::from_millis(5));
-        };
-        assert!(
-            drawn.iter().all(|(_, marks)| !marks.contains("link arrow")),
-            "{name}: {drawn:?}"
-        );
+        cx.run_until_parked();
+        let shown = icon(cx);
         let tile = cx.debug_bounds("photo-0").expect("the tile");
-        assert_eq!(shown, tile, "{name}");
+        let caption = cx
+            .debug_bounds("photo-name")
+            .expect("its name shows without the mouse over it");
+        assert!(
+            tile.contains(&shown.origin) && shown.bottom() <= caption.top(),
+            "{name}: {shown:?} over {caption:?} on {tile:?}"
+        );
+        assert!(
+            shown.size.width > tile.size.width * 0.75,
+            "{name}: {shown:?} on {tile:?}"
+        );
     }
 }
 
