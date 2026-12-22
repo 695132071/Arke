@@ -67,7 +67,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   The menu of several selected folders opens each in a tab or a window of its own, up to 8.
   Settings › Tabs and windows can have a double click close a tab (never a pinned one).
   Ctrl+Shift+T reopens a closed tab with its Back and Forward history, each side of a split tab
-  with its own, and a tab moved to another window keeps its history too.
+  with its own, and a tab moved to another window keeps its history too. Both keep what the tab was
+  searched for as well.
 - Two folders side by side, with one shared preview, synchronized browsing and folder compare. Each
   pane has its own row with Up, its path and its view buttons, so each side keeps its own filter.
   Home opened in one side takes only that side.
@@ -215,6 +216,12 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Search inside files, including PDF and Office documents, in a folder and its subfolders.
 - A search of a folder's subfolders goes through every item below it however many there are, and
   lets go of the memory it used as soon as you leave the search.
+- A tab keeps its search, each side of a split tab its own: the text, the filters and where it
+  searches come back with the last tabs, with a saved workspace and with a reopened tab. Only these
+  are saved, never the results: the search runs again when the tab is first shown, and a tab in the
+  background starts nothing. When the tab's folder can't be opened, the page says so and the search
+  waits for it; when the folder searched is gone, isn't connected or can't be read, the list says
+  that rather than that nothing matches.
 - Results can be renamed in place, several at once too. A renamed one stays listed until you search
   for something else, also when its new name no longer matches.
 - Files and folders you open often come first in whole-computer results. What Arke remembers (what

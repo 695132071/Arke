@@ -291,6 +291,11 @@ impl Explorer {
         );
         self.retry_token += 1;
         if kind != NavKind::Refresh {
+            // The folder this pane couldn't open yet, tried again (Retry, or its server is back):
+            // the search waiting for it stays, and so does one across the PC, whatever is under it.
+            let keeps_search = (self.search.kept.is_some() || self.search.global)
+                && self.model.is_none()
+                && self.display_path().is_some_and(|p| same_folder(p, &path));
             // Navigated away via the sidebar or a path bar dropdown: drop the path input.
             self.path_bar.editing = false;
             self.clear_suggestions();
@@ -302,7 +307,9 @@ impl Explorer {
             self.renaming = None;
             self.awaited.forget();
             // Filter and search belong to the old folder, and so does a folder comparison.
-            self.reset_filter(cx);
+            if !keeps_search {
+                self.reset_filter(cx);
+            }
             self.compare = None;
             self.reset_collapsed_groups();
 

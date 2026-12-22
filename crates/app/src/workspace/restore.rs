@@ -41,7 +41,8 @@ impl Workspace {
             .read(cx)
             .display_path()
             .map(Path::to_path_buf);
-        // The folder asked for is open already: no second tab of it.
+        // The folder asked for is open already: no second tab of it, except for one that was left
+        // showing a search there.
         let mut session = session.clone();
         // The tab open now, when it stands for a tab of the session's workspace.
         let mut kept_in_workspace = None;
@@ -51,7 +52,7 @@ impl Workspace {
             && let Some(ix) = session
                 .tabs
                 .iter()
-                .position(|t| t.panes.len() == 1 && t.panes[0] == path)
+                .position(|t| t.panes.len() == 1 && t.panes[0] == path && t.searches.is_empty())
         {
             let saved = session.tabs.remove(ix);
             stands_for = Some(ix);
@@ -154,6 +155,7 @@ impl Workspace {
                 tab.pinned = saved.pinned;
                 tab.name = saved.name.clone().filter(|_| saved.pinned);
                 tab.pair.synced = saved.synced && tab.is_split();
+                tab.keep_searches(&saved.searches, cx);
             }
             ids.push(self.tabs.get(tab_ix).map(|t| t.id));
             if saved.home {

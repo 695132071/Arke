@@ -536,6 +536,7 @@ impl Workspace {
                     .update(cx, |e, _| e.restore_expanded(path.clone(), names));
             }
         }
+        tab.keep_searches(&saved.searches, cx);
         Some(tab.id)
     }
 }

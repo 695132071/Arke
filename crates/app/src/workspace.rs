@@ -35,6 +35,7 @@ mod follow_rename;
 mod fresh;
 mod grain;
 mod home_page;
+mod kept_search;
 mod look;
 mod menu_editor;
 pub(crate) mod menuprefs;

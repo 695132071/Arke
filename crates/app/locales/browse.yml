@@ -3367,6 +3367,43 @@ list.no_match:
   uk: Немає відповідних елементів
   sk: Žiadne zodpovedajúce položky
   cs: Žádné odpovídající položky
+# The folder searched couldn't be listed at all: gone, not connected, or refused.
+list.search_failed:
+  en: "Couldn't search “%{name}”"
+  zh-TW: "無法搜尋「%{name}」"
+  zh-CN: "无法搜索“%{name}”"
+  de: "„%{name}“ konnte nicht durchsucht werden"
+  es: "No se pudo buscar en “%{name}”"
+  pt-BR: "Não foi possível pesquisar em “%{name}”"
+  ja: "「%{name}」を検索できませんでした"
+  ru: "Не удалось выполнить поиск в «%{name}»"
+  fr: "Impossible de rechercher dans « %{name} »"
+  ko: "“%{name}”을(를) 검색할 수 없습니다"
+  th: "ไม่สามารถค้นหาใน “%{name}”"
+  vi: "Không thể tìm trong “%{name}”"
+  it: "Impossibile cercare in “%{name}”"
+  pl: "Nie można przeszukać „%{name}”"
+  uk: "Не вдалося виконати пошук у «%{name}»"
+  sk: "Nepodarilo sa prehľadať „%{name}“"
+  cs: "Nelze prohledat „%{name}“"
+list.search_failed_hint:
+  en: "The folder was moved or deleted, its drive or server isn't connected, or you don't have access to it"
+  zh-TW: "資料夾已移動或刪除、所在的磁碟機或伺服器沒有連線，或你沒有存取權限"
+  zh-CN: "文件夹已移动或删除、所在的驱动器或服务器没有连接，或你没有访问权限"
+  de: "Der Ordner wurde verschoben oder gelöscht, sein Laufwerk oder Server ist nicht verbunden, oder Sie haben keinen Zugriff darauf"
+  es: "La carpeta se movió o se eliminó, su unidad o servidor no está conectado, o no tiene acceso a ella"
+  pt-BR: "A pasta foi movida ou excluída, a unidade ou o servidor dela não está conectado, ou você não tem acesso a ela"
+  ja: "フォルダーが移動または削除されたか、ドライブやサーバーに接続されていないか、アクセス権がありません"
+  ru: "Папка перемещена или удалена, её диск или сервер не подключён, или у вас нет к ней доступа"
+  fr: "Le dossier a été déplacé ou supprimé, son lecteur ou son serveur n'est pas connecté, ou vous n'y avez pas accès"
+  ko: "폴더가 이동되었거나 삭제되었거나, 드라이브 또는 서버가 연결되어 있지 않거나, 액세스 권한이 없습니다"
+  th: "โฟลเดอร์ถูกย้ายหรือลบ ไดรฟ์หรือเซิร์ฟเวอร์ไม่ได้เชื่อมต่อ หรือคุณไม่มีสิทธิ์เข้าถึง"
+  vi: "Thư mục đã bị di chuyển hoặc xóa, ổ đĩa hoặc máy chủ của nó chưa được kết nối, hoặc bạn không có quyền truy cập"
+  it: "La cartella è stata spostata o eliminata, la sua unità o il suo server non è connesso, oppure non hai accesso"
+  pl: "Folder został przeniesiony lub usunięty, jego dysk lub serwer nie jest podłączony albo nie masz do niego dostępu"
+  uk: "Папку переміщено або видалено, її диск чи сервер не підключено, або у вас немає до неї доступу"
+  sk: "Priečinok bol presunutý alebo odstránený, jeho jednotka alebo server nie je pripojený, alebo k nemu nemáte prístup"
+  cs: "Složka byla přesunuta nebo odstraněna, její jednotka nebo server není připojen, nebo k ní nemáte přístup"
 list.similar:
   en: Similar results
   zh-TW: 相近結果
@@ -3655,6 +3692,25 @@ list.failed_title:
   uk: Не вдалося відкрити «%{name}»
   sk: Nepodarilo sa otvoriť „%{name}“
   cs: Nelze otevřít „%{name}“
+# Under why a folder couldn't be opened, in a tab that came back with a search.
+list.search_waits:
+  en: "The search for “%{query}” runs once the folder opens"
+  zh-TW: "資料夾開啟後會繼續搜尋「%{query}」"
+  zh-CN: "文件夹打开后会继续搜索“%{query}”"
+  de: "Die Suche nach „%{query}“ läuft, sobald sich der Ordner öffnen lässt"
+  es: "La búsqueda de “%{query}” se hará cuando se abra la carpeta"
+  pt-BR: "A pesquisa por “%{query}” será feita quando a pasta abrir"
+  ja: "フォルダーが開くと「%{query}」を検索します"
+  ru: "Поиск «%{query}» начнётся, когда папка откроется"
+  fr: "La recherche de « %{query} » se fera dès que le dossier s'ouvrira"
+  ko: "폴더가 열리면 “%{query}”을(를) 검색합니다"
+  th: "จะค้นหา “%{query}” เมื่อเปิดโฟลเดอร์ได้"
+  vi: "Sẽ tìm “%{query}” khi thư mục mở được"
+  it: "La ricerca di “%{query}” partirà quando la cartella si aprirà"
+  pl: "Wyszukiwanie „%{query}” rozpocznie się po otwarciu folderu"
+  uk: "Пошук «%{query}» почнеться, коли папка відкриється"
+  sk: "Vyhľadávanie „%{query}“ sa spustí po otvorení priečinka"
+  cs: "Hledání „%{query}“ se spustí po otevření složky"
 list.failed_edit:
   en: Edit path
   zh-TW: 修改路徑

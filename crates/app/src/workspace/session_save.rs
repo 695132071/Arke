@@ -96,6 +96,7 @@ impl Workspace {
             };
             tabs.push(crate::settings::SessionTab {
                 expanded: folds,
+                searches: tab.searches(cx),
                 active_pane: tab.active_pane.min(panes.len() - 1),
                 ratio: tab.pair.ratio,
                 pinned: tab.pinned,
@@ -176,6 +177,7 @@ impl Workspace {
             if saved_tab.panes.len() != panes
                 || have != want
                 || saved_tab.name.as_deref() != own_name
+                || !tab.searches_match(&saved_tab.searches, cx)
             {
                 return false;
             }

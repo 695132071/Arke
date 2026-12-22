@@ -132,7 +132,8 @@ impl Explorer {
     /// The buttons of the page of a folder that can't be opened, in the order drawn; none while
     /// it isn't shown.
     fn failed_buttons(&self) -> Vec<FocusHandle> {
-        let Some(failed) = &self.failed else {
+        // A search across the PC shows over it.
+        let Some(failed) = self.failed.as_ref().filter(|_| !self.search.mode) else {
             return Vec::new();
         };
         let [action, up, edit, retry] = &self.failed_keys;
@@ -1431,6 +1432,13 @@ impl Explorer {
                     .text_ellipsis_start()
                     .child(arke_core::path::shown_text(&failed.path)),
             )
+            // The tab came back with a search, which waits for the folder (#1174).
+            .children(self.search.kept.as_ref().map(|kept| {
+                div()
+                    .text_color(theme::text_muted())
+                    .text_center()
+                    .child(t!("list.search_waits", query = kept.text).into_owned())
+            }))
             .child(self.failed_actions(first, has_parent, cx))
             .into_any_element()
     }
@@ -1800,6 +1808,18 @@ impl Explorer {
         if self.search.mode {
             match &self.search.results {
                 _ if self.nothing_to_search() => message(self.search_prompt().into()),
+                // Not even the folder searched could be listed: that nothing matches would be
+                // wrong (#1174).
+                Some(r) if r.hits.is_empty() && !r.searching && r.errors > 0 && r.scanned == 0 => {
+                    let name = self
+                        .search_in_name()
+                        .unwrap_or_else(|| self.folder_title().to_string());
+                    self.no_match_state(
+                        t!("list.search_failed", name = name).into_owned(),
+                        Some(t!("list.search_failed_hint").into_owned()),
+                        cx,
+                    )
+                }
                 Some(r) if r.hits.is_empty() && !r.searching => {
                     self.no_match_state(t!("list.no_match").into_owned(), None, cx)
                 }

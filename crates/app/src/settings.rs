@@ -181,7 +181,7 @@ mod lenient {
         )*};
     }
 
-    fields!(page, expanded, split);
+    fields!(page, expanded, searches, scope, split);
 }
 
 /// 0.10 fails to parse a settings file whose `material` it doesn't know and then uses every
@@ -494,10 +494,32 @@ pub(crate) struct SessionTab {
         deserialize_with = "lenient::expanded"
     )]
     pub(crate) expanded: Vec<Vec<String>>,
+    /// What each pane was searched for, so the search comes back with its tab (#1174): one per
+    /// pane, `None` for one showing its folder; empty when no pane was searched. Older files have
+    /// none, and older versions keep it as a key they don't know.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient::searches"
+    )]
+    pub(crate) searches: Vec<Option<SessionSearch>>,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is.
     #[serde(flatten)]
     pub(crate) other: serde_json::Map<String, serde_json::Value>,
+}
+
+/// What a pane of a saved tab was searched for: the conditions only, never what was found, which
+/// the search finds again once the tab is shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SessionSearch {
+    /// The search box's text: its filters (`type:image`) and the words typed.
+    pub(crate) text: String,
+    #[serde(default, deserialize_with = "lenient::scope")]
+    pub(crate) scope: crate::explorer::scope::Scope,
+    /// The folder "Search in this folder" searched, when it isn't the pane's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) within: Option<PathBuf>,
 }
 
 /// A page other than Home that a saved tab was showing.

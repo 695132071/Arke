@@ -64,6 +64,7 @@ mod held_up;
 mod idle;
 mod integration_api;
 mod item_decoration;
+mod kept_search;
 mod keyboard_reach;
 mod known_folder_icons;
 mod layout_entry;
@@ -3554,6 +3555,7 @@ fn saved_tab(path: &str, home: bool) -> crate::settings::SessionTab {
         home,
         page: None,
         expanded: Vec::new(),
+        searches: Vec::new(),
         other: serde_json::Map::new(),
     }
 }
