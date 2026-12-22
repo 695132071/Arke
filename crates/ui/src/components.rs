@@ -38,7 +38,7 @@ pub mod toggle;
 
 pub use button::{Button, ButtonSize, ButtonVariant, uac_shield};
 pub use card::Card;
-pub use checkbox::{CheckState, Checkbox};
+pub use checkbox::{CheckState, Checkbox, check_box};
 pub use dialog::{Dialog, DialogWidth, SnapToDefault, error_line, set_snap_to_default};
 pub use dialog_buttons::DialogButtons;
 pub use dropdown::{Dropdown, DropdownOption, dropdown_button, dropdown_divider};

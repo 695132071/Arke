@@ -272,13 +272,11 @@ fn folder_with_dirs(cx: &mut TestAppContext) -> (Entity<Explorer>, &mut VisualTe
 fn the_sort_flyout_groups_by_another_column(cx: &mut TestAppContext) {
     let (view, cx) = folder_with_dirs(cx);
     click(cx, "sort-options");
-    click(cx, "sort-submenu-group");
-    for id in [
-        "group-off",
-        "group-by-sort",
-        "group-by-type",
-        "folders-own-group",
-    ] {
+    for id in ["group-off", "group-by-sort", "group-other"] {
+        assert_drawn(cx, id);
+    }
+    click(cx, "group-other");
+    for id in ["group-by-type", "folders-own-group"] {
         assert_drawn(cx, id);
     }
     click(cx, "group-by-type");
@@ -339,7 +337,6 @@ fn folder_order_is_picked_per_folder(cx: &mut TestAppContext) {
         ["zeta", "a.jpg", "b.txt", "c.txt"]
     );
     click(cx, "sort-options");
-    click(cx, "sort-submenu-folders");
     click(cx, "folder-order-mixed");
     wait_until(cx, &view, "mixed with files", |v| {
         names(v) == ["a.jpg", "b.txt", "c.txt", "zeta"]
@@ -489,7 +486,7 @@ fn grouped_by_name_folders_join_their_letters(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\n");
     wait_until(cx, &view, "load", loaded(r"C:\n"));
     click(cx, "sort-options");
-    click(cx, "sort-submenu-group");
+    click(cx, "group-other");
     click(cx, "group-by-name");
     wait_until(cx, &view, "in its letter, before the files", |v| {
         names(v) == ["a.txt", "beta", "b1.txt", "z.txt"]
@@ -510,7 +507,6 @@ fn grouped_by_name_folders_join_their_letters(cx: &mut TestAppContext) {
         names(v) == ["a.txt", "beta", "b1.txt", "z.txt"]
     });
 
-    click(cx, "sort-submenu-folders");
     click(cx, "folder-order-mixed");
     wait_until(cx, &view, "among the files of its letter", |v| {
         names(v) == ["a.txt", "b1.txt", "beta", "z.txt"]
@@ -542,7 +538,7 @@ fn folders_as_their_own_group_is_grey_where_it_does_nothing(cx: &mut TestAppCont
     let (view, cx) = folder_with_dirs(cx);
     let own = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.group_choice().folders_own);
     click(cx, "sort-options");
-    click(cx, "sort-submenu-group");
+    click(cx, "group-other");
     click(cx, "folders-own-group");
     assert!(!own(cx), "not grouped");
     click(cx, "group-by-type");
@@ -568,7 +564,6 @@ fn a_folder_with_its_own_grouping_keeps_it(cx: &mut TestAppContext) {
         s.group_by = Some(SortBy::Type);
     });
     click(cx, "sort-options");
-    click(cx, "sort-submenu-group");
     click(cx, "group-off");
     close_flyout(&view, cx);
     assert!(
@@ -667,48 +662,47 @@ fn wait(cx: &mut VisualTestContext, ms: u64) {
     cx.run_until_parked();
 }
 
-/// The left edge everything in the flyout starts at, and what doesn't start there.
-const ON_THE_EDGE: [&str; 6] = [
+/// What starts at the flyout's left edge, the heading's.
+const ON_THE_EDGE: [&str; 9] = [
     "sort-by-name-text",
     "sort-by-type-text",
     "sort-by-length-text",
     "sort-direction",
-    "sort-submenu-group-label",
-    "sort-submenu-folders-label",
+    "group-heading",
+    "group-by",
+    "folders-heading",
+    "folder-order",
+    "for-subfolders-text",
 ];
 
-/// Texts that are one line each.
-const ONE_LINE: [&str; 8] = [
-    "sort-heading",
-    "sort-by-modified-text",
-    "sort-ascending-text",
-    "sort-descending-text",
-    "sort-submenu-group-label",
-    "sort-submenu-group-value",
-    "sort-submenu-folders-label",
-    "sort-submenu-folders-value",
-];
+/// The marks left of it.
+const MARKS: [&str; 2] = ["sort-by-name-check", "for-subfolders-check"];
 
-/// The submenus: their row, and the names in them that start at their left edge.
-const SUBMENUS: [(&str, &[&str]); 2] = [
+/// The choices side by side: their track, and each one's text.
+const SIDE_BY_SIDE: [(&str, &[&str]); 3] = [
     (
-        "sort-submenu-group",
-        &[
-            "group-off-text",
-            "group-by-sort-text",
-            "group-by-name-text",
-            "group-by-length-text",
-            "folders-own-group-text",
-        ],
+        "sort-direction",
+        &["sort-ascending-text", "sort-descending-text"],
     ),
     (
-        "sort-submenu-folders",
+        "group-by",
+        &["group-off-text", "group-by-sort-text", "group-other-text"],
+    ),
+    (
+        "folder-order",
         &[
             "folder-order-first-text",
             "folder-order-always-first-text",
             "folder-order-mixed-text",
         ],
     ),
+];
+
+/// Names in the submenu, which start as far into it as the flyout's into it.
+const IN_SUBMENU: [&str; 3] = [
+    "group-by-name-text",
+    "group-by-length-text",
+    "folders-own-group-text",
 ];
 
 /// What isn't where it should be in the open flyout ([`the_sort_flyout_lines_up`]).
@@ -723,52 +717,27 @@ fn flyout_misaligned(cx: &mut VisualTestContext) -> Vec<String> {
             wrong.push(format!("{id} starts at {at:?}, the heading at {edge:?}"));
         }
     }
-    let check = bounds(cx, "sort-by-name-check");
-    if check.right() > edge {
-        wrong.push(format!(
-            "the check mark {check:?} reaches the edge {edge:?}"
-        ));
+    for id in MARKS {
+        let mark = bounds(cx, id);
+        if mark.right() > edge {
+            wrong.push(format!("{id} {mark:?} reaches the edge {edge:?}"));
+        }
     }
-    // The chevron's arrow ends where the direction buttons do; its box has room either side.
     let end = bounds(cx, "sort-direction").right();
-    let blank = crate::theme::icon() * (4.85 / 16.);
-    let rows = [
-        (
-            "sort-submenu-group-label",
-            "sort-submenu-group-value",
-            "sort-submenu-group-chevron",
-        ),
-        (
-            "sort-submenu-folders-label",
-            "sort-submenu-folders-value",
-            "sort-submenu-folders-chevron",
-        ),
-    ];
-    let mut values = Vec::new();
-    for (label, value, chevron) in rows {
-        let (label, value_at, chevron_at) =
-            (bounds(cx, label), bounds(cx, value), bounds(cx, chevron));
-        if !near(chevron_at.right() - blank, end) {
-            wrong.push(format!(
-                "{chevron} ends at {:?}, the direction buttons at {end:?}",
-                chevron_at.right() - blank
-            ));
+    // Less than two lines of a button's height.
+    let row_h = crate::theme::h_ctl_md() * 1.5;
+    for (track, texts) in SIDE_BY_SIDE {
+        let at = bounds(cx, track);
+        if !near(at.right(), end) || at.size.height >= row_h {
+            wrong.push(format!("{track} {at:?} isn't one row that ends at {end:?}"));
         }
-        if value_at.left() < label.right() || value_at.right() > chevron_at.left() {
-            wrong.push(format!(
-                "{value} {value_at:?} overlaps its label {label:?} or chevron {chevron_at:?}"
-            ));
-        }
-        values.push(value_at.left());
-    }
-    if !near(values[0], values[1]) {
-        wrong.push(format!("the values start apart: {values:?}"));
-    }
-    let row_h = crate::theme::h_ctl_md();
-    for id in ONE_LINE {
-        let text = bounds(cx, id);
-        if text.size.height >= row_h {
-            wrong.push(format!("{id} takes more than a line: {text:?}"));
+        let mut from = at.left();
+        for &id in texts {
+            let text = bounds(cx, id);
+            if text.left() < from || text.right() > at.right() || text.size.height >= row_h {
+                wrong.push(format!("{id} {text:?} runs over in {at:?}"));
+            }
+            from = text.right();
         }
     }
     let flyout = bounds(cx, "sort-flyout");
@@ -781,46 +750,40 @@ fn flyout_misaligned(cx: &mut VisualTestContext) -> Vec<String> {
             "the flyout {flyout:?} leaves the window {window:?}"
         ));
     }
-    // The submenus' names start as far into them as the flyout's do into it, and they open
-    // beside the flyout, with their first row on the row that opened them.
+    // The submenu opens beside the flyout, its first row level with what opened it.
     let inset = edge - flyout.left();
-    for (row, names) in SUBMENUS {
-        click(cx, row);
-        let sub = bounds(cx, "sort-submenu");
-        for &id in names {
-            let at = bounds(cx, id).left() - sub.left();
-            if !near(at, inset) {
-                wrong.push(format!(
-                    "{id} starts {at:?} into its submenu, not {inset:?}"
-                ));
-            }
-        }
-        // Overlapping the flyout by as much as a menu's submenu does its menu, no more.
-        let overlap = px(2.5);
-        let beside =
-            sub.left() >= flyout.right() - overlap || sub.right() <= flyout.left() + overlap;
-        if !beside || !inside(sub) {
+    click(cx, "group-other");
+    let sub = bounds(cx, "sort-submenu");
+    for id in IN_SUBMENU {
+        let at = bounds(cx, id).left() - sub.left();
+        if !near(at, inset) {
             wrong.push(format!(
-                "{row}'s submenu {sub:?} isn't beside the flyout {flyout:?} in {window:?}"
+                "{id} starts {at:?} into its submenu, not {inset:?}"
             ));
         }
-        let first = bounds(cx, names[0]);
-        let opener = bounds(cx, row);
-        if !near(first.center().y, opener.center().y) {
-            wrong.push(format!(
-                "{row}'s submenu starts at {first:?}, not on its row {opener:?}"
-            ));
-        }
+    }
+    // Overlapping the flyout by as much as a menu's submenu does its menu, no more.
+    let overlap = px(2.5);
+    let beside = sub.left() >= flyout.right() - overlap || sub.right() <= flyout.left() + overlap;
+    if !beside || !inside(sub) {
+        wrong.push(format!(
+            "the submenu {sub:?} isn't beside the flyout {flyout:?} in {window:?}"
+        ));
+    }
+    let first = bounds(cx, IN_SUBMENU[0]);
+    let opener = bounds(cx, "group-other");
+    if !near(first.center().y, opener.center().y) {
+        wrong.push(format!(
+            "the submenu starts at {first:?}, not level with {opener:?}"
+        ));
     }
     wrong
 }
 
-/// The flyout in one column (as `7-sort-menu-aligned.png`): the heading, the column names, the
-/// direction buttons and the labels of "Group by" and "Folders" start at one left edge, the check
-/// marks left of it; the direction buttons and the chevrons end at one right edge; the two
-/// values start together after the longer label, and stay clear of it and of the chevron; no
-/// text takes two lines; the submenus' names start as far into them. In every language, at 80%,
-/// 100% and 150%.
+/// The flyout in one column: the headings, the column names, the choices side by side and the
+/// subfolders' text start at one left edge, the check marks and the box left of it; the choices
+/// side by side end at one right edge, their texts clear of one another; no text takes two
+/// lines; the submenu's names start as far into it. In every language, at 80%, 100% and 150%.
 #[gpui::test]
 fn the_sort_flyout_lines_up(cx: &mut TestAppContext) {
     let (view, cx) = sized_folder(cx);
@@ -867,38 +830,34 @@ fn ascending_and_descending_sit_side_by_side(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "group-by-type"));
 }
 
-/// The submenus open as the background menu's do: once the pointer has rested on their row for
-/// a moment, or at once on a click. Resting on another row closes one; passing over another row
-/// on the way into it doesn't. A pick leaves it open, as the flyout stays open for a column; Esc
-/// closes the submenu, then the flyout.
+/// The submenu opens as the background menu's do: once the pointer has rested on "Other" for a
+/// moment, or at once on a click. Resting on another choice closes it; passing over one on the way
+/// into it doesn't. A pick leaves it open, as the flyout stays open for a column; Esc closes the
+/// submenu, then the flyout.
 #[gpui::test]
-fn the_sort_flyouts_submenus_open_on_hover(cx: &mut TestAppContext) {
+fn the_sort_flyouts_submenu_opens_on_hover(cx: &mut TestAppContext) {
     let (view, cx) = folder_with_dirs(cx);
     click(cx, "sort-options");
-    hover(cx, "sort-submenu-group", 50);
-    assert!(!drawn(cx, "group-off"), "not at once");
+    hover(cx, "group-other", 50);
+    assert!(!drawn(cx, "sort-submenu"), "not at once");
     wait(cx, 300);
-    assert!(drawn(cx, "group-off"), "after a moment");
-    assert!(!drawn(cx, "folder-order-first"));
-    // On its way into the submenu, the pointer crosses the Folders row.
-    hover(cx, "sort-submenu-folders", 50);
+    assert!(drawn(cx, "sort-submenu"), "after a moment");
+    // On its way into the submenu, the pointer crosses where folders go.
+    hover(cx, "folder-order-mixed", 50);
     hover(cx, "group-by-type", 300);
-    assert!(
-        drawn(cx, "group-off") && !drawn(cx, "folder-order-first"),
-        "the submenu stays"
-    );
+    assert!(drawn(cx, "sort-submenu"), "the submenu stays");
     click(cx, "group-by-type");
     wait_until(cx, &view, "grouped by type", |v| {
         names(v) == ["zeta", "a.jpg", "b.txt", "c.txt"]
     });
-    assert!(drawn(cx, "group-off"), "a pick leaves it open");
+    assert!(drawn(cx, "sort-submenu"), "a pick leaves it open");
     hover(cx, "sort-by-size", 300);
-    assert!(!drawn(cx, "group-off"), "resting on a column closes it");
-    click(cx, "sort-submenu-folders");
-    assert!(drawn(cx, "folder-order-first"), "a click opens it at once");
+    assert!(!drawn(cx, "sort-submenu"), "resting on a column closes it");
+    click(cx, "group-other");
+    assert!(drawn(cx, "sort-submenu"), "a click opens it at once");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert!(!drawn(cx, "folder-order-first"), "Esc closes the submenu");
+    assert!(!drawn(cx, "sort-submenu"), "Esc closes the submenu");
     assert!(is_open(&view, cx), "and leaves the flyout");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();

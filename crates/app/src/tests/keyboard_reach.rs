@@ -1091,7 +1091,8 @@ fn press_submenu(cx: &mut VisualTestContext, key: &'static str, row: &str) -> Ve
     }
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    if focus_now(cx).map(|f| f.1).as_deref() != Some(row) {
+    // By what it does, not its name: that may be the choice just made in the submenu.
+    if focused_choice(cx).is_none_or(|(_, _, opens)| !opens) {
         problems.push(format!("Esc in the submenu of {row} doesn't go back to it"));
     }
     problems

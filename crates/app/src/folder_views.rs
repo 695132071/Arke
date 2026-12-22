@@ -7,10 +7,17 @@
 //! So do its grouping and where its folders go (#309, #478) and its Details columns (#732, #1020),
 //! once picked there.
 //!
-//! A folder never set takes what the nearest folder above it set (#905): its view and sort from
-//! the nearest remembered one, and each of folder order and columns from the nearest one that has
-//! it. Not its grouping: that is the folder's own, or else the default in Settings (#478). A
-//! folder set later above it reaches it the next time it opens.
+//! What is remembered for a folder is for that folder alone, unless "Also apply to subfolders" is
+//! checked there (#2078, #2116). One rule says how a folder is shown, all of it (view, icon size,
+//! sort, grouping, folder order, columns) from one place:
+//! 1. what was picked in the folder itself;
+//! 2. else the nearest folder above it that has the box checked. One in between that has a view
+//!    of its own but no check is passed over: it speaks for itself only;
+//! 3. else the defaults in Settings.
+//!
+//! The first pick in a folder that follows one above it keeps the rest as it is shown there, and
+//! from then on the folder is on its own. Folders remembered before the box existed have it
+//! unchecked. A folder checked later reaches the folders inside it the next time they open.
 //!
 //! Stored in its own file, `%APPDATA%\Arke\folder_views.json`, next to `settings.json` rather than
 //! inside it:
@@ -55,13 +62,12 @@ pub(crate) struct FolderView {
     pub(crate) ascending: bool,
     /// Further sort keys (Shift+click in the header).
     pub(crate) then: [Option<SortKey>; MAX_SORT_KEYS - 1],
-    /// Grouping, folder order and columns picked in this folder itself.
+    /// Its grouping, folder order and columns.
     pub(crate) picked: Picked,
 }
 
 /// What a folder may set beyond its view and sort; `None` where it hasn't, which takes the
-/// nearest folder above that has (see [`FolderViews::resolve`]), or else the settings. The
-/// grouping is the exception: it never comes from a folder above.
+/// settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Picked {
     /// How its list is grouped (#402, #478, #995).
@@ -70,33 +76,6 @@ pub(crate) struct Picked {
     pub(crate) folders: Option<FolderOrder>,
     /// Its Details columns (#732, #1020).
     pub(crate) columns: Option<FolderColumns>,
-}
-
-impl Picked {
-    /// What this lacks, from `farther`, a folder further up. Not the grouping: that stays the
-    /// folder's own (#478).
-    fn fill_from(&mut self, farther: &Self) {
-        self.folders = self.folders.or(farther.folders);
-        self.columns = self.columns.or(farther.columns);
-    }
-
-    /// Nothing is left to take from further up.
-    const fn complete(&self) -> bool {
-        self.folders.is_some() && self.columns.is_some()
-    }
-}
-
-/// How a folder is to be shown, from what it and the folders above it set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Resolved {
-    /// The view and sort of the nearest remembered folder: this one's own, or the nearest one's
-    /// above it (#905).
-    pub(crate) view: FolderView,
-    /// `view` is the folder's own.
-    pub(crate) own: bool,
-    /// Folder order and columns, each from the nearest folder that set it; the grouping only
-    /// when this folder set it.
-    pub(crate) picked: Picked,
 }
 
 #[cfg(test)]
@@ -172,6 +151,14 @@ struct StoredFolder {
     /// Secondary and tertiary sort keys; left out when there are none. Older Arke ignores it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     then_by: Vec<StoredKey>,
+    /// "Also apply to subfolders" is checked here; left out when it isn't, as in files from
+    /// before it. Older Arke ignores it.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    subfolders: bool,
     /// Grouping picked here; left out when none was. One that can't be read (a newer Arke's) is
     /// dropped, not the folder. Older Arke ignores these three.
     #[serde(
@@ -323,6 +310,8 @@ struct Slot {
     /// The path as last recorded, for the file
     path: PathBuf,
     view: FolderView,
+    /// "Also apply to subfolders": the folders inside that have no view of their own take this one
+    subfolders: bool,
     /// Logical clock of the last use; the smallest is evicted first
     used: u64,
 }
@@ -375,42 +364,39 @@ impl FolderViews {
         Some(slot.view)
     }
 
-    /// How `path` is to be shown: its own remembered view, or the nearest remembered folder's
-    /// above it, with folder order and columns each from the nearest folder that set it (#905).
-    /// Its grouping is its own only (#478). `None` when neither it nor any folder above it is remembered. Counts as a use
-    /// of `path` only. String work over the path's few ancestors; the file system isn't asked.
-    pub(crate) fn resolve(&mut self, path: &Path) -> Option<Resolved> {
+    /// How `path` is to be shown: its own remembered view, or that of the nearest folder above it
+    /// with "Also apply to subfolders" checked (see the module's rule). `None`: as the defaults in
+    /// Settings say. Counts as a use of the folder the view comes from, so one that only its
+    /// subfolders are opened of isn't forgotten. String work over the path's few ancestors; the
+    /// file system isn't asked.
+    pub(crate) fn resolve(&mut self, path: &Path) -> Option<FolderView> {
         let now = self.tick();
-        let mut found: Option<Resolved> = None;
         for (depth, dir) in path.ancestors().enumerate() {
             if dir.as_os_str().is_empty() {
                 break;
             }
-            let Some(slot) = self.slots.get_mut(&folder_key(dir)) else {
-                continue;
-            };
-            if depth == 0 {
+            if let Some(slot) = self.slots.get_mut(&folder_key(dir))
+                && (depth == 0 || slot.subfolders)
+            {
                 slot.used = now;
-            }
-            if let Some(resolved) = found.as_mut() {
-                resolved.picked.fill_from(&slot.view.picked);
-            } else {
-                let mut picked = slot.view.picked;
-                if depth != 0 {
-                    // A folder above doesn't group this one (#478).
-                    picked.group = None;
-                }
-                found = Some(Resolved {
-                    view: slot.view,
-                    own: depth == 0,
-                    picked,
-                });
-            }
-            if found.as_ref().is_some_and(|r| r.picked.complete()) {
-                break;
+                return Some(slot.view);
             }
         }
-        found
+        None
+    }
+
+    /// Whether "Also apply to subfolders" is checked for `path`.
+    pub(crate) fn for_subfolders(&self, path: &Path) -> bool {
+        self.slots
+            .get(&folder_key(path))
+            .is_some_and(|slot| slot.subfolders)
+    }
+
+    /// Checks or unchecks it, for a folder that is remembered.
+    pub(crate) fn set_for_subfolders(&mut self, path: &Path, on: bool) {
+        if let Some(slot) = self.slots.get_mut(&folder_key(path)) {
+            slot.subfolders = on;
+        }
     }
 
     /// The remembered view for `path`, without counting it as a use.
@@ -419,14 +405,18 @@ impl FolderViews {
         self.slots.get(&folder_key(path)).map(|s| s.view)
     }
 
-    /// Remember `view` for `path`; past the cap, the least recently used folder is forgotten.
+    /// Remember `view` for `path`, whether it applies to its subfolders staying as it was; past
+    /// the cap, the least recently used folder is forgotten.
     pub(crate) fn insert(&mut self, path: &Path, view: FolderView) {
         let used = self.tick();
+        let key = folder_key(path);
+        let subfolders = self.slots.get(&key).is_some_and(|slot| slot.subfolders);
         self.slots.insert(
-            folder_key(path),
+            key,
             Slot {
                 path: path.to_path_buf(),
                 view,
+                subfolders,
                 used,
             },
         );
@@ -473,6 +463,7 @@ impl FolderViews {
                         .flatten()
                         .map(|k| StoredKey::from_key(*k))
                         .collect(),
+                    subfolders: s.subfolders,
                     group: s.view.picked.group.map(StoredGroup::from_grouping),
                     folders: s.view.picked.folders,
                     columns: s
@@ -506,6 +497,7 @@ impl FolderViews {
                     },
                 },
             );
+            out.set_for_subfolders(&folder.path, folder.subfolders);
         }
         out
     }
@@ -514,6 +506,9 @@ impl FolderViews {
     fn merge_newer(&mut self, newer: &Self) {
         for slot in newer.by_recency().into_iter().rev() {
             self.insert(&slot.path, slot.view);
+            if slot.subfolders {
+                self.set_for_subfolders(&slot.path, true);
+            }
         }
     }
 }
@@ -648,6 +643,11 @@ impl FolderViewStore {
         }
     }
 
+    /// The app-wide memory as it is, for what is drawn from it; `None` before anything set it up.
+    pub(crate) fn get(cx: &App) -> Option<&Self> {
+        Some(cx.try_global::<GlobalFolderViews>()?.0.read(cx))
+    }
+
     /// The file arrived. Anything recorded in the meantime is newer and wins; a reset in the
     /// meantime means the user wanted none of the old ones.
     fn finish_loading(&mut self, mut loaded: FolderViews, cx: &mut Context<Self>) {
@@ -671,11 +671,24 @@ impl FolderViewStore {
         self.views.len()
     }
 
-    /// How `path` is to be shown, its own view or the nearest folder's above it
+    /// How `path` is to be shown, its own view or that of a folder above it that applies to it
     /// ([`FolderViews::resolve`]; a use for the least-recently-used order). The new order is only
     /// kept in memory until the next save: opening a folder alone doesn't write the file.
-    pub(crate) fn resolve(&mut self, path: &Path) -> Option<Resolved> {
+    pub(crate) fn resolve(&mut self, path: &Path) -> Option<FolderView> {
         self.views.resolve(path)
+    }
+
+    /// Whether "Also apply to subfolders" is checked for `path`.
+    pub(crate) fn for_subfolders(&self, path: &Path) -> bool {
+        self.views.for_subfolders(path)
+    }
+
+    /// Checks or unchecks "Also apply to subfolders" for `path`, which is remembered, and saves
+    /// soon. Doesn't notify, as [`Self::record`]: tabs in the folders inside change when they next
+    /// open them.
+    pub(crate) fn set_for_subfolders(&mut self, path: &Path, on: bool, cx: &mut Context<Self>) {
+        self.views.set_for_subfolders(path, on);
+        self.schedule_save(cx);
     }
 
     /// The remembered view for `path` without touching the order.
@@ -1019,65 +1032,103 @@ mod tests {
         }
     }
 
-    /// #905, #478: a folder never set takes the nearest remembered folder's view above it, and
-    /// each of folder order and columns from the nearest folder that set it. Not its grouping:
-    /// that is the folder's own, or else Settings' default.
+    /// #2078, #2116: a folder's view is its own unless its box is checked; then every folder
+    /// below without one of its own takes all of it. A folder in between with a view but no
+    /// check is passed over, one that is checked takes over from there down.
     #[test]
     #[cfg_attr(not(windows), ignore = "written with Windows paths")]
-    fn folders_take_what_the_nearest_folder_above_set() {
+    fn a_checked_folder_reaches_every_folder_below_it() {
         let mut views = FolderViews::default();
-        assert_eq!(views.resolve(Path::new(r"C:\a\b\c")), None);
+        let deep = Path::new(r"c:\a\b\c\d");
+        assert_eq!(views.resolve(deep), None);
         let mut top = fv(ViewMode::Icons, SortColumn::Size, false);
         top.picked.folders = Some(FolderOrder::Mixed);
         top.picked.group = Some(grouped_by(None));
         views.insert(Path::new(r"C:\a"), top);
-        let mut middle = fv(ViewMode::Details, SortColumn::Modified, false);
-        middle.picked.group = Some(grouped_by(Some(SortColumn::Type)));
-        views.insert(Path::new(r"C:\A\B"), middle);
+        assert_eq!(views.resolve(Path::new(r"C:\a")), Some(top));
+        assert_eq!(views.resolve(deep), None, "unchecked: for itself only");
 
-        let deep = views.resolve(Path::new(r"c:\a\b\c\d")).unwrap();
-        assert!(!deep.own);
-        assert_eq!(deep.view, middle, "the nearest remembered folder's view");
-        assert_eq!(deep.picked.group, None, "the grouping isn't passed down");
-        assert_eq!(
-            deep.picked.folders,
-            Some(FolderOrder::Mixed),
-            "from further up"
-        );
-        assert_eq!(deep.picked.columns, None, "nobody set them");
+        views.set_for_subfolders(Path::new(r"C:\A\"), true);
+        assert!(views.for_subfolders(Path::new(r"C:\a")));
+        assert_eq!(views.resolve(deep), Some(top), "all of it, grouping too");
 
-        let own = views.resolve(Path::new(r"C:\a\b")).unwrap();
-        assert!(own.own);
-        assert_eq!(own.picked.folders, Some(FolderOrder::Mixed));
+        // One in between has its own view: the others go on following the top.
+        let middle = fv(ViewMode::Details, SortColumn::Modified, false);
+        views.insert(Path::new(r"C:\a\b"), middle);
         assert_eq!(
-            own.picked.group,
-            Some(grouped_by(Some(SortColumn::Type))),
-            "its own grouping"
+            views.resolve(Path::new(r"C:\a\b")),
+            Some(middle),
+            "nothing of the top's is mixed in"
         );
+        assert_eq!(views.resolve(deep), Some(top));
+        views.set_for_subfolders(Path::new(r"C:\a\b"), true);
+        assert_eq!(views.resolve(deep), Some(middle), "the nearest checked one");
+
+        // Another view picked there keeps the check.
+        views.insert(Path::new(r"C:\a\b"), icons());
+        assert_eq!(views.resolve(deep), Some(icons()));
+        views.set_for_subfolders(Path::new(r"C:\a\b"), false);
+        views.set_for_subfolders(Path::new(r"C:\a"), false);
+        assert_eq!(views.resolve(deep), None);
         // Elsewhere: nothing.
+        views.set_for_subfolders(Path::new(r"C:\a"), true);
         assert_eq!(views.resolve(Path::new(r"D:\a\b")), None);
-        assert_eq!(views.resolve(Path::new(r"C:\other")), None);
+        assert_eq!(views.resolve(Path::new(r"C:\ab")), None);
     }
 
-    /// #478: a folder that has a view of its own but no grouping isn't grouped by the folder
-    /// above it either: its grouping is Settings' default.
+    /// The check is saved, left out where it isn't set, and unchecked in files from before it: no
+    /// folder remembered by an older Arke reaches the ones inside it.
     #[test]
     #[cfg_attr(not(windows), ignore = "written with Windows paths")]
-    fn a_folder_without_a_grouping_does_not_take_the_one_above() {
+    fn the_check_for_subfolders_round_trips_and_old_files_have_none() {
+        let path = Path::new("folder_views.json");
         let mut views = FolderViews::default();
-        let mut top = fv(ViewMode::Details, SortColumn::Name, true);
-        top.picked.group = Some(grouped_by(None));
-        views.insert(Path::new(r"C:\a"), top);
-        // Its own view and sort, nothing picked about grouping.
-        let child = fv(ViewMode::Icons, SortColumn::Size, false);
-        views.insert(Path::new(r"C:\a\b"), child);
+        views.insert(Path::new(r"C:\tree"), icons());
+        views.set_for_subfolders(Path::new(r"C:\tree"), true);
+        views.insert(Path::new(r"C:\plain"), icons());
+        let text = serde_json::to_string(&views.to_file()).unwrap();
+        assert_eq!(text.matches(r#""subfolders":true"#).count(), 1, "{text}");
+        assert_eq!(text.matches("subfolders").count(), 1, "{text}");
+        let mut back = FolderViews::from_folders(parse(text.as_bytes(), path).unwrap(), 9);
+        assert_eq!(back.resolve(Path::new(r"C:\tree\in")), Some(icons()));
+        assert_eq!(back.resolve(Path::new(r"C:\plain\in")), None);
 
-        let own = views.resolve(Path::new(r"C:\a\b")).unwrap();
-        assert!(own.own);
-        assert_eq!(own.picked.group, None);
-        let below = views.resolve(Path::new(r"C:\a\b\c")).unwrap();
-        assert_eq!(below.view, child, "the view is still inherited");
-        assert_eq!(below.picked.group, None);
+        let old = br#"{"version": 1, "folders": [
+            {"path": "C:\\old", "view": "icons", "sort_by": "name"},
+            {"path": "C:\\odd", "view": "icons", "sort_by": "name", "subfolders": "yes"}
+        ]}"#;
+        let mut views = FolderViews::from_folders(parse(old, path).unwrap(), 9);
+        assert_eq!(
+            views.len(),
+            2,
+            "one that can't be read drops only the check"
+        );
+        for dir in [r"C:\old", r"C:\odd"] {
+            assert!(!views.for_subfolders(Path::new(dir)), "{dir}");
+            assert_eq!(views.resolve(&Path::new(dir).join("in")), None, "{dir}");
+        }
+
+        // A view picked before the file was read keeps the check that was in it.
+        let mut early = FolderViews::default();
+        let details = fv(ViewMode::Details, SortColumn::Name, false);
+        early.insert(Path::new(r"C:\tree"), details);
+        back.merge_newer(&early);
+        assert_eq!(back.resolve(Path::new(r"C:\tree\in")), Some(details));
+    }
+
+    /// A checked folder whose subfolders are opened isn't the one forgotten, though it isn't
+    /// opened itself.
+    #[test]
+    fn opening_a_subfolder_keeps_the_folder_it_follows() {
+        let mut views = FolderViews::with_cap(2);
+        let tree = Path::new("/tree");
+        views.insert(tree, icons());
+        views.set_for_subfolders(tree, true);
+        views.insert(Path::new("/one"), icons());
+        assert!(views.resolve(Path::new("/tree/in")).is_some());
+        views.insert(Path::new("/two"), icons());
+        assert!(views.peek(tree).is_some());
+        assert!(views.peek(Path::new("/one")).is_none());
     }
 
     /// Grouping, folder order and columns survive the file, are left out when not set, and one

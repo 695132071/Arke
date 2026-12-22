@@ -4200,23 +4200,23 @@ settings.folder_views:
   sk: Pamätať si zobrazenie každého priečinka
   cs: Pamatovat si zobrazení každé složky
 settings.folder_views_desc:
-  en: "Folders reopen with the view, sort, grouping and columns you last picked there, and folders inside them follow, except for the grouping"
-  zh-TW: "資料夾會以上次選擇的檢視、排序、分組與欄位開啟，裡面的資料夾也跟著（分組除外）"
-  zh-CN: "文件夹会以上次选择的视图、排序、分组和列打开，里面的文件夹也跟着（分组除外）"
-  de: Ordner öffnen sich mit der zuletzt dort gewählten Ansicht, Sortierung, Gruppierung und den Spalten, Unterordner folgen ihnen, außer bei der Gruppierung
-  es: Las carpetas se reabren con la vista, el orden, la agrupación y las columnas que eligió por última vez, y las carpetas que contienen las siguen, salvo en la agrupación
-  pt-BR: As pastas reabrem com a exibição, a ordenação, o agrupamento e as colunas que você escolheu por último, e as pastas dentro delas seguem, exceto no agrupamento
-  ja: フォルダーを開くと、前回選んだ表示、並べ替え、グループ化、列が適用され、中のフォルダーも同じになります（グループ化を除く）
-  ru: "Папки открываются с видом, сортировкой, группировкой и столбцами, выбранными там в последний раз; вложенные папки следуют им, кроме группировки"
-  fr: "Les dossiers se rouvrent avec l'affichage, le tri, le regroupement et les colonnes choisis la dernière fois, et leurs sous-dossiers suivent, sauf pour le regroupement"
-  ko: "폴더를 다시 열면 마지막으로 선택한 보기, 정렬, 그룹화와 열이 적용되고 안의 폴더도 따라갑니다(그룹화 제외)"
-  th: "โฟลเดอร์จะเปิดใหม่ด้วยมุมมอง การเรียงลำดับ การจัดกลุ่ม และคอลัมน์ที่คุณเลือกไว้ล่าสุด และโฟลเดอร์ภายในจะทำตาม ยกเว้นการจัดกลุ่ม"
-  vi: Thư mục sẽ mở lại với dạng xem, cách sắp xếp, nhóm và cột bạn chọn lần trước ở đó, và các thư mục bên trong cũng theo, trừ phần nhóm
-  it: Le cartelle si riaprono con la visualizzazione, l’ordinamento, il raggruppamento e le colonne scelti l’ultima volta, e le cartelle al loro interno le seguono, tranne per il raggruppamento
-  pl: Foldery otwierają się z ostatnio wybranym tam widokiem, sortowaniem, grupowaniem i kolumnami, a foldery w nich przejmują je, z wyjątkiem grupowania
-  uk: Папки відкриваються з поданням, сортуванням, групуванням і стовпцями, які ви вибрали востаннє; вкладені папки наслідують їх, окрім групування
-  sk: Priečinky sa znova otvoria so zobrazením, zoradením, zoskupením a stĺpcami, ktoré ste tam naposledy vybrali, a priečinky v nich ich preberú, okrem zoskupenia
-  cs: Složky se otevřou se zobrazením, řazením, seskupením a sloupci, které jste tam naposledy zvolili, a složky v nich je přejmou, kromě seskupení
+  en: "Folders reopen with the view, sort, grouping and columns you last picked there. To use them in the folders inside as well, check “Also apply to subfolders” under the Sort button"
+  zh-TW: "資料夾會以上次選擇的檢視、排序、分組與欄位開啟。要連裡面的資料夾一起，在排序按鈕裡勾選「也套用到子資料夾」"
+  zh-CN: "文件夹会以上次选择的视图、排序、分组和列打开。要连里面的文件夹一起，在排序按钮里勾选“也应用到子文件夹”"
+  de: Ordner öffnen sich mit der zuletzt dort gewählten Ansicht, Sortierung, Gruppierung und den Spalten. Sollen sie auch für die Ordner darin gelten, unter der Sortierschaltfläche „Auch auf Unterordner anwenden“ ankreuzen
+  es: Las carpetas se reabren con la vista, el orden, la agrupación y las columnas que eligió por última vez. Para usarlos también en las carpetas que contienen, marque «Aplicar también a las subcarpetas» en el botón de ordenar
+  pt-BR: As pastas reabrem com a exibição, a ordenação, o agrupamento e as colunas que você escolheu por último. Para usá-los também nas pastas dentro delas, marque “Aplicar também às subpastas” no botão de ordenação
+  ja: フォルダーを開くと、前回選んだ表示、並べ替え、グループ化、列が適用されます。中のフォルダーにも使うには、並べ替えボタンの「サブフォルダーにも適用」をオンにします
+  ru: "Папки открываются с видом, сортировкой, группировкой и столбцами, выбранными там в последний раз. Чтобы они действовали и во вложенных папках, отметьте «Применять и к вложенным папкам» под кнопкой сортировки"
+  fr: "Les dossiers se rouvrent avec l'affichage, le tri, le regroupement et les colonnes choisis la dernière fois. Pour les utiliser aussi dans leurs sous-dossiers, cochez « Appliquer aussi aux sous-dossiers » sous le bouton de tri"
+  ko: "폴더를 다시 열면 마지막으로 선택한 보기, 정렬, 그룹화와 열이 적용됩니다. 안의 폴더에도 쓰려면 정렬 버튼에서 ‘하위 폴더에도 적용’을 선택하세요"
+  th: "โฟลเดอร์จะเปิดใหม่ด้วยมุมมอง การเรียงลำดับ การจัดกลุ่ม และคอลัมน์ที่คุณเลือกไว้ล่าสุด หากต้องการใช้กับโฟลเดอร์ภายในด้วย ให้เลือก “ใช้กับโฟลเดอร์ย่อยด้วย” ที่ปุ่มเรียงลำดับ"
+  vi: Thư mục sẽ mở lại với dạng xem, cách sắp xếp, nhóm và cột bạn chọn lần trước ở đó. Để dùng cả cho các thư mục bên trong, hãy chọn “Áp dụng cho cả thư mục con” ở nút sắp xếp
+  it: Le cartelle si riaprono con la visualizzazione, l’ordinamento, il raggruppamento e le colonne scelti l’ultima volta. Per usarli anche nelle cartelle al loro interno, seleziona «Applica anche alle sottocartelle» nel pulsante di ordinamento
+  pl: Foldery otwierają się z ostatnio wybranym tam widokiem, sortowaniem, grupowaniem i kolumnami. Aby działały też w folderach w środku, zaznacz „Zastosuj też do podfolderów” pod przyciskiem sortowania
+  uk: Папки відкриваються з поданням, сортуванням, групуванням і стовпцями, які ви вибрали востаннє. Щоб вони діяли й у вкладених папках, позначте «Застосовувати й до вкладених папок» під кнопкою сортування
+  sk: Priečinky sa znova otvoria so zobrazením, zoradením, zoskupením a stĺpcami, ktoré ste tam naposledy vybrali. Ak majú platiť aj pre priečinky v nich, začiarknite „Použiť aj na podpriečinky“ pod tlačidlom zoradenia
+  cs: Složky se otevřou se zobrazením, řazením, seskupením a sloupci, které jste tam naposledy zvolili. Mají-li platit i pro složky v nich, zaškrtněte „Použít i na podsložky“ pod tlačítkem řazení
 settings.folder_views_reset:
   en: "Reset folder views"
   zh-TW: "重設資料夾檢視"

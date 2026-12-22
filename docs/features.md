@@ -43,10 +43,13 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   view as far as they fit beside a roomy current folder; scroll sideways (Shift+mouse wheel, a
   touchpad or the scrollbar) for the rest. A click goes to any folder in them, and they take drops and drag out like the list.
 - Each folder remembers its view, sort, grouping, where its folders go and its Details columns
-  (which ones, their order and widths). A folder you never set takes its view, sort, folder order
-  and columns from the nearest folder above it that you did, but not its grouping: that is its
-  own or the default in Settings. Folders that are mostly pictures and videos open in Icons unless you
-  picked another view there.
+  (which ones, their order and widths). They are for that folder alone; a folder you never set
+  shows the defaults in Settings. "Also apply to subfolders" at the bottom of the Sort panel passes
+  all of them on to every folder inside, new ones too, except the ones you set themselves. Folders
+  that are mostly pictures and videos open in Icons unless you picked another view there.
+- The Sort panel has the columns to sort by, the direction, what to group by and where folders go,
+  each one click away; "Other" under "Group by" lists the columns to group by instead of the
+  sort's.
 - The Recycle Bin says how many of its items it couldn't read, when there are any.
 - The Recycle Bin shows Details or icons at any size, with thumbnails of what was deleted, and
   remembers which. An open Recycle Bin follows deletes and restores made anywhere (Arke, File

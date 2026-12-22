@@ -1944,8 +1944,7 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         "the flyout stays, the focus too"
     );
     cx.simulate_keystrokes("end");
-    // The row that opens where folders go.
-    assert_eq!(choice(cx).1, t!("settings.folders"), "End: the last");
+    assert_eq!(choice(cx).1, t!("sort.subfolders"), "End: the last");
     cx.simulate_keystrokes("escape");
     assert!(
         !view.update(cx, |v, _| v.sort_options.is_open()),
@@ -1987,12 +1986,12 @@ fn read_focused(cx: &mut VisualTestContext) -> (String, String, String) {
 }
 
 /// The Sort flyout's rows from the keyboard (#322): Ascending and Descending are one row, Down
-/// comes to the one in use and Left and Right go between them. "Group by" and "Folders" are read
-/// with their current choice and as opening something; Right (or Enter) opens the submenu on that
-/// choice, a pick there leaves it open, and Esc or Left go back to the row, which reads the new
-/// choice. Esc again closes the flyout and goes back to the Sort button.
+/// comes to the one in use and Left and Right go between them; so are the groupings and where
+/// folders go. "Other" is read as opening something; Right (or Enter) opens its submenu, a pick
+/// there leaves it open, and Esc or Left go back to it, read as the column picked by then. Space
+/// checks the box for subfolders. Esc again closes the flyout and goes back to the Sort button.
 #[gpui::test]
-fn the_sort_flyouts_submenus_work_from_the_keyboard(cx: &mut TestAppContext) {
+fn the_sort_flyouts_rows_and_submenu_work_from_the_keyboard(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     let sort = t!("view.sort").into_owned();
     row_to(cx, &sort);
@@ -2019,31 +2018,31 @@ fn the_sort_flyouts_submenus_work_from_the_keyboard(cx: &mut TestAppContext) {
     press(cx, "space");
     assert!(!view.update(cx, |v, _| v.sort.ascending), "Space picks it");
 
-    let group_by = t!("menu.group_by").into_owned();
     let none = t!("menu.group_none").into_owned();
-    let combo =
-        |name: &str, value: &str| ("ComboBox".to_owned(), name.to_owned(), value.to_owned());
     cx.simulate_keystrokes("down");
-    assert_eq!(
-        read_focused(cx),
-        combo(&group_by, &none),
-        "Down: the next row"
-    );
+    assert_eq!(read_focused(cx), radio(&none, true), "Down: the next row");
+    cx.simulate_keystrokes("right right");
+    let other = t!("menu.group_other").into_owned();
+    assert_eq!(read_focused(cx), radio(&other, false));
     assert_eq!(focused_node(cx)["aria"]["expanded"], Value::Bool(false));
     cx.simulate_keystrokes("right");
-    assert_eq!(read_focused(cx), radio(&none, true), "on the choice in use");
+    let name = t!("col.name").into_owned();
+    assert_eq!(read_focused(cx), radio(&name, false), "into the submenu");
     assert_eq!(
-        named_as(&tree(cx), "ComboBox", &group_by)["aria"]["expanded"],
+        named_as(&tree(cx), "RadioButton", &other)["aria"]["expanded"],
         Value::Bool(true),
         "read as open"
     );
-    // None, Same as sort, Name.
-    cx.simulate_keystrokes("down down");
-    let name = t!("col.name").into_owned();
+    cx.simulate_keystrokes("down");
+    let modified = t!("col.modified").into_owned();
     press(cx, "enter");
     let grouping = view.update(cx, |v, _| v.group_choice());
-    assert!(grouping.on && grouping.by == Some(arke_core::SortColumn::Name));
-    assert_eq!(read_focused(cx), radio(&name, true), "the submenu stays");
+    assert!(grouping.on && grouping.by == Some(arke_core::SortColumn::Modified));
+    assert_eq!(
+        read_focused(cx),
+        radio(&modified, true),
+        "the submenu stays"
+    );
     cx.simulate_keystrokes("end");
     assert_eq!(read_focused(cx).1, t!("menu.folders_own_group"));
     cx.simulate_keystrokes("escape");
@@ -2051,16 +2050,35 @@ fn the_sort_flyouts_submenus_work_from_the_keyboard(cx: &mut TestAppContext) {
         view.update(cx, |v, _| v.sort_options.is_open()),
         "Esc: one level"
     );
-    assert_eq!(read_focused(cx), combo(&group_by, &name), "back on the row");
-
-    let folders = t!("settings.folders").into_owned();
-    cx.simulate_keystrokes("down");
-    let first = t!("settings.folders_first").into_owned();
-    assert_eq!(read_focused(cx), combo(&folders, &first));
+    assert_eq!(read_focused(cx), radio(&modified, true), "back on it");
+    assert_eq!(focused_node(cx)["aria"]["expanded"], Value::Bool(false));
     press(cx, "enter");
-    assert_eq!(read_focused(cx), radio(&first, true), "Enter opens it too");
+    assert_eq!(
+        read_focused(cx),
+        radio(&modified, true),
+        "Enter opens it too, on the column in use"
+    );
     cx.simulate_keystrokes("left");
-    assert_eq!(read_focused(cx).1, folders, "Left: back");
+    assert_eq!(
+        focused_node(cx)["aria"]["expanded"],
+        Value::Bool(false),
+        "Left: back"
+    );
+
+    cx.simulate_keystrokes("down");
+    let follow = t!("sort.folders_follow").into_owned();
+    assert_eq!(read_focused(cx), radio(&follow, true), "where folders go");
+    cx.simulate_keystrokes("down");
+    let subfolders = t!("sort.subfolders").into_owned();
+    let check = |on: &str| ("CheckBox".to_owned(), subfolders.clone(), on.to_owned());
+    assert_eq!(read_focused(cx), check("False"));
+    press(cx, "space");
+    assert_eq!(read_focused(cx), check("True"));
+    assert_eq!(
+        view.update(cx, |v, cx| v.for_subfolders(cx)),
+        Some(true),
+        "Space checks it"
+    );
     cx.simulate_keystrokes("escape");
     assert!(!view.update(cx, |v, _| v.sort_options.is_open()));
     assert_eq!(focused(&tree(cx)), ("Button".to_owned(), sort));
@@ -2087,13 +2105,14 @@ fn the_sort_flyout_scrolls_in_a_low_window(cx: &mut TestAppContext) {
     };
     check(cx, "sort-flyout");
     cx.simulate_keystrokes("end");
-    check(cx, "sort-submenu-folders");
-    cx.simulate_keystrokes("up right");
+    check(cx, "for-subfolders");
+    // Where folders go, the groupings on the one in use, then "Other" and into its submenu.
+    cx.simulate_keystrokes("up up right right right");
     check(cx, "sort-submenu");
     cx.simulate_keystrokes("end");
     check(cx, "folders-own-group");
     cx.simulate_keystrokes("home");
-    check(cx, "group-off");
+    check(cx, "group-by-name");
     assert!(outside.is_empty(), "\n{}", outside.join("\n"));
 }
 

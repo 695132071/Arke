@@ -1106,6 +1106,96 @@ menu.group_same_as_sort:
   uk: Як у сортуванні
   sk: Rovnako ako zoradenie
   cs: Stejně jako řazení
+menu.group_other:
+  en: Other
+  zh-TW: 其他
+  zh-CN: 其他
+  de: Andere
+  es: Otra
+  pt-BR: Outra
+  ja: その他
+  ru: "Другое"
+  fr: "Autre"
+  ko: "기타"
+  th: "อื่นๆ"
+  vi: Khác
+  it: Altro
+  pl: Inne
+  uk: Інше
+  sk: Iné
+  cs: Jiné
+sort.folders_follow:
+  en: Follow sort
+  zh-TW: 跟著排序
+  zh-CN: 跟随排序
+  de: Wie Sortierung
+  es: Según el orden
+  pt-BR: Seguir a ordem
+  ja: 並べ替えに従う
+  ru: "По сортировке"
+  fr: "Suivre le tri"
+  ko: "정렬을 따름"
+  th: "ตามการเรียง"
+  vi: Theo sắp xếp
+  it: Segui l’ordine
+  pl: Jak sortowanie
+  uk: За сортуванням
+  sk: Podľa zoradenia
+  cs: Podle řazení
+sort.folders_mixed:
+  en: Mixed
+  zh-TW: 混在一起
+  zh-CN: 混在一起
+  de: Gemischt
+  es: Mezcladas
+  pt-BR: Misturadas
+  ja: 混在
+  ru: "Вместе"
+  fr: "Mêlés"
+  ko: "섞기"
+  th: "ปะปน"
+  vi: Trộn lẫn
+  it: Mescolate
+  pl: Wymieszane
+  uk: Разом
+  sk: Zmiešané
+  cs: Smíchané
+sort.subfolders:
+  en: Also apply to subfolders
+  zh-TW: 也套用到子資料夾
+  zh-CN: 也应用到子文件夹
+  de: Auch auf Unterordner anwenden
+  es: Aplicar también a las subcarpetas
+  pt-BR: Aplicar também às subpastas
+  ja: サブフォルダーにも適用
+  ru: "Применять и к вложенным папкам"
+  fr: "Appliquer aussi aux sous-dossiers"
+  ko: "하위 폴더에도 적용"
+  th: "ใช้กับโฟลเดอร์ย่อยด้วย"
+  vi: Áp dụng cho cả thư mục con
+  it: Applica anche alle sottocartelle
+  pl: Zastosuj też do podfolderów
+  uk: Застосовувати й до вкладених папок
+  sk: Použiť aj na podpriečinky
+  cs: Použít i na podsložky
+sort.subfolders_desc:
+  en: The view, sort, grouping and columns shown here, for every folder inside that has none of its own
+  zh-TW: 裡面沒有另外設定過的資料夾，都用這裡的檢視、排序、分組與欄位
+  zh-CN: 里面没有单独设置过的文件夹，都用这里的视图、排序、分组和列
+  de: Ansicht, Sortierung, Gruppierung und Spalten von hier für alle Ordner darin, die keine eigenen haben
+  es: La vista, el orden, la agrupación y las columnas de aquí, para todas las carpetas que contiene y no tienen los suyos
+  pt-BR: A exibição, a ordenação, o agrupamento e as colunas daqui, para todas as pastas dentro dela que não têm os seus
+  ja: ここの表示、並べ替え、グループ化、列を、個別に設定していない中のフォルダーすべてに使います
+  ru: "Вид, сортировка, группировка и столбцы отсюда — для всех папок внутри, у которых нет своих"
+  fr: "L'affichage, le tri, le regroupement et les colonnes d'ici, pour tous les dossiers qu'il contient et qui n'ont pas les leurs"
+  ko: "따로 설정하지 않은 안의 모든 폴더에 여기의 보기, 정렬, 그룹화와 열을 사용합니다"
+  th: "ใช้มุมมอง การเรียงลำดับ การจัดกลุ่ม และคอลัมน์ของที่นี่กับทุกโฟลเดอร์ภายในที่ไม่ได้ตั้งค่าไว้เอง"
+  vi: Dùng dạng xem, cách sắp xếp, nhóm và cột ở đây cho mọi thư mục bên trong chưa được đặt riêng
+  it: Visualizzazione, ordinamento, raggruppamento e colonne di questa cartella, per tutte quelle al suo interno che non ne hanno di proprie
+  pl: Widok, sortowanie, grupowanie i kolumny stąd dla wszystkich folderów w środku, które nie mają własnych
+  uk: Подання, сортування, групування та стовпці звідси — для всіх папок усередині, які не мають власних
+  sk: Zobrazenie, zoradenie, zoskupenie a stĺpce odtiaľto pre všetky priečinky vnútri, ktoré nemajú vlastné
+  cs: Zobrazení, řazení, seskupení a sloupce odsud pro všechny složky uvnitř, které nemají vlastní
 menu.folders_own_group:
   en: Folders as their own group
   zh-TW: 資料夾自成一組
