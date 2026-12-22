@@ -96,8 +96,8 @@ struct FolderOpen {
     new_window: AtomicBool,
     /// What the shell told the object before `Execute`, for the log line: the verb it was made
     /// for, the modifier keys held (`MK_*`) and the show command. Which verb a plain double click
-    /// on the desktop runs differs between Windows builds, and the verb alone decides whether the
-    /// folder gets a window of its own (#2300).
+    /// on the desktop runs differs between Windows builds, so single window mode overrides what
+    /// the verb asks for (`open_request::handle_open`, #2300).
     called_as: Mutex<CalledAs>,
 }
 

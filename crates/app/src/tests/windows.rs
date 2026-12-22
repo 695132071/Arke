@@ -252,6 +252,24 @@ fn single_window_mode_opens_what_comes_from_outside_as_tabs(cx: &mut TestAppCont
         3,
         "the first window keeps its tabs"
     );
+
+    // The folder handler's `opennewwindow`, which Windows also runs for a plain open: the
+    // setting wins there (#2300).
+    let handled = cx.update(|cx| {
+        let from_handler = OpenRequest {
+            from_handler: true,
+            ..request(Some(r"C:\d"), true)
+        };
+        crate::open_request::handle_open(cx, &services, from_handler, Instant::now())
+    });
+    assert!(handled);
+    cx.run_until_parked();
+    assert_eq!(workspaces(cx).len(), 2, "no third window");
+    let shown: usize = workspaces(cx)
+        .into_iter()
+        .map(|w| tabs_of(w, cx).len())
+        .sum();
+    assert_eq!(shown, 5, "a tab in the window used last");
 }
 
 /// Single window mode off: as before, each folder from outside gets a window of its own.

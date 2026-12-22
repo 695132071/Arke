@@ -484,11 +484,16 @@ pub(crate) fn handle_open(
     let bench = open.bench.map(|mode| Bench::new(mode, open.bench_out));
     // The sender was just started by the user or the shell and passed on its foreground right
     // (instance.rs), which `bring_to_front` makes use of.
+    // The folder handler asks for a window of its own when the shell ran `opennewwindow`, and
+    // Windows runs that for a plain open on some machines: single window mode has the last word
+    // there, at the cost of File Explorer's "Open in new window" giving a tab too (#2300). Arke's
+    // own "Open in new window" and `--new-window` don't come from the handler.
+    let new_window = open.new_window && !(open.from_handler && tab_host(cx).is_some());
     if let Some(page) = open.page {
         // A request that keeps coming back opens nothing more; it counts as handled, or the
         // sender would open a window itself.
         !act_on(cx, &page.target()) || open_target(cx, services, page.target(), &[], None)
-    } else if bench.is_some() || open.new_window {
+    } else if bench.is_some() || new_window {
         open_in_front(cx, services, open.path, bench, started_at, received)
     } else if let Some(path) = open.path {
         // A folder handed over by the shell or another program (#11), or a file it was asked to

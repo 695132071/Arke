@@ -49,8 +49,9 @@ pub(crate) struct OpenRequest {
     /// A window of its own even in single window mode ("Open in new window", the jump list's
     /// New window)
     pub(crate) new_window: bool,
-    /// Asked for by the shell through the folder handler (`folder_com.rs`), not by a launch: only
-    /// for the log, which says where a window came from.
+    /// Asked for by the shell through the folder handler (`folder_com.rs`), not by a launch: the
+    /// log says where a window came from, and single window mode overrides `new_window` there
+    /// (`open_request::handle_open`).
     pub(crate) from_handler: bool,
 }
 

@@ -105,7 +105,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - One window by default: folders from other apps, Win+E and starting Arke again add a tab to the
   window you used last. Turn off "Single window" in Settings for a window each. Only a window on the
   virtual desktop you are on is used: with none there, a new window opens on it. Shift+click on
-  Arke's taskbar button opens a new window, as it does for File Explorer.
+  Arke's taskbar button opens a new window, as it does for File Explorer. With "Open folders in
+  Arke" on, File Explorer's "Open in new window" gives a tab too, because Windows asks the same way
+  for a plain open on some PCs; Arke's own "Open in new window" still opens a window.
 - New windows can open on a folder you choose, and so can new tabs, each on its own (Settings › Tabs
   and windows).
 - With "New windows open to: Last tabs", the windows open when you quit Arke (or Windows shuts
