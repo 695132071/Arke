@@ -182,8 +182,8 @@ pub(crate) fn hand_back(target: &str) -> Repeat {
     verdict
 }
 
-/// Answers one request of "Open folders in Arke" ([`open_taken_over`]). A network folder the early
-/// path took without looking ([`platform::takeover::OpenRequest::unchecked`]) is looked at off the
+/// Answers one request of "Open folders in Arke" ([`open_taken_over`]). A folder taken without
+/// looking ([`platform::takeover::OpenRequest::unchecked`]) is looked at off the
 /// UI thread first ([`open_unchecked`]) and answered once that is done; requests after it don't
 /// wait for it.
 ///
@@ -232,9 +232,10 @@ pub(crate) fn answer_taken_over(
     .detach();
 }
 
-/// [`open_taken_over`] for a network folder nobody looked at (#285): it is looked at on a thread
-/// of its own, since the server may take seconds to answer. Opens nothing and answers `false` when
-/// it is not a folder (missing, a file, the server unreachable, credentials needed): File Explorer
+/// [`open_taken_over`] for a folder nobody looked at, on the network (#285) or on a drive Arke
+/// can't see: it is looked at on a thread of its own, since a server may take seconds to answer.
+/// Opens nothing and answers `false` when it is not a folder (missing, a file, the server
+/// unreachable, credentials needed, a drive kept from other programs): File Explorer
 /// then gets it back and shows its own prompt or error. Also opens nothing once nobody waits for
 /// the answer: the takeover thread gave it back to File Explorer already.
 async fn open_unchecked(
@@ -260,20 +261,20 @@ async fn open_unchecked(
     let ms = started.elapsed().as_millis();
     if let Some(why) = why {
         log::info!(
-            "takeover: network folder {} given back to File Explorer after {ms} ms: {why}",
+            "takeover: unchecked folder {} given back to File Explorer after {ms} ms: {why}",
             folder.display()
         );
         return false;
     }
     if request.reply.is_disconnected() {
         log::info!(
-            "takeover: network folder {} found after {ms} ms, too late: File Explorer has it",
+            "takeover: unchecked folder {} found after {ms} ms, too late: File Explorer has it",
             folder.display()
         );
         return false;
     }
     log::debug!(
-        "takeover: network folder {} found after {ms} ms",
+        "takeover: unchecked folder {} found after {ms} ms",
         folder.display()
     );
     cx.update(|cx| open_taken_over(cx, services, request))
