@@ -147,7 +147,8 @@ fn shift_alt_moves_a_pane_bar_button_and_says_where(cx: &mut TestAppContext) {
         "drawn where it went"
     );
     assert!(keyboard_on(cx, "sel-delete"), "the keyboard stays on it");
-    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 3, 5)));
+    // New folder stays with a selection (#2385), so it is one of the six.
+    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 4, 6)));
 
     cx.simulate_keystrokes("alt-shift-home");
     settle(cx);
@@ -155,21 +156,21 @@ fn shift_alt_moves_a_pane_bar_button_and_says_where(cx: &mut TestAppContext) {
         actions_stored(cx),
         [
             "paste",
+            "delete",
             "new_folder",
             "peer",
-            "delete",
             "open",
             "cut",
             "copy",
             "rename"
         ]
     );
-    assert!(bounds(cx, "sel-delete").left() < bounds(cx, "sel-open").left());
-    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 0, 5)));
+    assert!(bounds(cx, "sel-delete").left() < bounds(cx, "new-folder").left());
+    assert!(told(cx, &crate::layout::moved_text(Item::Delete, 0, 6)));
     // Already first: nothing moves.
     cx.simulate_keystrokes("alt-shift-left");
     settle(cx);
-    assert_eq!(actions_stored(cx)[3], "delete");
+    assert_eq!(actions_stored(cx)[1], "delete");
     // Up stays where it is.
     keyboard_to(cx, &view, "up");
     let before = current(cx).pane_bar_order;

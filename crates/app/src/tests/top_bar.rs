@@ -1665,3 +1665,86 @@ fn the_column_view_side_of_a_split_has_no_shared_preview(cx: &mut TestAppContext
         "back in the details view, the shared preview is back"
     );
 }
+
+/// #2385: a selection keeps "New folder" in the pane row, in every view and in both panes of a
+/// split, and it creates in the folder shown.
+#[gpui::test]
+fn a_selection_keeps_the_new_folder_button(cx: &mut TestAppContext) {
+    use crate::explorer::ViewMode;
+    let fs = FakeFs::new();
+    fs.insert_many(DEEP, 3);
+    fs.insert_many(OTHER, 2);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell) as _, DEEP);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(DEEP));
+    cx.simulate_resize(size(px(2400.), px(650.)));
+    for mode in [
+        ViewMode::Details,
+        ViewMode::List,
+        ViewMode::Icons,
+        ViewMode::Columns,
+        ViewMode::Photos,
+    ] {
+        view.update(cx, |v, cx| v.pick_view_mode(mode, cx));
+        settle(cx);
+        select_one(cx, &view);
+        assert!(cx.debug_bounds("sel-delete").is_some(), "{mode:?}");
+        assert!(
+            bounds(cx, "new-folder").right() <= bounds(cx, "sel-open").left(),
+            "{mode:?}: before the selection's buttons"
+        );
+    }
+    let at = bounds(cx, "new-folder").center();
+    press(cx, at);
+    assert!(
+        matches!(
+            shell.ops().as_slice(),
+            [FileOp::NewFolder { parent, .. }] if parent.as_path() == std::path::Path::new(DEEP)
+        ),
+        "{:?}",
+        shell.ops()
+    );
+
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Details, cx));
+    let right = split(&ws, &view, cx);
+    // The right pane, whose selectors are the ones found, has Copy to/Move to after it.
+    select(cx, &view, false);
+    select_one(cx, &right);
+    let new_folder = bounds(cx, "new-folder");
+    assert!(new_folder.left() > px(1200.), "{new_folder:?}");
+    assert!(new_folder.right() <= bounds(cx, "sel-copy-peer").left());
+}
+
+/// #2385: with no room, "New folder" goes into "⋯" before any of the selection's buttons, and the
+/// menu "⋯" opens offers it.
+#[gpui::test]
+fn the_new_folder_button_folds_first_and_is_in_the_menu(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open_deep(cx, 2200.);
+    let mut folded_alone = false;
+    for width in (400..=2200_u16).rev().step_by(10) {
+        cx.simulate_resize(size(px(f32::from(width)), px(650.)));
+        settle(cx);
+        select_one(cx, &view);
+        let new_folder = cx.debug_bounds("new-folder").is_some();
+        let open = cx.debug_bounds("sel-open").is_some();
+        assert!(!new_folder || open, "{width} px: New folder goes first");
+        if !new_folder {
+            folded_alone = true;
+            break;
+        }
+    }
+    assert!(folded_alone, "some width folds it");
+    let more = bounds(cx, "sel-more").center();
+    press(cx, more);
+    let labels = view
+        .update(cx, |v, _| {
+            v.context_menu
+                .open
+                .as_ref()
+                .map(crate::explorer::ContextMenuForTest::labels)
+        })
+        .expect("⋯ opens the selection's menu");
+    let new_folder = t!("ctx.new_folder").into_owned();
+    assert!(labels.contains(&new_folder), "{labels:?}");
+}
