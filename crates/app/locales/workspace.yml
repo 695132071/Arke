@@ -132,6 +132,24 @@ sidebar.new_tab:
   uk: Нова вкладка
   sk: Nová karta
   cs: Nová karta
+sidebar.new_tab_go_to:
+  en: "New tab: go to folder"
+  zh-TW: 新分頁：前往資料夾
+  zh-CN: 新建标签页：前往文件夹
+  de: "Neue Registerkarte: zu Ordner wechseln"
+  es: "Nueva pestaña: ir a la carpeta"
+  pt-BR: "Nova guia: ir para a pasta"
+  ja: 新しいタブ：フォルダーへ移動
+  ru: "Новая вкладка: перейти к папке"
+  fr: "Nouvel onglet : aller au dossier"
+  ko: "새 탭: 폴더로 이동"
+  th: "แท็บใหม่: ไปที่โฟลเดอร์"
+  vi: "Thẻ mới: đi đến thư mục"
+  it: "Nuova scheda: vai alla cartella"
+  pl: "Nowa karta: przejdź do folderu"
+  uk: "Нова вкладка: перейти до папки"
+  sk: "Nová karta: prejsť do priečinka"
+  cs: "Nová karta: přejít do složky"
 sidebar.tile_tooltip:
   en: "%{path} (middle-click opens a new tab)"
   zh-TW: "%{path}（中鍵在新分頁開啟）"

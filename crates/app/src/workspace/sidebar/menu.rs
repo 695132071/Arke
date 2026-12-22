@@ -1309,7 +1309,7 @@ impl Workspace {
             A::ReopenClosedTab => key("reopen_closed_tab"),
             A::OpenSettings => key("open_settings"),
             A::OpenCommandPalette => key("command_palette"),
-            A::NewTab => key("go_to_folder"),
+            A::NewTab => key(crate::workspace::palette_overlay::new_tab_button_hint(cx).1),
             A::WindowClose => Some("Alt+F4".into()),
             A::Layout(action) => action.shortcut(),
             _ => None,

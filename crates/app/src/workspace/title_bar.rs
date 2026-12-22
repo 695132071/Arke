@@ -369,12 +369,14 @@ impl Workspace {
     /// "+" right after the last tab: a new tab, as Ctrl+T.
     fn title_new_tab(part: &tabstrip::StripPart, cx: &mut Context<Self>) -> AnyElement {
         let side = part.two.then_some(part.is_right());
-        crate::components::IconButton::new("strip-new-tab", Icon::Plus, t!("sidebar.new_tab"))
+        let (name, command) = super::palette_overlay::new_tab_button_hint(cx);
+        let tip = crate::commands::with_key(&name, command, cx);
+        crate::components::IconButton::new("strip-new-tab", Icon::Plus, name)
             .into_div()
-            .when_some(crate::commands::key_now("go_to_folder", cx), |d, key| {
+            .when_some(crate::commands::key_now(command, cx), |d, key| {
                 d.aria_keyshortcuts(key)
             })
-            .tooltip_below(t!("sidebar.new_tab").into_owned())
+            .tooltip_below(tip)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.new_tab_on(side, window, cx);
             }))
@@ -426,10 +428,8 @@ impl Workspace {
             })
             .collect();
         if !fold.new_tab {
-            items.push((
-                t!("sidebar.new_tab").into_owned().into(),
-                SidebarAction::NewTab,
-            ));
+            let name = super::palette_overlay::new_tab_button_hint(cx).0;
+            items.push((name, SidebarAction::NewTab));
         }
         if !fold.workspaces {
             items.push((

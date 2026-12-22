@@ -359,12 +359,13 @@ impl Sidebar {
     /// "+" in the Tabs heading, beside the workspaces and layout buttons: Ctrl+T's "go to" (#301).
     /// It used to be a row of its own above the tabs.
     pub(super) fn new_tab_button(&self, cx: &gpui::App) -> Stateful<Div> {
-        let tip = crate::commands::with_key(t!("sidebar.new_tab"), "go_to_folder", cx);
-        IconButton::new("new-tab", Icon::Plus, t!("sidebar.new_tab").into_owned())
+        let (name, command) = crate::workspace::palette_overlay::new_tab_button_hint(cx);
+        let tip = crate::commands::with_key(&name, command, cx);
+        IconButton::new("new-tab", Icon::Plus, name)
             .size(IconButtonSize::Compact)
             .icon_color(theme::text_subtle())
             .into_div()
-            .when_some(crate::commands::key_now("go_to_folder", cx), |d, key| {
+            .when_some(crate::commands::key_now(command, cx), |d, key| {
                 d.aria_keyshortcuts(key)
             })
             .on_click(self.on_window(|this, _: &ClickEvent, window, cx| {

@@ -109,7 +109,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Arke" on, File Explorer's "Open in new window" gives a tab too, because Windows asks the same way
   for a plain open on some PCs; Arke's own "Open in new window" still opens a window.
 - New windows can open on a folder you choose, and so can new tabs, each on its own (Settings › Tabs
-  and windows).
+  and windows). The "+" buttons do what that setting says, as Ctrl+T does, and their tooltip names
+  the shortcut that does the same ("New tab: go to folder" while they open the Go to folder box).
 - With "New windows open to: Last tabs", the windows open when you quit Arke (or Windows shuts
   down) come back with their tabs, in their order on the taskbar and stacked as they were. A window
   you close while others stay open isn't kept.

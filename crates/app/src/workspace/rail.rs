@@ -806,7 +806,7 @@ impl Sidebar {
                 ))
             })
             .when(!horizontal, |d| {
-                d.children(self.rail_tab_list(tabs, above_tabs, &self.rail_tabs_scroll))
+                d.children(self.rail_tab_list(tabs, above_tabs, &self.rail_tabs_scroll, cx))
             })
             // The sections arranged below the tabs.
             .when(!below.is_empty(), |d| {
@@ -944,6 +944,7 @@ impl Sidebar {
         tabs: Vec<AnyElement>,
         rule: bool,
         scroll: &gpui::ScrollHandle,
+        cx: &App,
     ) -> Vec<AnyElement> {
         // Up to two tabs stay in view however short the window gets; one tab keeps only its own
         // height, leaving the rest to the places above.
@@ -971,7 +972,7 @@ impl Sidebar {
                 rail_button(
                     "rail-new-tab",
                     icon(Icon::Plus, false),
-                    &t!("sidebar.new_tab"),
+                    &super::palette_overlay::new_tab_button_hint(cx).0,
                     false,
                 )
                 .on_click(self.on_window(|this, _: &ClickEvent, window, cx| {
