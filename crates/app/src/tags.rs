@@ -7,13 +7,15 @@
 //!
 //! - The tags themselves (names, colors, their order) are a setting, so a backup has them; what
 //!   is tagged with them is this PC's, and is kept in `%APPDATA%\Arke\tags.jsonl` next to it
-//!   ([`arke_core::tags`]), read and written on background threads only.
+//!   ([`arke_core::tags`]), read and written on background threads only (`journal.rs`). What is
+//!   changed before it was read waits for that, and quitting waits for what isn't written yet.
 //! - A copy of an item's tags is kept with the item itself ([`Shell::keep_tags`]), for when it is
 //!   moved by another program or the list is lost.
 //! - What Arke moves, renames, copies or deletes takes its tags along: each operation tells what
 //!   it did ([`Follower`]), however it was started. What other programs do is found out
 //!   (`outside.rs`).
 
+mod journal;
 mod outside;
 
 use std::collections::HashSet;
@@ -29,6 +31,8 @@ use arke_core::tags::{
 use gpui::{App, AppContext, Context, Entity, Global, Subscription};
 use parking_lot::Mutex;
 
+use self::journal::{Journal, Loaded};
+use self::outside::Sought;
 use crate::settings::SettingsStore;
 use crate::shell::{FileOp, OpOutcome, SettledOp, Shell, ShellError, Undo};
 
@@ -214,20 +218,65 @@ pub(crate) struct Sticking {
     before: Before,
 }
 
-/// What the thread that writes the list is told.
-enum Write {
-    /// Add these lines.
-    Append(String),
-    /// The whole list, in place of the file.
-    Afresh(String),
+/// What the thread that keeps the copies with the items is told.
+enum Keep {
+    /// The copies of these are to be brought up to date.
+    Items {
+        items: Vec<Kept>,
+        /// The names that are this user's tags, those just renamed or deleted included.
+        ours: Vec<String>,
+    },
+    /// Say so once what was asked before is done.
+    Flush(flume::Sender<()>),
 }
 
 /// An item whose copy of its tags is to be brought up to date.
-struct Keep {
+struct Kept {
     path: PathBuf,
+    /// Its number, when only the item the list means will do: another drive under the same letter
+    /// may have one of that name, which isn't this one's to change.
+    file: Option<FileId>,
     now: Vec<Mark>,
-    /// The names that are this user's tags, those just renamed or deleted included.
-    ours: Arc<Vec<String>>,
+}
+
+/// Does what is asked of the thread that keeps the copies, and tells the items' `numbers`, those
+/// asked for together at once.
+fn keep_copies(
+    shell: &dyn Shell,
+    asked: &flume::Receiver<Keep>,
+    numbers: &flume::Sender<Vec<(PathBuf, FileId)>>,
+) {
+    while let Ok(keep) = asked.recv() {
+        let (items, ours) = match keep {
+            Keep::Items { items, ours } => (items, ours),
+            Keep::Flush(done) => {
+                let _ = done.send(());
+                continue;
+            }
+        };
+        let ours = |name: &str| ours.iter().any(|own| same_name(own, name));
+        let mut numbered = Vec::new();
+        for Kept { path, file, now } in items {
+            let is = if file.is_some() || !now.is_empty() {
+                shell.file_id(&path)
+            } else {
+                None
+            };
+            let there = |was: FileId| is.is_some_and(|is| is.volume == was.volume);
+            if !file.is_none_or(there) {
+                continue;
+            }
+            shell.keep_tags(&path, &now, &ours);
+            if let Some(is) = is
+                && !now.is_empty()
+            {
+                numbered.push((path, is));
+            }
+        }
+        if !numbered.is_empty() {
+            let _ = numbers.send(numbered);
+        }
+    }
 }
 
 /// What a deleted tag needs to come back.
@@ -237,6 +286,8 @@ pub(crate) struct Removed {
     /// Its place in the list.
     at: usize,
     before: Before,
+    /// The items that had it.
+    items: Vec<Sought>,
 }
 
 /// What undoes a change of tags.
@@ -291,13 +342,19 @@ pub(crate) struct TagStore {
     path: Option<PathBuf>,
     disk: Option<Disk>,
     outside: outside::Outside,
-    writer: Option<flume::Sender<Write>>,
+    journal: Option<Journal>,
     keeper: Option<flume::Sender<Keep>>,
     follower: flume::Sender<Went>,
-    numbers: flume::Sender<(PathBuf, FileId)>,
+    /// What wasn't followed yet, for when Arke quits.
+    went: flume::Receiver<Went>,
+    numbers: flume::Sender<Vec<(PathBuf, FileId)>>,
+    /// As [`Self::went`], of the items' numbers.
+    numbered: flume::Receiver<Vec<(PathBuf, FileId)>>,
     sticking: Option<Sticking>,
     /// Waits for the settings to be read.
     settings: Option<Subscription>,
+    /// Writes what isn't written yet when Arke quits.
+    _quit: Option<Subscription>,
 }
 
 /// Where the items are.
@@ -312,59 +369,13 @@ pub(crate) fn default_path() -> Option<PathBuf> {
     crate::paths::roaming_file("tags.jsonl")
 }
 
-/// What the file held.
-struct Loaded {
-    read: arke_core::tags::Read,
-    /// It wasn't there, or not all of it could be read.
-    lost: bool,
-}
-
-fn load(path: &Path) -> Loaded {
-    match std::fs::read(path) {
-        Ok(bytes) => {
-            let read = TagItems::read(&String::from_utf8_lossy(&bytes));
-            let lost = read.unread > 0;
-            Loaded { read, lost }
-        }
-        Err(err) => {
-            if err.kind() != std::io::ErrorKind::NotFound {
-                log::warn!("could not read {}: {err}", path.display());
-            }
-            Loaded {
-                read: arke_core::tags::Read::default(),
-                lost: true,
-            }
-        }
-    }
-}
-
-fn write(path: &Path, what: &Write) -> std::io::Result<()> {
-    use std::io::Write as _;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    match what {
-        Write::Append(lines) => {
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)?;
-            file.write_all(lines.as_bytes())?;
-            file.sync_data()
-        }
-        Write::Afresh(text) => {
-            arke_core::fs::replace_file(path, &path.with_extension("jsonl.tmp"), text)
-        }
-    }
-}
-
 impl TagStore {
     /// Creates the app-wide store and reads the file in the background. `path` is `None` to keep
     /// it in memory only, `disk` to leave the items themselves alone (tests, benchmarks).
     pub(crate) fn init(path: Option<PathBuf>, disk: Option<Disk>, cx: &mut App) -> Entity<Self> {
         let (follower, went) = flume::unbounded::<Went>();
-        let (numbers, numbered) = flume::unbounded::<(PathBuf, FileId)>();
-        let store = cx.new(|_| Self {
+        let (numbers, numbered) = flume::unbounded::<Vec<(PathBuf, FileId)>>();
+        let store = cx.new(|cx| Self {
             items: TagItems::default(),
             loaded: path.is_none(),
             waiting: Vec::new(),
@@ -373,12 +384,17 @@ impl TagStore {
             path: path.clone(),
             disk,
             outside: outside::Outside::default(),
-            writer: None,
+            journal: None,
             keeper: None,
             follower,
+            went: went.clone(),
             numbers,
+            numbered: numbered.clone(),
             sticking: None,
             settings: None,
+            _quit: path
+                .is_some()
+                .then(|| cx.on_app_quit(Self::save_before_quit)),
         });
         cx.set_global(GlobalTags(store.clone()));
         let weak = store.downgrade();
@@ -395,11 +411,8 @@ impl TagStore {
         .detach();
         let weak = store.downgrade();
         cx.spawn(async move |cx| {
-            while let Ok((path, file)) = numbered.recv_async().await {
-                let told = weak.update(cx, |store, _| {
-                    store.items.numbered(&path, file);
-                    store.write_lines();
-                });
+            while let Ok(numbers) = numbered.recv_async().await {
+                let told = weak.update(cx, |store, _| store.number(numbers));
                 if told.is_err() {
                     return;
                 }
@@ -411,7 +424,9 @@ impl TagStore {
         };
         let (tx, rx) = flume::bounded::<Loaded>(1);
         crate::explorer::spawn_thread("tags-load", move || {
-            let _ = tx.send(load(&path));
+            if let Some(loaded) = journal::load(&path, || tx.is_disconnected()) {
+                let _ = tx.send(loaded);
+            }
         });
         let weak = store.downgrade();
         cx.spawn(async move |cx| {
@@ -472,9 +487,15 @@ impl TagStore {
             );
             change_tags(cx, |tags| tags.extend(missing));
         }
-        let afresh = read.mostly_old();
+        // Written without what can't be read of it, it isn't found damaged again on the next start.
+        let afresh = read.mostly_old() || read.torn || read.unread > 0;
         self.items = read.items;
-        *self.caught_up.lock() = read.caught_up;
+        // With some of it lost, the folders are read for tags again: those not opened today, too.
+        *self.caught_up.lock() = if lost {
+            CaughtUp::default()
+        } else {
+            read.caught_up
+        };
         if !tags(cx).is_empty() {
             if lost {
                 self.looking = Some(HashSet::new());
@@ -487,8 +508,12 @@ impl TagStore {
             });
         }
         if afresh {
-            let text = self.items.write(&tags(cx), &self.caught_up.lock());
-            self.send(Write::Afresh(text));
+            let mut list = self.items.write(&tags(cx), &self.caught_up.lock());
+            for line in read.unknown {
+                list.push_str(&line);
+                list.push('\n');
+            }
+            self.write(|journal| journal.afresh(list));
         }
         self.loaded = true;
         for asked in std::mem::take(&mut self.waiting) {
@@ -506,7 +531,7 @@ impl TagStore {
         }
         caught_up.begun = Some(from);
         drop(caught_up);
-        self.send(Write::Append(lines_text([Line::Begun { begun: from }])));
+        self.append(lines_text([Line::Begun { begun: from }]));
     }
 
     /// Runs `then` now, or once the file was read.
@@ -532,31 +557,65 @@ impl TagStore {
         self.sticking.as_ref()
     }
 
-    /// The thread that writes the file: one, so a later change can't land before an earlier.
-    fn send(&mut self, what: Write) {
-        let Some(path) = self.path.clone() else {
+    /// Asks the file's thread for something, if there is a file.
+    fn write(&mut self, ask: impl FnOnce(&Journal) -> bool) {
+        let Some(path) = &self.path else {
             return;
         };
-        let writer = self.writer.get_or_insert_with(|| {
-            let (tx, rx) = flume::unbounded::<Write>();
-            crate::explorer::spawn_thread("tags-save", move || {
-                while let Ok(what) = rx.recv() {
-                    if let Err(err) = write(&path, &what) {
-                        log::warn!("could not write {}: {err}", path.display());
-                    }
-                }
-            });
-            tx
-        });
-        if writer.send(what).is_err() {
-            self.writer = None;
+        let journal = self
+            .journal
+            .get_or_insert_with(|| Journal::open(path.clone()));
+        if !ask(journal) {
+            self.journal = None;
         }
+    }
+
+    fn append(&mut self, lines: String) {
+        self.write(|journal| journal.append(lines));
     }
 
     fn write_lines(&mut self) {
         let lines = self.items.take_lines();
         if !lines.is_empty() {
-            self.send(Write::Append(lines_text(lines)));
+            self.append(lines_text(lines));
+        }
+    }
+
+    /// Notes the numbers of items.
+    fn number(&mut self, numbers: Vec<(PathBuf, FileId)>) {
+        for (path, file) in numbers {
+            self.items.numbered(&path, file);
+        }
+        self.write_lines();
+    }
+
+    /// Quitting: what isn't followed or written yet is, before the process ends. The list goes
+    /// first; the copies kept with the items may take longer than there is time for.
+    fn save_before_quit(&mut self, cx: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
+        let mut last = Vec::new();
+        if self.loaded {
+            let went: Vec<Went> = self.went.try_iter().collect();
+            for went in went {
+                self.follow(went, cx);
+            }
+            let numbers: Vec<_> = self.numbered.try_iter().flatten().collect();
+            self.number(numbers);
+            last.extend(self.journal.as_ref().map(Journal::flush));
+            if let Some(keeper) = &self.keeper {
+                let (done, hears) = flume::bounded(1);
+                let _ = keeper.send(Keep::Flush(done));
+                last.push(hears);
+            }
+        } else if !self.waiting.is_empty() {
+            log::warn!(
+                "{} changes of tags are lost: the list of them was never read",
+                self.waiting.len()
+            );
+        }
+        async move {
+            for done in last {
+                let _ = done.recv_async().await;
+            }
         }
     }
 
@@ -566,48 +625,58 @@ impl TagStore {
         cx.notify();
     }
 
-    /// Brings the copies kept with `paths` up to date with what they have. `also`: names that
-    /// were this user's until now.
-    fn keep(&mut self, paths: impl IntoIterator<Item = PathBuf>, also: &[String], cx: &App) {
+    /// Brings the copies kept with `paths` up to date with what they have.
+    fn keep(&mut self, paths: impl IntoIterator<Item = PathBuf>, cx: &App) {
+        self.keep_with(paths.into_iter().map(|path| (path, None)), None, cx);
+    }
+
+    /// [`Self::keep`] of `items`, all that have a tag that was changed; those with a number only
+    /// while their drive is there. `also`: a name that was this user's until now.
+    fn keep_with(
+        &mut self,
+        items: impl IntoIterator<Item = Sought>,
+        also: Option<String>,
+        cx: &App,
+    ) {
         let Some((_, shell)) = self.disk.clone() else {
             return;
         };
         let tags = tags(cx);
-        let ours: Vec<String> = tags
-            .iter()
-            .map(|tag| tag.name.clone())
-            .chain(also.iter().cloned())
+        let items: Vec<Kept> = items
+            .into_iter()
+            .map(|(path, file)| {
+                let has = self.items.of(&arke_core::path::key(&path));
+                let now = marks_of(has, &tags);
+                Kept { path, file, now }
+            })
             .collect();
-        let ours = Arc::new(ours);
+        if items.is_empty() {
+            return;
+        }
+        let ours = tags.into_iter().map(|tag| tag.name).chain(also).collect();
         let numbers = self.numbers.clone();
         let keeper = self.keeper.get_or_insert_with(|| {
-            let (tx, rx) = flume::unbounded::<Keep>();
+            let (asks, asked) = flume::unbounded::<Keep>();
             crate::explorer::spawn_thread("tags-keep", move || {
-                while let Ok(keep) = rx.recv() {
-                    let ours = |name: &str| keep.ours.iter().any(|own| same_name(own, name));
-                    shell.keep_tags(&keep.path, &keep.now, &ours);
-                    if !keep.now.is_empty()
-                        && let Some(file) = shell.file_id(&keep.path)
-                    {
-                        let _ = numbers.send((keep.path, file));
-                    }
-                }
+                keep_copies(shell.as_ref(), &asked, &numbers);
             });
-            tx
+            asks
         });
-        for path in paths {
-            let has = self.items.of(&arke_core::path::key(&path));
-            let now = marks_of(has, &tags);
-            let _ = keeper.send(Keep {
-                path,
-                now,
-                ours: Arc::clone(&ours),
-            });
-        }
+        let _ = keeper.send(Keep::Items { items, ours });
+    }
+
+    /// The items that have the tag `id`, and are there as far as is known.
+    fn with_tag(&self, id: TagId) -> Vec<Sought> {
+        self.items
+            .iter()
+            .filter(|(_, item)| !item.gone && item.has_any(&[id]))
+            .map(|(_, item)| (item.path.clone(), item.file))
+            .collect()
     }
 
     /// Puts `tag` on `paths`, or takes it off them. What undoes it is returned, when anything
-    /// changed. Only what is on the disk can have tags: the rest is left out.
+    /// changed. Only what is on the disk can have tags: the rest is left out. Before the file was
+    /// read nobody knows what they have: it is done after that, and nothing returned.
     pub(crate) fn set(
         &mut self,
         paths: &[PathBuf],
@@ -615,27 +684,46 @@ impl TagStore {
         on: bool,
         cx: &mut Context<Self>,
     ) -> Option<TagUndo> {
+        if !self.loaded {
+            let paths = paths.to_vec();
+            self.when_loaded(cx, move |store, cx| {
+                store.set(&paths, tag, on, cx);
+            });
+            return None;
+        }
         let paths = paths.iter().map(PathBuf::as_path).filter(|p| can_tag(p));
         let before = self.items.set(paths, tag, on);
         if before.is_empty() {
             return None;
         }
-        self.keep(before.paths().map(Path::to_path_buf), &[], cx);
+        self.keep(before.paths().map(Path::to_path_buf), cx);
         self.changed(cx);
         Some(TagUndo::Items(before))
     }
 
-    /// Carries out `undo`; what undoes that in turn is returned.
+    /// Carries out `undo`; what undoes that in turn is returned. Before the file was read, as
+    /// [`Self::set`].
     pub(crate) fn undo(&mut self, undo: TagUndo, cx: &mut Context<Self>) -> Option<TagUndo> {
+        if !self.loaded {
+            self.when_loaded(cx, move |store, cx| {
+                store.undo(undo, cx);
+            });
+            return None;
+        }
         match undo {
             TagUndo::Items(before) => {
                 let now = self.items.undo(&before);
-                self.keep(before.paths().map(Path::to_path_buf), &[], cx);
+                self.keep(before.paths().map(Path::to_path_buf), cx);
                 self.changed(cx);
                 Some(TagUndo::Items(now))
             }
             TagUndo::Restore(removed) => {
-                let Removed { tag, at, before } = *removed;
+                let Removed {
+                    tag,
+                    at,
+                    before,
+                    items,
+                } = *removed;
                 let id = tag.id;
                 change_tags(cx, |tags| {
                     if !tags.iter().any(|t| t.id == tag.id) {
@@ -643,7 +731,12 @@ impl TagStore {
                     }
                 });
                 self.items.undo(&before);
-                self.keep(before.paths().map(Path::to_path_buf), &[], cx);
+                for (path, file) in &items {
+                    if let Some(file) = file {
+                        self.items.numbered(path, *file);
+                    }
+                }
+                self.keep_with(items, None, cx);
                 self.changed(cx);
                 Some(TagUndo::Remove(id))
             }
@@ -683,16 +776,16 @@ impl TagStore {
         if self.loaded {
             self.begin(SystemTime::now());
         }
-        self.note_tag(&tag);
+        self.note_tag(&tag, cx);
         change_tags(cx, |tags| tags.push(tag));
         cx.notify();
         Some(TagId(id))
     }
 
     /// The list notes what `tag` is, too.
-    fn note_tag(&mut self, tag: &Tag) {
-        let line = Line::Tag { tag: tag.clone() };
-        self.send(Write::Append(lines_text([line])));
+    fn note_tag(&mut self, tag: &Tag, cx: &mut Context<Self>) {
+        let line = lines_text([Line::Tag { tag: tag.clone() }]);
+        self.when_loaded(cx, |store, _| store.append(line));
     }
 
     /// Gives `tag` another name or color. `false` when another tag has the name, or nothing is
@@ -719,14 +812,17 @@ impl TagStore {
         if new == *old {
             return true;
         }
-        self.note_tag(&new);
+        let old = old.name.clone();
+        self.note_tag(&new, cx);
         change_tags(cx, |tags| {
             if let Some(tag) = tags.iter_mut().find(|t| t.id == id) {
                 *tag = new;
             }
         });
-        let tagged = self.items.with_any(&[id], None);
-        self.keep(tagged, std::slice::from_ref(&old.name), cx);
+        self.when_loaded(cx, move |store, cx| {
+            let tagged = store.with_tag(id);
+            store.keep_with(tagged, Some(old), cx);
+        });
         cx.notify();
         true
     }
@@ -742,23 +838,32 @@ impl TagStore {
         cx.notify();
     }
 
-    /// Deletes a tag, off everything that has it. What brings it back is returned.
+    /// Deletes a tag, off everything that has it. What brings it back is returned. Before the file
+    /// was read, as [`Self::set`].
     pub(crate) fn remove_tag(&mut self, id: TagId, cx: &mut Context<Self>) -> Option<TagUndo> {
+        if !self.loaded {
+            self.when_loaded(cx, move |store, cx| {
+                store.remove_tag(id, cx);
+            });
+            return None;
+        }
         let known = tags(cx);
         let at = known.iter().position(|tag| tag.id == id)?;
         let tag = known[at].clone();
         change_tags(cx, |tags| tags.retain(|t| t.id != id));
+        let items = self.with_tag(id);
         let before = self.items.drop_tag(id);
-        self.keep(
-            before.paths().map(Path::to_path_buf),
-            std::slice::from_ref(&tag.name),
-            cx,
-        );
+        self.keep_with(items.iter().cloned(), Some(tag.name.clone()), cx);
         if self.sticking.as_ref().is_some_and(|s| s.tag == id) {
             self.sticking = None;
         }
         self.changed(cx);
-        Some(TagUndo::Restore(Box::new(Removed { tag, at, before })))
+        Some(TagUndo::Restore(Box::new(Removed {
+            tag,
+            at,
+            before,
+            items,
+        })))
     }
 
     /// The pointer carries `tag` from now on.
@@ -775,11 +880,14 @@ impl TagStore {
         let Some(tag) = self.sticking.as_ref().map(|s| s.tag) else {
             return;
         };
-        if let Some(TagUndo::Items(before)) = self.set(paths, tag, on, cx)
-            && let Some(sticking) = &mut self.sticking
-        {
-            sticking.before.and(before);
-        }
+        let paths = paths.to_vec();
+        self.when_loaded(cx, move |store, cx| {
+            if let Some(TagUndo::Items(before)) = store.set(&paths, tag, on, cx)
+                && let Some(sticking) = store.sticking.as_mut().filter(|s| s.tag == tag)
+            {
+                sticking.before.and(before);
+            }
+        });
     }
 
     /// The pointer lets go of the tag. What undoes all of it is returned, when anything was
@@ -819,7 +927,7 @@ impl TagStore {
             }
         };
         if self.items.revision() != revision {
-            self.keep(again, &[], cx);
+            self.keep(again, cx);
             self.changed(cx);
         }
     }

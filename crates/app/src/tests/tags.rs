@@ -957,6 +957,58 @@ fn an_item_is_told_from_one_that_took_its_name() {
     assert_eq!(looks(None), Look::Unknown);
 }
 
+/// The file of that name on another drive, which has the letter now.
+const ELSEWHERE: FileId = FileId { volume: 2, item: 5 };
+
+/// Another drive that got the letter of the one the item is on has no item of ours, whatever is
+/// at its path there.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn an_item_of_another_drive_took_no_ones_place() {
+    use crate::tags::Look;
+    let fs = shelf();
+    let shell = FakeShell::default();
+    let a = at("a.txt");
+    shell.on_items.lock().numbers.insert(a.clone(), ELSEWHERE);
+    assert_eq!(look(&*fs, &shell, &a, Some(number(1))), Look::Unknown);
+}
+
+/// A tag renamed is renamed in what the items keep, and not in what another drive has at the
+/// path of one.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn another_drives_items_are_left_alone(cx: &mut TestAppContext) {
+    let fs = shelf();
+    let shell = Arc::new(FakeShell::default());
+    shell.on_items.lock().numbers.insert(at("a.txt"), number(1));
+    let (_view, cx) = open_on_disk(cx, fs, Arc::clone(&shell));
+    let work = make(cx, "Work");
+    put(cx, work, &["a.txt", "b.txt"]);
+    wait_screen(cx, "its number", |cx| {
+        cx.update(|_, cx| {
+            let store = TagStore::global(cx).read(cx);
+            let item = store.items().get(&arke_core::path::key(&at("a.txt")));
+            item.is_some_and(|item| item.file.is_some())
+        })
+    });
+    {
+        let mut on_items = shell.on_items.lock();
+        on_items.numbers.insert(at("a.txt"), ELSEWHERE);
+        on_items.kept.remove(&at("a.txt"));
+    }
+    cx.update(|_, cx| {
+        TagStore::global(cx).update(cx, |store, cx| {
+            assert!(store.change_tag(work, "Job", TagColor::SET[1], cx));
+        });
+    });
+    // Both were asked for at once, `a.txt` first.
+    wait_shell_in(cx, "renamed with the other", || {
+        let kept = shell.on_items.lock().kept(&at("b.txt"));
+        kept.iter().any(|mark| mark.name == "Job")
+    });
+    assert!(shell.on_items.lock().kept(&at("a.txt")).is_empty());
+}
+
 /// What has which tags is written as it changes, and read again; with the file lost, the items
 /// of the folders shown say what they have.
 #[gpui::test]
@@ -1001,6 +1053,92 @@ fn the_list_of_tags_is_kept_and_found_again(cx: &mut TestAppContext) {
     wait_screen(cx, "a.txt found again from what it keeps", |cx| {
         tags_of(cx, &at("a.txt")) == ["Work"]
     });
+}
+
+/// The shelf, its settings read, with the tag "Work" on `a.txt` and `b.txt` in the list at `path`
+/// whose last line a power cut cut off. The tag, and what takes it off `b.txt`, are returned.
+fn open_with_torn_list<'a>(
+    cx: &'a mut TestAppContext,
+    path: &Path,
+) -> (TagId, crate::tags::TagUndo, &'a mut VisualTestContext) {
+    let (_view, cx) = open(cx);
+    cx.update(|_, cx| SettingsStore::global(cx).update(cx, SettingsStore::mark_loaded));
+    let work = make(cx, "Work");
+    let mut items = arke_core::tags::TagItems::default();
+    items.set([at("a.txt").as_path(), at("b.txt").as_path()], work, true);
+    let list = arke_core::tags::lines_text(items.take_lines());
+    std::fs::write(path, format!("{list}{{\"path\":\"C")).unwrap();
+    // Put on it before the list is there to be read.
+    let undo = cx.update(|_, cx| {
+        TagStore::global(cx).update(cx, |store, cx| {
+            store.set(&[at("b.txt")], work, true, cx).unwrap()
+        })
+    });
+    (work, undo, cx)
+}
+
+fn read_list(path: &Path) -> arke_core::tags::Read {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    arke_core::tags::TagItems::read(&text)
+}
+
+/// A list whose last line was cut off is written anew once, and is a whole one from then on. What
+/// was changed before it was read is changed in what it has, not in place of it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_torn_list_is_mended_and_changes_wait_for_it(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("tags.jsonl");
+    let (_work, undo, cx) = open_with_torn_list(cx, &path);
+    let later = make(cx, "Later");
+    cx.update(|_, cx| {
+        let store = TagStore::init(Some(path.clone()), None, cx);
+        store.update(cx, |store, cx| {
+            assert!(store.set(&[at("a.txt")], later, true, cx).is_none());
+            assert!(store.undo(undo, cx).is_none());
+        });
+    });
+    wait_tags(cx, &at("a.txt"), &["Work", "Later"]);
+    assert!(tags_of(cx, &at("b.txt")).is_empty());
+    wait_shell_in(cx, "written", || {
+        let read = read_list(&path);
+        read.items.of(&arke_core::path::key(&at("a.txt"))).len() == 2
+            && !read.torn
+            && read.unread == 0
+    });
+}
+
+/// What happened right before Arke quits is in the list.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn quitting_waits_for_the_list(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("tags.jsonl");
+    let (work, _, cx) = open_with_torn_list(cx, &path);
+    cx.update(|_, cx| TagStore::init(Some(path.clone()), None, cx));
+    wait_tags(cx, &at("a.txt"), &["Work"]);
+    cx.update(|_, cx| {
+        // Told by the operation's thread, and not looked at yet.
+        crate::tags::Follower::of(cx).undone(
+            &crate::shell::Undo::Remove(vec![at("a.txt")]),
+            &Ok(crate::shell::OpOutcome::Done),
+        );
+        TagStore::global(cx).update(cx, |store, cx| {
+            store.set(&[at("c.txt")], work, true, cx);
+        });
+    });
+    cx.quit();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let read = read_list(&path);
+        let has = |name: &str| !read.items.of(&arke_core::path::key(&at(name))).is_empty();
+        if has("c.txt") && !has("a.txt") {
+            assert!(has("b.txt"));
+            return;
+        }
+        assert!(Instant::now() < deadline, "not written before it quit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// A file whose dates are all old, as a copy or a program that keeps them leaves it, and which
