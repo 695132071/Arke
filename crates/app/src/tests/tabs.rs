@@ -5354,3 +5354,46 @@ fn a_tab_shows_its_folders_custom_icon(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+/// #2394: a split tab's row is as tall as any other in every density, with its two halves inside
+/// it, so splitting a tab moves none below it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn splitting_a_tab_moves_no_tab_below_it(cx: &mut TestAppContext) {
+    use crate::settings::{Density, SettingsStore};
+    let fs = FakeFs::new();
+    for dir in [r"C:\a", r"C:\b", r"C:\c"] {
+        fs.insert_many(dir, 1);
+    }
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b"]);
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    cx.run_until_parked();
+    let densities = [Density::Compact, Density::Standard, Density::Comfortable];
+    let show = |cx: &mut VisualTestContext, density: Density| {
+        cx.update(|_, cx| {
+            SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.density = density, cx));
+        });
+        for _ in 0..3 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+        let row = cx.debug_bounds("tab-0").expect("the first tab");
+        let below = cx.debug_bounds("tab-1").expect("the second tab");
+        (row, below)
+    };
+    let single: Vec<_> = densities.iter().map(|&d| show(cx, d)).collect();
+    split_to(&ws, cx, r"C:\c");
+    for (&density, &(row, below)) in densities.iter().zip(&single) {
+        assert_eq!(show(cx, density), (row, below), "{density:?}");
+        for half in ["tab-half-0-0", "tab-half-0-1"] {
+            let half = cx.debug_bounds(half).expect("a half of the split tab");
+            assert!(
+                half.top() >= row.top() && half.bottom() <= row.bottom(),
+                "{density:?}: {half:?} in {row:?}"
+            );
+        }
+    }
+}

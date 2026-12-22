@@ -127,8 +127,7 @@ impl Sidebar {
         };
         // The tabs under the card: two edges, each a little narrower, showing below it as a stack
         // seen from the front does. Only what shows is drawn: the surfaces let what is under them
-        // through, and the edges would cross the card's title (#1588). A split tab is taller and
-        // takes their place.
+        // through, and the edges would cross the card's title (#1588).
         let edge = |inset: Pixels| {
             div()
                 .relative()
@@ -148,16 +147,14 @@ impl Sidebar {
                         .bg(theme::wash()),
                 )
         };
-        let split = tabs.rows.get(shown).is_some_and(super::TabRow::is_split);
         div()
             .flex_none()
             .flex()
             .flex_col()
             .h(theme::h_row_side() + STACK_EDGES)
             .child(card)
-            .when(!split, |d| {
-                d.child(edge(theme::s_6())).child(edge(theme::s_12()))
-            })
+            .child(edge(theme::s_6()))
+            .child(edge(theme::s_12()))
     }
 
     /// The vertical tabs as a stack: the tab shown as a card, the edges of the others under it,
@@ -415,10 +412,13 @@ impl Sidebar {
         }
     }
 
-    /// Dual-pane tab: one row split in half, the active half tinted; clicking a half focuses that pane.
+    /// Dual-pane tab: one row split in half, the active half tinted; clicking a half focuses that
+    /// pane. The row is as tall as any other (#2394), so a half is a small control's height, or
+    /// the row's where that is lower (compact density).
     fn tab_halves(
         &self,
         ix: usize,
+        row_h: Pixels,
         active_pane: Option<usize>,
         tab: &TabRow,
         cx: &mut Context<Self>,
@@ -432,9 +432,10 @@ impl Sidebar {
                 let icon = Self::tab_icon(tab, pane, icons.next().flatten());
                 div()
                     .id(("tab-half", ix * 2 + pane))
+                    .debug_selector(move || format!("tab-half-{ix}-{pane}"))
                     .flex_1()
                     .min_w_0()
-                    .h(theme::h_ctl_sm())
+                    .h(theme::h_ctl_sm().min(row_h))
                     // The tab's own 4 px and this 4 make the 8 a single tab's icon starts at, so the
                     // folder icons of the two line up (#1504).
                     .pl(theme::s_4())
@@ -524,6 +525,13 @@ impl Sidebar {
         } else {
             theme::h_row_side()
         };
+        // Pinned tabs are a tighter group at the top (compact rows are already as tight). A split
+        // tab is as tall as the others, so splitting moves no tab below it (#2394).
+        let row_h = if tab.pinned {
+            theme::h_row_tight().min(row_h)
+        } else {
+            row_h
+        };
         // Keyed by the tab's identity rather than its place: GPUI keeps the hover and tooltip
         // state per id, so a place-based id left a moved tab with the tooltip of the tab that
         // used to sit there.
@@ -531,14 +539,7 @@ impl Sidebar {
             .id(gpui::ElementId::from(("tab", tab.id)))
             .debug_selector(|| format!("tab-{ix}"))
             .group(group.clone())
-            .h(if split {
-                row_h + theme::s_8()
-            } else if tab.pinned {
-                // Pinned tabs are a tighter group at the top (compact rows are already as tight).
-                theme::h_row_tight().min(row_h)
-            } else {
-                row_h
-            })
+            .h(row_h)
             .when(tab.pinned, |d| d.text_size(theme::fs_13()))
             .flex()
             .flex_none()
@@ -656,7 +657,8 @@ impl Sidebar {
             },
         );
         let row = if split {
-            row.children(self.tab_halves(ix, active.then_some(tab.active_pane), tab, cx))
+            let active_pane = active.then_some(tab.active_pane);
+            row.children(self.tab_halves(ix, row_h, active_pane, tab, cx))
         } else {
             let title = tab.titles.first().cloned().unwrap_or_default();
             // Home, Settings and Recycle Bin use their own page icon.
