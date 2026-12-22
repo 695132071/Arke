@@ -154,6 +154,17 @@ screen reader announces the row under it.
 | Shift+Alt+Home, End | Move the favorite under the cursor to the first or last place |
 | Esc | Go back to the file list without opening anything |
 
+On an item of the Shelf's card:
+
+| Keys | Action |
+| --- | --- |
+| Space | Select it, or take it out of the selection |
+| Shift+Up, Shift+Down | Extend the selection by one item |
+| Ctrl+A | Select every item |
+| Enter | Open it |
+| Delete | Take the selected items, or this one, off the Shelf. The files stay where they are |
+| Esc | Clear the selection; press it again to go back to the file list |
+
 ## Toolbar
 
 The toolbar is the row of buttons beside the path bar (Up, New folder, Sort, the views, Preview
