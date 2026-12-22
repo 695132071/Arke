@@ -63,6 +63,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   second tab on the current folder.
   The menu of several selected folders opens each in a tab or a window of its own, up to 8.
   Settings › Tabs and windows can have a double click close a tab (never a pinned one).
+  Ctrl+Shift+T reopens a closed tab with its Back and Forward history, each side of a split tab
+  with its own, and a tab moved to another window keeps its history too.
 - Two folders side by side, with one shared preview, synchronized browsing and folder compare. Each
   pane has its own row with Up, its path and its view buttons, so each side keeps its own filter.
   Home opened in one side takes only that side.

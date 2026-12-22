@@ -83,6 +83,11 @@ impl History {
         self.back.len()
     }
 
+    /// How many steps forward there are.
+    pub const fn forward_depth(&self) -> usize {
+        self.forward.len()
+    }
+
     /// Location a back navigation would open.
     pub fn back_target(&self) -> Option<&Location> {
         self.back.last()

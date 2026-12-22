@@ -5355,6 +5355,66 @@ fn a_tab_shows_its_folders_custom_icon(cx: &mut TestAppContext) {
     }
 }
 
+/// #2460: a tab reopened with Ctrl+Shift+T has its Back and Forward history again, on both sides
+/// of a split tab and across tabs, where the history holds a page too.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_reopened_tab_has_its_history_again(cx: &mut TestAppContext) {
+    let (ws, cx) = setup_workspace(cx, four_folders(), r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    let go = |cx: &mut VisualTestContext, view: &Entity<Explorer>, path: &str| {
+        view.update(cx, |e, cx| e.navigate(p(path), NavKind::New, cx));
+        wait_until(cx, view, path, loaded(path));
+    };
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+    };
+    open_tabs(&ws, cx, &[r"C:\b"]);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    go(cx, &view, r"C:\c");
+    // The left side: b, c, Home, and back on c with Home ahead. The right side: c, then a.
+    open_home(cx, false);
+    press(cx, "alt-left");
+    let (left, _) = split_to(&ws, cx, r"C:\a");
+
+    ws.update_in(cx, |ws, window, cx| ws.close_tab(1, window, cx));
+    cx.run_until_parked();
+    press(cx, "ctrl-shift-t");
+    let views = ws.update(cx, |ws, _| ws.pane_views());
+    assert_ne!(views[0].entity_id(), left.entity_id(), "a new pane");
+    for (view, path) in views.iter().zip([r"C:\c", r"C:\a"]) {
+        wait_until(cx, view, path, loaded(path));
+    }
+
+    // The side in use first, then the other, then the tab it was reopened from.
+    press(cx, "alt-left");
+    wait_until(cx, &views[1], "the right side back to c", loaded(r"C:\c"));
+    press(cx, "alt-left");
+    wait_until(cx, &views[0], "the left side back to b", loaded(r"C:\b"));
+    press(cx, "alt-left");
+    assert_eq!(active(&ws, cx), 0);
+
+    // And forward again, up to the page that was ahead.
+    press(cx, "alt-right");
+    assert_eq!(active(&ws, cx), 1);
+    press(cx, "alt-right");
+    wait_until(cx, &views[0], "the left side forward to c", loaded(r"C:\c"));
+    press(cx, "alt-right");
+    wait_until(
+        cx,
+        &views[1],
+        "the right side forward to a",
+        loaded(r"C:\a"),
+    );
+    press(cx, "alt-right");
+    assert_eq!(
+        views[0].update(cx, |e, _| e.page()),
+        Some(arke_core::NavPage::Home)
+    );
+}
+
 /// #2394: a split tab's row is as tall as any other in every density, with its two halves inside
 /// it, so splitting a tab moves none below it.
 #[gpui::test]

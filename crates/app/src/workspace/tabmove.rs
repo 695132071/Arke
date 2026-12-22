@@ -13,11 +13,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use arke_core::History;
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, IntoElement, MouseButton, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, Styled, Window, WindowHandle, canvas, point, px,
@@ -25,24 +24,24 @@ use gpui::{
 
 use super::Workspace;
 use super::sides::Slot;
+use super::tabs::KeptPane;
 use crate::explorer::Explorer;
 
 /// A tab on its way to another window: each pane's folder and history, and how the tab was set up.
 pub(crate) struct MovedTab {
-    panes: Vec<(PathBuf, History)>,
+    panes: Vec<KeptPane>,
     active_pane: usize,
     ratio: f32,
     pinned: bool,
     /// The name a pinned tab was given.
     name: Option<String>,
     synced: bool,
-    home: bool,
 }
 
 impl MovedTab {
     /// The folder of the first pane, which a new window opens on.
     pub(crate) fn first_folder(&self) -> Option<&Path> {
-        self.panes.first().map(|(path, _)| path.as_path())
+        self.panes.first().map(|pane| pane.path.as_path())
     }
 }
 
@@ -402,13 +401,10 @@ impl Workspace {
     /// Tab `ix` as it would move to another window. `None` when no pane shows a folder.
     fn moved_tab(&self, ix: usize, cx: &App) -> Option<MovedTab> {
         let tab = self.tabs.get(ix)?;
-        let panes: Vec<(PathBuf, History)> = tab
+        let panes: Vec<KeptPane> = tab
             .panes
             .iter()
-            .filter_map(|p| {
-                let e = p.view.read(cx);
-                Some((e.display_path()?.to_path_buf(), e.history.clone()))
-            })
+            .filter_map(|p| KeptPane::of(p.view.read(cx)))
             .collect();
         (!panes.is_empty()).then(|| MovedTab {
             active_pane: tab.active_pane.min(panes.len() - 1),
@@ -416,7 +412,6 @@ impl Workspace {
             pinned: tab.pinned,
             name: tab.name.clone().filter(|_| tab.pinned),
             synced: tab.pair.synced && panes.len() > 1,
-            home: self.tab_has_home(ix),
             panes,
         })
     }
@@ -469,36 +464,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut panes = moved.panes.into_iter();
-        let Some((_, first)) = panes.next() else {
-            return;
-        };
-        let second = panes.next();
-        if let Some((path, _)) = &second {
+        if let Some(second) = moved.panes.get(1) {
             // On top it goes to both sides, or becomes two tabs (`settle_tabs`).
-            self.split_tab(ix, path.clone(), window, cx);
+            self.split_tab(ix, second.path.clone(), window, cx);
         }
-        let histories = std::iter::once(first).chain(second.map(|(_, h)| h));
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
         };
-        for (pane, history) in tab.panes.iter().zip(histories) {
-            pane.view.update(cx, |e, cx| {
-                e.history = history;
-                cx.notify();
-            });
-        }
-        tab.active_pane = moved.active_pane.min(tab.panes.len() - 1);
         tab.pair.ratio = moved.ratio.clamp(0.2, 0.8);
         tab.pair.synced = moved.synced && tab.is_split();
+        let (id, side) = (tab.id, moved.active_pane.min(tab.panes.len() - 1));
         self.active = ix;
-        if moved.home {
-            // Its history already holds the page as the place it was left from.
-            self.active_view()
-                .update(cx, |e, _| e.set_page(Some(arke_core::NavPage::Home)));
-            self.open_home_fresh(false, false, window, cx);
-        }
-        self.focus_active(window, cx);
+        self.restore_panes(ix, moved.panes, true, window, cx);
+        self.activate_pane(ix, side, window, cx);
+        self.note_kept_histories(&[id], cx);
         cx.notify();
     }
 

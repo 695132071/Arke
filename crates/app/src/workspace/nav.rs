@@ -113,6 +113,30 @@ impl Workspace {
         self.sync_nav_buttons(cx);
     }
 
+    /// The tabs `ids` came with histories of their own (reopened, or from another window): their
+    /// steps go on the timeline, or back and forward across tabs would not reach them. The side
+    /// in use of the tab in front is stepped first.
+    pub(super) fn note_kept_histories(&mut self, ids: &[u64], cx: &mut Context<Self>) {
+        let front = self.tabs.get(self.active).map(|t| t.id);
+        let mut tabs: Vec<_> = self.tabs.iter().filter(|t| ids.contains(&t.id)).collect();
+        tabs.sort_by_key(|t| Some(t.id) == front);
+        let mut panes = Vec::new();
+        for tab in tabs {
+            let mut sides: Vec<_> = tab.panes.iter().enumerate().collect();
+            sides.sort_by_key(|&(side, _)| side == tab.active_pane);
+            for (_, pane) in sides {
+                let history = &pane.view.read(cx).history;
+                panes.push((
+                    pane.view.entity_id(),
+                    history.depth(),
+                    history.forward_depth(),
+                ));
+            }
+        }
+        self.nav.timeline.restore(&panes);
+        self.sync_nav_buttons(cx);
+    }
+
     /// `view` went back by itself (a page over it closed onto the folder it was opened from): the
     /// timeline's step for opening the page is undone with it, so Forward can redo both.
     pub(super) fn undo_nav_step(&mut self, view: EntityId, cx: &mut Context<Self>) {
