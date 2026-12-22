@@ -80,12 +80,13 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
 }
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a failing test should stop right there")]
 mod tests {
     use super::*;
 
     #[test]
     fn every_source_file_has_the_header() {
-        let missing = without_header(&crate::root()).expect("reads the sources");
+        let missing = without_header(&crate::root()).unwrap();
         assert!(
             missing.is_empty(),
             "run `cargo xtask headers`; without the header:\n{}",
