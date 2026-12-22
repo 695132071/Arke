@@ -1692,6 +1692,7 @@ fn favorite_icons_are_asked_for_at_the_window_scale_on_a_page(cx: &mut TestAppCo
 /// said; "Restore default icon" is there once there is one to take off. Taken off the favorites
 /// and put back with Undo, it has its icon again.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_favorite_can_have_an_icon_of_its_own(cx: &mut TestAppContext) {
     let (ws, shell, cx) = window_and_shell(cx);
     change(cx, |st| {

@@ -89,6 +89,7 @@ fn rename(cx: &mut VisualTestContext, name: &str) {
 /// matches; the results coming again don't take it away, Ctrl+Z gives it its name back, and a new
 /// search is a new search.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_renamed_hit_stays_where_it_is(cx: &mut TestAppContext) {
     let (view, cx, fs, shell) = search(cx);
     select(&view, cx, 1);
@@ -157,6 +158,7 @@ fn a_renamed_hit_stays_where_it_is(cx: &mut TestAppContext) {
 
 /// Several hits are renamed in one go, each in its own folder, with one undo.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn several_hits_are_renamed_together(cx: &mut TestAppContext) {
     let (view, cx, fs, shell) = search(cx);
     select(&view, cx, 0);
@@ -173,6 +175,7 @@ fn several_hits_are_renamed_together(cx: &mut TestAppContext) {
 
 /// A name taken in the hit's folder is asked about as in a folder; "no" brings the box back.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_taken_name_is_asked_about(cx: &mut TestAppContext) {
     let (view, cx, _fs, _shell) = search(cx);
     select(&view, cx, 0);
@@ -192,6 +195,7 @@ fn a_taken_name_is_asked_about(cx: &mut TestAppContext) {
 
 /// A folder renamed among the hits takes the hits in it along.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn hits_in_a_renamed_folder_go_along(cx: &mut TestAppContext) {
     let (view, cx, fs, _shell) = search(cx);
     fs.rename_dir(Path::new(r"C:\s\a"), Path::new(r"C:\s\z"));

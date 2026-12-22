@@ -4316,11 +4316,11 @@ access.open_explorer:
   cs: R
 # access.open_explorer on Linux, as access.reveal_linux.
 access.open_explorer_linux:
-  en: "F"
+  en: "N"
   zh-TW: "X"
   zh-CN: "X"
   de: "I"
-  es: "G"
+  es: "H"
   pt-BR: "N"
   ja: "X"
   ru: "Ы"

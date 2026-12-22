@@ -908,6 +908,7 @@ fn arrows_leave_a_presentation_where_items_are_side_by_side(cx: &mut TestAppCont
 /// However long a language's words for Quick Look's keys, where the file is in the folder and the
 /// buttons beside it stay on the narrowest card that shows them.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn key_hints_leave_room_for_the_position(cx: &mut TestAppContext) {
     use arke_core::office::fixtures;
     use gpui::px;

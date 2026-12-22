@@ -158,6 +158,7 @@ fn holding_then_dragging_moves_files(cx: &mut TestAppContext) {
 /// A finger's drag is handed to Windows drag and drop when it leaves the window, as the mouse's is
 /// (#1621): the platform tells Windows' drag loop where the finger is.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_held_drag_is_handed_to_windows_when_it_leaves_the_window(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);
