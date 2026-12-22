@@ -127,6 +127,9 @@ ignored.
 - It is the same as typing: Ctrl+Z takes it back in one step, a character no name can have is
   told under the box, and nothing is renamed until the user presses Enter. Other panes and
   windows aren't changed.
+- Only Enter applies such a name, also when the user has changed it since. A name typed by hand is
+  applied when the box closes in another way too (Tab, a click elsewhere, a `run`); with a text of
+  `rename_text` in it the box then closes and the item keeps its name.
 - With no rename box open there the reply is the error `not_renaming`. Clicking into another
   program closes the box, so send it from a hotkey over `WM_COPYDATA`, which keeps the focus in
   Arke, rather than from a console.

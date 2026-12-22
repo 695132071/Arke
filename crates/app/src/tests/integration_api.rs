@@ -283,6 +283,66 @@ fn another_program_can_fill_in_the_rename_box(cx: &mut TestAppContext) {
     api::forget(id);
 }
 
+/// A name another program put in the rename box is only ever applied by Enter: not by a command it
+/// runs next, nor by Tab, also when the user typed more. What the user typed alone still counts
+/// however the box closes.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn only_enter_applies_a_name_another_program_filled_in(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, folders(), Arc::clone(&shell), r"C:\work");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\work"));
+    let run = |cx: &mut VisualTestContext, id: &str| {
+        let command = crate::commands::find(id).unwrap();
+        ws.update_in(cx, |ws, window, cx| ws.api_run(command, window, cx));
+        cx.run_until_parked();
+    };
+    let fill = |cx: &mut VisualTestContext, text: &str| {
+        ws.update(cx, |ws, cx| {
+            ws.api_rename_text(text.into(), text.len(), cx);
+        });
+    };
+    let renaming = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, _| v.renaming.as_ref().map(|r| r.name.to_string()))
+    };
+    let renamed = |from: &str, to: &str| FileOp::Rename {
+        path: PathBuf::from(in_work(from)),
+        new_name: to.into(),
+    };
+
+    // Filled in, and then a command that takes the focus from the box.
+    cx.simulate_keystrokes("end up up");
+    run(cx, "rename");
+    assert_eq!(renaming(cx).as_deref(), Some("a.txt"));
+    fill(cx, "x.txt");
+    run(cx, "expand_all_groups");
+    assert_eq!(renaming(cx), None, "the box closed");
+    // The user typed on in it, and Tab: the next item's turn, and this one keeps its name.
+    run(cx, "rename");
+    fill(cx, "x.txt");
+    cx.simulate_input("t");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(renaming(cx).as_deref(), Some("b.txt"));
+    assert!(shell.ops().is_empty(), "{:?}", shell.ops());
+
+    // Taken back with Undo, what is in the box is the user's own again.
+    cx.simulate_input("d");
+    fill(cx, "x.txt");
+    cx.simulate_keystrokes("ctrl-z");
+    run(cx, "expand_all_groups");
+    wait_shell_in(cx, "the typed name", || !shell.ops().is_empty());
+    assert_eq!(shell.ops(), [renamed("b.txt", "d.txt")]);
+
+    // Enter applies it.
+    cx.simulate_keystrokes("end f2");
+    let last = renaming(cx).expect("the last item is renamed");
+    fill(cx, "y.txt");
+    cx.simulate_keystrokes("enter");
+    wait_shell_in(cx, "the name filled in", || shell.ops().len() == 2);
+    assert_eq!(shell.ops()[1], renamed(&last, "y.txt"));
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn open_with_select_selects_once_listed(cx: &mut TestAppContext) {
