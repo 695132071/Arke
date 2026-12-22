@@ -64,7 +64,7 @@ impl IconPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let choices = cx.focus_handle();
+        let choices = cx.focus_handle().tab_index(0).tab_stop(true);
         window.focus(&choices, cx);
         Self {
             name,

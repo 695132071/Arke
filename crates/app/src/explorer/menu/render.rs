@@ -63,6 +63,15 @@ pub(crate) fn action_room() -> Pixels {
     theme::s_4()
 }
 
+/// How many buttons the icon row takes on its one line (#2350): as many icons as the narrowest menu
+/// has room for with the room a row has beside its own, so that they fit whatever the other rows
+/// say, and in every language.
+pub(crate) fn icon_row_holds() -> usize {
+    let row = theme::menu_min_w() - (theme::s_4() + action_room()) * 2.;
+    let button = theme::icon() + theme::s_8() * 2.;
+    ((row + theme::s_2()) / (button + theme::s_2())).floor() as usize
+}
+
 /// The label `label` of one of `count` icon buttons, drawn as `text`; their labels have `letters`
 /// in all. The buttons must still fit in the widest menu, so each label has the share of the room
 /// its length is of them all, and ends in an ellipsis past that: only in a very wide font.
@@ -82,6 +91,36 @@ pub(crate) fn action_label(
         .child(text)
 }
 
+/// The `name` of button `ix` of the icon row's `count`, which have none under them (#2350), while
+/// the keyboard is on it: over the rows beside the icon row, as a tooltip is, so nothing moves. It
+/// is as far along the row as its button, so it never leaves the menu.
+pub(crate) fn action_name(
+    name: &SharedString,
+    (ix, count): (usize, usize),
+    on_top: bool,
+) -> gpui::Deferred {
+    let before = (ix * 2 + 1) as f32;
+    let after = (count * 2) as f32 - before;
+    gpui::deferred(
+        div()
+            .debug_selector(|| "menu-action-name".to_owned())
+            .absolute()
+            .left_0()
+            .right_0()
+            .map(|d| {
+                if on_top {
+                    d.top(gpui::relative(1.))
+                } else {
+                    d.bottom(gpui::relative(1.))
+                }
+            })
+            .flex()
+            .child(div().flex_basis(px(0.)).flex_grow(before))
+            .child(crate::workspace::tooltip_card(name))
+            .child(div().flex_basis(px(0.)).flex_grow(after)),
+    )
+}
+
 /// Whether a row keeps its plain words, without its key: outside Windows, a key that isn't a
 /// letter of a Western label (File Explorer's X after "Show in File Manager") trails it as `(X)`
 /// only once the keys are shown, so a menu opened with the mouse keeps the plain words, as no
@@ -98,7 +137,7 @@ fn hides_trailing_key(access: Access, cues: Cues, locale: &str) -> bool {
 /// superscript, with no box. It is laid over the button, so the button keeps its size and nothing
 /// moves when it comes and goes. Its place is set against the icon (a box the icon's size): the
 /// gap after it plus the widest letter (about 10 px) fit in the space beside the icon even in the
-/// narrowest button, about 45 px with five in a 240 px menu, so it never reaches the next button.
+/// narrowest button, about 36 px with six in a 240 px menu, and the space before the next one's.
 fn key_badge(key: char, enabled: bool, command: MenuCommand) -> AnyElement {
     div()
         .debug_selector(move || format!("menu-action-key-{command:?}"))
@@ -496,9 +535,47 @@ impl Explorer {
             .children(footer)
     }
 
+    /// The icon of an icon row's button in a box of its size, which the key is placed against. Every
+    /// button has one (`decorate`), its program's own for another program's command.
+    fn action_icon(menu: &ContextMenu, item: &MenuItem) -> gpui::Div {
+        let (enabled, command) = (item.enabled, item.command);
+        // With no name under the icon to underline a letter of, every letter is beside it.
+        let access = item.access.map(|access| {
+            if menu.icons_only {
+                let key = access.key.to_uppercase().next();
+                let key = key.unwrap_or(access.key);
+                Access { key, at: None }
+            } else {
+                access
+            }
+        });
+        div()
+            .relative()
+            .flex_none()
+            .size(theme::icon())
+            .children(item.icon.as_ref().map(|icon| {
+                img(icon.shown())
+                    .size(theme::icon())
+                    .when(!enabled, |icon| icon.opacity(0.35))
+            }))
+            .children(item.glyph.map(|glyph| {
+                svg()
+                    .path(glyph.path())
+                    .size(theme::icon())
+                    .text_color(if enabled {
+                        theme::text()
+                    } else {
+                        theme::text_disabled()
+                    })
+            }))
+            .children(button_key(access, menu.cues).map(|key| key_badge(key, enabled, command)))
+    }
+
     /// The row of icon buttons, at the top or the bottom of the level (#671): icon above label,
-    /// equal widths. Resting on one closes a submenu left open by the row beside it, as resting
-    /// on any row without a submenu does (#549).
+    /// equal widths; the icon alone, with its name while the pointer rests on it or the keys are on
+    /// it, once the user put another command there (`ContextMenu::icons_only`). Resting on one
+    /// closes a submenu left open by the row beside it, as resting on any row without a submenu
+    /// does (#549).
     fn render_action_row(
         menu: &ContextMenu,
         level: usize,
@@ -507,14 +584,16 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Above the rows it stays where it is when some come in.
-        let place = if menu.icon_row_on_top(level) {
-            0
-        } else {
-            usize::MAX
-        };
+        let on_top = menu.icon_row_on_top(level);
+        let place = if on_top { 0 } else { usize::MAX };
         let count = items.len();
         let letters: usize = items.iter().map(|item| item.label.chars().count()).sum();
+        let named = !menu.icons_only;
+        let name = lit
+            .filter(|_| !named && menu.keyboard)
+            .and_then(|ix| Some(action_name(&items.get(ix)?.label, (ix, count), on_top)));
         div()
+            .relative()
             .mx(theme::s_4())
             .px(action_room())
             .flex()
@@ -522,10 +601,11 @@ impl Explorer {
             .children(items.iter().enumerate().map(|(ix, item)| {
                 let command = item.command;
                 let enabled = item.enabled;
+                let soon = menu.item_runs_soon(item);
                 div()
                     .id(("menu-action", ix))
                     .debug_selector(move || format!("menu-action-{command:?}"))
-                    .a11y_menu_item(item.label.clone(), enabled, false, lit == Some(ix))
+                    .a11y_menu_item(item.label.clone(), enabled, item.checked, lit == Some(ix))
                     .flex_1()
                     .px(action_room())
                     .py(theme::s_6())
@@ -555,45 +635,35 @@ impl Explorer {
                             ))
                     })
                     .when(!enabled, |d| d.text_color(theme::text_disabled()))
-                    // The keyboard's highlight, as on a row.
-                    .when(lit == Some(ix), |d| {
+                    // One that is on, which a row has a check for.
+                    .when(item.checked, |d| d.bg(theme::wash()))
+                    // The keyboard's highlight, as on a row, and one picked before it was read.
+                    .when(lit == Some(ix) || soon, |d| {
                         d.bg(theme::wash_strong()).text_color(theme::text())
+                    })
+                    .when(!named, |d| {
+                        d.tooltip(crate::workspace::tooltip(item.label.clone()))
                     })
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered {
                             this.hover_row(level, ix, false, cx);
                         }
                     }))
-                    // The icon in a box of its size, which the key is placed against. Every
-                    // icon button has one (`decorate`).
-                    .children(item.glyph.map(|glyph| {
-                        div()
-                            .relative()
-                            .flex_none()
-                            .size(theme::icon())
-                            .child(svg().path(glyph.path()).size(theme::icon()).text_color(
-                                if enabled {
-                                    theme::text()
-                                } else {
-                                    theme::text_disabled()
-                                },
-                            ))
-                            .children(
-                                button_key(item.access, menu.cues)
-                                    .map(|key| key_badge(key, enabled, command)),
-                            )
-                    }))
-                    .child(action_label(
-                        access_text(
-                            item.label.clone(),
-                            button_text_access(item.access),
-                            menu.cues,
-                        ),
-                        &item.label,
-                        letters,
-                        count,
-                    ))
+                    .child(Self::action_icon(menu, item))
+                    .when(named, |d| {
+                        d.child(action_label(
+                            access_text(
+                                item.label.clone(),
+                                button_text_access(item.access),
+                                menu.cues,
+                            ),
+                            &item.label,
+                            letters,
+                            count,
+                        ))
+                    })
             }))
+            .children(name)
             .into_any_element()
     }
 
@@ -993,7 +1063,7 @@ fn menu_a11y_items(menu: &ContextMenu) -> Vec<AnyElement> {
                         .a11y_menu_item(
                             item.label.clone(),
                             item.enabled,
-                            false,
+                            item.checked,
                             menu.highlighted == Some(ix) && menu.action == ax,
                         )
                         .when_some(item.shortcut, StatefulInteractiveElement::aria_keyshortcuts)

@@ -712,9 +712,11 @@ impl ContextMenu {
 
     /// Whether `entry` was picked and runs once it is read: it stays lit until then.
     pub(super) fn runs_soon(&self, entry: &MenuEntry) -> bool {
-        let MenuEntry::Item(item) = entry else {
-            return false;
-        };
+        matches!(entry, MenuEntry::Item(item) if self.item_runs_soon(item))
+    }
+
+    /// [`Self::runs_soon`] of an item, which may be a button of the icon row.
+    pub(super) fn item_runs_soon(&self, item: &MenuItem) -> bool {
         match item.command {
             MenuCommand::Recalled(ix) => {
                 (self.recall.as_ref()).is_some_and(|recall| recall.picked == Some(ix))

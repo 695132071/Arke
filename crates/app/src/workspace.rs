@@ -93,7 +93,7 @@ pub(crate) use tabmove::MovedTab;
 // Tests check that tooltips stay hidden while a menu is open.
 #[cfg(test)]
 pub(crate) use tooltips::tooltips_hidden;
-pub(crate) use tooltips::{Tooltip, TooltipBelowExt, tooltip};
+pub(crate) use tooltips::{Tooltip, TooltipBelowExt, tooltip, tooltip_card};
 
 /// The Arke window used last, where folders from other programs open as tabs (#11). gpui has no
 /// window order on Windows (`window_stack` is `None` there), so each window records activation.

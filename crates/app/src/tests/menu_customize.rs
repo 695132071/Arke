@@ -63,6 +63,31 @@ fn layout_first(key: &str) -> Vec<String> {
     layout
 }
 
+/// The names of the buttons the icon row is built with.
+pub(super) fn four_buttons() -> [String; 4] {
+    ["menu.cut", "menu.copy", "menu.rename", "menu.delete"].map(|key| t!(key).into_owned())
+}
+
+/// The built-in layout with the icon row's buttons `keys` before the ones it is built with, as
+/// stored.
+pub(super) fn layout_with_buttons(keys: &[&str]) -> Vec<String> {
+    let added = keys.iter().map(|key| format!("icon:{key}"));
+    let built = crate::menu_layout::DEFAULT;
+    added.chain(built.map(str::to_owned)).collect()
+}
+
+/// Whether the open menu's icon row has icons only, and each button's name and whether it can be
+/// pressed.
+pub(super) fn icon_buttons(
+    view: &Entity<Explorer>,
+    cx: &mut VisualTestContext,
+) -> (bool, Vec<(String, bool)>) {
+    view.update(cx, |v, _| {
+        let menu = v.context_menu.open.as_ref();
+        menu.expect("the menu is open").icon_buttons_for_test()
+    })
+}
+
 /// Highlights the row labelled `label` in the level the keys move in, as the keyboard does.
 pub(super) fn highlight(cx: &mut VisualTestContext, label: &str) {
     super::popup_menus::highlight_row(cx, label);
@@ -82,8 +107,8 @@ pub(super) fn labels_at(
 }
 
 /// A folder's menu has "New file…" and "New folder…" in "New", reached with the keyboard too,
-/// and New folder as a button in the icon row; a file's menu has neither. "Move to new folder"
-/// can be turned off (#190).
+/// and New folder as a row a click away, the first below Open's group (#2350); a file's menu has
+/// neither. "Move to new folder" can be turned off (#190).
 #[gpui::test]
 fn the_new_entries_are_grouped_and_move_to_new_folder_can_be_hidden(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -92,27 +117,19 @@ fn the_new_entries_are_grouped_and_move_to_new_folder_can_be_hidden(cx: &mut Tes
     wait_until(cx, &view, "load", loaded(r"C:\m"));
     let new = format!("{} ›", t!("menu.new"));
     let move_to = t!("menu.move_to_new_folder").into_owned();
-    let icons = |first: Option<String>| {
-        let mut names: Vec<String> = first.into_iter().collect();
-        names.extend(
-            ["menu.cut", "menu.copy", "menu.rename", "menu.delete"].map(|k| t!(k).into_owned()),
-        );
-        format!("[{}]", names.join(" "))
-    };
+    let icons = format!("[{}]", four_buttons().join(" "));
 
     // docs, a folder.
     right_click(&view, cx, Some(0));
     let labels = menu_labels(&view, cx).unwrap();
-    assert!(labels.contains(&new), "{labels:?}");
-    assert!(
-        !labels.contains(&t!("menu.new_folder_in").into_owned()),
+    let at = labels.iter().position(|l| *l == new).expect("New");
+    assert_eq!(
+        labels[at - 2..at],
+        ["—".to_owned(), t!("menu.new_folder").into_owned()],
         "{labels:?}"
     );
     assert!(labels.contains(&move_to), "{labels:?}");
-    assert_eq!(
-        labels.last(),
-        Some(&icons(Some(t!("menu.new_folder").into_owned())))
-    );
+    assert_eq!(labels.last(), Some(&icons));
     highlight(cx, &t!("menu.new"));
     cx.simulate_keystrokes("right");
     assert_eq!(
@@ -130,7 +147,7 @@ fn the_new_entries_are_grouped_and_move_to_new_folder_can_be_hidden(cx: &mut Tes
     let labels = menu_labels(&view, cx).unwrap();
     assert!(!labels.contains(&new), "{labels:?}");
     assert!(labels.contains(&move_to), "{labels:?}");
-    assert_eq!(labels.last(), Some(&icons(None)));
+    assert_eq!(labels.last(), Some(&icons));
     cx.simulate_keystrokes("escape");
 
     change(cx, |st| st.menu_hidden = vec!["move_new_folder".into()]);
@@ -472,12 +489,7 @@ fn menu_stops(cx: &mut VisualTestContext) -> Vec<(crate::explorer::MenuOwner, St
             // The icon row's buttons come first, and the keyboard goes along them too (#2013).
             Shown::Icons(buttons) => buttons
                 .iter()
-                .map(|b| {
-                    (
-                        b.key.map(crate::explorer::MenuOwner::Entry),
-                        b.label.to_string(),
-                    )
-                })
+                .map(|b| (Some(b.owner.clone()), b.label.to_string()))
                 .collect(),
         };
         for (owner, label) in found {
@@ -493,14 +505,7 @@ fn menu_stops(cx: &mut VisualTestContext) -> Vec<(crate::explorer::MenuOwner, St
 
 /// How many of the menu's stops are the icon row's buttons (the first ones).
 fn icon_stops(cx: &mut VisualTestContext) -> usize {
-    use crate::explorer::Shown;
-    crate::explorer::menu_sample(crate::explorer::MenuKind::File, &settings(cx))
-        .iter()
-        .map(|place| match place {
-            Shown::Icons(buttons) => buttons.iter().filter(|b| b.key.is_some()).count(),
-            Shown::Row(_) | Shown::Line(_) => 0,
-        })
-        .sum()
+    button_labels(cx).len()
 }
 
 /// What a screen reader was told last: one of the page's status lines reads `text`.
@@ -720,7 +725,6 @@ fn button_labels(cx: &mut VisualTestContext) -> Vec<String> {
             Shown::Row(_) | Shown::Line(_) => None,
         })
         .flatten()
-        .filter(|b| b.key.is_some())
         .map(|b| b.label.to_string())
         .collect()
 }
@@ -772,47 +776,76 @@ fn the_icon_rows_buttons_take_the_keyboard(cx: &mut TestAppContext) {
     assert!(told(cx, &t!("menuorder.always_shown")));
 }
 
-/// #2013: New folder, the icon row's button that doesn't move, takes the keyboard too: it is the
-/// first stop of a folder's menu, a screen reader reads that it stays, and neither Shift+Alt with
-/// the arrows nor Space changes anything.
+/// #2350: New folder is a row of a folder's menu that moves as any other: from the first place the
+/// next Shift+Alt+Up puts it into the icon row, after the buttons there, and Shift+Alt+Down takes
+/// it out again. The keyboard stays on it, its name shown while the icons have none, and a screen
+/// reader is told where it went.
 #[gpui::test]
-fn the_new_folder_button_takes_the_keyboard_and_stays(cx: &mut TestAppContext) {
+fn a_row_goes_into_the_icon_row_and_out_from_the_keyboard(cx: &mut TestAppContext) {
+    use crate::explorer::{MenuKind, Shown, menu_sample};
     let cx = menu_order_page(cx);
     // The kind of menu is the first Tab stop; a folder's is the next one after a file's.
     cx.simulate_keystrokes("tab down");
     refresh(cx);
-    let menu = crate::explorer::MenuKind::Folder.sentence().into_owned();
+    let menu = MenuKind::Folder.sentence().into_owned();
     let new_folder = t!("menu.new_folder").into_owned();
-    let stays = t!("menuorder.stays").into_owned();
+    let buttons = |cx: &mut VisualTestContext| -> Vec<(String, bool)> {
+        match menu_sample(MenuKind::Folder, &settings(cx)).swap_remove(0) {
+            Shown::Icons(buttons) => {
+                let shown = buttons.iter().map(|b| (b.label.to_string(), b.named));
+                shown.collect()
+            }
+            Shown::Row(_) | Shown::Line(_) => Vec::new(),
+        }
+    };
+    let named = |names: &[String], named: bool| -> Vec<(String, bool)> {
+        names.iter().map(|name| (name.clone(), named)).collect()
+    };
+    let four = four_buttons();
+    assert_eq!(buttons(cx), named(&four, true));
 
-    on_row(cx, "menu-editor icon 0");
+    on_row(cx, "menu-editor entry new_folder");
+    cx.simulate_keystrokes("alt-shift-home");
+    assert_eq!(buttons(cx), named(&four, true), "the first row, no button");
+    cx.simulate_keystrokes("alt-shift-up");
+    let mut five = four.to_vec();
+    five.push(new_folder.clone());
+    assert_eq!(buttons(cx), named(&five, false));
+    assert!(cx.debug_bounds("menu-editor entry new_folder").is_none());
+    let icon_row = t!("menuorder.icon_row");
+    assert!(told(cx, &t!("menuorder.group_in", name = icon_row)));
     assert_eq!(
         keyboard_on(cx),
         ("ListItem".to_owned(), new_folder.clone(), menu)
     );
-    let said_with_it = screen::Screen::read(cx)
-        .focused()
-        .map(|n| n.description().to_owned());
-    assert_eq!(said_with_it, Some(stays.clone()));
+    refresh(cx);
+    assert!(
+        cx.debug_bounds("menu-action-name").is_some(),
+        "the name of the button the keyboard is on"
+    );
 
     cx.simulate_keystrokes("alt-shift-down");
-    assert!(settings(cx).menu_layout.is_empty());
-    assert!(told(cx, &stays));
-    cx.simulate_keystrokes("space");
-    assert!(settings(cx).menu_hidden.is_empty());
-    assert!(told(cx, &t!("menuorder.always_shown")));
-    // The keys that put a row into a group and take it out aren't Back and Forward here either.
-    for keys in ["alt-right", "alt-left"] {
-        cx.simulate_keystrokes(keys);
-        assert!(told(cx, &stays), "{keys}");
-    }
-    assert_eq!(reads(cx), Some(new_folder.clone()), "still on it");
+    assert_eq!(buttons(cx), named(&four, true), "the names are back");
+    assert!(told(cx, &t!("menuorder.group_out", name = icon_row)));
+    assert_eq!(reads(cx), Some(new_folder), "still on it");
+    assert!(cx.debug_bounds("menu-action-name").is_none());
+    let row = drawn(cx, "menu-editor entry new_folder");
+    assert!(row.top() < drawn(cx, "menu-editor entry open").top());
+}
 
-    // The arrows go on to the next button and back.
-    cx.simulate_keystrokes("down");
-    assert_ne!(reads(cx), Some(new_folder.clone()));
-    cx.simulate_keystrokes("up");
-    assert_eq!(reads(cx), Some(new_folder));
+/// #2350: what has a submenu can't go into the icon row from the keyboard either, which is told.
+#[gpui::test]
+fn a_submenu_is_kept_out_of_the_icon_row_from_the_keyboard(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    change(cx, |st| st.menu_layout = layout_first("open_with"));
+    refresh(cx);
+    let before = settings(cx).menu_layout;
+    on_row(cx, "menu-editor entry open_with");
+    cx.simulate_keystrokes("alt-shift-up");
+    refresh(cx);
+    assert!(told(cx, &t!("menuorder.icons_refused")));
+    assert_eq!(settings(cx).menu_layout, before);
+    assert_eq!(button_labels(cx), four_buttons());
 }
 
 /// #2013: "Add separator" puts the line right below the row the keyboard was on, not where the
@@ -862,32 +895,89 @@ fn a_row_tells_its_shortcut_as_the_menu_does(cx: &mut TestAppContext) {
     assert_eq!(row.json()["aria"]["keyboard_shortcut"], "Alt+Enter");
 }
 
-/// #2013: a row dragged over the icon row lands nowhere there, and nothing lights up beside the
-/// icons for it: only a button shows where it would go, with the insertion mark every reordered
-/// list has, never a bar along a cell's edge.
-#[gpui::test]
-fn only_a_button_is_marked_in_the_icon_row(cx: &mut TestAppContext) {
-    let cx = menu_order_page(cx);
-    let icon = drawn(cx, "menu-editor icon 1");
-    let held = |cx: &mut VisualTestContext, selector: &str| {
-        let from = drawn(cx, selector);
-        cx.simulate_mouse_down(from.center(), MouseButton::Left, Modifiers::none());
-        for at in [from.center() + point(px(8.), px(-2.)), icon.center()] {
-            cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
-            cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
-            refresh(cx);
-        }
-        let marked = cx.debug_bounds("menu-editor-drop-caret").is_some();
-        let line = cx.debug_bounds("menu-editor-drop-line").is_some();
-        cx.simulate_mouse_up(icon.center(), MouseButton::Left, Modifiers::none());
+/// Drags the element drawn as `selector` onto the icon row's second button. Which marks show while
+/// it is held there: where it goes in, which button it takes the place of, that it can't go there,
+/// and the line of the rows.
+fn drag_onto_the_icon_row(cx: &mut VisualTestContext, selector: &str) -> [bool; 4] {
+    let icon = drawn(cx, "menu-editor icon 1").center();
+    let from = drawn(cx, selector).center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for at in [from + point(px(8.), px(-2.)), icon] {
+        cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+        cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
         refresh(cx);
-        (marked, line)
+    }
+    let marks = [
+        "menu-editor-drop-caret",
+        "menu-editor-swap",
+        "menu-editor-icons-refused",
+        "menu-editor-drop-line",
+    ]
+    .map(|mark| cx.debug_bounds(mark).is_some());
+    cx.simulate_mouse_up(icon, MouseButton::Left, Modifiers::none());
+    refresh(cx);
+    marks
+}
+
+/// #2013, #2350: what is dragged over the icon row shows where it goes, with the insertion mark
+/// every reordered list has, never a bar along a cell's edge. A submenu, and an item without an
+/// icon, can't go there: no mark, and the row says so.
+#[gpui::test]
+fn the_icon_row_marks_where_a_row_goes_and_says_what_it_does_not_take(cx: &mut TestAppContext) {
+    use crate::menu_rows::{Place, Row, remember};
+    let plain = Row {
+        text: "Weigh it".to_owned(),
+        submenu: false,
+        enabled: true,
+        access: None,
+        icon: None,
+        apart: false,
     };
-    let before = settings(cx).menu_layout;
-    assert_eq!(held(cx, "menu-editor entry shelf"), (false, false));
-    assert_eq!(settings(cx).menu_layout, before, "not taken there");
-    let (marked, _) = held(cx, "menu-editor icon 0");
-    assert!(marked, "a button shows where it goes");
+    remember(".txt", None, vec![Place::Row(plain)], true);
+    let cx = menu_order_page(cx);
+    change(cx, |st| st.expand_more_options = true);
+    refresh(cx);
+    for refused in ["menu-editor entry open_with", "menu-editor item Weigh it"] {
+        let marks = drag_onto_the_icon_row(cx, refused);
+        assert_eq!(marks, [false, false, true, false], "{refused}");
+        assert!(settings(cx).menu_layout.is_empty(), "{refused}");
+        assert!(settings(cx).menu_pinned.is_empty(), "{refused}");
+        assert!(cx.debug_bounds("menu-editor-icons-refused").is_none());
+    }
+    let marks = drag_onto_the_icon_row(cx, "menu-editor icon 0");
+    assert_eq!(marks, [true, false, false, false], "a button of the row");
+    let marks = drag_onto_the_icon_row(cx, "menu-editor entry shelf");
+    assert_eq!(marks, [true, false, false, false]);
+    let mut buttons = four_buttons().to_vec();
+    buttons.insert(1, t!("menu.add_to_shelf").into_owned());
+    assert_eq!(button_labels(cx), buttons);
+    assert!(
+        cx.debug_bounds("menu-editor entry shelf").is_none(),
+        "no row too"
+    );
+}
+
+/// #2350: the icon row is one line: when it is full, what is let go on a button takes its place, and
+/// the button is a row where that was.
+#[gpui::test]
+fn a_full_icon_row_swaps_the_button_it_is_let_go_on(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    let free = crate::explorer::icon_row_holds() - crate::menu_layout::BUTTONS.len();
+    change(cx, move |st| {
+        let keys = ["pin", "reveal", "copy_path", "relative_path", "archive"];
+        st.menu_layout = layout_with_buttons(&keys[..free]);
+    });
+    refresh(cx);
+    let mut buttons = button_labels(cx);
+    assert_eq!(buttons.len(), crate::explorer::icon_row_holds());
+    let rows = menu_stops(cx);
+    let marks = drag_onto_the_icon_row(cx, "menu-editor entry shelf");
+    assert_eq!(marks, [false, true, false, false]);
+    let shelf = t!("menu.add_to_shelf").into_owned();
+    let out = std::mem::replace(&mut buttons[1], shelf.clone());
+    assert_eq!(button_labels(cx), buttons);
+    let at = rows.iter().position(|(_, label)| *label == shelf).unwrap();
+    assert_eq!(menu_stops(cx)[at].1, out, "in its place");
 }
 
 /// Opening a menu doesn't work the layout out again: the plan is made once per change of the
@@ -972,7 +1062,7 @@ fn the_menu_follows_the_order_set_in_settings(cx: &mut TestAppContext) {
 }
 
 /// Buttons the layout takes out of the icon row are rows of their own where it puts them; the
-/// icon row keeps the others in the layout's order, a folder's New folder first (#1431).
+/// icon row keeps the others in the layout's order (#1431).
 #[gpui::test]
 fn buttons_taken_out_of_the_icon_row_are_rows(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -1008,15 +1098,75 @@ fn buttons_taken_out_of_the_icon_row_are_rows(cx: &mut TestAppContext) {
     // docs, a folder.
     right_click(&view, cx, Some(0));
     let labels = menu_labels(&view, cx).unwrap();
-    assert_eq!(
-        labels.last(),
-        Some(&format!("[{} {copy} {cut}]", t!("menu.new_folder")))
-    );
+    assert_eq!(labels.last(), Some(&format!("[{copy} {cut}]")));
     assert_eq!(
         labels.iter().filter(|l| **l == t!("menu.delete")).count(),
         1,
         "{labels:?}"
     );
+}
+
+/// #2350: the icon row has the four it is built with, with their names, until another command is
+/// put there: icons only then, in every menu of files, folders and several of them, and the command
+/// is no row too. The empty space's menu, built without an icon row, has one with it. Turned off,
+/// it isn't in the row any more and the names are back.
+#[gpui::test]
+fn another_command_in_the_icon_row_takes_the_names_away(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\b", vec![dir("docs"), file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\b");
+    wait_until(cx, &view, "load", loaded(r"C:\b"));
+    let row = |added: &[&str]| -> Vec<(String, bool)> {
+        let added = added.iter().map(|key| t!(*key).into_owned());
+        added
+            .chain(four_buttons())
+            .map(|name| (name, true))
+            .collect()
+    };
+    let copy_path = t!("menu.copy_path").into_owned();
+    let new_folder = t!("menu.new_folder").into_owned();
+    for item in [0, 1] {
+        right_click(&view, cx, Some(item));
+        assert_eq!(icon_buttons(&view, cx), (false, row(&[])));
+        cx.simulate_keystrokes("escape");
+    }
+
+    change(cx, |st| {
+        st.menu_layout = layout_with_buttons(&["copy_path", "new_folder"]);
+    });
+    // docs, a folder, and a.txt, which has no New folder.
+    let folder: &[&str] = &["menu.copy_path", "menu.new_folder"];
+    for (item, added) in [(0, folder), (1, &folder[..1])] {
+        right_click(&view, cx, Some(item));
+        assert_eq!(icon_buttons(&view, cx), (true, row(added)));
+        let labels = menu_labels(&view, cx).unwrap();
+        assert!(!labels.contains(&copy_path), "{labels:?}");
+        assert!(!labels.contains(&new_folder), "{labels:?}");
+        cx.simulate_keystrokes("escape");
+    }
+    // Both.
+    cx.simulate_keystrokes("ctrl-a");
+    right_click(&view, cx, Some(0));
+    assert_eq!(icon_buttons(&view, cx), (true, row(&folder[..1])));
+    cx.simulate_keystrokes("escape");
+    // The empty space.
+    right_click(&view, cx, None);
+    assert_eq!(
+        icon_buttons(&view, cx),
+        (true, vec![(copy_path.clone(), true)])
+    );
+    let labels = menu_labels(&view, cx).unwrap();
+    assert!(!labels.contains(&copy_path), "{labels:?}");
+    cx.simulate_keystrokes("escape");
+
+    change(cx, |st| {
+        st.menu_hidden = vec!["copy_path".into(), "new_folder".into()];
+    });
+    right_click(&view, cx, Some(0));
+    assert_eq!(icon_buttons(&view, cx), (false, row(&[])));
+    cx.simulate_keystrokes("escape");
+    right_click(&view, cx, None);
+    assert!(icon_buttons(&view, cx).1.is_empty(), "no icon row again");
 }
 
 pub(super) fn wait_more_options(view: &Entity<Explorer>, cx: &mut VisualTestContext) {

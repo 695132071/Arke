@@ -4,9 +4,10 @@
 
 use std::rc::Rc;
 
-use super::build::order_slot;
-use super::windows_menu::entry_pin;
-use super::{ContextMenu, MenuEntry};
+use super::build::{command_entry, order_slot};
+use super::render::footer_start;
+use super::windows_menu::{entry_pin, pin_is_submenu};
+use super::{ContextMenu, MenuEntry, MenuItem, drop_shadowed_button_keys};
 use crate::menu_layout::{Place, Plan, Put, Submenu, among, places};
 
 impl MenuEntry {
@@ -197,7 +198,13 @@ impl ContextMenu {
         let mut top: Vec<(Place, MenuEntry)> = Vec::new();
         let mut inside: Vec<Vec<(Place, MenuEntry)>> = submenus.iter().map(|_| vec![]).collect();
         let placed = plan.map_or(&[][..], Plan::pins);
-        let in_plan = |key: &String| placed.iter().any(|(placed, _)| placed == key);
+        // A button of the icon row has no row (`sync_pin_buttons`); a submenu can't be one.
+        let is_button = |key: &str| {
+            plan.is_some_and(|plan| plan.icon_pins().any(|(_, pin)| pin == key))
+                && !pin_is_submenu(key)
+        };
+        let in_plan =
+            |key: &String| placed.iter().any(|(placed, _)| placed == key) || is_button(key);
         // Pinned while the menu is open, or with the menus as built: right above "More options".
         let new = pinned
             .iter()
@@ -266,6 +273,67 @@ impl ContextMenu {
             self.highlighted = rows.iter().position(MenuEntry::selectable);
         }
         self.refresh_inline();
+        self.sync_pin_buttons(pinned);
+    }
+
+    /// Puts a button for each pinned command the layout has in the icon row (#2350) where it has
+    /// it: the place of one not read yet is held ([`Self::pinned_button_of`]). An icon row is made
+    /// for them where the menu has none. The buttons put there before are taken out first, and the
+    /// keys stay on the button they are on.
+    pub(super) fn sync_pin_buttons(&mut self, pinned: &[String]) {
+        let Some(plan) = self.pin_rows.plan.clone() else {
+            return;
+        };
+        if plan.icon_pins().next().is_none() {
+            return;
+        }
+        let added: Vec<(usize, MenuItem)> = plan
+            .icon_pins()
+            .filter_map(|(at, pin)| Some((at, self.pinned_button_of(pin, pinned)?)))
+            .collect();
+        let row = (self.entries.iter()).position(|entry| matches!(entry, MenuEntry::Actions(_)));
+        let was = match row.map(|row| &mut self.entries[row]) {
+            Some(MenuEntry::Actions(items)) => std::mem::take(items),
+            _ => Vec::new(),
+        };
+        // What a button is known by before and after.
+        let known = |item: &MenuItem| (item.pin.clone(), command_entry(item.command));
+        let before: Vec<_> = was.iter().map(known).collect();
+        let mut buttons: Vec<(usize, MenuItem)> = (was.into_iter())
+            .filter(|item| item.pin.is_none())
+            .map(|item| {
+                let at = command_entry(item.command).and_then(|key| plan.icon_at(key));
+                (at.unwrap_or(0), item)
+            })
+            .chain(added)
+            .collect();
+        buttons.sort_by_key(|(at, _)| *at);
+        let buttons: Vec<MenuItem> = buttons.into_iter().map(|(_, item)| item).collect();
+        let after: Vec<_> = buttons.iter().map(known).collect();
+        if let Some(lit) = before.get(self.action) {
+            let last = after.len().saturating_sub(1);
+            let now = after.iter().position(|button| button == lit);
+            self.action = now.unwrap_or_else(|| self.action.min(last));
+        }
+        match row {
+            Some(row) if buttons.is_empty() => {
+                // With the line above it.
+                self.entries.truncate(footer_start(&self.entries).min(row));
+                self.settle_highlight();
+            }
+            Some(row) => self.entries[row] = MenuEntry::Actions(buttons),
+            None if buttons.is_empty() => {}
+            None => {
+                let row = [MenuEntry::Separator, MenuEntry::Actions(buttons)];
+                self.entries.extend(row);
+            }
+        }
+        // Another program's letter never takes one of Arke's.
+        drop_shadowed_button_keys(&mut self.entries, |item| item.pin.is_some());
+        if before != after {
+            // The row is above or below the others, where a click counts as one on its first.
+            self.note_moved(0, 0);
+        }
     }
 
     /// The rows of `level` moved: an open submenu and the highlight stay on their rows. A submenu

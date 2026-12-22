@@ -109,7 +109,7 @@ impl Render for Tooltip {
 /// The tooltip bubble itself, which the hint of a drag draws in too (`shelf_hint.rs`). It fades in
 /// where it is, as quickly as a context menu (it only shows after the pointer rested, so nothing
 /// waits on it).
-pub(super) fn tooltip_card(text: &SharedString) -> AnyElement {
+pub(crate) fn tooltip_card(text: &SharedString) -> AnyElement {
     // Tooltips lay out at minimum size (max_w has no effect), so long text gets an explicit width to wrap.
     let long = text.chars().count() > 48;
     let card = div()

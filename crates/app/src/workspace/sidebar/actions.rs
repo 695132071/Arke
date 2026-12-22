@@ -370,10 +370,10 @@ impl Workspace {
             SidebarAction::SaveWorkspace | SidebarAction::MoreWorkspaces => {
                 self.open_workspaces(window, cx);
             }
-            SidebarAction::OpenWorkspace { name, now, .. } => {
-                if !now {
-                    self.open_saved_workspace(&name, window, cx);
-                }
+            // The one shown now too: without "Remember tabs automatically" it opens as it was
+            // saved again.
+            SidebarAction::OpenWorkspace { name, .. } => {
+                self.open_saved_workspace(&name, window, cx);
             }
             SidebarAction::OpenUnsavedTabs { now, .. } => {
                 if !now {

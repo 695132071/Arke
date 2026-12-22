@@ -222,10 +222,15 @@ impl Explorer {
         let mut menu = ContextMenu::new(place.position, entries, cx.focus_handle(), targets, None);
         // A menu's icons go by command, which a row of the window's own has none of.
         for entry in super::submenus::main_rows_mut(&mut menu.entries) {
-            if let MenuEntry::Item(item) = entry
-                && let MenuCommand::Side(ix, _) = item.command
-            {
-                item.glyph = icons.get(ix).copied().flatten();
+            let items = match entry {
+                MenuEntry::Item(item) => std::slice::from_mut(item),
+                MenuEntry::Actions(items) => items.as_mut_slice(),
+                _ => continue,
+            };
+            for item in items {
+                if let MenuCommand::Side(ix, _) = item.command {
+                    item.glyph = icons.get(ix).copied().flatten();
+                }
             }
         }
         menu.extended = place.extended;

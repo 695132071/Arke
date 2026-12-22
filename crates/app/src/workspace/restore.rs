@@ -170,7 +170,6 @@ impl Workspace {
                             .update(cx, |e, _| e.restore_expanded(path.clone(), names));
                     }
                 }
-
             }
             ids.push(self.tabs.get(tab_ix).map(|t| t.id));
         }

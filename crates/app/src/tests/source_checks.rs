@@ -2222,6 +2222,7 @@ const TEST_HOOKS: &[(&str, &str)] = &[
     ("app/explorer/marquee.rs marquee_started_for_test", INSIDE),
     ("app/explorer/marquee.rs set_list_scroll_for_test", DRAWN),
     ("app/explorer/menu.rs cues_shown_for_test", DRAWN),
+    ("app/explorer/menu.rs icon_buttons_for_test", DRAWN),
     ("app/explorer/menu.rs icon_row_for_test", DRAWN),
     ("app/explorer/menu.rs opened_at_for_test", SETS_UP),
     ("app/explorer/menu.rs opens_left_for_test", DRAWN),

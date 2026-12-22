@@ -235,7 +235,7 @@ mod access_tests {
 
     /// No key for these: every letter of their words was taken by something they share a menu
     /// with.
-    const NO_KEY: [(&str, &str); 13] = [
+    const NO_KEY: [(&str, &str); 14] = [
         ("en", "tags"),
         ("de", "tags"),
         ("ru", "tags"),
@@ -249,12 +249,13 @@ mod access_tests {
         ("es", "free"),
         ("es", "compare"),
         ("pt-BR", "compare"),
+        ("pl", "sync"),
     ];
 
     /// The own items each menu can show at once, by their `access.*` key. An item that never shows
     /// with another (a folder's "Add to favorites" and "Remove from favorites") is in its own
     /// copy of the menu. "Open with <app>", the pane items and the PC search ones have no key.
-    const BUTTONS: &[&str] = &["new_folder", "cut", "copy", "rename", "delete"];
+    const BUTTONS: &[&str] = &["cut", "copy", "rename", "delete"];
 
     const MENUS: &[(&str, &str)] = &[
         (

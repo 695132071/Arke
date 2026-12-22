@@ -169,6 +169,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
     entry("open", Icon::Open, &["menu.open"]),
     entry("open_as_folder", Icon::Folder, &["menu.open_as_folder"]),
     entry("new_tab", Icon::TabOpen, &["menu.open_in_new_tab"]),
+    entry("new_folder", Icon::FolderPlus, &["menu.new_folder"]),
     entry("new", Icon::Plus, &["menu.new"]),
     entry("paste", Icon::Paste, &["menu.paste"]),
     entry("paste_shortcut", Icon::External, &["menu.paste_shortcut"]),
