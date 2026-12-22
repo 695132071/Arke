@@ -969,11 +969,11 @@ fn the_list_of_tags_is_kept_and_found_again(cx: &mut TestAppContext) {
         let settings = crate::settings::SettingsStore::global(cx);
         settings.update(cx, crate::settings::SettingsStore::mark_loaded);
     });
-    let again = |cx: &mut VisualTestContext| {
+    let again = |cx: &mut VisualTestContext, path: &Path| {
         let disk = on_disk(&fs, &shell);
-        cx.update(|_, cx| TagStore::init(Some(path.clone()), Some(disk), cx));
+        cx.update(|_, cx| TagStore::init(Some(path.to_path_buf()), Some(disk), cx));
     };
-    again(cx);
+    again(cx, &path);
     let work = make(cx, "Work");
     put(cx, work, &["a.txt", r"box\x.txt"]);
     let written = |text: &str| {
@@ -981,7 +981,7 @@ fn the_list_of_tags_is_kept_and_found_again(cx: &mut TestAppContext) {
         kept.contains(text)
     };
     wait_shell_in(cx, "written", || written("x.txt"));
-    again(cx);
+    again(cx, &path);
     wait_tags(cx, &at("a.txt"), &["Work"]);
     assert_eq!(count(cx, work), 2);
 
@@ -989,8 +989,8 @@ fn the_list_of_tags_is_kept_and_found_again(cx: &mut TestAppContext) {
         let on_items = shell.on_items.lock();
         !on_items.kept(&at("a.txt")).is_empty() && !on_items.kept(&at(r"box\x.txt")).is_empty()
     });
-    std::fs::remove_file(&path).unwrap();
-    again(cx);
+    // The list is lost. Not deleted: the stores from before may still write it.
+    again(cx, &temp.path().join("lost.jsonl"));
     view.update(cx, |v, cx| v.navigate(at("box"), NavKind::New, cx));
     wait_tags(cx, &at(r"box\x.txt"), &["Work"]);
     view.update(cx, |v, cx| v.navigate(at(""), NavKind::New, cx));

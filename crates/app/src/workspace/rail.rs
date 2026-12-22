@@ -850,14 +850,14 @@ impl Sidebar {
                         .gap(theme::s_2()),
                     workspaces,
                     &self.rail_foot_scroll,
-                    // The places and tabs give way first: they are many more, and the workspaces
-                    // are switched between here.
+                    // The tabs and then the places give way first: they are many more, and the
+                    // workspaces are switched between here.
                     div()
                         .w_full()
                         .flex_initial()
                         .min_h(buttons_h(keep))
                         .map(|mut d| {
-                            d.style().flex_shrink = Some(0.1);
+                            d.style().flex_shrink = Some(1. / super::sidebar::TABS_GIVE_WAY);
                             d
                         }),
                 )

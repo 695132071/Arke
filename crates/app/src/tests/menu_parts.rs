@@ -2,6 +2,7 @@
 //! (`explorer/menu/parts.rs`, #129, #278).
 
 use super::*;
+use crate::explorer::EarlyMenuForTest;
 use crate::shell::ShellMenuEntry;
 use crate::shell::{HandlerKind, MenuHandler};
 
@@ -1428,10 +1429,11 @@ fn the_menu_is_read_while_the_button_is_down(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         view.update(cx, |v, cx| v.on_row_right_down(0, &event, window, cx));
     });
-    wait_for(cx, "read while held", |_| {
-        shell.system_menus.lock().len() == 1
-    });
-    cx.run_until_parked();
+    // Asked for on another thread: what it answers comes back a moment later.
+    let read =
+        |v: &Explorer| (v.context_menu.early.as_ref()).is_some_and(EarlyMenuForTest::was_read);
+    wait_until(cx, &view, "read while held", read);
+    assert_eq!(shell.system_menus.lock().len(), 1);
     assert!(
         view.update(cx, |v, _| v.context_menu.open.is_none()),
         "not shown while held"
@@ -1454,8 +1456,8 @@ fn the_menu_is_read_while_the_button_is_down(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         view.update(cx, |v, cx| v.on_row_right_down(1, &event, window, cx));
     });
-    wait_for(cx, "read again", |_| shell.system_menus.lock().len() == 2);
-    cx.run_until_parked();
+    wait_until(cx, &view, "read again", read);
+    assert_eq!(shell.system_menus.lock().len(), 2);
     let moved = gpui::MouseMoveEvent {
         position: gpui::point(gpui::px(320.), gpui::px(240.)),
         pressed_button: None,

@@ -1041,6 +1041,12 @@ pub(crate) struct EarlyMenu {
 }
 
 impl EarlyMenu {
+    /// Whether the Windows menu came back.
+    #[cfg(test)]
+    pub(crate) fn was_read(&self) -> bool {
+        (self.events.iter()).any(|event| matches!(event, ShellMenuEvent::Whole { .. }))
+    }
+
     /// Whether `event` is for this menu's Windows menu or its sources.
     fn wants(&self, event: &ShellMenuEvent) -> bool {
         match event {
