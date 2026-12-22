@@ -1936,6 +1936,16 @@ fn op_paths(op: &FileOp) -> Vec<PathBuf> {
     }
 }
 
+/// Paths `op` would need permission for as administrator: a copy out of an archive only needs it
+/// for where it goes, since the items are taken out as the user first.
+fn admin_paths(op: &FileOp) -> Vec<PathBuf> {
+    let mut paths = op_paths(op);
+    if let FileOp::Copy { dest, .. } = op {
+        paths.retain(|path| path == dest || !in_archive(path));
+    }
+    paths
+}
+
 /// Which copy belongs to which source. The copy engine reports the top-level copies in the order
 /// it was given the sources, so when the counts match they pair up in order (this also covers
 /// "x - Copy" renames); otherwise by name. `None`: no copy found.
@@ -3858,7 +3868,7 @@ impl Explorer {
         }
         let elevate = op
             .and_then(|op| super::elevate::elevation_of(op, error))
-            .filter(|op| self.services.shell.can_elevate(&op_paths(op)));
+            .filter(|op| self.services.shell.can_elevate(&admin_paths(op)));
         let rest;
         let (error, list) = match elevate {
             Some(elevate) => {

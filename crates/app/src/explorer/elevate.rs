@@ -15,6 +15,7 @@
 //!   before anything runs; the platform layer stops the engine if a name is taken after that.
 //! - A compression or extraction asks on its card too, before it does anything: it is made as the
 //!   user in a folder of Arke's own, and only moved as administrator (`menu/archive/admin.rs`).
+//!   So does a copy out of an open archive (`remote_shell/unpack.rs`).
 //! - The operation itself runs like any other job (`ops.rs`, `Explorer::run_elevated`), with
 //!   nothing to undo. A "no" at the system's prompt changes nothing, and the card or the dialog
 //!   asks again.
@@ -29,6 +30,14 @@ use rust_i18n::t;
 use super::Explorer;
 use crate::op_center::{AdminAsk, AdminPhase, OpCenter};
 use crate::shell::{FileOp, ShellError};
+
+/// What is told when the disk of `folder`, one of Arke's own that something is made in before it
+/// is put in place as administrator, is full: that disk, not the one the user chose.
+pub(crate) fn no_room(folder: &Path) -> std::io::Error {
+    let drive = folder.ancestors().last().unwrap_or(folder);
+    let drive = drive.display().to_string();
+    std::io::Error::other(t!("elevate.no_room", drive = drive).into_owned())
+}
 
 /// What can run again as administrator after `op` failed with `error`: the items refused with
 /// "access denied" (a folder when something inside it was), or the whole operation when it was

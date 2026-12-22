@@ -1837,7 +1837,7 @@ impl Shell for RemoteShell {
     ) -> Result<OpOutcome, ShellError> {
         // The helper that runs as administrator reads files, not archives.
         if !self.outside_archives(&op.op)? {
-            return Err(ShellError::NotInArchive);
+            return self.copy_out_as_admin(op, owner, progress);
         }
         if Self::touches_remote(&op.op) {
             return Err(ShellError::NotOnRemote);

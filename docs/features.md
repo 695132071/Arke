@@ -344,8 +344,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   File Explorer, whichever way they come out. RAR and the xz / bzip2 / zstd tars need Windows 11 (they use the
   libarchive built into it; 23H2 and later reads them all). The format is told by the file's first
   bytes, the extension only when they say nothing, so a compressed tar called `.tar` opens too.
-  Where only administrators may write, compressing and extracting ask for permission before they
-  start; the archive itself is read and written without it, and only the result is moved with it.
+  Where only administrators may write, compressing, extracting and copying out of an archive ask for
+  permission before they start; the archive itself is read and written without it, and only the
+  result is put in place with it.
   Extracting into the folder itself asks about files whose names are taken there (Keep both,
   Replace, Skip), as a copy does; the rest comes out without asking.
 

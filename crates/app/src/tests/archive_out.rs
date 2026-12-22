@@ -224,6 +224,95 @@ fn the_shelf_copies_out_of_an_archive(cx: &mut TestAppContext) {
     assert_unpacked(&out);
 }
 
+/// Copying out into a folder only administrators may change asks before anything is taken out.
+/// After Continue the items are taken out as the user, into a folder of Arke's own that goes
+/// again, and only copied from there as administrator.
+#[gpui::test]
+fn copying_out_into_a_locked_folder_asks_first(cx: &mut TestAppContext) {
+    use crate::op_center::OpCenter;
+    let world = World::new();
+    world.shell.elevation.store(true, Ordering::Relaxed);
+    let copied = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&copied);
+    *world.shell.on_elevated.lock() = Some(Box::new(move |op| {
+        let FileOp::Copy { sources, dest } = op else {
+            panic!("only copies: {op:?}");
+        };
+        for source in sources {
+            // One of them is a folder.
+            let files = if source.is_dir() {
+                vec![source.join("a.txt"), source.join("deep").join("b.txt")]
+            } else {
+                vec![source.clone()]
+            };
+            for file in files {
+                let to = dest.join(file.strip_prefix(source.parent().unwrap()).unwrap());
+                std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+                std::fs::copy(&file, to).unwrap();
+            }
+        }
+        seen.lock().extend(sources.iter().cloned());
+    }));
+    let (_ws, view, cx) = world.window(cx, world.dir.path());
+    for (n, archive) in PLAIN.into_iter().enumerate() {
+        let root = world.root(archive);
+        go(&view, cx, &root);
+        let out = world.folder(&format!("locked-{n}"));
+        world.shell.locked_folders.lock().push((out.clone(), false));
+        let sources = ["docs", "note.txt"].map(|name| root.join(name)).to_vec();
+        view.update(cx, |v, cx| {
+            v.transfer_paths(sources, out.clone(), false, cx);
+        });
+        wait_until_app(cx, &view, "the card asks", |_, cx| {
+            OpCenter::jobs(cx)
+                .last()
+                .is_some_and(|job| job.admin.is_some())
+        });
+        let empty = std::fs::read_dir(&out).unwrap().next().is_none();
+        assert!(empty, "nothing was taken out yet");
+        assert_eq!(view.update(cx, |v, _| v.error.clone()), None);
+
+        let job = cx.update(|_, cx| OpCenter::jobs(cx).last().unwrap().id);
+        view.update(cx, |v, cx| v.continue_admin(job, cx));
+        wait_until_app(cx, &view, "copied", |_, cx| done(cx) == n + 1);
+        assert_unpacked(&out);
+        let staged = std::mem::take(&mut *copied.lock());
+        assert_eq!(staged.len(), 2);
+        for path in staged {
+            assert!(path.starts_with(world.remotes.cache_dir()), "{path:?}");
+            assert!(!path.exists(), "it is gone again: {path:?}");
+        }
+    }
+}
+
+/// The administrator's copy gets a file of the item's name; a move, which changes the archive
+/// too, isn't done as administrator.
+#[test]
+fn only_copies_come_out_as_administrator() {
+    let world = World::new();
+    let system = world.system();
+    let out = world.folder("out");
+    let source = world.root(PLAIN[0]).join("note.txt");
+    let sources = vec![source];
+    let dest = out;
+    let copy = SettledOp::unchecked(FileOp::Copy {
+        sources: sources.clone(),
+        dest: dest.clone(),
+    });
+    let moving = SettledOp::unchecked(FileOp::Move { sources, dest });
+    let progress = Arc::default();
+    let result = system.file_op_elevated(&copy, None, &progress);
+    assert!(matches!(result, Ok(OpOutcome::Done)), "{result:?}");
+    let ran = world.shell.elevated.lock().pop().expect("it ran");
+    assert_eq!(ran.items[0].source.file_name().unwrap(), "note.txt");
+    let result = system.file_op_elevated(&moving, None, &progress);
+    assert!(
+        matches!(result, Err(ShellError::NotInArchive)),
+        "{result:?}"
+    );
+    assert!(world.shell.elevated.lock().is_empty());
+}
+
 /// A file that has the name already is replaced only when the user chose that for this file, and a
 /// copy that isn't settled leaves it as it is.
 #[test]

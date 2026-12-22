@@ -631,6 +631,14 @@ impl Archives {
         }
     }
 
+    /// Whether `place` is a folder; `None` when that can't be told. Reads the archive's list of
+    /// contents if need be, and asks nobody.
+    pub fn is_folder(&self, place: &ArchivePath) -> Option<bool> {
+        let Source { tree, .. } = self.source(place, None).ok()?;
+        let item = tree.find(place.inner())?;
+        Some(tree.node(item).is_dir)
+    }
+
     /// The security zone the archive `place` is in came from (3 is the internet), if Windows
     /// marked the file.
     pub fn zone(place: &ArchivePath) -> Option<u32> {

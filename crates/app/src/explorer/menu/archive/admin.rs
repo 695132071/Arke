@@ -203,11 +203,9 @@ impl Bench {
         if !full {
             return error.told_of(&self.folder, parent);
         }
-        let drive = self.folder.ancestors().last().unwrap_or(&self.folder);
-        let drive = drive.display().to_string();
         ArchiveError::Create {
             path: parent.clone(),
-            source: io::Error::other(t!("elevate.no_room", drive = drive).into_owned()),
+            source: crate::explorer::elevate::no_room(&self.folder),
         }
     }
 

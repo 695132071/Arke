@@ -22,14 +22,18 @@ use arke_core::archive::ExtractProgress;
 use arke_core::archive_path::{ArchivePath, in_archive};
 use arke_core::archive_service::{ArchiveConfig, Archives, Job, Question, TakeError};
 use arke_core::failure::FailReason;
-use arke_core::site::{Site, site_of};
+use arke_core::site::{Site, off_disk, site_of};
 use arke_remote::hub::local_name;
 use arke_remote::{RemoteError, Remotes};
 use parking_lot::Mutex;
 
 use super::{RemoteShell, StageGuard, all_on_disk, on_disk, stage_dir};
 use crate::archive_password::PasswordQuestion;
-use crate::shell::{ItemFailure, Landing, OpProgress, Placed, Seen, SettledOp, Shell, ShellError};
+use crate::explorer::elevate::no_room;
+use crate::shell::{
+    FileOp, ItemFailure, Landing, OpOutcome, OpProgress, Placed, Seen, SettledOp, Shell,
+    ShellError, WindowRef,
+};
 
 /// How long the list of an archive's contents is kept after it was last asked for.
 const KEEP_TREES: Duration = Duration::from_mins(10);
@@ -281,6 +285,109 @@ impl RemoteShell {
         })
     }
 
+    /// The refusal, when the folders `items` go to keep the user from making them there and an
+    /// administrator could: known before anything is taken out.
+    fn refused_there(&self, items: &[Placed]) -> Result<(), ShellError> {
+        let mut folders: Vec<(&Path, bool, bool)> = Vec::new();
+        for item in items {
+            let Some(place) = place_of(&item.source) else {
+                continue;
+            };
+            let is_folder = self.archives()?.is_folder(&place);
+            let (file, folder) = (is_folder == Some(false), is_folder == Some(true));
+            match folders.iter_mut().find(|(at, ..)| *at == item.folder) {
+                Some((_, files, dirs)) => {
+                    *files |= file;
+                    *dirs |= folder;
+                }
+                None => folders.push((&item.folder, file, folder)),
+            }
+        }
+        for (folder, files, dirs) in folders {
+            if (files || dirs)
+                && self.inner.can_elevate(&[folder.to_path_buf()])
+                && let Some(error) = self.inner.refuses_new(folder, files, dirs)
+            {
+                return Err(ShellError::Io(error));
+            }
+        }
+        Ok(())
+    }
+
+    /// A copy out of archives to a folder only administrators may change: they are taken out as
+    /// the user, into a staging folder, and only copied from there as administrator, who never
+    /// reads an archive. Each is in a folder of its own there, so it keeps its name.
+    pub(super) fn copy_out_as_admin(
+        &self,
+        op: &SettledOp,
+        owner: Option<WindowRef>,
+        progress: &Arc<OpProgress>,
+    ) -> Result<OpOutcome, ShellError> {
+        let FileOp::Copy { dest, .. } = &op.op else {
+            return Err(ShellError::NotInArchive);
+        };
+        let folder = stage_dir(&self.remotes)?;
+        let _guard = StageGuard(Some(folder.clone()));
+        let mut wanted = Vec::new();
+        let mut items = op.items.clone();
+        for (n, item) in items.iter_mut().enumerate() {
+            if off_disk(&item.folder) {
+                return Err(ShellError::NotInArchive);
+            }
+            let Some(place) = place_of(&item.source) else {
+                on_disk(&item.source)?;
+                continue;
+            };
+            let own = folder.join(n.to_string());
+            std::fs::create_dir(&own)?;
+            item.source = own.join(local_name(&place.name()));
+            wanted.push((place, item.source.clone()));
+        }
+        match self.take(&wanted, progress) {
+            Err(error) if error.is_cancelled() => return Ok(OpOutcome::Cancelled),
+            Err(ShellError::Taken(TakeError::Failed(error)))
+                if error
+                    .system_error()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull) =>
+            {
+                return Err(ShellError::Io(no_room(&folder)));
+            }
+            result => result?,
+        }
+        // The copy reports its own progress, and counts what it copies.
+        progress.reset_work();
+        progress.done.store(0, Ordering::Relaxed);
+        let staged = SettledOp {
+            op: FileOp::Copy {
+                sources: items.iter().map(|item| item.source.clone()).collect(),
+                dest: dest.clone(),
+            },
+            ..op.with_items(items)
+        };
+        let mut result = self.inner.file_op_elevated(&staged, owner, progress);
+        if let Err(ShellError::Items { failed } | ShellError::Stopped { failed, .. }) = &mut result
+        {
+            // Told of by where they are in the archive.
+            for failure in failed {
+                let at = staged
+                    .items
+                    .iter()
+                    .position(|item| failure.path.starts_with(&item.source));
+                if let Some(at) = at
+                    && let Ok(rest) = failure.path.strip_prefix(&staged.items[at].source)
+                {
+                    let source = &op.items[at].source;
+                    failure.path = if rest.as_os_str().is_empty() {
+                        source.clone()
+                    } else {
+                        source.join(rest)
+                    };
+                }
+            }
+        }
+        result
+    }
+
     /// Takes `items` out, each to its path; the user may be asked for passwords.
     pub(super) fn take(
         &self,
@@ -324,6 +431,10 @@ impl RemoteShell {
         failed: &mut Vec<ItemFailure>,
     ) -> Result<Vec<(Placed, PathBuf)>, ShellError> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        // A move can't go on as administrator: it changes the archive too.
+        if !op.is_move() {
+            self.refused_there(items)?;
+        }
         let mut wanted = Vec::with_capacity(items.len());
         let mut out = Vec::with_capacity(items.len());
         // Files that replace one: complete beside it first.
