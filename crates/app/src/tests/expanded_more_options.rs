@@ -707,6 +707,70 @@ fn an_item_left_out_in_settings_is_not_in_the_menu(cx: &mut TestAppContext) {
     assert!(texts(&all).contains(&"Sign it"), "{all:?}");
 }
 
+/// #2445: two programs' commands of one name. Pinning takes one of them to the top and leaves
+/// the other in the menu, and the pin stays on its command when their order changes.
+#[gpui::test]
+fn a_pin_takes_one_of_two_commands_of_one_name(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\x", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\x");
+    wait_until(cx, &view, "load", loaded(r"C:\x"));
+    expand(cx, None, true);
+    let export = |id: u32, verb: &str| ShellMenuEntry::Item {
+        id,
+        verb: Some(verb.into()),
+        label: "Export".into(),
+        access: None,
+        enabled: true,
+        checked: false,
+        default: false,
+        icon: None,
+    };
+    // The exports in the menu, top first: the first one is the pinned row.
+    let exports = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
+        let commands = view.update(cx, |v, _| {
+            v.context_menu.open.as_ref().map(|m| m.commands())
+        });
+        (commands.unwrap_or_default().into_iter())
+            .filter(|c| matches!(c, MenuCommand::Shell(17 | 42)))
+            .collect::<Vec<_>>()
+    };
+    // Pinned before verbs were noted: on the first of the two.
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.menu_pinned = vec!["Export".to_owned()], cx);
+        });
+    });
+
+    *shell.extra_menu.lock() = vec![export(17, "a.export"), export(42, "b.export")];
+    right_click(&view, cx, Some(0));
+    whole_in(&view, cx);
+    assert_eq!(
+        exports(&view, cx),
+        [MenuCommand::Shell(17), MenuCommand::Shell(42)]
+    );
+
+    // The pin on the other one moves there.
+    view.update(cx, |v, cx| {
+        v.toggle_row_pin("Export", Some("b.export"), cx);
+    });
+    assert_eq!(
+        exports(&view, cx),
+        [MenuCommand::Shell(42), MenuCommand::Shell(17)]
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    *shell.extra_menu.lock() = vec![export(42, "b.export"), export(17, "a.export")];
+    right_click(&view, cx, Some(0));
+    whole_in(&view, cx);
+    assert_eq!(
+        exports(&view, cx),
+        [MenuCommand::Shell(42), MenuCommand::Shell(17)]
+    );
+}
+
 /// Clicks row `ix` of the open menu with the mouse.
 pub(super) fn click_row(view: &Entity<Explorer>, cx: &mut VisualTestContext, ix: usize) {
     let popup = view.update(cx, |v, _| {

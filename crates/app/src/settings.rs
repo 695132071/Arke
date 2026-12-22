@@ -1373,6 +1373,9 @@ pub(crate) struct Settings {
     /// the whole Windows menu). Empty: learned by an older version, learned again. Lets a pinned
     /// command show before the whole Windows menu is read (#129, #278).
     pub(crate) menu_pin_owners: std::collections::BTreeMap<String, String>,
+    /// Pinned commands, by pin key: the canonical verb of the row that was pinned. Two programs
+    /// may name a command alike; this tells them apart when the menu's order changes (#2445).
+    pub(crate) menu_pin_verbs: std::collections::BTreeMap<String, String>,
     /// Packaged apps' pinned commands (`command:{CLSID}` owners): the item kinds they are for,
     /// from the app's manifest and the menus they were seen in (`item_kind` in
     /// `platform/src/windows/menu_parts.rs`).
@@ -1592,6 +1595,7 @@ impl Default for Settings {
             menu_pinned: Vec::new(),
             commands: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),
+            menu_pin_verbs: std::collections::BTreeMap::new(),
             menu_pin_types: std::collections::BTreeMap::new(),
             menu_pin_seen: std::collections::BTreeMap::new(),
             pin_hint_seen: false,

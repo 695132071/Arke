@@ -366,7 +366,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   commands included, as in File Explorer. Other programs' items are in the menu from the start, as they
   were the last time for that kind of item; one picked before Windows has answered runs as soon as it
   has. The first menu of a type of file has the items every file's menu has; the ones that don't
-  apply leave once Windows has answered. While a menu is open the keyboard is its own, as in
+  apply leave once Windows has answered. Where two programs name a command alike, pinning one
+  leaves the other in the menu. While a menu is open the keyboard is its own, as in
   Windows: shortcuts such as F2, Delete or Ctrl+V do nothing until it closes.
   A picture opened in Photos or Windows Photo Viewer, with a double-click or from "Open with", steps
   through its folder in Arke's sort order, as from File Explorer.

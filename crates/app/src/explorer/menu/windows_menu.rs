@@ -58,10 +58,42 @@ impl ContextMenu {
     /// then from the sources read on their own.
     pub(super) fn read_pin(&self, key: &str) -> Option<&MenuEntry> {
         self.find_read(key).or_else(|| {
-            self.parts
-                .iter()
-                .find_map(|(_, entries)| find_pinned(entries, key))
+            let rows = self.parts.iter().flat_map(|(_, entries)| entries);
+            find_pinned_as(rows, key, self.pin_verbs.get(key).map(String::as_str))
         })
+    }
+
+    /// Whether the pin `key` is on another command than the one with `verb`: both show here
+    /// under one name (#2445).
+    pub(super) fn pins_another(&self, key: &str, verb: Option<&str>) -> bool {
+        let Some(verb) = verb else {
+            return false;
+        };
+        self.read_pin(key)
+            .and_then(row_verb)
+            .is_some_and(|pinned| !pinned.eq_ignore_ascii_case(verb))
+    }
+
+    /// Whether item `ix` of the other programs' is drawn at the top, being pinned, and so not
+    /// among the rest too. Of two commands of one name only the pinned one leaves them (#2445).
+    fn drawn_as_pin(&self, ix: usize, entry: &MenuEntry) -> bool {
+        let pinned = |key: &str| self.pinned_keys.iter().any(|k| k == key);
+        let Some(key) = entry_pin(entry) else {
+            // One pinned and not there this time is greyed at the top, not here as well.
+            return self.gone_item(ix).is_some_and(pinned);
+        };
+        if !pinned(key) {
+            return false;
+        }
+        let same_name = |row: &MenuEntry| entry_pin(row) == Some(key);
+        let noted = self.pin_verbs.get(key).and_then(|verb| {
+            (self.source.iter()).position(|row| same_name(row) && is_command(row, verb))
+        });
+        let Some(top) = noted.or_else(|| self.source.iter().position(same_name)) else {
+            return false;
+        };
+        // The same command listed twice goes with it.
+        top == ix || row_verb(&self.source[top]).is_some_and(|verb| is_command(entry, verb))
     }
 
     /// Whether pinned command `key`, in nothing read so far, may still come: the whole Windows
@@ -213,11 +245,7 @@ impl ContextMenu {
         }
         let mut rows: Vec<MenuEntry> = Vec::new();
         for (ix, entry) in self.source.iter().enumerate() {
-            // One pinned to the top and not there this time is greyed up there, not here as well.
-            let key = entry_pin(entry).or_else(|| self.gone_item(ix));
-            if key.is_some_and(|key| self.pinned_keys.iter().any(|k| k == key))
-                || self.hides_item(ix, entry)
-            {
+            if self.drawn_as_pin(ix, entry) || self.hides_item(ix, entry) {
                 continue;
             }
             // No leading line, and no two in a row.
@@ -611,6 +639,7 @@ impl Explorer {
                         added = false;
                         s.menu_pinned.remove(at);
                         s.menu_pin_seen.remove(&key);
+                        s.menu_pin_verbs.remove(&key);
                         if let Some(owner) = s.menu_pin_owners.remove(&key)
                             && !s.menu_pin_owners.values().any(|o| *o == owner)
                         {
@@ -631,6 +660,61 @@ impl Explorer {
         // so it shows on its own from the very next menu, not the one after.
         if added
             && let Some(menu) = self.context_menu.open.as_ref()
+            && let Some(request) = menu.whole_request
+        {
+            self.learn_pin_owners(menu, request, cx);
+        }
+        cx.notify();
+    }
+
+    /// The pin icon of the row with pin key `key` and canonical verb `verb`: as
+    /// [`Self::toggle_shell_pin`], noting which command the pin is on. On the other command of
+    /// one name it moves the pin there instead of taking it away (#2445).
+    pub(crate) fn toggle_row_pin(&mut self, key: &str, verb: Option<&str>, cx: &mut Context<Self>) {
+        let Some(verb) = verb else {
+            self.toggle_shell_pin(key, cx);
+            return;
+        };
+        let moves = (self.context_menu.open.as_ref())
+            .is_some_and(|menu| menu.pins_another(key, Some(verb)));
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let hidden = crate::menu_layout::hidden_item(key);
+        let unpins = !moves
+            && settings.menu_pinned.iter().any(|k| k == key)
+            && !settings.menu_hidden.contains(&hidden);
+        if unpins {
+            self.toggle_shell_pin(key, cx);
+            return;
+        }
+        if let Some(menu) = self.context_menu.open.as_mut() {
+            menu.pin_verbs.insert(key.to_owned(), verb.to_owned());
+        }
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(
+                |s| {
+                    s.menu_pin_verbs.insert(key.to_owned(), verb.to_owned());
+                    // Another program's command now: where it comes from is learned anew.
+                    if moves {
+                        s.menu_pin_owners.remove(key);
+                        s.menu_pin_seen.remove(key);
+                    }
+                },
+                cx,
+            );
+        });
+        if !moves {
+            self.toggle_shell_pin(key, cx);
+            return;
+        }
+        let pinned = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .menu_pinned
+            .clone();
+        if let Some(menu) = self.context_menu.open.as_mut() {
+            menu.sync_pinned(&pinned);
+        }
+        if let Some(menu) = self.context_menu.open.as_ref()
             && let Some(request) = menu.whole_request
         {
             self.learn_pin_owners(menu, request, cx);
@@ -1500,18 +1584,52 @@ pub(super) fn entry_pin(entry: &MenuEntry) -> Option<&str> {
     }
 }
 
+/// The canonical verb of a Windows menu row, where it has one.
+fn row_verb(entry: &MenuEntry) -> Option<&str> {
+    match entry {
+        MenuEntry::Item(item) => item.verb.as_deref(),
+        _ => None,
+    }
+}
+
+/// Whether `entry` is the command `verb`; verbs compare without case.
+fn is_command(entry: &MenuEntry, verb: &str) -> bool {
+    row_verb(entry).is_some_and(|v| v.eq_ignore_ascii_case(verb))
+}
+
 /// Finds the row with pin key `key` in a Windows menu, an item or a whole submenu, including
 /// inside submenus.
 pub(super) fn find_pinned<'a>(entries: &'a [MenuEntry], key: &str) -> Option<&'a MenuEntry> {
-    entries.iter().find_map(|entry| {
-        if entry_pin(entry) == Some(key) {
+    find_row(entries.iter(), key, None)
+}
+
+/// As [`find_pinned`] in `rows`, of two commands of one name the one whose verb is `verb`, else
+/// the first: a pin made before its verb was noted, or one whose program changed it.
+pub(super) fn find_pinned_as<'a>(
+    rows: impl Iterator<Item = &'a MenuEntry> + Clone,
+    key: &str,
+    verb: Option<&str>,
+) -> Option<&'a MenuEntry> {
+    verb.and_then(|verb| find_row(rows.clone(), key, Some(verb)))
+        .or_else(|| find_row(rows, key, None))
+}
+
+fn find_row<'a>(
+    rows: impl Iterator<Item = &'a MenuEntry>,
+    key: &str,
+    verb: Option<&str>,
+) -> Option<&'a MenuEntry> {
+    for entry in rows {
+        if entry_pin(entry) == Some(key) && verb.is_none_or(|verb| is_command(entry, verb)) {
             return Some(entry);
         }
-        match entry {
-            MenuEntry::Submenu { children, .. } => find_pinned(children, key),
-            _ => None,
+        if let MenuEntry::Submenu { children, .. } = entry
+            && let Some(found) = find_row(children.iter(), key, verb)
+        {
+            return Some(found);
         }
-    })
+    }
+    None
 }
 
 /// Whether the pinned command `key`, not found in `entries`, a menu read only partly, may still be

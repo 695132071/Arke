@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use rust_i18n::t;
 
-use super::windows_menu::{entry_pin, find_pinned, shell_rows_mut};
+use super::windows_menu::{entry_pin, find_pinned_as, shell_rows_mut};
 use super::{ContextMenu, MenuCommand, MenuEntry, MenuItem, placeholder, text_row};
 use crate::media::MenuIcon;
 use crate::menu_names;
@@ -585,8 +585,10 @@ impl ContextMenu {
     /// The row with pin key `key` among the other programs' items that were read.
     pub(super) fn find_read(&self, key: &str) -> Option<&MenuEntry> {
         let rows = self.shell_children()?.iter().enumerate();
-        rows.filter(|(ix, _)| !self.is_waiting(*ix))
-            .find_map(|(_, row)| find_pinned(std::slice::from_ref(row), key))
+        let rows = rows
+            .filter(|(ix, _)| !self.is_waiting(*ix))
+            .map(|(_, row)| row);
+        find_pinned_as(rows, key, self.pin_verbs.get(key).map(String::as_str))
     }
 
     /// The other programs' items are `read`: shows them, each where it was ([`Recall`]). They are
