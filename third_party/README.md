@@ -1230,6 +1230,10 @@ With them, tests read what a screen reader is given through `Window::debug_a11y_
   over or dropping on the window sets the last input to the mouse. Such a drag sends no mouse
   moves of the window's own, so after a key press the keyboard stayed the last input, under which
   no hitbox counts as hovered, and a drop right after typing landed nowhere.
+- `src/window.rs` `Window::dispatch_event`: releasing a mouse button sets the last input to the
+  mouse, as pressing it does. A key that went down in between (a remapping tool that keeps sending
+  one) made the keyboard the last input, under which no hitbox counts as hovered, and the click
+  was lost. Worth offering upstream.
 - `src/window.rs` `Window::dispatch_event` (`MouseExited`): the pointer's last position is put
   outside the window when it leaves with no button held. Upstream kept it, so what it had jumped
   off from (a button near the window's edge) stayed hovered, with its tooltip, until something

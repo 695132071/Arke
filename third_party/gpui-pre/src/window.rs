@@ -6310,7 +6310,11 @@ impl Window {
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+            // The release too: a key that went down while the button was held (a remapping tool
+            // that keeps sending one) would else leave it over nothing, and the click is lost.
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::MouseUp(_) => InputModality::Mouse,
             // A drag from another program moves the pointer too, without mouse moves of this
             // window's own: else a drop right after typing hovers nothing and lands nowhere.
             PlatformInput::FileDrop(

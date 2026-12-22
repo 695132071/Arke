@@ -154,6 +154,37 @@ fn n_cancels_on_the_confirm_button(cx: &mut TestAppContext) {
     cancelled(&view, &shell, cx);
 }
 
+/// Both answer with Shift still held down from the Shift+Delete that asked (#2469).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn y_and_n_answer_with_shift_still_down(cx: &mut TestAppContext) {
+    let (view, shell, cx) = folder(cx);
+    ask_purge(&view, cx);
+    cx.simulate_keystrokes("shift-n");
+    cancelled(&view, &shell, cx);
+    cx.simulate_keystrokes("shift-delete");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("shift-y");
+    purged_a(&view, &shell, cx);
+}
+
+/// A key that goes down while the mouse button is held (a remapping tool that keeps sending one)
+/// doesn't take the click away.
+#[gpui::test]
+fn a_key_pressed_during_a_click_leaves_it_a_click(cx: &mut TestAppContext) {
+    let (view, shell, cx) = folder(cx);
+    ask_purge(&view, cx);
+    let at = cx
+        .debug_bounds("confirm-cancel")
+        .expect("Cancel is drawn")
+        .center();
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.simulate_keystrokes("f15");
+    cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cancelled(&view, &shell, cx);
+}
+
 /// ... and Y on Cancel confirms.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
