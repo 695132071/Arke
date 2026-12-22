@@ -1201,14 +1201,15 @@ fn a_tab_pinned_then_closed_with_the_window_comes_back(cx: &mut TestAppContext) 
         workspaces(cx)[0]
     };
     let window = open(cx, Some(r"C:\a"));
+    // The last folder is remembered once a folder lands, from a listing on a thread of its own
+    // that parking doesn't wait for: a's before b's, and b's before the window is closed.
+    loaded_view(cx, window, r"C:\a");
     window
         .update(cx, |ws, window, cx| {
             ws.open_tab(p(r"C:\b"), 1, true, window, cx);
         })
         .unwrap();
     settle(cx);
-    // The last folder is remembered once a folder lands, from a listing on a thread of its own
-    // that parking doesn't wait for: closed before then, it is still a's, or none at all.
     loaded_view(cx, window, r"C:\b");
     window.update(cx, |ws, _, cx| ws.toggle_pin(1, cx)).unwrap();
     settle(cx);

@@ -465,6 +465,7 @@ mod tests {
     /// What a program tells the shell of an item in the folder is heard, and nothing more once it
     /// is let go of.
     #[test]
+    #[ignore = "uses the shell's change notifications, delivered by explorer.exe"]
     fn notices_of_a_folder_are_heard() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("a.txt");
@@ -473,14 +474,6 @@ mod tests {
         let following = follow(folder.path(), move || {
             let _ = heard_tx.send(());
         });
-        // SAFETY: plain query.
-        let no_shell =
-            unsafe { windows::Win32::UI::WindowsAndMessaging::GetShellWindow() }.is_invalid();
-        if no_shell {
-            // A session without File Explorer's desktop (a service's, SSH, a CI machine) has
-            // nobody to pass notices on, even where asking for them works.
-            return;
-        }
         let following = following.expect("Windows tells of a folder on the disk");
         crate::windows::shell_notify::tell_updated(std::slice::from_ref(&file));
         heard_rx
