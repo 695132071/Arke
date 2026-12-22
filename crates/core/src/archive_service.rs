@@ -639,6 +639,18 @@ impl Archives {
         Some(tree.node(item).is_dir)
     }
 
+    /// Whether [`Self::change`] could change the zip `place` is in, as far as that can be told
+    /// without writing: why not otherwise. Asks nobody.
+    pub fn can_change(&self, place: &ArchivePath) -> Result<(), TakeError> {
+        let refused = |reason| TakeError::from(ArchiveError::Unchangeable { reason });
+        if let Some(reason) = fixed_by_name(place) {
+            return Err(refused(reason));
+        }
+        let Source { file, tree } = self.source(place, None)?;
+        tree.changeable().map_err(refused)?;
+        Ok(archive::check_replaceable(&file)?)
+    }
+
     /// The security zone the archive `place` is in came from (3 is the internet), if Windows
     /// marked the file.
     pub fn zone(place: &ArchivePath) -> Option<u32> {

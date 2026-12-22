@@ -15,7 +15,8 @@
 //!   before anything runs; the platform layer stops the engine if a name is taken after that.
 //! - A compression or extraction asks on its card too, before it does anything: it is made as the
 //!   user in a folder of Arke's own, and only moved as administrator (`menu/archive/admin.rs`).
-//!   So does a copy out of an open archive (`remote_shell/unpack.rs`).
+//!   So does a copy or move out of an open archive (`remote_shell/unpack.rs`); a move then
+//!   deletes from the archive, as the user, only what got there.
 //! - The operation itself runs like any other job (`ops.rs`, `Explorer::run_elevated`), with
 //!   nothing to undo. A "no" at the system's prompt changes nothing, and the card or the dialog
 //!   asks again.

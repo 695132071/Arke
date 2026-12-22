@@ -51,7 +51,7 @@ mod zstd;
 pub use contents::{
     ArchiveNode, ArchiveStamp, ArchiveTotals, ArchiveTree, LeftOut, NodeId, TreeOptions, read_tree,
 };
-pub use edit::{ChangeOptions, ChangeSummary, Clash, ZipChange, change_zip};
+pub use edit::{ChangeOptions, ChangeSummary, Clash, ZipChange, change_zip, check_replaceable};
 #[cfg(all(test, windows))]
 pub(crate) use mark::stream as zone_stream;
 pub use mark::zone_of;

@@ -259,13 +259,9 @@ impl Original {
             return Err(refused(Unchangeable::Format));
         }
         let failed = |source| open_error(&path, source);
-        let mut file = open_to_replace(&path).map_err(failed)?;
-        let meta = file.metadata().map_err(failed)?;
+        let (mut file, meta) = open_writable(&path).map_err(failed)?;
         if ArchiveStamp::of_metadata(&meta) != listed {
             return Err(ArchiveError::Changed { path: path.clone() });
-        }
-        if meta.permissions().readonly() {
-            return Err(failed(io::ErrorKind::PermissionDenied.into()));
         }
         if super::split::is_spanned(&mut file) {
             return Err(refused(Unchangeable::Split));
@@ -342,6 +338,24 @@ impl Original {
             None => Lock::ZipCrypto(password),
         }))
     }
+}
+
+/// Whether the file `archive` can be replaced, as changing it does: not one that is read-only,
+/// that the user may not delete, or that another program keeps from it. Writes nothing.
+pub fn check_replaceable(archive: &Path) -> Result<(), ArchiveError> {
+    let path = real_path(archive)?;
+    open_writable(&path).map_err(|source| open_error(&path, source))?;
+    Ok(())
+}
+
+/// [`open_to_replace`], refusing a read-only file.
+fn open_writable(path: &Path) -> io::Result<(File, fs::Metadata)> {
+    let file = open_to_replace(path)?;
+    let meta = file.metadata()?;
+    if meta.permissions().readonly() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok((file, meta))
 }
 
 /// Opens the zip for reading the way replacing it will need it: with the right to delete it, and

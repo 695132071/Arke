@@ -213,6 +213,22 @@ impl RemoteShell {
         (result, undo)
     }
 
+    /// The second half of a move out of archives whose items were put in place as administrator
+    /// (`unpack.rs`): `gone`, which got there, leave their archives, as the user, with the folders
+    /// `emptied` by that. Returns how the copy ended, `result`, with what this added to it.
+    pub(super) fn leave_archives(
+        &self,
+        gone: &[PathBuf],
+        emptied: &[PathBuf],
+        owner: Option<WindowRef>,
+        progress: &Arc<OpProgress>,
+        result: Result<OpOutcome, ShellError>,
+    ) -> Result<OpOutcome, ShellError> {
+        let mut work = Work::new(self, owner, progress, None);
+        let ended = work.delete_packed(gone, emptied, true).and(result);
+        work.end(ended).0
+    }
+
     /// Undoes an operation on archives ([`Self::run_in_archives`]) if they are as it left them.
     /// `None` when `undo` is of one the system did.
     pub(super) fn undo_in_archives(

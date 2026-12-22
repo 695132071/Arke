@@ -1950,11 +1950,17 @@ fn op_paths(op: &FileOp) -> Vec<PathBuf> {
     }
 }
 
-/// Paths `op` would need permission for as administrator: a copy out of an archive only needs it
-/// for where it goes, since the items are taken out as the user first.
+/// Paths `op` would need permission for as administrator: a copy or move out of an archive only
+/// needs it for where it goes, since the items are taken out, and leave the archive, as the user.
+/// Not a move with other items in it too.
 fn admin_paths(op: &FileOp) -> Vec<PathBuf> {
     let mut paths = op_paths(op);
-    if let FileOp::Copy { dest, .. } = op {
+    let dest = match op {
+        FileOp::Copy { dest, .. } => Some(dest),
+        FileOp::Move { sources, dest } if sources.iter().all(|p| in_archive(p)) => Some(dest),
+        _ => None,
+    };
+    if let Some(dest) = dest {
         paths.retain(|path| path == dest || !in_archive(path));
     }
     paths
