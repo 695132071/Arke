@@ -1931,6 +1931,10 @@ impl Shell for WinShell {
         fileops::clipboard_has_files()
     }
 
+    fn clipboard_has_paths(&self) -> bool {
+        fileops::clipboard_has_paths()
+    }
+
     fn clipboard_has_data(&self) -> bool {
         fileops::clipboard_has_data()
     }

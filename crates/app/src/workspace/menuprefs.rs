@@ -171,6 +171,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
     entry("new_tab", Icon::TabOpen, &["menu.open_in_new_tab"]),
     entry("new", Icon::Plus, &["menu.new"]),
     entry("paste", Icon::Paste, &["menu.paste"]),
+    entry("paste_shortcut", Icon::External, &["menu.paste_shortcut"]),
     entry("undo", Icon::Undo, &["menu.undo"]),
     entry(
         "view",

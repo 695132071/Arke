@@ -730,6 +730,11 @@ fn background() -> Vec<MenuEntry> {
     vec![
         submenu("new", t!("menu.new"), Some(Icon::Plus), "new"),
         item(lab("paste", t!("menu.paste")), KEYED, C::Paste),
+        item(
+            lab("paste_shortcut", t!("menu.paste_shortcut")),
+            KEYED,
+            C::PasteShortcut,
+        ),
         item(lab("undo", t!("menu.undo")), KEYED, C::Undo),
         MenuEntry::Separator,
         submenu("view", t!("menu.view"), None, "view"),
@@ -932,6 +937,7 @@ mod tests {
             (MenuKind::Folder, "paste_into", "new_window"),
             (MenuKind::Side, "paste_into", "terminal"),
             (MenuKind::Background, "paste", "new"),
+            (MenuKind::Background, "paste_shortcut", "paste"),
             (MenuKind::Background, "undo", "paste"),
             (MenuKind::Side, "hide_place", "pin"),
             (MenuKind::Side, "forget", "search_network"),

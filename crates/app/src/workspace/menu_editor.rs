@@ -2619,7 +2619,7 @@ mod tests {
             ),
             (
                 K::Background,
-                "new paste undo - view - pin terminal copy_path reveal properties - more_options",
+                "new paste paste_shortcut undo - view - pin terminal copy_path reveal properties - more_options",
             ),
             (
                 K::Side,
@@ -2642,7 +2642,7 @@ mod tests {
             ),
             (
                 K::Background,
-                "new paste undo - view - pin terminal - copy_path reveal properties \
+                "new paste paste_shortcut undo - view - pin terminal - copy_path reveal properties \
                  - more_options",
             ),
             (
@@ -2736,7 +2736,7 @@ mod tests {
             ),
             (
                 K::Background,
-                "new paste undo - view - pin - terminal reveal copy_path properties \
+                "new paste paste_shortcut undo - view - pin - terminal reveal copy_path properties \
                  more_options",
             ),
             (

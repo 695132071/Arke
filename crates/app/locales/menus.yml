@@ -1323,6 +1323,24 @@ menu.paste:
   uk: Вставити
   sk: Prilepiť
   cs: Vložit
+menu.paste_shortcut:
+  en: Paste shortcut
+  zh-TW: 貼上捷徑
+  zh-CN: 粘贴快捷方式
+  de: Verknüpfung einfügen
+  es: Pegar acceso directo
+  pt-BR: Colar atalho
+  ja: ショートカットの貼り付け
+  ru: "Вставить ярлык"
+  fr: "Coller le raccourci"
+  ko: "바로 가기 붙여넣기"
+  th: "วางทางลัด"
+  vi: Dán lối tắt
+  it: Incolla collegamento
+  pl: Wklej skrót
+  uk: Вставити ярлик
+  sk: Prilepiť odkaz
+  cs: Vložit zástupce
 menu.paste_into:
   en: Paste into folder
   zh-TW: 貼到資料夾
@@ -4062,6 +4080,24 @@ access.delete:
   uk: В
   sk: O
   cs: O
+access.paste_shortcut:
+  en: "S"
+  zh-TW: "S"
+  zh-CN: "S"
+  de: "V"
+  es: "E"
+  pt-BR: "H"
+  ja: "S"
+  ru: "Я"
+  fr: "O"
+  ko: "S"
+  th: "S"
+  vi: "N"
+  it: C
+  pl: R
+  uk: Л
+  sk: K
+  cs: U
 access.paste:
   en: "P"
   zh-TW: "P"

@@ -228,6 +228,49 @@ fn a_folders_menu_pastes_into_that_folder(cx: &mut TestAppContext) {
     );
 }
 
+/// "Paste shortcut" is in the empty space's menu while files are on the clipboard, and only
+/// then; it makes a shortcut to each in the folder shown and copies nothing (#2462). Cut files
+/// stay cut and where they are.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn paste_shortcut_makes_shortcuts_to_the_files_on_the_clipboard(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![file("a.txt", 1), file("b.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\a");
+    wait_until(cx, &view, "load", loaded(r"C:\a"));
+    let paste = t!("menu.paste_shortcut").into_owned();
+    let offered = |cx: &mut VisualTestContext| {
+        right_click(&view, cx, None);
+        let there = menu_labels(&view, cx).unwrap().contains(&paste);
+        cx.simulate_keystrokes("escape");
+        there
+    };
+    assert!(!offered(cx), "nothing on the clipboard");
+    // From the keyboard it does nothing then either.
+    cx.dispatch_action(crate::explorer::ops::PasteShortcut);
+    cx.run_until_parked();
+
+    *shell.data_clipboard.lock() = Some(crate::shell::ClipboardData::Text("text".into()));
+    assert!(!offered(cx), "text has nothing to lead to");
+
+    cx.simulate_keystrokes("ctrl-a ctrl-x");
+    wait_shell("put on clipboard", || shell.clipboard().is_some());
+    assert!(offered(cx), "files on the clipboard");
+    right_click(&view, cx, None);
+    run_command(&view, cx, MenuCommand::PasteShortcut);
+    wait_shell("shortcuts", || !shell.shortcuts_made.lock().is_empty());
+    assert_eq!(
+        *shell.shortcuts_made.lock(),
+        [(
+            vec![PathBuf::from(r"C:\a\a.txt"), PathBuf::from(r"C:\a\b.txt")],
+            PathBuf::from(r"C:\a")
+        )]
+    );
+    assert!(shell.ops().is_empty(), "nothing was copied or moved");
+    assert!(shell.clipboard().is_some(), "still cut");
+}
+
 /// A folder isn't pasted into itself or a folder inside it, cut or copied, as a drop there isn't
 /// offered: nothing is handed to the copy engine, the error says why, and what was cut is still
 /// on the clipboard for another folder.

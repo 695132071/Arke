@@ -1,7 +1,7 @@
 //! Running what was picked in a menu, and the commands only a menu has: copying paths, opening
 //! a terminal or Windows' "Open with", revealing in File Explorer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arke_core::archive_path::in_archive;
@@ -13,12 +13,12 @@ use rust_i18n::t;
 use super::archive::is_archive;
 use super::{MenuCommand, open_with_list};
 use crate::explorer::ops::{
-    CutFiles, DeleteFiles, DeletePermanently, NewFolder, PasteFiles, RenameFile,
+    CutFiles, DeleteFiles, DeletePermanently, NewFolder, PasteFiles, PasteShortcut, RenameFile,
 };
 use crate::explorer::preview::PreviewPane;
 use crate::explorer::{AppEvent, Explorer, ExplorerEvent, Refresh, ViewDetails, spawn_thread};
 use crate::settings::SettingsStore;
-use crate::shell::{PIN_TO_START_VERB, SHARE_VERB};
+use crate::shell::{PIN_TO_START_VERB, SHARE_VERB, Shell, ShellError};
 
 impl Explorer {
     #[expect(
@@ -172,6 +172,7 @@ impl Explorer {
                 Some((folder, true)) => self.paste_into(folder.clone(), cx),
                 _ => self.paste_files(&PasteFiles, window, cx),
             },
+            C::PasteShortcut => self.paste_shortcut(&PasteShortcut, window, cx),
             C::Rename => self.rename_file(&RenameFile, window, cx),
             C::Delete => self.delete_files(&DeleteFiles, window, cx),
             C::DeleteForever => self.delete_permanently(&DeletePermanently, window, cx),
@@ -544,10 +545,52 @@ impl Explorer {
         dest: PathBuf,
         cx: &mut Context<Self>,
     ) {
+        self.create_shortcuts_to(move |_| Ok(sources), dest, cx);
+    }
+
+    /// Whether "Paste shortcut" has something to do in the folder `dest`: files with paths of
+    /// their own on the clipboard, and a folder on a disk (a format check only).
+    pub(crate) fn can_paste_shortcut(&self, dest: &Path) -> bool {
+        !off_disk(dest) && self.services.shell.clipboard_has_paths()
+    }
+
+    /// "Paste shortcut": a shortcut in the folder shown to each file on the clipboard, copied or
+    /// cut, which leaves the files where they are, as in File Explorer (#2462).
+    pub(in crate::explorer) fn paste_shortcut(
+        &mut self,
+        _: &PasteShortcut,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dest) = self.current_path().map(PathBuf::from) else {
+            return;
+        };
+        if !self.can_paste_shortcut(&dest) {
+            return;
+        }
+        self.create_shortcuts_to(
+            |shell| {
+                let files = shell.clipboard_files()?;
+                Ok(files.map_or_else(Vec::new, |(files, _)| files.paths))
+            },
+            dest,
+            cx,
+        );
+    }
+
+    /// Creates a shortcut in `dest` for each path `sources` gives, which is asked in the
+    /// background too.
+    fn create_shortcuts_to(
+        &self,
+        sources: impl FnOnce(&dyn Shell) -> Result<Vec<PathBuf>, ShellError> + Send + 'static,
+        dest: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         crate::explorer::spawn_thread("create-shortcuts", move || {
-            let event = match shell.create_shortcuts(&sources, &dest) {
+            let made = sources(&*shell).and_then(|sources| shell.create_shortcuts(&sources, &dest));
+            let event = match made {
                 Ok(items) if items.is_empty() => return,
                 Ok(items) => {
                     let verb = "menu.new_shortcut";

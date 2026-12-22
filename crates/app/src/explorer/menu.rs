@@ -189,6 +189,8 @@ pub(crate) enum MenuCommand {
     /// A folder's or a place's menu: into that folder. Its own entry in Settings › Context menu,
     /// as it is built in another place than the empty space's.
     PasteInto,
+    /// The empty space's, while there are files to paste: a shortcut to each instead.
+    PasteShortcut,
     Rename,
     Delete,
     /// Delete's key with Shift: no Recycle Bin, after asking (Shift+Delete).
@@ -374,7 +376,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Open => Icon::Open,
         C::OpenInNewTab | C::OpenHitLocationInNewTab => Icon::TabOpen,
         C::OpenInSplit => Icon::Split,
-        C::OpenInNewWindow | C::DropShortcut | C::NewShortcut => Icon::External,
+        C::OpenInNewWindow | C::DropShortcut | C::NewShortcut | C::PasteShortcut => Icon::External,
         C::Cut | C::DropMove | C::MoveToPeer => Icon::Cut,
         C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer | C::CopyText => Icon::Copy,
         C::Paste | C::PasteInto => Icon::Paste,
@@ -457,6 +459,7 @@ pub(crate) const fn command_id(command: MenuCommand) -> Option<&'static str> {
         C::ToggleSync => "toggle_sync_browsing",
         C::ToggleCompare => "compare_folders",
         C::Paste => "paste",
+        C::PasteShortcut => "paste_shortcut",
         C::Undo => "undo",
         C::Redo => "redo",
         C::Refresh => "refresh",

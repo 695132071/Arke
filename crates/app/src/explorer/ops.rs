@@ -47,6 +47,8 @@ actions!(
         CopyFiles,
         CutFiles,
         PasteFiles,
+        /// Shortcuts to the clipboard's files (`menu/commands.rs`).
+        PasteShortcut,
         DeleteFiles,
         DeletePermanently,
         RenameFile,

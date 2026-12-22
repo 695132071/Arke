@@ -128,6 +128,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Swipe with two fingers on a touchpad to go back and forward, pinch to size the icons.
 - "New folder" stays in the toolbar while items are selected; where the pane is too narrow it is
   the first button to move into "⋯".
+- "Paste shortcut" in the menu of a folder's empty space, while files are on the clipboard, makes
+  a shortcut to each of them there.
 - A status row under the list: the item count, and for a selection its count and size, with the
   modified and created dates when it is one item. With folder sizes off, "Calculate size" works
   out just the selected folders', and the preview pane's folder size waits for a click too.

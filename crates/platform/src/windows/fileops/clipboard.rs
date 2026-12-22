@@ -432,9 +432,12 @@ pub fn clipboard_seq() -> u32 {
 
 /// Whether the clipboard offers files, on disk or virtual. Doesn't open it.
 pub fn clipboard_has_files() -> bool {
-    // SAFETY: only checks format availability; non-blocking.
-    unsafe { IsClipboardFormatAvailable(u32::from(CF_HDROP.0)) }.is_ok()
-        || crate::windows::virtual_drop::clipboard_has_virtual_files()
+    clipboard_has_paths() || crate::windows::virtual_drop::clipboard_has_virtual_files()
+}
+
+/// Whether the clipboard offers files with paths of their own. Doesn't open it.
+pub fn clipboard_has_paths() -> bool {
+    offers(u32::from(CF_HDROP.0))
 }
 
 /// The registered `PNG` clipboard format, which programs that keep a picture's transparency offer.

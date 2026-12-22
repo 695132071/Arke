@@ -1773,6 +1773,7 @@ mod tests {
         );
         for blocked in [
             "paste",
+            "paste_shortcut",
             "delete",
             "delete_permanently",
             "new_folder",

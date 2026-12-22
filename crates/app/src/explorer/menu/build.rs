@@ -708,6 +708,20 @@ impl Explorer {
                     KEYED,
                     C::Paste,
                 ),
+            ];
+            // Only while there is something to make shortcuts to: greyed out it would be in the
+            // way the rest of the time.
+            if self
+                .current_path()
+                .is_some_and(|dest| self.can_paste_shortcut(dest))
+            {
+                entries.push(item(
+                    lab("paste_shortcut", t!("menu.paste_shortcut")),
+                    KEYED,
+                    C::PasteShortcut,
+                ));
+            }
+            entries.extend([
                 item_if(
                     undo.is_some(),
                     lab(
@@ -720,7 +734,7 @@ impl Explorer {
                 MenuEntry::Separator,
                 // Icon size, grouping and the other view switches are in the view options flyout.
                 self.view_submenu(),
-            ];
+            ]);
             // Search results keep their own order (relevance, or their headers).
             if !self.search.mode {
                 entries.push(self.sort_submenu());
@@ -1308,6 +1322,7 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             // entries; Redo is the same row as Undo.
             C::Paste => Some("paste"),
             C::PasteInto => Some("paste_into"),
+            C::PasteShortcut => Some("paste_shortcut"),
             C::Undo | C::Redo => Some("undo"),
             // The rows only a place's menu has (`workspace/sidebar/menu.rs`).
             C::Side(_, key) => key,
@@ -1445,6 +1460,7 @@ const fn local_only(command: &MenuCommand) -> bool {
             | C::FreeUpSpace
             | C::ChooseApp
             | C::NewShortcut
+            | C::PasteShortcut
             | C::NewOfType(_)
             | C::OpenFileLocation
             | C::ToggleSearchNetwork

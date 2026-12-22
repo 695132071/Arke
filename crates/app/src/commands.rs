@@ -419,6 +419,12 @@ pub(crate) static COMMANDS: &[Command] = &[
         crate::explorer::ops::PasteFiles
     ),
     command!(
+        files "paste_shortcut",
+        EXPLORER,
+        [],
+        crate::explorer::ops::PasteShortcut
+    ),
+    command!(
         files "delete",
         EXPLORER,
         // Ctrl+D as in File Explorer.

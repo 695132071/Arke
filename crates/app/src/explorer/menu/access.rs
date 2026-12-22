@@ -307,12 +307,12 @@ mod access_tests {
         (
             "background",
             "new paste redo_op view sort_by refresh copy_path open_explorer terminal fav_add \
-         props more undo",
+         props more undo paste_shortcut",
         ),
         (
             "background_rm",
             "new paste redo_op view sort_by refresh copy_path open_explorer terminal fav_remove \
-         props more undo",
+         props more undo paste_shortcut",
         ),
         (
             "view_sub",
@@ -439,7 +439,8 @@ mod access_tests {
          reveal=menu.reveal_in_explorer props=menu.properties more=menu.more_options \
          keep=menu.keep_on_device free=menu.free_up_space cut=menu.cut copy=menu.copy \
          copy_item=menu.copy \
-         rename=menu.rename delete=menu.delete paste=menu.paste undo=menu.undo \
+         rename=menu.rename delete=menu.delete paste=menu.paste \
+         paste_shortcut=menu.paste_shortcut undo=menu.undo \
          undo_op=menu.undo_op redo_op=menu.redo_op refresh=menu.refresh \
          open_explorer=menu.open_in_explorer view=menu.view view_details=menu.view_details \
          view_list=view.list view_icons=view.icons view_columns=settings.view_columns \

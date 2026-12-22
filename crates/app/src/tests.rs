@@ -1573,6 +1573,10 @@ impl Shell for FakeShell {
         self.clipboard.lock().is_some() || self.remote_clipboard.lock().is_some()
     }
 
+    fn clipboard_has_paths(&self) -> bool {
+        self.clipboard.lock().is_some()
+    }
+
     fn clipboard_has_data(&self) -> bool {
         self.data_clipboard.lock().is_some()
     }
