@@ -91,10 +91,64 @@ fn marks_are_asked_for_again_when_a_program_says_so(cx: &mut TestAppContext) {
     draws_marks(cx, BY, &[("plain.txt", "Cipher")]);
 }
 
+/// While a slow program answers, the list is scrolled from one end to the other: it isn't asked
+/// about what went past, and only about as many items at once as it has shown to manage.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn what_was_scrolled_past_is_not_asked_about(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let files = (0..1000).map(|i| Entry::new(format!("{i:03}.txt"), EntryKind::File, 1, None, 0));
+    fs.insert_dir(DIR, files.collect());
+    let shell = Arc::new(program("Slow", false, Some("999")));
+    let (answer, gate) = flume::unbounded();
+    *shell.mark_gate.lock() = Some(gate);
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    let questions = || shell.mark_questions.lock().clone();
+    wait_shell_in(cx, "the first question", || questions().len() == 1);
+    for _ in 0..10 {
+        cx.simulate_keystrokes("pagedown");
+    }
+    cx.simulate_keystrokes("end");
+    assert_eq!(questions().len(), 1, "it hasn't answered yet");
+    drop(answer);
+    draws_marks(cx, BY, &[("999.txt", "Slow")]);
+    let questions = questions();
+    assert_eq!(questions[0].1.len(), 1, "one item first");
+    for (_, names) in &questions[1..] {
+        assert!(names.iter().all(|name| **name > *"900"), "{names:?}");
+    }
+    for pair in questions.windows(2) {
+        assert!(pair[1].1.len() <= pair[0].1.len() * 2, "{questions:?}");
+    }
+}
+
+/// One silence isn't the end of a program's marks: it is asked again with the next change.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_program_that_was_silent_once_is_asked_again(cx: &mut TestAppContext) {
+    let shell = Arc::new(program("Slow", false, None));
+    let fs = work();
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    // Silent on one item, it is still asked about the other, and about each only once.
+    wait_shell_in(cx, "both questions", || {
+        shell.mark_questions.lock().len() == 2
+    });
+    draws_marks(cx, BY, &[]);
+    assert_eq!(shell.mark_questions.lock().len(), 2);
+    shell.mark_programs.lock()[0].1 = Some("locked");
+    fs.add_file(Path::new(DIR), "locked too.txt", 1);
+    fs.emit_changed(Path::new(DIR), &["locked too.txt"]);
+    let marked = [("locked too.txt", "Slow"), ("locked.txt", "Slow")];
+    draws_marks(cx, BY, &marked);
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_program_that_hangs_leaves_the_others_marks(cx: &mut TestAppContext) {
     let shell = Arc::new(program("Broken", false, None));
+    *shell.mark_silence.lock() = Duration::from_secs(3600);
     let cipher = MarkSource {
         name: "Cipher".into(),
         versions: false,
@@ -113,7 +167,7 @@ fn a_program_that_hangs_leaves_the_others_marks(cx: &mut TestAppContext) {
     );
     let questions = shell.mark_questions.lock().clone();
     let broken = questions.iter().filter(|(source, _)| *source == 0);
-    assert_eq!(broken.count(), 1, "asked nothing more");
+    assert_eq!(broken.count(), 1, "asked nothing while it is left alone");
 }
 
 /// What Arke reads from Git itself isn't asked of a program that marks it too, which is asked

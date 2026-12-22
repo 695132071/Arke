@@ -9,8 +9,10 @@
 //! These components wait for services and servers, and have held up File Explorer and other file
 //! managers for minutes. Here they only hold up their own marks:
 //!
-//! - One that hasn't answered within [`TIMEOUT`], or that ended its process twice, is asked nothing
-//!   more until Arke is started again; its process is ended.
+//! - One that hasn't answered within [`TIMEOUT`] has its process ended and is asked nothing for as
+//!   long; each further time without an answer in between doubles that, so one that never answers
+//!   is hardly asked any more, and one that was only slow comes back.
+//! - One that ended its process twice is asked nothing more until Arke is started again.
 //! - A process with nothing to do for [`IDLE`] ends; the next request starts another. A PC with no
 //!   such component never starts one.
 //! - The processes belong to the job object that ends them with Arke.
@@ -21,7 +23,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arke_platform::windows::overlays::{self, Component};
 use gpui::RenderImage;
@@ -29,7 +31,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::host_pipe;
-use crate::shell::MarkSource;
+use crate::shell::{MarkSource, MarksAnswer};
 
 /// Starts arke.exe as such a host only: no window, no tray, no settings.
 pub(crate) const HOST_ARG: &str = "--overlay-host";
@@ -233,8 +235,32 @@ struct State {
     host: Option<Host>,
     next_id: u64,
     crashes: u32,
+    /// How long it is left alone since it last didn't answer in time; zero once it answers.
+    rest: Duration,
+    /// When that is over.
+    rests_until: Option<Instant>,
     /// Asked nothing more in this run.
     off: bool,
+}
+
+impl State {
+    /// It didn't answer in time: how long it is left alone now.
+    fn silent(&mut self) -> Duration {
+        self.host = None;
+        self.rest = self.rest.saturating_mul(2).max(TIMEOUT);
+        self.rests_until = Instant::now().checked_add(self.rest);
+        self.rest
+    }
+
+    /// How long it is still left alone, if it is.
+    fn resting(&self) -> Option<Duration> {
+        self.rests_until?.checked_duration_since(Instant::now())
+    }
+
+    fn answered(&mut self) {
+        self.rest = Duration::ZERO;
+        self.rests_until = None;
+    }
 }
 
 /// The programs that mark files on this PC, found once.
@@ -270,13 +296,11 @@ pub(crate) fn sources() -> Vec<MarkSource> {
 }
 
 /// The marks the program at `source` in [`sources`] has for `items` (with their attributes), each
-/// about `px` pixels wide; `None` when it is asked nothing more. Background thread.
-pub(crate) fn marks(
-    source: usize,
-    items: &[(PathBuf, u32)],
-    px: u32,
-) -> Option<Vec<Option<Arc<RenderImage>>>> {
-    programs().get(source)?.marks(items, px)
+/// about `px` pixels wide. Background thread.
+pub(crate) fn marks(source: usize, items: &[(PathBuf, u32)], px: u32) -> MarksAnswer {
+    programs()
+        .get(source)
+        .map_or(MarksAnswer::Off, |program| program.marks(items, px))
 }
 
 /// Why no answer came.
@@ -303,15 +327,21 @@ impl Program {
         }
     }
 
-    fn marks(&self, items: &[(PathBuf, u32)], px: u32) -> Option<Vec<Option<Arc<RenderImage>>>> {
+    fn marks(&self, items: &[(PathBuf, u32)], px: u32) -> MarksAnswer {
         // One request at a time: the lock is held until the answer is in.
         let mut state = self.state.lock();
         let answer = loop {
             if state.off {
-                break None;
+                break MarksAnswer::Off;
+            }
+            if let Some(left) = state.resting() {
+                break MarksAnswer::Waiting(left);
             }
             match self.exchange(&mut state, items, px) {
-                Ok(marks) => break Some(marks),
+                Ok(marks) => {
+                    state.answered();
+                    break MarksAnswer::Marks(marks);
+                }
                 Err(Failure::Ended) => {
                     state.host = None;
                     state.crashes += 1;
@@ -323,14 +353,15 @@ impl Program {
                     );
                 }
                 Err(Failure::Timeout) => {
-                    state.host = None;
-                    state.off = true;
+                    let rest = state.silent();
                     log::warn!(
-                        "{}: no marks for {} items within {} s; not asked again in this run",
+                        "{}: no marks for {} items within {} s; asked again after {} s",
                         self.name,
                         items.len(),
-                        TIMEOUT.as_secs()
+                        TIMEOUT.as_secs(),
+                        rest.as_secs()
                     );
+                    break MarksAnswer::Silent(rest);
                 }
                 Err(Failure::Unavailable(err)) => {
                     state.off = true;
@@ -486,14 +517,20 @@ mod tests {
         })
     }
 
-    /// Which of `names` have a mark.
-    fn marked(program: &Program, names: &[&str]) -> Option<Vec<bool>> {
+    fn ask(program: &Program, names: &[&str]) -> MarksAnswer {
         let items: Vec<(PathBuf, u32)> = names
             .iter()
             .map(|name| (PathBuf::from(format!(r"C:\work\{name}")), 0))
             .collect();
-        let marks = program.marks(&items, 16)?;
-        Some(marks.iter().map(Option::is_some).collect())
+        program.marks(&items, 16)
+    }
+
+    /// Which of `names` have a mark; `None`: no answer.
+    fn marked(program: &Program, names: &[&str]) -> Option<Vec<bool>> {
+        match ask(program, names) {
+            MarksAnswer::Marks(marks) => Some(marks.iter().map(Option::is_some).collect()),
+            _ => None,
+        }
     }
 
     #[test]
@@ -507,20 +544,41 @@ mod tests {
         assert_eq!(marked(&program, &names), Some(vec![true, false, true]));
         assert_eq!(program.state.lock().crashes, 0);
         // On a display of another scale the pictures are made for it.
-        let wide = program
-            .marks(&[(PathBuf::from(r"C:\work\locked.txt"), 0)], 32)
-            .and_then(|marks| marks.into_iter().next().flatten())
-            .expect("a mark");
+        let MarksAnswer::Marks(wide) =
+            program.marks(&[(PathBuf::from(r"C:\work\locked.txt"), 0)], 32)
+        else {
+            panic!("no answer");
+        };
+        let wide = wide.into_iter().next().flatten().expect("a mark");
         assert_eq!(wide.size(0).width.0, 32);
     }
 
     #[test]
-    fn one_that_hangs_is_asked_nothing_more() {
+    fn one_that_hangs_is_left_alone_and_then_asked_again() {
         let program = program();
         assert_eq!(marked(&program, &["locked.txt"]), Some(vec![true]));
-        assert_eq!(marked(&program, &["hang.txt"]), None);
+        let silent = ask(&program, &["hang.txt"]);
+        assert!(matches!(silent, MarksAnswer::Silent(rest) if rest == TIMEOUT));
         assert!(program.state.lock().host.is_none(), "its process was ended");
-        assert_eq!(marked(&program, &["locked.txt"]), None);
+        let resting = ask(&program, &["locked.txt"]);
+        assert!(matches!(resting, MarksAnswer::Waiting(left) if left <= TIMEOUT));
+        // That time is over.
+        program.state.lock().rests_until = None;
+        assert_eq!(marked(&program, &["locked.txt"]), Some(vec![true]));
+    }
+
+    /// Without an answer in between it is left alone longer each time.
+    #[test]
+    fn one_that_never_answers_is_asked_ever_less() {
+        let mut state = State::default();
+        assert!(state.resting().is_none());
+        assert_eq!(state.silent(), TIMEOUT);
+        assert!(state.resting().is_some());
+        assert_eq!(state.silent(), TIMEOUT * 2);
+        assert_eq!(state.silent(), TIMEOUT * 4);
+        state.answered();
+        assert!(state.resting().is_none());
+        assert_eq!(state.silent(), TIMEOUT);
     }
 
     #[test]

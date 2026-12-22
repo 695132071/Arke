@@ -1112,6 +1112,22 @@ pub(crate) const SHARE_VERB: &str = "Windows.ModernShare";
 /// be pinned ([`Shell::add_to_start`], #1050).
 pub(crate) const PIN_TO_START_VERB: &str = "pintostartscreen";
 
+/// What became of a question to a program about its marks ([`Shell::marks_from`]).
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "only Windows has programs that mark files")
+)]
+pub(crate) enum MarksAnswer {
+    /// The mark of each item, in their order.
+    Marks(Vec<Option<Arc<gpui::RenderImage>>>),
+    /// It was asked and didn't answer in time: it is left alone this long.
+    Silent(Duration),
+    /// It wasn't asked: it is still left alone, for this long.
+    Waiting(Duration),
+    /// It is asked nothing more in this run.
+    Off,
+}
+
 /// A program that marks files with something of its own ([`Shell::mark_sources`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MarkSource {
@@ -1738,17 +1754,16 @@ pub(crate) trait Shell: Send + Sync + 'static {
     }
 
     /// The marks the program at `source` in [`Self::mark_sources`] has for `items` of `dir` (their
-    /// names and attributes), in their order, about `px` pixels wide. `None`: it hung or crashed,
-    /// and is asked nothing more. Background thread: it may take seconds.
+    /// names and attributes), about `px` pixels wide. Background thread: it may take seconds.
     fn marks_from(
         &self,
         source: usize,
         dir: &Path,
         items: &[(Arc<str>, u32)],
         px: u32,
-    ) -> Option<Vec<Option<Arc<gpui::RenderImage>>>> {
+    ) -> MarksAnswer {
         let _ = (source, dir, px);
-        Some(vec![None; items.len()])
+        MarksAnswer::Marks(vec![None; items.len()])
     }
 
     /// Calls `heard` when a program tells the system that an item in `dir` looks different now,

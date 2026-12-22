@@ -567,8 +567,12 @@ struct FakeShell {
     cloud: Mutex<crate::shell::CloudScan>,
     cloud_scans: Mutex<Vec<(PathBuf, Vec<Arc<str>>)>>,
     /// The programs that mark files, each with what the names of the files it marks start with;
-    /// `None`: it hangs.
+    /// `None`: it doesn't answer.
     mark_programs: Mutex<Vec<(crate::shell::MarkSource, Option<&'static str>)>>,
+    /// How long one that doesn't answer is to be left alone.
+    mark_silence: Mutex<Duration>,
+    /// While set, each answer waits for a message from the test, or for its end to be dropped.
+    mark_gate: Mutex<Option<flume::Receiver<()>>>,
     /// What each program was asked about.
     mark_questions: Mutex<Vec<(usize, Vec<Arc<str>>)>>,
     /// The folder followed for the programs' notices, and what hears them.
@@ -2369,14 +2373,25 @@ impl Shell for FakeShell {
         _: &Path,
         items: &[(Arc<str>, u32)],
         px: u32,
-    ) -> Option<Vec<Option<Arc<gpui::RenderImage>>>> {
+    ) -> crate::shell::MarksAnswer {
         assert!(
             !arke_core::fs::is_ui_thread(),
             "marks asked on the UI thread"
         );
         let names = items.iter().map(|(name, _)| Arc::clone(name)).collect();
         self.mark_questions.lock().push((source, names));
-        let marked = self.mark_programs.lock().get(source)?.1?;
+        let gate = self.mark_gate.lock().clone();
+        if let Some(gate) = gate {
+            let _ = gate.recv_timeout(Duration::from_secs(20));
+        }
+        let marked = self
+            .mark_programs
+            .lock()
+            .get(source)
+            .and_then(|(_, marked)| *marked);
+        let Some(marked) = marked else {
+            return crate::shell::MarksAnswer::Silent(*self.mark_silence.lock());
+        };
         let picture = crate::media::to_render_image(arke_core::thumbs::Thumbnail {
             width: px,
             height: px,
@@ -2384,7 +2399,7 @@ impl Shell for FakeShell {
         });
         let mark =
             |(name, _): &(Arc<str>, u32)| picture.clone().filter(|_| name.starts_with(marked));
-        Some(items.iter().map(mark).collect())
+        crate::shell::MarksAnswer::Marks(items.iter().map(mark).collect())
     }
 
     fn follow_marks(&self, dir: &Path, heard: Box<dyn Fn() + Send>) -> Option<Box<dyn Send>> {

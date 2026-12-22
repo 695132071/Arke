@@ -2756,7 +2756,7 @@ impl Shell for WinShell {
         dir: &Path,
         items: &[(std::sync::Arc<str>, u32)],
         px: u32,
-    ) -> Option<Vec<Option<std::sync::Arc<gpui::RenderImage>>>> {
+    ) -> crate::shell::MarksAnswer {
         debug_assert!(!arke_core::fs::is_ui_thread());
         let items: Vec<(PathBuf, u32)> = items
             .iter()
