@@ -268,12 +268,13 @@ impl Explorer {
         crate::a11y::item_label(name, &parts)
     }
 
-    /// What a screen reader reads of `entry`'s cell in `col`: what the column shows, with dates
-    /// and sizes in full. Nothing for an empty cell or one still being worked out.
+    /// What a screen reader reads of `entry`'s cell in `col`: what the column shows, dates as
+    /// the date setting writes them (#2413; search results always show them in full), and sizes.
+    /// Nothing for an empty cell or one still being worked out.
     fn cell_a11y_text(&self, col: Col, entry: &Entry, hit: Option<(&SearchHit, &str)>) -> String {
         use super::super::sizes::FolderSize;
-        let date =
-            |time: Option<SystemTime>| time.map_or_default(|t| self.services.shell.format_time(t));
+        let full = hit.is_some() || crate::prefs::full_dates();
+        let date = |time: Option<SystemTime>| self.date_text(time, full).to_string();
         match col {
             // Read first, as the item's name.
             Col::Name => String::new(),

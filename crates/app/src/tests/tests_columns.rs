@@ -806,6 +806,35 @@ fn an_item_is_read_as_its_view_shows_it(cx: &mut TestAppContext) {
     );
 }
 
+/// #2413: a screen reader reads a date in the form the date setting shows it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_date_is_read_as_the_date_setting_shows_it(cx: &mut TestAppContext) {
+    let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let note = Entry::new("notes.txt", EntryKind::File, 1536, Some(time), 0x20);
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\read", vec![note]);
+    let shell = Arc::new(FakeShell::default());
+    *shell.short_date.lock() = Some("Today 07:49".to_owned());
+    let (view, cx) = setup(cx, fs, shell, r"C:\read");
+    wait_until(cx, &view, "load", loaded(r"C:\read"));
+    cx.dispatch_action(crate::explorer::ViewDetails);
+    cx.run_until_parked();
+    let read = |cx: &mut VisualTestContext| -> String {
+        screen::connect(cx);
+        screen::Screen::read(cx)
+            .labels("ListBoxOption")
+            .into_iter()
+            .find(|row| row.starts_with("notes.txt"))
+            .expect("the row is listed")
+    };
+    let short = read(cx);
+    assert!(short.contains(", Today 07:49, "), "{short}");
+    change_settings(cx, |st| st.full_dates = true);
+    let full = read(cx);
+    assert!(full.contains(", 2026-01-01 00:00, "), "{full}");
+}
+
 /// A folder of pictures at `dir`: each of `shapes` is a PNG of that width and height, named in
 /// order `a.png`, `b.png`..., plus a text file. Unique paths per test: the header cache is shared.
 fn dimensions_fs(dir: &str, shapes: &[(u32, u32)]) -> Arc<FakeFs> {

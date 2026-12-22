@@ -355,6 +355,8 @@ struct FakeShell {
     /// The files of each `open_many` call (they are in `opened` too).
     opened_batches: Mutex<Vec<Vec<PathBuf>>>,
     ops: Mutex<Vec<FileOp>>,
+    /// What `format_time_short` says of any time; unset, the same as `format_time`.
+    short_date: Mutex<Option<String>>,
     clipboard: Mutex<Option<(ClipboardFiles, u32)>>,
     /// Remote items Arke put on the clipboard as virtual files, and the sequence number then.
     remote_clipboard: Mutex<Option<(Arc<crate::remote_shell::RemoteItems>, u32)>>,
@@ -898,6 +900,11 @@ impl Shell for FakeShell {
 
     fn format_time(&self, _: SystemTime) -> String {
         "2026-01-01 00:00".into()
+    }
+
+    fn format_time_short(&self, time: SystemTime) -> String {
+        let short = self.short_date.lock().clone();
+        short.unwrap_or_else(|| self.format_time(time))
     }
 
     fn file_op_tracked(
