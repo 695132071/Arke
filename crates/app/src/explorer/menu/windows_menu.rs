@@ -678,13 +678,7 @@ impl Explorer {
                     } else if let Some(at) = s.menu_pinned.iter().position(|k| *k == key) {
                         added = false;
                         s.menu_pinned.remove(at);
-                        s.menu_pin_seen.remove(&key);
-                        s.menu_pin_verbs.remove(&key);
-                        if let Some(owner) = s.menu_pin_owners.remove(&key)
-                            && !s.menu_pin_owners.values().any(|o| *o == owner)
-                        {
-                            s.menu_pin_types.remove(&owner);
-                        }
+                        s.forget_pin(&key);
                     } else {
                         s.menu_pinned.push(key);
                     }

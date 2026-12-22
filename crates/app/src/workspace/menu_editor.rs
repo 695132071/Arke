@@ -30,7 +30,8 @@
 //!   Space or Delete puts it into the box (or, in the box, back), Ctrl+Z takes the last change
 //!   back. Screen readers are told what happened.
 //! - Rows can be put into submenus of the user's own (`groups.rs`, #218), one of them open beside
-//!   the menu, a list of its own for the keyboard.
+//!   the menu, a list of its own for the keyboard. "More options" opens there too (#2394), with
+//!   the other programs' items: their pin, or Enter, puts them into the menu and back.
 //! - Every change is saved at once, as every setting is; Esc goes back to the Context menu page.
 //!
 //! The page is the settings page's title with Reset at its right, and under it one card: a bar
@@ -59,7 +60,7 @@ use crate::components::{Button, ButtonVariant};
 use crate::explorer::{
     Cues, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_name,
     action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons, pin_is_submenu,
-    widest_menu,
+    pin_look, widest_menu,
 };
 use crate::key_reorder::{KeyMove, MoveEarlier, MoveFirst, MoveLast, MoveLater};
 use crate::menu_layout::{self, CORE, Token};
@@ -87,8 +88,10 @@ actions!(
         HideOrShow,
         /// Ctrl+Z on the page: the last change taken back.
         UndoMenuChange,
-        /// Right or Enter on a group: into it.
+        /// Right on a group: into it.
         EnterGroup,
+        /// Enter: into a group; another program's item is pinned to the menu, or unpinned.
+        PressRow,
         /// Left on a row in a group: back to the group's row.
         LeaveGroup,
         /// Alt+Right: the row into the nearest group.
@@ -107,7 +110,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", HideOrShow, row),
         KeyBinding::new("ctrl-z", UndoMenuChange, Some(PAGE_CONTEXT)),
         KeyBinding::new("right", EnterGroup, row),
-        KeyBinding::new("enter", EnterGroup, row),
+        KeyBinding::new("enter", PressRow, row),
         KeyBinding::new("left", LeaveGroup, row),
         KeyBinding::new("alt-right", IntoGroup, row),
         KeyBinding::new("alt-shift-right", IntoGroup, row),
@@ -357,11 +360,15 @@ impl Place {
     fn target(self, row: &DraggedRow, down: f32) -> Option<Target> {
         let after = usize::from(down > 0.5);
         match self {
+            // In Windows' order, not the user's: anywhere in it.
+            Self::Row(Some(groups::MORE), _) => {
+                groups::takes(groups::MORE, row).then_some(Target::Into(groups::MORE))
+            }
             Self::Row(level, ix) => {
                 groups::fits(&row.owner, level).then_some(Target::Row(level, ix + after))
             }
             // Into the group, but at the edges, which are for going above and below it.
-            Self::Group(key, _) if groups::goes_in(&row.owner) && (0.25..=0.75).contains(&down) => {
+            Self::Group(key, _) if groups::takes(key, row) && (0.25..=0.75).contains(&down) => {
                 Some(Target::Into(key))
             }
             Self::Group(_, ix) => Some(Target::Row(None, ix + after)),
@@ -376,6 +383,26 @@ struct Snapshot {
     layout: Vec<String>,
     hidden: Vec<String>,
     pinned: Vec<String>,
+    /// What is known of the pinned commands, forgotten as they are unpinned.
+    known: crate::settings::KnownPins,
+}
+
+impl Snapshot {
+    fn of(s: &Settings) -> Self {
+        Self {
+            layout: s.menu_layout.clone(),
+            hidden: s.menu_hidden.clone(),
+            pinned: s.menu_pinned.clone(),
+            known: s.known_pins(),
+        }
+    }
+
+    fn put_back(self, s: &mut Settings) {
+        s.menu_layout = self.layout;
+        s.menu_hidden = self.hidden;
+        s.menu_pinned = self.pinned;
+        s.set_known_pins(self.known);
+    }
 }
 
 /// A row being dragged.
@@ -389,6 +416,8 @@ struct DraggedRow {
     submenu: bool,
     /// It is in the box of hidden entries.
     hidden: bool,
+    /// It is in "More options", which has everything Windows has: nothing is hidden there.
+    in_more: bool,
 }
 
 impl DraggedRow {
@@ -401,6 +430,7 @@ impl DraggedRow {
             image: row.image.clone(),
             submenu: row.submenu,
             hidden: false,
+            in_more: false,
         }
     }
 
@@ -411,7 +441,7 @@ impl DraggedRow {
 
     /// Whether it is one of the entries that can't be turned off.
     fn always_shown(&self) -> bool {
-        matches!(&self.owner, MenuOwner::Entry(key) if CORE.contains(key))
+        self.in_more || matches!(&self.owner, MenuOwner::Entry(key) if CORE.contains(key))
     }
 
     /// Whether it goes back to where it was, wherever it is let go: a hidden item of another
@@ -998,6 +1028,9 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
         return move_icon_by_key(s, kind, owner, to);
     }
     let level = groups::level_of(&shown, owner)?;
+    if level == Some(groups::MORE) {
+        return None;
+    }
     let icons = if level.is_none() { buttons.len() } else { 0 };
     let mut owners = groups::owners_at(&shown, level);
     let count = owners.len();
@@ -1071,14 +1104,7 @@ fn edit(
     let Some(kind) = panel.read(cx).menu_editor.as_ref().map(|e| e.kind) else {
         return;
     };
-    let now = |cx: &mut App| {
-        let s = &SettingsStore::global(cx).read(cx).settings;
-        Snapshot {
-            layout: s.menu_layout.clone(),
-            hidden: s.menu_hidden.clone(),
-            pinned: s.menu_pinned.clone(),
-        }
-    };
+    let now = |cx: &mut App| Snapshot::of(&SettingsStore::global(cx).read(cx).settings);
     let before = now(cx);
     let mut said = None;
     SettingsStore::global(cx).update(cx, |store, cx| {
@@ -1122,14 +1148,7 @@ fn undo(weak: &WeakEntity<SettingsPanel>, cx: &mut App) {
         return;
     };
     SettingsStore::global(cx).update(cx, |store, cx| {
-        store.update(
-            move |s| {
-                s.menu_layout = last.layout;
-                s.menu_hidden = last.hidden;
-                s.menu_pinned = last.pinned;
-            },
-            cx,
-        );
+        store.update(move |s| last.put_back(s), cx);
     });
 }
 
@@ -1171,7 +1190,7 @@ fn note_over(weak: &WeakEntity<SettingsPanel>, over: Over, inside: bool, cx: &mu
 /// What a drag going on now looks like on the page, and which group is open.
 #[derive(Clone, Copy)]
 struct Drag<'a> {
-    /// The group open beside the menu; `None` when there is no group.
+    /// The group, or "More options", open beside the menu; `None` when there is neither.
     open: Level,
     /// Where the row would land.
     target: Option<Target>,
@@ -1275,7 +1294,8 @@ pub(super) fn draw(
         .child(kind_bar(editor, ui, &weak))
         .child(stage);
     let said = editor.said.clone();
-    let grouped = open.is_some();
+    let grouped = groups::has_any(&shown);
+    let pins = groups::has_pins(&shown);
     let page = div()
         .id("menu-editor")
         .debug_selector(|| "menu-editor".to_owned())
@@ -1285,7 +1305,7 @@ pub(super) fn draw(
         // Of the page, not of its lists: a screen reader would read it again each time the
         // keyboard goes from the menu into a group or back.
         .when(crate::a11y::active(), |d| {
-            d.aria_description(key_text(grouped))
+            d.aria_description(key_text(grouped, pins))
         })
         .a11y_announce_each(editor.turn, move || said)
         .on_action(move |_: &UndoMenuChange, _, cx| undo(&weak, cx))
@@ -1518,14 +1538,19 @@ fn menu_look(el: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
         .text_color(theme::text())
 }
 
-/// What screen readers are told of the keys of a list, with the ones for groups if there are any.
-fn key_text(groups: bool) -> String {
-    let keys = t!("menuorder.keys");
-    if groups {
-        format!("{keys}; {}", t!("menuorder.group_keys"))
-    } else {
-        keys.into_owned()
+/// What screen readers are told of the keys of a list, with the ones for groups and for other
+/// programs' items if there are any.
+fn key_text(groups: bool, pins: bool) -> String {
+    let mut keys = t!("menuorder.keys").into_owned();
+    let more = [
+        groups.then(|| t!("menuorder.group_keys")),
+        pins.then(|| t!("menuorder.pin_keys")),
+    ];
+    for text in more.into_iter().flatten() {
+        keys.push_str("; ");
+        keys.push_str(&text);
     }
+    keys
 }
 
 /// The rows of a list, the mark where a dragged row lands among them.
@@ -1556,7 +1581,8 @@ fn list_rows(
                 if let Some(naming) = naming {
                     groups::naming_row(naming, window, cx)
                 } else {
-                    shown_row(editor, (level, ix, row), (away, drag), keys, weak, cx)
+                    let place = (level, ix, row);
+                    shown_row(editor, place, (away, drag), keys, weak, (window, cx))
                 }
             }
             Shown::Line(owner) => {
@@ -1777,6 +1803,7 @@ fn keyed(
                     image: None,
                     submenu: false,
                     hidden,
+                    in_more: within == List::Group(groups::MORE),
                 };
                 went = row.hideable();
                 Some(hide(s, kind, &row))
@@ -1837,6 +1864,25 @@ fn group_keys(
     weak: &WeakEntity<SettingsPanel>,
 ) -> Stateful<gpui::Div> {
     let (weak, owner) = (weak.clone(), owner.clone());
+    if list == List::Hidden {
+        return el;
+    }
+    let el = match owner {
+        MenuOwner::Entry(key) if key == groups::MORE || menu_layout::is_submenu_key(key) => {
+            let (enter, press) = (weak.clone(), weak.clone());
+            el.on_action(move |_: &EnterGroup, window, cx| {
+                groups::enter(&enter, key, window, cx);
+            })
+            .on_action(move |_: &PressRow, window, cx| groups::enter(&press, key, window, cx))
+        }
+        MenuOwner::Pin(_) | MenuOwner::Item(_) => {
+            let (weak, owner) = (weak.clone(), owner.clone());
+            el.on_action(move |_: &PressRow, window, cx| {
+                groups::toggle_pin(&weak, &owner, window, cx);
+            })
+        }
+        MenuOwner::Entry(_) | MenuOwner::Line(_) => el,
+    };
     match list {
         List::Hidden | List::Menu { groups: false } => el,
         List::Group(key) => {
@@ -1850,11 +1896,8 @@ fn group_keys(
         List::Menu { groups: true } => {
             let el = match owner {
                 MenuOwner::Entry(key) if menu_layout::is_submenu_key(key) => {
-                    let (enter, name) = (weak.clone(), weak.clone());
-                    el.on_action(move |_: &EnterGroup, window, cx| {
-                        groups::enter(&enter, key, window, cx);
-                    })
-                    .on_action(move |_: &RenameGroup, window, cx| {
+                    let name = weak.clone();
+                    el.on_action(move |_: &RenameGroup, window, cx| {
                         groups::name(&name, key, false, window, cx);
                     })
                 }
@@ -1866,6 +1909,36 @@ fn group_keys(
     }
 }
 
+/// The pin of the row moving `owner`, another program's item: in "More options" (`level`) always
+/// there, as what the list is for, elsewhere on the row the pointer (`group`) or the keyboard
+/// (`held`) is on, as in the menu. `None` for Arke's own entries.
+fn row_pin(
+    owner: &MenuOwner,
+    (level, held): (Level, bool),
+    group: SharedString,
+    weak: &WeakEntity<SettingsPanel>,
+) -> Option<AnyElement> {
+    let on = match owner {
+        MenuOwner::Pin(_) => true,
+        MenuOwner::Item(_) => false,
+        MenuOwner::Entry(_) | MenuOwner::Line(_) => return None,
+    };
+    let id = format!("menu-editor-pin {}", owner_key(owner));
+    let (weak, owner, selector) = (weak.clone(), owner.clone(), id.clone());
+    let pin = pin_look(SharedString::from(id), on)
+        .debug_selector(move || selector)
+        .when(level != Some(groups::MORE) && !held, |d| {
+            d.invisible().group_hover(group, gpui::Styled::visible)
+        })
+        // Not the row, which is dragged.
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            groups::toggle_pin(&weak, &owner, window, cx);
+        });
+    Some(pin.into_any_element())
+}
+
 /// Row `ix` of the menu or of a group (`level`): drawn as the menu draws it; dragged by the whole
 /// row. The first of the rows that move as one has the keyboard, and the name for tests.
 fn shown_row(
@@ -1874,7 +1947,7 @@ fn shown_row(
     (away, drag): (bool, Drag<'_>),
     keys: &Roving,
     weak: &WeakEntity<SettingsPanel>,
-    cx: &mut Context<SettingsPanel>,
+    (window, cx): (&Window, &mut Context<SettingsPanel>),
 ) -> AnyElement {
     let dragging = drag.on;
     let is_group = groups::of_row(row);
@@ -1888,6 +1961,12 @@ fn shown_row(
     let shortcut = row
         .key_of
         .map_or(row.shortcut, |id| crate::commands::key_static(id, cx));
+    let held = (row_keys.as_ref().and_then(|keys| keys.stops.get(keys.at)))
+        .is_some_and(|stop| stop.is_focused(window));
+    let pin = owner
+        .filter(|_| !dragging)
+        .and_then(|owner| row_pin(owner, (level, held), group.clone(), weak));
+    let pinnable = pin.is_some();
     let tail = emptied(div(), away)
         .flex_none()
         .flex()
@@ -1899,6 +1978,7 @@ fn shown_row(
                 .text_color(theme::text_subtle())
                 .child(s)
         }))
+        .children(pin)
         .when(row.submenu, |d| {
             d.child(crate::explorer::submenu_chevron(false))
         });
@@ -1931,7 +2011,7 @@ fn shown_row(
             let (open, expand) = (weak.clone(), weak.clone());
             let is_open = drag.open == Some(key);
             // The real menu leaves it out: nothing in it is in this kind of menu.
-            d.when(inside.rows.is_empty(), |d| {
+            d.when(inside.rows.is_empty() && key != groups::MORE, |d| {
                 d.text_color(theme::text_muted())
             })
             // Lit as the row of an open submenu is, and as a place that takes what is dragged.
@@ -1954,14 +2034,17 @@ fn shown_row(
     let Some(owner) = owner else {
         return el.child(tail).into_any_element();
     };
-    let dragged = DraggedRow::of(row, owner);
+    let mut dragged = DraggedRow::of(row, owner);
+    dragged.in_more = level == Some(groups::MORE);
     // Under the pointer the grip takes the place of the key and the arrow; not while a drag goes
-    // on.
-    let tail = tail.when(!dragging, |d| {
+    // on, nor of a pin, which is there to be clicked.
+    let tail = tail.when(!dragging && !pinnable, |d| {
         d.group_hover(group.clone(), gpui::Styled::invisible)
     });
     let place = is_group.map_or(Place::Row(level, ix), |(key, _)| Place::Group(key, ix));
-    let el = draggable(el.child(tail), group, dragged, Some(place), dragging, weak);
+    let el = el.child(tail);
+    let marks = (!dragging, !dragging && !pinnable);
+    let el = draggable_with(el, group, dragged, Some(place), marks, weak);
     keyed(el, owner, (row_keys, List::of(level, drag)), weak).into_any_element()
 }
 
@@ -2004,6 +2087,7 @@ fn line_row(
         image: None,
         submenu: false,
         hidden: false,
+        in_more: false,
     };
     let row_keys = keys.of(editor, &owner);
     let place = Some(Place::Row(level, ix));
@@ -2031,11 +2115,24 @@ fn draggable(
     dragging: bool,
     weak: &WeakEntity<SettingsPanel>,
 ) -> Stateful<gpui::Div> {
+    draggable_with(el, group, drag, place, (!dragging, !dragging), weak)
+}
+
+/// [`draggable`], with the tint and the grip under the pointer each there or not.
+fn draggable_with(
+    el: Stateful<gpui::Div>,
+    group: SharedString,
+    drag: DraggedRow,
+    place: Option<Place>,
+    (tint, gripped): (bool, bool),
+    weak: &WeakEntity<SettingsPanel>,
+) -> Stateful<gpui::Div> {
     let start = weak.clone();
     let over = weak.clone();
     crate::reorder::draggable(el, false)
-        .when(!dragging, |d| {
-            d.hover(|style| style.bg(theme::wash())).child(
+        .when(tint, |d| d.hover(|style| style.bg(theme::wash())))
+        .when(gripped, |d| {
+            d.child(
                 div()
                     .absolute()
                     .top_0()
@@ -2220,6 +2317,7 @@ fn icon_cell(
         image: button.image.clone(),
         submenu: false,
         hidden: false,
+        in_more: false,
     };
     let el = draggable(
         cell.group(group.clone()),
@@ -2485,6 +2583,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
                 MenuOwner::Item(name)
             },
             hidden: true,
+            in_more: false,
         });
     }
     if menu_layout::is_submenu_key(key) {
@@ -2496,6 +2595,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             image: None,
             submenu: true,
             hidden: true,
+            in_more: false,
         });
     }
     if let Some(command) = crate::custom_commands::find(&s.commands, key) {
@@ -2508,6 +2608,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             image,
             submenu: false,
             hidden: true,
+            in_more: false,
         });
     }
     let (icon, label) = super::menuprefs::entry_name(key)?;
@@ -2520,6 +2621,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
         // An entry with a submenu is known by its key (`menu_layout::can_be_button`).
         submenu: false,
         hidden: true,
+        in_more: false,
     })
 }
 
@@ -2591,6 +2693,7 @@ mod tests {
             image: None,
             submenu: false,
             hidden: false,
+            in_more: false,
         }
     }
 

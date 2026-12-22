@@ -85,6 +85,7 @@ mod made_undo;
 mod menu_content;
 mod menu_customize;
 mod menu_groups;
+mod menu_more;
 mod menu_parts;
 mod motion;
 mod narrow_window;

@@ -32,7 +32,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Appearance draws files, folders and drives with Windows' own icons instead.
 - The Photos view (Ctrl+Shift+9) lays pictures out in close columns at their own shapes, none
   cropped, with the month on top and the years along the scrollbar. A program's or a shortcut's
-  icon fills its tile as a picture does, unless Windows has it only small.
+  icon takes all the room its name leaves in the tile, unless Windows has it only small.
 - The List view (Ctrl+Shift+5), as in File Explorer: small icons and names running down a column
   and on into the next, so a folder of hundreds of files fits on a few screens side by side. It
   scrolls sideways, the mouse wheel too; Left and Right move between the columns. Each column is
@@ -325,7 +325,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   `\\server\share` or `smb://server/share` mount the share through gvfs (`gio`, with gvfs's SMB
   backend installed), signing in when it asks, and the share then shows up under Network as
   "share on server", as one the desktop mounted does. SFTP, WebDAV and FTP locations (experimental; plain http and FTP
-  only after you allow the unencrypted connection for that location; FTP is plain FTP, passive
+  only after you allow the unencrypted connection for that location, and an SFTP server that signs
+  only with the outdated SHA-1 likewise; FTP is plain FTP, passive
   mode, with names in UTF-8 or GBK, no FTPS yet; servers that need no sign-in and servers that
   answer oddly about an item that is not there are read by the standard replies). An address typed with its password
   (`ftp://user:password@host`) signs in with it for the session, as File Explorer does, without
@@ -449,7 +450,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   own, named as you like and opening beside its row as it does in the menu: drag items onto it or
   between its rows, pinned commands of other programs too, and rename it or take it apart below it.
   From the keyboard Right goes into it and Left back, Alt+Right puts a row into it, Alt+Left takes
-  it out and F2 renames it. A menu leaves out a group that has nothing for it. The menus of
+  it out and F2 renames it. A menu leaves out a group that has nothing for it. "More options" opens
+  the same way with the items other programs last had in that kind of menu: a click on an item's
+  pin, Enter on it or dragging it out pins it to the menu, and the same way back unpins it. The menus of
   tabs, the title bar, the sidebar's headings, the Recycle Bin page and the path bar keep their own
   order.
 - Custom commands (Settings › Context menu): your own programs and scripts, run on what is selected.

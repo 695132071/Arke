@@ -157,16 +157,18 @@ pub(crate) struct ShownRow {
     pub(crate) enabled: bool,
     /// What moves with it; `None` for a row that goes with none (it can't be dragged).
     pub(crate) owner: Option<Owner>,
-    /// What is in it, when it is a submenu of the user's own (`menu_layout::Token::Submenu`).
+    /// What is in it, when it is a submenu of the user's own (`menu_layout::Token::Submenu`), or
+    /// "More options".
     pub(crate) inside: Option<Inside>,
 }
 
 /// What a submenu of the user's own has in it. The menu itself shows the submenu only when it has
-/// a row; here it is always there, so that something can be put into it.
+/// a row; here it is always there, so that something can be put into it. In "More options": the
+/// other programs' items as they were the last time, those pinned or turned off left out.
 #[derive(Default)]
 pub(crate) struct Inside {
     pub(crate) rows: Vec<Shown>,
-    /// It has something in other menus, or something that is turned off.
+    /// It has something in other menus, or something that is turned off; in "More options", pinned.
     pub(crate) elsewhere: bool,
 }
 
@@ -231,13 +233,10 @@ pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     // Other programs' items in the box, pinned ones too, which keep their place in the layout.
     let hidden = settings.menu_hidden.iter();
     let hidden: Vec<&str> = hidden.filter_map(|h| menu_layout::item_of(h)).collect();
-    let items: Vec<crate::menu_rows::Row> = if settings.expand_more_options && more.is_some() {
-        crate::menu_rows::known_items(|of| kind.has_items_of(of))
-            .into_iter()
-            .filter(|row| !pinned.contains(&row.text) && !hidden.contains(&row.text.as_str()))
-            .collect()
+    let mut others = if more.is_some() {
+        others_items(kind, pinned, &hidden)
     } else {
-        Vec::new()
+        Inside::default()
     };
     // The pinned commands, in the menu itself and in each of the user's submenus. A menu without
     // "More options" has none.
@@ -285,10 +284,10 @@ pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     let below = entries.split_off(more.unwrap_or(entries.len()));
     let mut shown = level(entries, end, top, places);
     let mut rows = level(below, None, Vec::new(), places);
-    if !items.is_empty() {
+    if settings.expand_more_options && !others.rows.is_empty() {
         // The other programs' items in the place of "More options", as in the menu.
-        let items = items.iter().map(|row| (Shown::Row(item_row(row)), end));
-        rows.splice(0..1, items);
+        let items = std::mem::take(&mut others.rows);
+        rows.splice(0..1, items.into_iter().map(|row| (row, end)));
     }
     shown.append(&mut rows);
     // The line above the icon row is drawn with the icon row, on top.
@@ -299,13 +298,29 @@ pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     for (shown, _) in &mut shown {
         if let Shown::Row(row) = shown
             && let Some(Owner::Entry(key)) = row.owner
-            && let Some(at) = submenus.iter().position(|(of, _)| *of == key)
         {
-            row.inside = Some(submenus.swap_remove(at).1);
+            if let Some(at) = submenus.iter().position(|(of, _)| *of == key) {
+                row.inside = Some(submenus.swap_remove(at).1);
+            } else if key == "more_options" {
+                row.inside = Some(std::mem::take(&mut others));
+            }
         }
     }
     let rows = shown.into_iter().map(|(shown, _)| shown);
     icon_row(icons).into_iter().chain(rows).collect()
+}
+
+/// The other programs' items of a menu of `kind` as last seen, those pinned or hidden left out.
+fn others_items(kind: MenuKind, pinned: &[String], hidden: &[&str]) -> Inside {
+    let known = crate::menu_rows::known_items(|of| kind.has_items_of(of));
+    let left = |row: &&crate::menu_rows::Row| {
+        !pinned.contains(&row.text) && !hidden.contains(&row.text.as_str())
+    };
+    let rows = known.iter().filter(left);
+    Inside {
+        rows: rows.map(|row| Shown::Row(item_row(row))).collect(),
+        elsewhere: !known.is_empty(),
+    }
 }
 
 /// Takes the icon row out of `entries`: its buttons, each with its place in it.

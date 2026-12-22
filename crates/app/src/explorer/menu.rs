@@ -83,7 +83,7 @@ pub(crate) use warmed::learn_warmed_menu;
 
 use render::footer_start;
 pub(crate) use render::{
-    access_key_text, access_text, action_label, action_name, action_room, icon_row_holds,
+    access_key_text, access_text, action_label, action_name, action_room, icon_row_holds, pin_look,
     submenu_chevron, widest,
 };
 pub(crate) use sample::sample as menu_sample;

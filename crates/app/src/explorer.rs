@@ -148,7 +148,7 @@ pub(crate) use menu::{MenuCommand, PlaceMenu, SideMenu, SideRow, glyph_for, subm
 pub(crate) use menu::{
     Inside, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_name,
     action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons, pin_is_submenu,
-    widest as widest_menu,
+    pin_look, widest as widest_menu,
 };
 #[cfg(test)]
 pub(crate) use preview::VideoShown;

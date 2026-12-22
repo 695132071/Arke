@@ -52,6 +52,15 @@ pub(crate) enum PinPlace {
     Already,
 }
 
+/// What was learned of the commands pinned to the menu ([`Settings::known_pins`]).
+#[derive(PartialEq, Eq)]
+pub(crate) struct KnownPins {
+    owners: std::collections::BTreeMap<String, String>,
+    verbs: std::collections::BTreeMap<String, String>,
+    types: std::collections::BTreeMap<String, Vec<String>>,
+    seen: std::collections::BTreeMap<String, Vec<String>>,
+}
+
 /// Drop target for a dragged pin: an index in the tiles, among the listed favorites that are in no
 /// group, or in a group (past the end means last).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1168,8 +1177,9 @@ pub(crate) struct Settings {
     /// those stay in Windows Credential Manager.
     pub(crate) remote_places: Vec<RemotePlace>,
     /// Origins (`http://user@host:port`, `ftp://user@host`) the user allowed to connect to
-    /// without encryption (plain http, FTP), where the password crosses the network as it is. Per
-    /// location and per user, never per network. (Named for http, which came first.)
+    /// without encryption (plain http, FTP), where the password crosses the network as it is, and
+    /// SFTP servers that sign with SHA-1 only (#2465). Per location and per user, never per
+    /// network. (Named for http, which came first.)
     pub(crate) insecure_http: Vec<String>,
     /// By location (origin, as [`Self::insecure_http`]), the other servers (`https://host:port`)
     /// the user allowed its requests to be sent on to, without the sign-in (#381, #1404).
@@ -1853,6 +1863,34 @@ impl Settings {
         let zone = |ix| self.row_slot(ix, false).group();
         let behind = from.is_some_and(|from| from < ix && zone(from) != zone(ix));
         self.row_slot(ix, behind)
+    }
+
+    /// What is known of the commands pinned to the menu.
+    pub(crate) fn known_pins(&self) -> KnownPins {
+        KnownPins {
+            owners: self.menu_pin_owners.clone(),
+            verbs: self.menu_pin_verbs.clone(),
+            types: self.menu_pin_types.clone(),
+            seen: self.menu_pin_seen.clone(),
+        }
+    }
+
+    pub(crate) fn set_known_pins(&mut self, known: KnownPins) {
+        self.menu_pin_owners = known.owners;
+        self.menu_pin_verbs = known.verbs;
+        self.menu_pin_types = known.types;
+        self.menu_pin_seen = known.seen;
+    }
+
+    /// Forgets what was learned of the command `key`, unpinned from the menu.
+    pub(crate) fn forget_pin(&mut self, key: &str) {
+        self.menu_pin_seen.remove(key);
+        self.menu_pin_verbs.remove(key);
+        if let Some(owner) = self.menu_pin_owners.remove(key)
+            && !self.menu_pin_owners.values().any(|o| *o == owner)
+        {
+            self.menu_pin_types.remove(&owner);
+        }
     }
 
     /// Whether the folder is pinned, on the tiles or in the list.

@@ -18,6 +18,10 @@
 //!   right below the group; F2 renames.
 //! - "More options" and the entries that can't be turned off are only in the menu itself, and the
 //!   page says so when one is taken to a group.
+//! - "More options" opens in the same place (#2394), with the other programs' items as the last
+//!   menus had them; while there is no group it is open from the start, if any are known. In it
+//!   is what isn't pinned: a row's pin, Enter or dragging it out pins it, and a pinned one let go
+//!   there is unpinned. Its order is Windows', and it has no name to change.
 
 use std::cell::Cell;
 
@@ -38,6 +42,9 @@ use crate::text_input::{InputEvent, TextInput};
 /// The rows of one list: the menu itself, or the group known by this key.
 pub(super) type Level = Option<&'static str>;
 
+/// "More options", whose list has the other programs' items.
+pub(super) const MORE: &str = "more_options";
+
 /// The group `row` is, and what it has in it.
 pub(super) fn of_row(row: &ShownRow) -> Option<(&'static str, &Inside)> {
     match (&row.owner, &row.inside) {
@@ -46,7 +53,23 @@ pub(super) fn of_row(row: &ShownRow) -> Option<(&'static str, &Inside)> {
     }
 }
 
+/// Whether the menu `shown` has a group.
+pub(super) fn has_any(shown: &[Shown]) -> bool {
+    own(shown).next().is_some()
+}
+
+/// Whether something in the menu `shown` can be pinned or unpinned.
+pub(super) fn has_pins(shown: &[Shown]) -> bool {
+    let other = |owner: &MenuOwner| matches!(owner, MenuOwner::Pin(_) | MenuOwner::Item(_));
+    all_owners(shown).iter().any(other)
+}
+
 /// The groups of the menu `shown`, top to bottom.
+fn own(shown: &[Shown]) -> impl Iterator<Item = (&'static str, &Inside)> {
+    all(shown).filter(|(key, _)| *key != MORE)
+}
+
+/// Everything that opens beside the menu `shown`, top to bottom: its groups, and "More options".
 fn all(shown: &[Shown]) -> impl Iterator<Item = (&'static str, &Inside)> {
     shown.iter().filter_map(|place| match place {
         Shown::Row(row) => of_row(row),
@@ -103,6 +126,16 @@ pub(super) fn goes_in(owner: &MenuOwner) -> bool {
     }
 }
 
+/// Whether `row` can be let go on the group `key`: on "More options" a pinned command, and an item
+/// of its own that is hidden.
+pub(super) fn takes(key: &str, row: &DraggedRow) -> bool {
+    if key == MORE {
+        matches!(row.owner, MenuOwner::Pin(_)) || row.goes_home()
+    } else {
+        goes_in(&row.owner)
+    }
+}
+
 /// Whether `owner` can be let go between two rows of `level`.
 pub(super) fn fits(owner: &MenuOwner, level: Level) -> bool {
     level.is_none() || goes_in(owner) || matches!(owner, MenuOwner::Line(_))
@@ -113,6 +146,9 @@ pub(super) fn put_into(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, key:
     let Some(key) = key.filter(|_| goes_in(owner)) else {
         return false;
     };
+    if key == MORE {
+        return unpin(s, kind, owner);
+    }
     let mut change = Change::of(s, kind);
     let Some(from) = change.take(owner) else {
         return false;
@@ -125,11 +161,34 @@ pub(super) fn put_into(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, key:
     true
 }
 
-/// `owner` taken out of the group it is in, right below the group: what it is known by now.
+/// Another program's item `owner` back in "More options", pinned or hidden before; whether it was.
+fn unpin(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> bool {
+    let (MenuOwner::Pin(text) | MenuOwner::Item(text)) = owner else {
+        return false;
+    };
+    let mut change = Change::of(s, kind);
+    let hidden = hidden_key(owner);
+    change.hidden.retain(|k| Some(k) != hidden.as_ref());
+    change.pinned.retain(|pin| pin != text);
+    change.layout.retain(|token| token.pin() != Some(text));
+    change.save(s);
+    s.forget_pin(text);
+    true
+}
+
+/// `owner` taken out of the group it is in, right below the group; out of "More options", pinned
+/// right above it. What it is known by now.
 fn take_out(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<MenuOwner> {
     let shown = menu_sample(kind, s);
     let group = MenuOwner::Entry(level_of(&shown, owner)??);
     let mut change = Change::of(s, kind);
+    if let MenuOwner::Item(_) = owner {
+        let from = change.take(owner)?;
+        let more = change.index(&MenuOwner::Entry(MORE));
+        change.layout = menu_layout::dropped(&change.layout, from, None, more);
+        change.save(s);
+        return Some(in_layout(owner));
+    }
     if let MenuOwner::Line(line) = owner {
         let owners = owners_at(&shown, None);
         let at = owners.iter().position(|o| *o == group)?;
@@ -177,7 +236,7 @@ fn rename(s: &mut Settings, kind: MenuKind, key: &str, name: &str) {
 fn nearest(shown: &[Shown], owner: &MenuOwner) -> Level {
     let owners = owners_at(shown, None);
     let at = owners.iter().position(|o| o == owner).unwrap_or(0);
-    let mut groups = all(shown).filter_map(|(key, _)| {
+    let mut groups = own(shown).filter_map(|(key, _)| {
         let place = owners.iter().position(|o| *o == MenuOwner::Entry(key))?;
         Some((place, key))
     });
@@ -191,14 +250,13 @@ fn nearest(shown: &[Shown], owner: &MenuOwner) -> Level {
     above.or_else(|| below.map(|(_, key)| key))
 }
 
-/// The group open now: the one asked for while it is there, else the first.
+/// The group open now: the one asked for while it is there, else the first; without a group, "More
+/// options" while it has something in it.
 pub(super) fn open_in(editor: &Editor, shown: &[Shown]) -> Level {
-    let asked = editor.open;
-    let mut keys = all(shown).map(|(key, _)| key);
-    let first = keys.next()?;
-    asked
-        .filter(|key| first == *key || keys.any(|group| group == *key))
-        .or(Some(first))
+    let asked = (editor.open).filter(|asked| all(shown).any(|(key, _)| key == *asked));
+    let more = || all(shown).find(|(key, inside)| *key == MORE && !inside.rows.is_empty());
+    let first = || own(shown).next().or_else(more);
+    asked.or_else(|| first().map(|(key, _)| key))
 }
 
 /// A group's name being typed.
@@ -270,11 +328,26 @@ fn over_open(weak: &WeakEntity<SettingsPanel>, over: bool, cx: &mut App) {
 }
 
 /// What `owner` is known by once it is in the menu: an item of another program is pinned then, or
-/// shows under "More options" alone. The icon row is in the menu itself.
+/// shows under "More options" alone, as one unpinned does again. The icon row is in the menu
+/// itself.
 fn in_menu(shown: &[Shown], owner: &MenuOwner) -> Option<(Level, MenuOwner)> {
     let owner = in_layout(owner);
-    let button = icon_owners(shown).contains(&owner).then_some(None);
-    Some((button.or_else(|| level_of(shown, &owner))?, owner))
+    if icon_owners(shown).contains(&owner) {
+        return Some((None, owner));
+    }
+    if let Some(level) = level_of(shown, &owner) {
+        return Some((level, owner));
+    }
+    let item = as_item(&owner)?;
+    Some((level_of(shown, &item)?, item))
+}
+
+/// What the pinned command `owner` is known by once it is unpinned.
+fn as_item(owner: &MenuOwner) -> Option<MenuOwner> {
+    match owner {
+        MenuOwner::Pin(text) => Some(MenuOwner::Item(text.clone())),
+        _ => None,
+    }
 }
 
 /// Opens the group the row moving `owner` is in, if it is in one, so that it is seen.
@@ -378,7 +451,7 @@ pub(super) fn enter(
         return;
     }
     if let Some((_, inside)) = all(&shown).find(|(group, _)| *group == key) {
-        say(weak, nothing_in(inside), cx);
+        say(weak, nothing_in(key, inside), cx);
     }
 }
 
@@ -406,10 +479,61 @@ pub(super) fn into_nearest(weak: &WeakEntity<SettingsPanel>, owner: &MenuOwner, 
     }
 }
 
+/// The name of the group `key`.
+fn name_of(s: &Settings, key: &str) -> String {
+    if key == MORE {
+        return t!("menu.more_options").into_owned();
+    }
+    menu_layout::submenu_name(&s.menu_layout, key).unwrap_or_default()
+}
+
 /// What screen readers are told of a row put into the group `key`.
 pub(super) fn said_in(s: &Settings, key: Level) -> String {
-    let name = key.and_then(|key| menu_layout::submenu_name(&s.menu_layout, key));
-    t!("menuorder.group_in", name = name.unwrap_or_default()).into_owned()
+    let name = key.map_or_default(|key| name_of(s, key));
+    t!("menuorder.group_in", name = name).into_owned()
+}
+
+/// The pin of the row moving `owner`, or Enter on it: an item in "More options" is pinned right
+/// above it, a pinned one goes back there, which opens. The keyboard stays on the row; where that
+/// is gone (no menu had the command lately), it goes to the one next to it.
+pub(super) fn toggle_pin(
+    weak: &WeakEntity<SettingsPanel>,
+    owner: &MenuOwner,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(item) = as_item(owner) else {
+        // Shown in the menu itself ("Show other programs' items"), it is pinned too.
+        if level_of(&shown_now(weak, cx), owner) == Some(None) {
+            edit(weak, cx, |s, _| {
+                if let MenuOwner::Item(text) = owner
+                    && !s.menu_pinned.contains(text)
+                {
+                    s.menu_pinned.push(text.clone());
+                }
+                None
+            });
+            keep_focus(weak, owner, &in_layout(owner), cx);
+        } else {
+            out(weak, owner, MORE, cx);
+        }
+        return;
+    };
+    let had = handle_of(weak, &owner_key(owner), cx).is_some_and(|h| h.is_focused(window));
+    let near = above(weak, owner, cx);
+    edit(weak, cx, |s, kind| {
+        unpin(s, kind, owner).then(|| said_in(s, Some(MORE)))
+    });
+    keep_focus(weak, owner, &item, cx);
+    match in_menu(&shown_now(weak, cx), &item) {
+        Some((Some(key), _)) => open(weak, key, cx),
+        Some((None, _)) => {}
+        None => {
+            if let Some(near) = near.filter(|_| had) {
+                focus_row(weak, &owner_key(&near), window, cx);
+            }
+        }
+    }
 }
 
 /// Alt+Left on the row moving `owner`, in the group `key`: out of it. The keyboard stays on the
@@ -423,9 +547,8 @@ pub(super) fn out(
     let mut now = None;
     edit(weak, cx, |s, kind| {
         now = take_out(s, kind, owner);
-        let name = menu_layout::submenu_name(&s.menu_layout, key).unwrap_or_default();
         now.is_some()
-            .then(|| t!("menuorder.group_out", name = name).into_owned())
+            .then(|| t!("menuorder.group_out", name = name_of(s, key)).into_owned())
     });
     if let Some(now) = now.filter(|now| now != owner) {
         keep_focus(weak, owner, &now, cx);
@@ -481,7 +604,7 @@ pub(super) fn name(
     let Some(now) = menu_layout::submenu_name(&settings.menu_layout, key) else {
         return;
     };
-    let first = new && all(&shown_now(weak, cx)).count() == 1;
+    let first = new && own(&shown_now(weak, cx)).count() == 1;
     let _ = weak.update(cx, |panel, cx| {
         let input = cx.new(|cx| {
             let hint = t!("menuorder.group_name").into_owned();
@@ -583,13 +706,15 @@ pub(super) fn naming_row(naming: &Naming, window: &Window, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-/// Why the group with `inside` in it has no rows.
-fn nothing_in(inside: &Inside) -> String {
-    if inside.elsewhere {
-        t!("menuorder.group_elsewhere").into_owned()
-    } else {
-        t!("menuorder.group_empty").into_owned()
-    }
+/// Why the group `key`, with `inside` in it, has no rows.
+fn nothing_in(key: &str, inside: &Inside) -> String {
+    let text = match (key == MORE, inside.elsewhere) {
+        (true, true) => t!("menuorder.more_empty"),
+        (true, false) => t!("menuorder.more_unknown"),
+        (false, true) => t!("menuorder.group_elsewhere"),
+        (false, false) => t!("menuorder.group_empty"),
+    };
+    text.into_owned()
 }
 
 /// How far below the menu's top the row at `at` of `rows` is, under the icon row, which is `icons`
@@ -625,7 +750,7 @@ pub(super) fn panel(
         .filter(|_| drag.on)
         .is_some_and(|row| {
             let over = editor.over_group || editor.held.as_ref().is_some_and(|h| h.key == key);
-            over && !fits(&row.owner, level)
+            over && key != MORE && !fits(&row.owner, level)
         });
     let note = |text: String, selector: &'static str| {
         div()
@@ -635,7 +760,9 @@ pub(super) fn panel(
             .map(theme::type_detail)
             .child(text)
     };
-    let into = drag.target == Some(Target::Row(level, 0)) && empty;
+    let more = key == MORE;
+    let into = drag.target == Some(Target::Row(level, 0)) && empty
+        || more && drag.target == Some(Target::Into(key));
     let over = weak.clone();
     let list = div()
         .id("menu-editor-group")
@@ -646,9 +773,9 @@ pub(super) fn panel(
         .flex_none()
         .map(super::menu_look)
         .children(children)
+        .when(into, |d| d.bg(theme::signal_wash()))
         .when(empty, |d| {
-            d.when(into, |d| d.bg(theme::signal_wash()))
-                .child(note(nothing_in(inside), "menu-editor-group-empty"))
+            d.child(note(nothing_in(key, inside), "menu-editor-group-empty"))
         })
         // Why it isn't taken, as the box of hidden entries says it.
         .when(refused, |d| {
@@ -660,12 +787,38 @@ pub(super) fn panel(
         .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
             let inside = e.bounds.contains(&e.event.position);
             over_open(&over, inside, cx);
-            if inside && empty {
+            if inside && more {
+                let fits = takes(key, e.drag(cx));
+                aim(&over, fits.then_some(Target::Into(key)), cx);
+            } else if inside && empty {
                 let fits = goes_in(&e.drag(cx).owner);
                 aim(&over, fits.then_some(Target::Row(level, 0)), cx);
             }
         });
     let list = take_drops(list, level, weak);
+    div()
+        .flex()
+        .flex_col()
+        .flex_basis(crate::theme::scaled_px(204.))
+        .flex_grow(1.)
+        .min_w_0()
+        .max_w(super::menu_w())
+        // As a real submenu lies on its menu's edge.
+        .ml(px(-3.))
+        // The room above it, given up where the group is too long to begin beside its row.
+        .child(div().flex_basis(px(0.)).flex_grow(1.).max_h(top))
+        .child(list)
+        .when(!more, |d| d.child(tools(editor, key, row, weak)))
+        .into_any_element()
+}
+
+/// Under the open group `key` of the user's own: its name to change, and taking it apart.
+fn tools(
+    editor: &Editor,
+    key: &'static str,
+    row: &ShownRow,
+    weak: &WeakEntity<SettingsPanel>,
+) -> impl IntoElement {
     let button = |id: &'static str, label: String| {
         Button::new(id, label)
             .variant(ButtonVariant::Quiet)
@@ -677,7 +830,7 @@ pub(super) fn panel(
         |bounds, window, _| crate::keynav::show(bounds, window),
         |_, (), _, _| {},
     );
-    let tools = div()
+    div()
         .id("menu-editor-group-tools")
         .debug_selector(|| "menu-editor-group-tools".to_owned())
         .relative()
@@ -698,25 +851,15 @@ pub(super) fn panel(
                 t!("menuorder.group_apart").into_owned(),
             )
             .on_click(move |_: &ClickEvent, window, cx| ungroup(&parts, key, window, cx)),
-        );
-    div()
-        .flex()
-        .flex_col()
-        .flex_basis(crate::theme::scaled_px(204.))
-        .flex_grow(1.)
-        .min_w_0()
-        .max_w(super::menu_w())
-        // As a real submenu lies on its menu's edge.
-        .ml(px(-3.))
-        // The room above it, given up where the group is too long to begin beside its row.
-        .child(div().flex_basis(px(0.)).flex_grow(1.).max_h(top))
-        .child(list)
-        .child(tools)
-        .into_any_element()
+        )
 }
 
 /// The name screen readers have for the row of a group: that it is one, and how much is in it here.
+/// "More options" is told as in the menu.
 pub(super) fn row_text(row: &ShownRow, inside: &Inside) -> SharedString {
+    if matches!(row.owner, Some(MenuOwner::Entry(MORE))) {
+        return row.label.clone();
+    }
     let is_row = |shown: &&Shown| matches!(shown, Shown::Row(_));
     let count = arke_core::format::format_count(inside.rows.iter().filter(is_row).count());
     t!("menuorder.group_row", name = row.label, count = count)

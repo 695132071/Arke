@@ -749,21 +749,7 @@ impl Explorer {
     ) -> AnyElement {
         let flashing = !on && flash.is_some();
         let hidden = !pin_at_rest(on, main) && !highlighted && !flashing;
-        let button = div()
-            .id(("menu-pin", key))
-            .a11y_button(if on {
-                t!("menu.unpin_command")
-            } else {
-                t!("menu.pin_command")
-            })
-            .flex_none()
-            .size(crate::theme::scaled_px(22.))
-            .mr(-theme::s_4())
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_4())
-            .cursor_pointer()
+        let button = pin_look(("menu-pin", key), on)
             .when(hidden, |d| {
                 d.invisible()
                     .group_hover(group.clone(), gpui::Styled::visible)
@@ -771,17 +757,6 @@ impl Explorer {
             .when(flashing, |d| {
                 d.group_hover(group.clone(), |s| gpui::Styled::opacity(s, 1.))
             })
-            .hover(|s| s.bg(theme::wash_strong()))
-            .tooltip(crate::workspace::tooltip(if on {
-                t!("menu.unpin_command")
-            } else {
-                t!("menu.pin_command")
-            }))
-            .child(svg().path(Icon::Pin.path()).size(theme::icon_sm()).text_color(if on {
-                theme::signal()
-            } else {
-                theme::text_muted()
-            }))
             // Handled here so the row doesn't run its command or close the menu.
             .on_mouse_down(
                 gpui::MouseButton::Left,
@@ -1204,6 +1179,35 @@ pub(crate) fn submenu_chevron(left: bool) -> impl IntoElement {
                 std::f32::consts::PI,
             )))
         })
+}
+
+/// The pin of a row, `on` when its command is pinned: how it looks and what it is called, in the
+/// menus and where Settings arranges them. What a click does is the caller's.
+pub(crate) fn pin_look(id: impl Into<gpui::ElementId>, on: bool) -> gpui::Stateful<gpui::Div> {
+    let (name, color) = if on {
+        (t!("menu.unpin_command"), theme::signal())
+    } else {
+        (t!("menu.pin_command"), theme::text_muted())
+    };
+    div()
+        .id(id)
+        .a11y_button(name.clone())
+        .flex_none()
+        .size(crate::theme::scaled_px(22.))
+        .mr(-theme::s_4())
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::r_4())
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::wash_strong()))
+        .tooltip(crate::workspace::tooltip(name))
+        .child(
+            svg()
+                .path(Icon::Pin.path())
+                .size(theme::icon_sm())
+                .text_color(color),
+        )
 }
 
 /// Whether a row's pin is drawn while the row is neither under the pointer nor under the keys:
