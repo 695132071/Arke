@@ -28,6 +28,7 @@
 //! same keys, rectangle and menu as the rows; the header still sorts it.
 
 use std::cell::Cell;
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -51,7 +52,7 @@ use arke_core::filetype::{FileKind, kind_for_extension};
 use arke_core::filter::FieldMatch;
 use arke_core::format::{format_count, format_size};
 use arke_core::fs::{Fs, WatchEvent};
-use arke_core::sort::{MAX_SORT_KEYS, SortColumn};
+use arke_core::sort::{MAX_SORT_KEYS, NameKey, SortColumn};
 use arke_core::{Entry, EntryKind};
 
 use crate::a11y::A11yExt as _;
@@ -1122,9 +1123,23 @@ impl RecycleBin {
 
     fn sort_items(&mut self) {
         let (column, ascending) = self.sort;
+        if column == Column::Name {
+            // The file list's order, with each name's key made once.
+            let key = |i: &RecycledItem| (NameKey::new(&i.name), i.name.clone());
+            if ascending {
+                self.items.sort_by_cached_key(key);
+            } else {
+                self.items.sort_by_cached_key(|i| {
+                    let (place, name) = key(i);
+                    (Reverse(place), name)
+                });
+            }
+            return;
+        }
         self.items.sort_by(|a, b| {
             let order = match column {
-                Column::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                // Sorted above.
+                Column::Name => std::cmp::Ordering::Equal,
                 Column::From => a.from.cmp(&b.from),
                 Column::Deleted => a.deleted.cmp(&b.deleted),
                 Column::Size => a.size.cmp(&b.size),

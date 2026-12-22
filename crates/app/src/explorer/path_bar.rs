@@ -683,7 +683,7 @@ impl Explorer {
             .filter(|s| !crate::place_names::listed_among(&self.places, s))
             .cloned()
             .collect();
-        shares.sort_by_cached_key(|s| s.to_string_lossy().to_lowercase());
+        shares.sort_by_cached_key(|s| arke_core::sort::NameKey::new(&s.to_string_lossy()));
         let mut group = true;
         for share in shares {
             let name = crate::place_names::shown_name(&self.display.place_names, &share)
