@@ -490,6 +490,58 @@ impl Sidebar {
             }))
     }
 
+    /// What a press on tab `ix` does, wherever on it: go to it, close it (middle button) or open
+    /// its menu.
+    fn tab_presses(&self, ix: usize, el: Stateful<Div>) -> Stateful<Div> {
+        el.on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
+            this.tab_clicked(ix, None, e.click_count(), window, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Middle,
+            self.on_window(move |this, _: &MouseDownEvent, window, cx| {
+                // Pinned tabs don't close by accident; unpin first.
+                if !this.tabs.get(ix).is_some_and(|t| t.pinned) {
+                    this.close_tab_with_mouse(ix, window, cx);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            self.on_window(move |this, e: &MouseDownEvent, _, cx| {
+                let items = this.tab_menu(ix, cx);
+                this.open_sidebar_menu(e.position, items, cx);
+            }),
+        )
+    }
+
+    /// A sidebar tab with the space under it, which takes presses as the tab does and lights it,
+    /// so nothing between two tabs is dead (#2414). The space is laid over the list's own gap:
+    /// the tabs stay where they are. The `last` one has none under it, or the list would scroll by
+    /// that much.
+    fn with_gap(&self, ix: usize, id: u64, last: bool, tab: AnyElement) -> AnyElement {
+        let group = SharedString::from(format!("tab-{ix}"));
+        if last {
+            return div().group(group).child(tab).into_any_element();
+        }
+        let gap = theme::s_2();
+        let space = div()
+            .id(("tab-gap", id))
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(gap)
+            .cursor_pointer();
+        div()
+            .relative()
+            .group(group)
+            .pb(gap)
+            .mb(-gap)
+            .child(tab)
+            .child(self.tab_presses(ix, space))
+            .into_any_element()
+    }
+
     /// One tab, in the sidebar's list or on the strip on top (tabs on top: the strip's style,
     /// wider, joined to the paper at the bottom). `strip_close` says the strip shows its close
     /// button (it is the active tab, or under the pointer).
@@ -538,7 +590,8 @@ impl Sidebar {
         let row = div()
             .id(gpui::ElementId::from(("tab", tab.id)))
             .debug_selector(|| format!("tab-{ix}"))
-            .group(group.clone())
+            // In the sidebar the space under the tab is of the group too (`Self::with_gap`).
+            .when(horizontal, |d| d.group(group.clone()))
             .h(row_h)
             .when(tab.pinned, |d| d.text_size(theme::fs_13()))
             .flex()
@@ -593,8 +646,14 @@ impl Sidebar {
                 )
             })
             .when(!active && !beside, |d| {
-                d.text_color(theme::text_muted())
-                    .hover(|s| s.bg(theme::wash()).text_color(theme::text()))
+                let lit = |s: gpui::StyleRefinement| s.bg(theme::wash()).text_color(theme::text());
+                d.text_color(theme::text_muted()).map(|d| {
+                    if horizontal {
+                        d.hover(lit)
+                    } else {
+                        d.group_hover(group.clone(), lit)
+                    }
+                })
             })
             // Dragging another tab over this one reorders live (workspace/tabdrag.rs); dropping on the right half
             // of the content area opens it side by side. Files dropped on a tab go into its current folder (#32).
@@ -603,25 +662,7 @@ impl Sidebar {
                 d.children(place.spring_bar(cx)).drop_target(place)
             })
             // A tab let go over the tabs: its slot takes it (`Self::tab_drag_shell`).
-            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                this.tab_clicked(ix, None, e.click_count(), window, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                self.on_window(move |this, _: &MouseDownEvent, window, cx| {
-                    // Pinned tabs don't close by accident; unpin first.
-                    if !this.tabs.get(ix).is_some_and(|t| t.pinned) {
-                        this.close_tab_with_mouse(ix, window, cx);
-                    }
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                self.on_window(move |this, e: &MouseDownEvent, _, cx| {
-                    let items = this.tab_menu(ix, cx);
-                    this.open_sidebar_menu(e.position, items, cx);
-                }),
-            );
+            .map(|d| self.tab_presses(ix, d));
         // Title on the drag preview; both sides for dual pane.
         let drag_title = tab.full_title();
         let workspace = self.workspace.clone();
@@ -716,9 +757,15 @@ impl Sidebar {
                     .child(close_button),
             )
         };
+        let last = ix + 1 >= tabs.rows.len();
         let last_pinned = tab.pinned && tabs.rows.get(ix + 1).is_none_or(|t| !t.pinned);
         let shell = self.tab_drag_shell(ix, row);
-        if last_pinned && !horizontal && ix + 1 < tabs.rows.len() {
+        let shell = if horizontal {
+            shell
+        } else {
+            self.with_gap(ix, tab.id, last, shell)
+        };
+        if last_pinned && !horizontal && !last {
             // A hairline under the pinned group sets it apart from the other tabs.
             div()
                 .flex()

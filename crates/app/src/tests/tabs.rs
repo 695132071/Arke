@@ -55,6 +55,59 @@ pub(super) fn split_to(
     (left, right_view)
 }
 
+/// The space between two tabs in the sidebar belongs to the tab above it: a click goes to that
+/// tab, a middle click closes it, a right click opens its menu (#2414).
+#[gpui::test]
+fn the_space_between_two_sidebar_tabs_is_the_upper_ones(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    for dir in [r"C:\a", r"C:\b", r"C:\c"] {
+        fs.insert_many(dir, 1);
+    }
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b", r"C:\c"]);
+    cx.run_until_parked();
+    let active = |cx: &mut VisualTestContext| ws.update(cx, |ws, _| ws.active);
+    let between = |cx: &mut VisualTestContext| {
+        let upper = cx.debug_bounds("tab-0").expect("the first tab");
+        let lower = cx.debug_bounds("tab-1").expect("the second tab");
+        assert!(upper.bottom() < lower.top(), "{upper:?} {lower:?}");
+        gpui::point(
+            upper.center().x,
+            upper.bottom() + (lower.top() - upper.bottom()) / 2.,
+        )
+    };
+    assert_eq!(active(cx), 2);
+    let at = between(cx);
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(active(cx), 0, "a click goes to the tab above");
+
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.run_until_parked();
+    let menu = side_menus::labels(cx).expect("the menu opens");
+    let close = t!("sidebar.close_tab").into_owned();
+    assert!(menu.contains(&close), "the tab's own menu: {menu:?}");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    let at = between(cx);
+    cx.simulate_mouse_down(at, gpui::MouseButton::Middle, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 2, "closed");
+    assert_eq!(
+        ws.update(cx, |ws, cx| ws
+            .active_view()
+            .read(cx)
+            .current_path()
+            .map(Path::to_path_buf)),
+        Some(p(r"C:\b")),
+        "the one above it was closed, the next took its place"
+    );
+}
+
 #[gpui::test]
 fn ctrl_tab_and_ctrl_shift_tab_cycle_in_tab_order_and_wrap(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
