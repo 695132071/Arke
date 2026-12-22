@@ -7,7 +7,8 @@
 //! They are put together the way Arke's folders are: a few soft flat pieces, a darker one behind a
 //! lighter one with a lit upper edge, no outlines, and letters on a flap in front. Every hue has
 //! the same lightness, so no type shouts, and the hues are those of the sidebar's places (blue
-//! documents, pink pictures, green-blue music, rose videos).
+//! documents, pink pictures, green-blue music, rose videos). Vector drawings are teal, to be told
+//! from photos at a glance (#2401).
 //!
 //! Each picture has two forms in `assets/files`: a small one on a 16 grid with everything on whole
 //! pixels, for lists (`<name>-s.svg`), and a large one on a 48 grid (`<name>-l.svg`). They are the
