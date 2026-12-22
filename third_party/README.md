@@ -918,6 +918,11 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   (`window close: renderer`), and `WM_DESTROY` logs the steps' times in one line. Closing Arke's
   last window froze it, in that task, with nothing in the log to say where (#1409). Tests:
   `close_steps.rs`, `a_released_renderer_neither_resizes_nor_draws`.
+- `src/window.rs` `LastPlacement` (and `calculate_window_bounds`): a window that is gone answers
+  with the placement it was last read with. A window closed from its title bar is destroyed
+  before the app hears that it is no longer the active one, and asked for its bounds then,
+  upstream answered with an empty rectangle, which Arke saved as the window's place (#1754).
+  Test: `a_destroyed_window_keeps_its_last_placement`.
 
 ## accesskit_windows 0.34.0
 

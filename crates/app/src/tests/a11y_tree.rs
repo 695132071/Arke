@@ -2484,9 +2484,18 @@ fn a_text_box_edit_menu_opened_with_the_mouse_is_read_as_focused(cx: &mut TestAp
         first.0, "MenuItem",
         "a row of the edit menu is focused: {first:?}"
     );
+    // Each row is read with its keys (#1842).
+    let keys = |cx: &mut VisualTestContext| focused_node(cx)["aria"]["keyboard_shortcut"].clone();
+    let first_keys = keys(cx);
+    assert!(first_keys.is_string(), "{first_keys}");
     cx.simulate_keystrokes("down");
     let next = focused(&tree(cx));
     assert_eq!(next.0, "MenuItem", "{next:?}");
+    let next_keys = keys(cx);
+    assert!(
+        next_keys.is_string() && next_keys != first_keys,
+        "{next_keys}"
+    );
     cx.simulate_keystrokes("escape");
     assert!(input.read_with(cx, |i, _| i.menu_rows().is_none()));
     assert_eq!(
