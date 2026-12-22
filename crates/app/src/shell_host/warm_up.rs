@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A new host warms up before it is asked anything: it reads one menu of each of a few kinds of
 //! items ([`Learned::recent`](super::learned::Learned::recent)), so their extensions are loaded and
 //! "Send to" has built its list. It runs at the priority the host was started with.

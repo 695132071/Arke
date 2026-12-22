@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Browsing › View and sort and Details view: the view and sort of folders that don't
 //! remember their own, the folders' own views, and the details columns.
 

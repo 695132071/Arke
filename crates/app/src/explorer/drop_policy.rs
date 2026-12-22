@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The drop policy: what letting go of a drag does where the pointer is, and what the drag shows
 //! on its way there. [`decide`] is a pure function of the drag and the place under the pointer;
 //! every surface that takes drops classifies its place ([`Target`], [`Zone`], [`Dest`]), asks it,

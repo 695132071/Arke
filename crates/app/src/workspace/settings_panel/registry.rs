@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Every Settings row as data: the page and group it is on, where in the group, how its value is
 //! compared with the default and put back, and extra words the search finds it by. The pages are
 //! drawn from this table in its order (`draw_page`), the "modified" bar and the resets read and

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What an archive says of the items in the folder shown, beyond what any listing has (#515): the
 //! packed size and the ratio (the columns a zip has, as in File Explorer), what needs the password
 //! (the lock after the name) and how much is in a subfolder (the Size column, without a walk).

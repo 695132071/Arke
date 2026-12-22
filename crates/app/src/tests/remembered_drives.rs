@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: network drives Windows remembers but that aren't connected (#1972, #2453). They are
 //! listed as such without asking their server; opening or expanding one connects it, and when that
 //! fails the reason is shown.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Drawing the List view (#364; its geometry and keys are `explorer/flow.rs`).
 //!
 //! The list is a row of columns in an area that scrolls sideways; the vertical wheel scrolls it

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: a folder in an archive, and what is in it, at every way into and out of the app.
 //!
 //! Phones came to each of these places one bug report at a time. [`ENTRIES`] lists them all with

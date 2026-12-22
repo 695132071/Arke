@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Searching by tag: `tag:work,later` in the search box (`arke_core::index_query`).
 //!
 //! What has the tags is known from the app-wide list ([`TagStore`]), so nothing is walked and no

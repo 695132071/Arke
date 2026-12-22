@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The user's own commands (`custom_commands.rs`) on what the list shows: which the menus offer,
 //! and running one.
 

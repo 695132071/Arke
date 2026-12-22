@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Details view columns: the header (sorting, multi-key sorting, resizing, reordering, the
 //! right-click column menu) and the cells of each row.
 //!

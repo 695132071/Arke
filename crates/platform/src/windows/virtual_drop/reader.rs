@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The thread that talks to the program dropped files come from (#456).
 //!
 //! Every call into the source runs here: getting an item's contents, reading its stream, saving

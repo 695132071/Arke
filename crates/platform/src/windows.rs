@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The Windows layer: Win32, COM and WinRT behind the neutral types of the crate root. Each
 //! module wraps one part of the system (the Recycle Bin, the shell's menus, network shares...);
 //! the plain system queries are here.

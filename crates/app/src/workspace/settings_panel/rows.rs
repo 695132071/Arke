@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The rows and controls every settings page is built from: cards, groups, switches, dropdowns
 //! and expanders, drawn with `arke_ui::components`. Each row notes itself for the search as it is
 //! built (`search.rs`), and a row whose setting differs from its default puts its "↺" before its

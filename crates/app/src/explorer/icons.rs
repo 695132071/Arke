@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Icon size of the Icons view: any size from Explorer's small icons to 256 px, past its extra
 //! large, picked with the slider in the view options flyout (`explorer/viewopts.rs`).
 //!

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The List view (#364), as File Explorer's List: each item a small icon and its name, running
 //! down a column and on into the next, the columns side by side and the list scrolling sideways
 //! (the mouse wheel too). Its geometry lives here, free of GPUI state so it can be unit tested;

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A file's "Open with", as in File Explorer (#821): a submenu opening to the right with the apps
 //! Windows offers for the file's type, the apps added in Settings › Context menu, and "Choose
 //! another app" (Windows' dialog, with "Always"). Its row keeps the access key "Open with…" had.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › About and updates: the version, the settings file, updates, What's New, the setup
 //! guide, reporting a problem, and removing Arke. The page's own state is the update route's box,
 //! the report's scrolling and the removal's confirmation.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The Favorites section: its heading, the tiles' grid and the list under it with the
 //! Recycle Bin, the places there that take dropped files, and renaming a favorite (#259).
 

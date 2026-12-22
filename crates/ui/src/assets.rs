@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Embedded UI icons (simple SVGs drawn for this project).
 //!
 //! Each SVG is a single-color shape; GPUI draws it as a mask and `theme` picks the color.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Classifies files by extension: which theme icon to use, whether to ask the system
 //! for an icon, whether a thumbnail is possible. A `.ts` file and a file without an extension are
 //! told by their first bytes when they are previewed ([`sniffed_kind`]).

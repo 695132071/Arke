@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the keyboard on the Home page (#322): Tab brings it there with a ring on a
 //! card, the arrow keys move between the cards (and on into the next section at an edge), Enter
 //! opens the card and Shift+F10 opens its menu, while Tab keeps walking the window's stops.

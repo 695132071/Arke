@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Path string helpers: path bar input, breadcrumbs, file name validation and unique names.
 
 use rust_i18n::t;

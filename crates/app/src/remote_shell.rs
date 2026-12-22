@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Remote locations (SFTP, WebDAV) in the shell layer: [`RemoteShell`] wraps the Windows shell
 //! and handles every call that involves a remote URL, so the explorer runs its usual file
 //! operations (copy, move, rename, new folder, delete, open, clipboard) on servers too.

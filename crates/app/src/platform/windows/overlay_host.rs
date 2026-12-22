@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What other programs mark a file with in File Explorer (a sync client's check, the lock of a
 //! program that encrypts files, #743) is asked of their components in separate processes, `arke.exe
 //! --overlay-host`, one for each program that has any (`platform/src/windows/overlays.rs`).

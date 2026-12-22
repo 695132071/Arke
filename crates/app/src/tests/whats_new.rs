@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for What's new (`workspace/whats_new_page.rs`) and the update notice: when the page
 //! opens by itself, what it lists, and the notice's buttons.
 

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Drag image shown under the cursor when dragging to other apps (`IDragSourceHelper`).
 //!
 //! Uses the caller's thumbnail, else the system icon for the file type

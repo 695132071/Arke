@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Confirmation dialogs: before recycling (when enabled), before deleting permanently, on
 //! extension changes, on a rename onto a taken name (`ops/taken_name.rs`), and about items a copy
 //! or move kept back because the destination can't keep some of their properties. The name

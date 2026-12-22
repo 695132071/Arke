@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The dialogs the window opens over its tabs: Arke's own network sign-in and connect dialog, and
 //! the password of an archive being extracted (#346) or looked into (#515), asked for one archive
 //! after another when several want one (#407).

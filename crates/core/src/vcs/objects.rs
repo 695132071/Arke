@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Reading Git's objects: the last commit's folders, which tell what the index has that isn't
 //! committed yet. Single ones (`objects/ab/cdef...`) and packs (with version 2 indexes, the only
 //! kind written since 2008).

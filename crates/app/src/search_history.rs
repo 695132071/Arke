@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Search history: which files the user opens and which folders they visit, so "This PC" search
 //! ranks the copy they actually use first (`arke_core::frecency`, `arke_core::rank`).
 //!

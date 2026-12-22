@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The dragged tab drawn beside the pointer once it leaves the window, where GPUI's own drag image
 //! stops: the tab, and what letting go there does ("Open in a new window", "Move to this window").
 //! It is a popup window of its own (`popup.rs`) that the mouse passes through, drawn a little right

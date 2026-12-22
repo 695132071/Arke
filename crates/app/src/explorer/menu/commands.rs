@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Running what was picked in a menu, and the commands only a menu has: copying paths, opening
 //! a terminal or Windows' "Open with", revealing in File Explorer.
 

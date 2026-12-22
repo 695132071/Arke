@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A saved workspace's icon: the first letter of its name, one of a few glyphs, or a small picture
 //! made from an icon, a picture, a program or a shortcut dropped on it. The picture itself is kept
 //! with the workspace, not where it came from: the file can go, and is never changed.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the list shows and in which order: sorting (inline, or in the background for large
 //! folders) and the filter box and search on top of it.
 

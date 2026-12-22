@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! End to end over real SSH and FTP: the test servers in [`crate::testing`] and
 //! [`crate::testing_ftp`] serve a temp folder and `Remotes` browses and changes it through the
 //! public API.

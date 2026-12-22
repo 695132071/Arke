@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Presses whose release went to another window.
 //!
 //! GPUI arms a press on mouse down (a click on release, or a drag once the mouse moves 2 px) and

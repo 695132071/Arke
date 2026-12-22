@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Fallback when archiveint.dll is missing (Windows 10, Server 2019/2022): `System32\tar.exe`.
 //!
 //! tar.exe is used only as a decoder: `tar.exe --format pax -cf - @-` reads the archive from stdin

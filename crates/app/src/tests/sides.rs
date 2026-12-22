@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for a window in two sides, each with tabs of its own (`workspace/sides.rs`): tabs
 //! on top get a strip per side, tabs go from one side to the other, and a window too narrow for
 //! two folders shows the side in use. With the tabs in the sidebar one tab holds both folders.

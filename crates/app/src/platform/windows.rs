@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Windows glue: the `Shell` impl (known folders, drive letters, ShellExecuteExW, time formatting)
 //! and the Windows code that needs the app. The rest of the Windows code is arke-platform's
 //! `windows` module, re-exported here so the app names it as before.

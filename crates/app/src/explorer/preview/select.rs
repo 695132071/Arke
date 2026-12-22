@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Selecting a preview's text with the mouse and copying it (#273): plain text and code,
 //! Markdown, and the text of Office documents and slides, in the side pane and in Quick Look.
 //! Nothing can be edited.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The Windows context menu ("More options") is read and invoked in a separate
 //! process, `arke.exe --shell-host`.
 //!

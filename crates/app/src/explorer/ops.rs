@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! File operations: copy, cut, paste, delete, rename, new folder.
 //!
 //! The UI thread only decides what to do and handles the result. The work itself

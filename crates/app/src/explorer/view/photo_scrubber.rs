@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The photo wall's scrubber (#289): while the wall is scrolled, or the pointer comes near its
 //! right edge, the years show along the scrollbar, each where the scrollbar's thumb stands when
 //! that year comes to the top, and a bubble beside the thumb says which month (or day) is at the

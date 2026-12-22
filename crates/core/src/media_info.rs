@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the system knows about a video or audio file (#574): its picture size, length, bitrate
 //! and frame rate, as File Explorer's Details show them. Read by the platform (Windows: the
 //! property system, in the thumbnail host process) and shown in the preview's details.

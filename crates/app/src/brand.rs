@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arke's mark in the UI: 16 px at the top of the sidebar and a larger one on the About page.
 //!
 //! The mark is multi-color, so it is a PNG (`cargo run -p genicon` renders it from the SVGs at 2x)

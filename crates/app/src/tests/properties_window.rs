@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the Properties window (`properties.rs`): what it shows for one item, several
 //! items, folders and drives, and that every change applies at once and reports failures.
 

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Appearance: the theme (three tiles and the dark style under them), the accent's
 //! swatches, the window background (material and tint in one card) and the background image,
 //! then the font, the interface's size and the list's density. The page's own state is the

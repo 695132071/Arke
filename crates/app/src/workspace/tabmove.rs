@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Moving a tab to another window. A tab dragged out of the tab list (or strip) and dropped
 //! outside the window opens in a new window there; dropped on another Arke window, it moves into
 //! that one: between the tabs under the cursor over its tabs, at the end anywhere else. Single

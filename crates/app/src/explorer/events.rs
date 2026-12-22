@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The tab's event loop: results from the background (listings, watcher changes, places,
 //! search, folder sizes...) handled on the UI thread, and arriving at a folder once its listing
 //! is in.

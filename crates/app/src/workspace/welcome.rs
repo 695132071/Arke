@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The welcome page: on the very first run it is the first tab, with what most people want
 //! already picked and listed as a summary, and one "Get started" that applies it all; the tab
 //! then turns into Home in place.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Moving through a page's controls with the keyboard (#322): Tab and Shift+Tab go from control
 //! to control in the order they are drawn, Space and Enter press the one with the focus, and a
 //! ring shows which one it is while the keyboard is in use.

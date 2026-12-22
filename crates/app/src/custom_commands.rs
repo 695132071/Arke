@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The user's own commands (#218, #303, #1353, #1411): a name, a command line (`external.rs`,
 //! [`Use::Items`]) and what it is for. Each is a row of the context menus, a command of the command
 //! palette and can be given a shortcut (`explorer/custom.rs` runs them); Settings › Context menu

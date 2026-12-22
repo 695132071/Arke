@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Reading an SQLite database (Subversion's `wc.db`) with the system's own SQLite: Windows has had
 //! `winsqlite3.dll` since Windows 10, and Linux has `libsqlite3.so.0` wherever Subversion is
 //! installed. Loaded at run time, for the few who have such a working copy.

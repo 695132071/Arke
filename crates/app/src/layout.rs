@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The user's arrangement of the window's regions (#521, #614, #646, #648, #707): which buttons
 //! of the navigation group and the pane bar show, in what order the pane bar's buttons and the
 //! sidebar's sections come, and where the navigation group goes.

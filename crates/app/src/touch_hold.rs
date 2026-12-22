@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Touch screens: press and hold, then the finger works like the mouse (#378).
 //!
 //! The Windows platform reports a finger as touch, not as a mouse (see `third_party/README.md`),

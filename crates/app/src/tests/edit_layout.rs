@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The layout editor on the real window (`workspace/edit_layout.rs`, R-1 D): it opens from the
 //! pen, the pane bar's menu and the command palette over the window as it is drawn, which takes
 //! no clicks or keys meanwhile; its handles sit over the window's own buttons and headings, and

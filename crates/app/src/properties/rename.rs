@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Renaming the item in the window, by the same steps as in the list: a new extension is asked
 //! about first, the rename runs as the list's does, tabs and favorites follow it, and one refused
 //! for lack of permission is offered as administrator (#586). What there is to ask is asked in

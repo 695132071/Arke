@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The names a rename of several items gives them, as File Explorer names them (#1173): all the
 //! typed name when no two share an extension, since they can't clash; else every one numbered,
 //! from 1 within each extension. Extensions are told apart as the file system does, ignoring

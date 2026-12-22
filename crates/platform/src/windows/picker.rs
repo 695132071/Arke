@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The Windows "Open" dialog behind the Browse buttons in Settings (background image, "Open
 //! with" program, settings import).
 //!

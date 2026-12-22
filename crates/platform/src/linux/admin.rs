@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! "Continue as administrator" on Linux (#586): the helper that runs an operation as root, and
 //! what Arke and it say to each other. The app starts it through `pkexec` (polkit asks for the
 //! password, `crates/app/src/platform/linux/admin.rs`); it is Arke's own program started with

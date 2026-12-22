@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What each drive's icon shows beyond its being a drive: a disk on a cable, a stick or a disc
 //! (#2421), the icon it was given in Windows (#1882), the lock of a BitLocker drive that is locked
 //! now (#623), and the cross of a mapped drive that isn't connected (#1972).

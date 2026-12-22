@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Win+E where Windows no longer asks the registration (#34).
 //!
 //! "Win+E and the File Explorer icon open Arke too" registers Arke for the `opennewwindow` verb of

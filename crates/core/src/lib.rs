@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! arke-core: platform-independent directory model, sorting, filtering, search,
 //! thumbnail decoding and the background directory service.
 //! No UI framework and no direct Windows API calls (only std and notify), with two exceptions:

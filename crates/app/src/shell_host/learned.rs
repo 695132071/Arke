@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the menu hosts learn of this PC's menus as they read them (#726). It is Arke's, not a
 //! host's, so it stays whatever becomes of the host that learned it, and it is written to disk, so
 //! the next start has it too, an updated Arke's as well: a host warmed up with arke.exe's menu only

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: a tab keeps its search (#1174): after a restart, in a saved workspace and when a
 //! closed tab is reopened. It runs once the tab is shown, never before.
 

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The icon of a folder drawn by its path, in the places that have no listing of it: the sidebar's
 //! tree, the path bar's lists, the shelf and the name conflict dialog. A view that only calls
 //! [`folder_icon`] shows the folder's own icon as the file list does.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Window root view: the frame (title row and sidebar) plus the active tab's panes.
 //!
 //! Layout is a frame with one sheet of paper: the sidebar and top bar are drawn on the frame and the

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: a finger on a touch screen (#378). The Windows platform reports touch contacts as
 //! GPUI touch events; these tests send the same events.
 

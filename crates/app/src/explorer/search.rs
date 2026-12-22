@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The search box's search below the folder shown (subfolders) or across the PC (the index):
 //! whether one is on, the walk it runs, its results and their order.
 //!

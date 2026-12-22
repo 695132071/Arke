@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Opening a file "from a folder view", so the program that opens it can step through the folder.
 //!
 //! File Explorer opens a file through its view's context menu with the view as the site. When the

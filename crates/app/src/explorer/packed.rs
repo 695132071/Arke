@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What a pane does with files in archives that something wants on the disk (#515): they are
 //! unpacked to the download cache first, all in one pass, and the program gets those copies.
 

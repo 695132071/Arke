@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The frame under a translucent material, with a grain that breaks up its banding (#1164).
 //!
 //! Under Mica and Acrylic the frame (the sidebar, the top bar) is one color at an opacity over

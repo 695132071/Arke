@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for dragging tabs and folders around the sidebar: a tab dragged out of the window
 //! becomes a window of its own or moves into another one (`workspace/tabmove.rs`), files dropped
 //! on a tab go into its folder (#32), and tabs and folders dragged onto the favorites or the

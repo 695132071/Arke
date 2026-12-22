@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arranging the window's regions in place (`layout.rs`, `workspace/arrange.rs`,
 //! `explorer/bar_layout.rs`): the pane bar's buttons and the sidebar's sections move with
 //! Shift+Alt and the arrows, the keyboard staying on them and screen readers told where they

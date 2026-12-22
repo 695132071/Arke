@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The collapsed sidebar (#91, #122): a narrow column of icons, toggled with Ctrl+B or the button at
 //! its top. Home, the quick access folders, the pinned folders, the Recycle Bin and the Shelf, the
 //! drives (as their letters), the vertical tabs and Settings stay one click away, with their names

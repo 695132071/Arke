@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: what comes out of an archive, with real archives in a real folder under %TEMP% and
 //! the service that reads them ([`arke_core::archive_service`]), as the app has it. The system is
 //! a [`FakeShell`], which must get copies on the disk and never a place in an archive.

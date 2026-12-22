@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A highlight's picture on What's new: one for the light theme and one for the dark, the card's
 //! background. Nothing is decoded before the card is on screen, and the pictures leave memory and
 //! the GPU when the page closes.

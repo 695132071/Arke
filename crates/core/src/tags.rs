@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Tags put on files and folders: the tags there are ([`Tag`]), which items have which
 //! ([`TagItems`]), the file that remembers it, and what the copy kept with the item itself says
 //! ([`Mark`]).

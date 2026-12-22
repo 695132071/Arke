@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The pane row's buttons from the keyboard (#322): F6 stops at the row (after the path bar,
 //! before the search box), Left and Right move between its buttons, Home and End go to the first
 //! and last, Space and Enter press the one it is on, and Escape goes back to the list.

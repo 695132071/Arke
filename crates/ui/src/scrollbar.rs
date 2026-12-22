@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! List scrollbar: a thin line that widens and shows its track when the cursor approaches (or while
 //! dragging), then shrinks back, like Files and Windows 11. Drag the thumb or click the track to
 //! page.

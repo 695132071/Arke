@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What a screen reader is given (#322): the window's accessibility tree, as AccessKit builds it
 //! once a screen reader connects (`simulate_a11y_activation`, from Arke's patch of gpui-pre's test
 //! platform, see third_party/README.md).

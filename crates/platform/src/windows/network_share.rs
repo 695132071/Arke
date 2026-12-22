@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Sharing a folder with people on the network, through Windows' own window for it: the one File
 //! Explorer opens for "Give access to › Specific people" (#2141). Arke runs no sharing of its own.
 //!

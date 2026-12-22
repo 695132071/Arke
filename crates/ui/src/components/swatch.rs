@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The ring around the picked one of a row of round color swatches.
 
 use gpui::{AnyElement, Background, Div, Pixels, div, prelude::*, px};

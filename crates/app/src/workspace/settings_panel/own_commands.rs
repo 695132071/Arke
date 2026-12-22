@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Context menu › "Custom commands": the user's own commands (`custom_commands.rs`),
 //! each with its icon, name and command line, and the form that adds or edits one, in the row's
 //! own place. Nothing is stored until Save; a command removed can be put back with "Undo".

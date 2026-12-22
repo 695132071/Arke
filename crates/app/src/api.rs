@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The integration API: one JSON interface for launchers and scripts (ALTRun, Listary, AutoHotkey,
 //! PowerShell) to read what Arke shows and ask it to open a folder or run a command. The format is
 //! documented in `docs/integration.md`; Arke has no code for any single tool.

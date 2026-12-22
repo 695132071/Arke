@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Home page: a page title, then the favorites (the sidebar's, as large cards), drives with
 //! capacity, network locations, and the most recent files (Windows' own recent list).
 //!

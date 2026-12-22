@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Sort flyout, opened from the Sort button beside the view switcher (#179). One column: the
 //! heading, the columns the folder can be sorted by with the current one checked, Ascending and
 //! Descending side by side, then "Group by" (#402) and where folders go (#309), each a row with its

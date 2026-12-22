@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arke's own processes: their priority and memory while they wait in the background (the
 //! resident Arke, the context menu host), and how the helper processes Arke starts are started.
 

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The user's own submenus on the menu order's page (#218), "groups" to whoever uses it: made with
 //! "Add group", which puts one above "More options" with its name ready to be typed.
 //!

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Tells a blank optical disc from one with something on it, in a few system calls and without
 //! reading the disc. Opening a blank disc as a folder takes many seconds to list nothing, so the
 //! app asks first (the decision itself is `disc::DiscMedia::from_facts`).

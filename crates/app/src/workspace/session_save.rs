@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Saving a window: its tabs in the session whenever they change, beside every other open
 //! window's (`session.rs`), and its place as it moves or is resized; both in memory, written at
 //! the moments `session_state.rs` names. Restoring them is in `workspace.rs` (`restore_tabs`,

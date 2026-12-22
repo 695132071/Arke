@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What Git and Subversion say of the items shown, for the marks after their names (#271).
 //!
 //! - Read on a background thread once the listing is complete ([`arke_core::vcs`]), for the folder

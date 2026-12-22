@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for quiet updates (`update_quiet.rs`): a found update downloads in the background
 //! with nothing popping up, then goes in when Arke quits, or after a while with no window open;
 //! never while file operations run. The network, files and processes are a fake [`Host`].

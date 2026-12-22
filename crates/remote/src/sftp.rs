@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! SFTP over SSH (russh). Connects with a timeout at every step, checks the host key against
 //! Arke's known_hosts, and signs in with a key file, a password or a running SSH agent
 //! (Windows OpenSSH agent or Pageant).

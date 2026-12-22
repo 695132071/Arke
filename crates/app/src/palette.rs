@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Ctrl+T: "go to" (like Arc's new tab bar).
 //!
 //! Candidates are recent folders, known locations and open tabs, fuzzy-matched as paths

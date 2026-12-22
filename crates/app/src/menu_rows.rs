@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What other programs' items in the context menu were the last time, for each kind of item
 //! right-clicked (`.zip`, a folder, a folder's empty space): the next menu of that kind is drawn
 //! with them as it opens, and the real ones take their places as they are read

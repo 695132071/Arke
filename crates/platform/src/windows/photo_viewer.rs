@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A picture opened in Windows Photo Viewer from a folder view, so its previous and next go through
 //! the folder in the view's order (#2172).
 //!

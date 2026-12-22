@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The drives and folders under This PC and Network in the layout editor (#1262): each row takes
 //! a handle, as the sections' headings do. Dragged, or moved with Shift+Alt and the arrows, one
 //! passes the others of its section; the bin or Delete hides it, and a hidden one keeps its

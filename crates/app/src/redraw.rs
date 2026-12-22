@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Views redraw when the shared state they draw from changes.
 //!
 //! GPUI can keep a view's last frame and draw it again until the view is notified

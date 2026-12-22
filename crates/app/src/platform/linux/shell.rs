@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! [`Shell`] on Linux: the freedesktop.org standards (places, mounts, apps, icons, the trash,
 //! file managers' actions), the desktop's clipboard, and Arke's own file operations. What isn't
 //! ported keeps the trait's defaults.

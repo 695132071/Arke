@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A Subversion working copy's records: the database `.svn/wc.db` at its top (Subversion 1.7 and
 //! later; before that every folder had records of its own, in another form).
 

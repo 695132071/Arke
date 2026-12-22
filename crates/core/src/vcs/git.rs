@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A Git repository's records: the index (what the working copy was when Git last looked, and what
 //! the next commit will have), the last commit's folders, and the ignore files.
 

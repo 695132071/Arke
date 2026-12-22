@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Compressing and extracting into a folder only administrators may change.
 //!
 //! Such a job stops before it does anything ([`refused`]), and its card asks as a refused copy's

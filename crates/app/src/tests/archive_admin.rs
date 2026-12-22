@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: compressing and extracting into a folder only administrators may change. The card
 //! asks before anything is done; after Continue it is made in a folder of Arke's own and moved.
 //!

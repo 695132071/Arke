@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! How pinned Windows commands last looked: their icon, and whether the row is a whole submenu.
 //! A row drawn before its source answers (`explorer_menu::coming_row`) shows it already. Kept on
 //! disk too, so the first menu after Arke starts has the icons as well (#278).

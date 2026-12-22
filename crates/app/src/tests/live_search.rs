@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests of a "This PC" search that keeps up with the disk by itself (#2343): what is made,
 //! deleted or renamed comes and goes, nothing else asks the index again, and everything on screen
 //! stays where it is.

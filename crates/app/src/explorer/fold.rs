@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! How the pane row gives way (#388, #474, #528), kept free of gpui state so it can be tested
 //! over generated widths.
 //!

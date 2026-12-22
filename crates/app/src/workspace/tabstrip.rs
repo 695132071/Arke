@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Tabs on top when they don't all fit (#533, #541): how narrow a tab gets before the strip
 //! scrolls, the close button that only takes room from the title where it shows, and the scroll
 //! buttons at the ends of the strip that show there are more tabs and step to them. With the tabs

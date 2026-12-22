@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The rows about files and folders: what the list shows and how clicking and moving around
 //! behave (Browsing), copying, moving and deleting (File operations), and the external copy and
 //! preview programs (Integration). The page's own state here is those programs' command lines.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Version, channel and update source of this build (baked in by `build.rs` from env vars).
 
 /// Full version: `0.2.0`, `0.2.0-rc.1`, `0.2.0-nightly.20261110`

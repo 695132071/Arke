@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A folder was renamed: tabs and panes showing it, or something under it, follow it to the new
 //! path (#690), as File Explorer's do. Renamed in Arke, the favorites and the shelf's items follow
 //! it too.

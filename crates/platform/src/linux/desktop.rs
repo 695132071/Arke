@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The desktop's settings, through the XDG desktop portal's Settings interface: GNOME's and KDE's
 //! portals both answer it, each under the names of its own settings.
 

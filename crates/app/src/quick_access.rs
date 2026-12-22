@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Folders pinned to Quick Access in Windows' File Explorer also become Arke favorites (#45).
 //!
 //! One way only: Arke reads Explorer's pins and never changes them. A pin that appears in

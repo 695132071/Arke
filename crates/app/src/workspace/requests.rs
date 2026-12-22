@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What other programs ask of this window: folders opened here, with the marks "Open folders in
 //! Arke" leaves on them (#285), the integration API (`api.rs`), and searches from the command
 //! line or the global hotkey.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! "External copy program" and "External preview program": copies and moves, or Space, handed to
 //! a program the user names, through one generic command line. There is no code for any one
 //! program; `legacy_tools.rs` only converts the TeraCopy and QuickLook switches of older versions.

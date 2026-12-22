@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Shared folders (SMB) on Linux, through gvfs: `gio mount smb://server/share` signs in, as a
 //! desktop's "Connect to Server" does and without root, and `gvfsd-fuse` then shows the share as a
 //! folder of its own, `<gvfs>/smb-share:server=<server>,share=<share>` (with `,user=` and

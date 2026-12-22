@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Compressing and extracting: the archive jobs of a tab, run one after another in the
 //! background, with their progress in the operation center. Into a folder only administrators may
 //! change: `archive/admin.rs`.

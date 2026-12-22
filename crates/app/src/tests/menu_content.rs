@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for what the context menu holds: Windows' rows Arke has its own of (#702, #735),
 //! "New" from the file types Windows registers (#735), packaged apps' commands the classic menu
 //! leaves out (#809), blocked ones (#731), the access keys of "New" (M-1), Shift+F10 (M-3) and

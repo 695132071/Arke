@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Windows submenus that are filled only when they are opened.
 //!
 //! The Windows menu is read up front, and each submenu is asked to fill itself then. An extension

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Windows' own icons for folders, known folders, file types and drives, for the list and the
 //! sidebar when they are chosen over Arke's (#500). Background threads: the shell reads its icon
 //! files, and a drive's look needs the drive.

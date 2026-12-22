@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arke's operating system layer: what the app asks of the system, without the app.
 //!
 //! The neutral part, built for every system: the data the app and this layer hand each other

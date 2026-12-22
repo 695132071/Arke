@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! "Drop it here for now": what a drag of files is told of the shelf, once the pointer has rested
 //! as long as a folder takes to open under one ([`SPRING_DELAY`]). It stays for the rest of that
 //! drag. Told a few times, or once the shelf was used, it never comes again

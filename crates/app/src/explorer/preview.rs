@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Preview: the side preview pane and Quick Look on Space (like macOS).
 //!
 //! Both show the item under the cursor.

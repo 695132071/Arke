@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! "Tags" (#312): the submenu that puts tags on the items the menu is for, or takes them off.
 //!
 //! - One row in the menu, with the bookmarks they all have at its right. The submenu lists the

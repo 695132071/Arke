@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Typing in the path bar: starting and ending the edit, going to what was typed (or running it
 //! as a command in the folder), and which text box has the keyboard.
 

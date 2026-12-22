@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The welcome page's presets ("Where are you coming from?") and the folder handling choice.
 //!
 //! A preset is a list of existing Arke settings set to the defaults of another file manager, so

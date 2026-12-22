@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Menus in windows of their own.
 //!
 //! A menu level, each submenu, and the dropdown lists that are menus are each a borderless popup

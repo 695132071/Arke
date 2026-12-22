@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arranging the window's regions in place (`layout.rs` has the model): the rows the regions'
 //! right-click menus get, what they do, and the notices and words screen readers are told.
 //!

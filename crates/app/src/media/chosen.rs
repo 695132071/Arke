@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The icon the user chose for a favorite (#1205): a picture, or the first icon of an icon file, a
 //! program or a library. Only where the favorite is drawn; the folder it leads to isn't changed.
 

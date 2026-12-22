@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Home page. Opened from the top of the sidebar and replaces the panes, like the Recycle Bin page.
 //! The page itself is in `home.rs`; this handles open/close, the top bar, and yielding on navigation.
 

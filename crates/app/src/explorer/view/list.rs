@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The file list: rows in Details, tiles in the icon views, search results, and what shows
 //! instead of a list (empty folder, no match, a failed listing), with its scrollbars.
 

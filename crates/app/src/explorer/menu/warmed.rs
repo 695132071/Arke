@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The menus the menu host reads to warm up (`shell_host/warm_up.rs`) are of the kinds of items
 //! most right-clicked. What they had is known from then on, as after a right click: a new PC's
 //! first menu has the other programs' items as it opens, and Settings can show them (#2394).

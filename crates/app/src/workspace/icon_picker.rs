@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! "Change icon…" of a saved workspace: a small dialog with its name's first letter, the glyphs
 //! Arke has for it, and a button that chooses a file. The window gives the workspace the icon, so
 //! Undo is on its notice (`Workspace::set_workspace_icon`).

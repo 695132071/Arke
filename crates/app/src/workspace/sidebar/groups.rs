@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The groups of favorites (#1272, #1026), under the ungrouped ones: each a block framed as the
 //! tiles are, its title at the top and its favorites under it, drawn as they are outside of one.
 //! Folded, it is one bar with how many it holds.

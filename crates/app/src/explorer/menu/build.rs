@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Opening a menu and what it holds: the menu of the items or the folder, as set in Settings ›
 //! Context menu, and the path bar's, the column header's and the drop menu.
 

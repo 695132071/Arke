@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! "Continue as administrator" (#586): an operation refused for lack of permission (in Program
 //! Files, at the root of the system drive) runs again with the system's permission prompt, but
 //! only once the user says so; nothing asks for permission by itself.

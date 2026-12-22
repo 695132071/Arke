@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The copy of an item's tags kept with the item itself, and the number the file system knows it
 //! by: what tells its tags again once it was moved by another program, or Arke's own list of
 //! them is lost.

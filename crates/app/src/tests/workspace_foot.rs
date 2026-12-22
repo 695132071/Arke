@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the sidebar's bottom row (`workspace/sidebar/foot.rs`) and going from one saved
 //! workspace to another with it: nothing open is lost on the way, a workspace saved before 0.15
 //! stays as it was saved, tabs in no workspace are kept, the list and the menu, an icon from a

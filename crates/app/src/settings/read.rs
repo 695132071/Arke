@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Reading [`Settings`] from its file, setting by setting.
 //!
 //! `#[derive(Deserialize)]` would do the same, but puts the reading of every setting into one

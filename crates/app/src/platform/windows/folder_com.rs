@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arke's folder-open COM class (#340): the folder verbs' `DelegateExecute` once it was checked to
 //! work (`arke_core::folder_handler::ARKE_CLSID`).
 //!

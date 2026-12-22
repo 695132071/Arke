@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Tabs and windows › Tabs, and Sidebar and Home: where the tabs go and what opening
 //! and closing them does, and how the sidebar behaves. Which of its sections show, and in what
 //! order, is arranged in the sidebar itself (`layout.rs`, R-10). The Recycle Bin among the

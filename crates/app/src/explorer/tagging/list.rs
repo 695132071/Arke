@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The list of tags in the corner of the pane: always the same list, in the user's own order.
 //!
 //! - A small pile of bookmarks at the right end of the status row; resting on it opens the list

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The name conflict dialog: one per copy or move, listing every item whose name is taken where
 //! it goes (nested ones by their path), with both sides' size and modified date and the newer one
 //! marked, and a choice per item (Keep both, Replace, Skip) plus buttons that set them all. The

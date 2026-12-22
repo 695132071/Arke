@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings > About > Report a problem: collects version, Windows build, how Arke is installed, its
 //! memory, main settings, the security software, the drives and recent log lines into text that
 //! can be copied, saved, or used to open a prefilled GitHub issue.

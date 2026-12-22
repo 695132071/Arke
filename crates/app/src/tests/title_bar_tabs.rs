@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The 12-05 top layout: the tab strip in the title bar (tabs on top) and the navigation group
 //! at the title bar's start (`workspace/title_bar.rs`). With the tabs there the title row holds
 //! them, the strip's own row goes, and the search moves into each pane's path box

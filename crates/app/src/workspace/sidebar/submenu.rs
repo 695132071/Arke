@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the window has the file list's menu draw (`explorer/menu/side.rs`): the menus of places,
 //! and the submenus of the window's small menus ("Show hidden items ›" and "Add back default
 //! folders ›").

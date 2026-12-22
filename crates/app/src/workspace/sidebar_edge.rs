@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The sidebar's dividers: its right edge, dragged to resize it, to collapse it to its column of
 //! icons and open it again (#772), or double-clicked back to the default width, and the places'
 //! height the line above the tabs was dragged to.

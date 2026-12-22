@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Group-by view (off by default). The details view splits into sections, each with a header
 //! row: by the sort column, or by another column picked under "Group by" (#402). Each folder has
 //! its own grouping (`explorer/folder_view.rs`, #478); the setting is the default.

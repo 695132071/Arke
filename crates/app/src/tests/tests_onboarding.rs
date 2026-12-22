@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the welcome page (`workspace/welcome.rs`, `onboarding.rs`): the first run's
 //! first tab with the recommended values picked, Get started writing them at once and turning
 //! the tab into Home, leaving it changing nothing, each preset setting exactly its settings, the

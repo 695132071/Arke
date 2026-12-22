@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the system has registered for a file type, asked while the window draws: the answer is no
 //! until a thread of its own has looked it up, once per extension, and the windows then draw again.
 

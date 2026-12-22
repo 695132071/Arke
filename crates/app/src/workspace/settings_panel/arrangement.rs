@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Appearance › Layout: the way back to the layout editor and to the built-in
 //! arrangement from a place that can't be hidden. "Edit layout" leaves the page and opens the
 //! editor, "Reset layout" puts the whole arrangement back at once with an "Undo" line under the

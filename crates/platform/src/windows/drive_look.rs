@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What a drive is ([`DriveLook`]), and the icon the user or its maker gave it.
 //!
 //! What it is comes from its type and, for a fixed disk, its bus: a query on a handle opened

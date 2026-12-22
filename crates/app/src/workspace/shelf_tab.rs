@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The shelf as a tab: one whose pane lists what is on the shelf in place of a folder
 //! ([`Explorer::show_shelf_items`](crate::explorer::Explorer::show_shelf_items)). A window has one
 //! at a time. It comes back with the session, and folders opened from it open beside it.

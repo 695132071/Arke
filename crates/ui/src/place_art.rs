@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The icons of places (known folders, drives, servers, phones): turns an [`Icon`] into an SVG in
 //! full color, or `None` for one that is a plain line in the text color.
 //!

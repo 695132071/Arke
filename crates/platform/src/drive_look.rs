@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What a drive is drawn as: a disk in the computer, one on a cable, a stick, or a disc drive.
 //!
 //! The facts are read by the system's own module (`windows::drive_look`); the decision is here so

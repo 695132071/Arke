@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the Details columns that show a value read from each file share (Dimensions, Length,
 //! Bitrate): the files on screen are read on a background thread, what was read is kept, and a
 //! sort by one of the columns waits for every file of the folder to be read before it reorders the

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The title row above the panes, and the first row of each pane.
 //!
 //! Title row: with tabs on top, back, forward and refresh on the left (with tabs on the side they

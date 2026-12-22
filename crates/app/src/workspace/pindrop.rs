@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Adding folders and programs to the sidebar by drag: a tab, folders or programs from a list, a
 //! pane or Explorer dropped on the favorite tiles or the Pinned list go in where the insertion
 //! mark shows (a program always in the list, #1444).

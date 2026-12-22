@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Pinned Windows commands without waiting for the whole Windows menu (#129, #278).
 //!
 //! The Windows menu takes as long as all its extensions together (`platform/src/windows/menu_parts.rs`): 0.25 to

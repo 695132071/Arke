@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! File types' icons, names and thumbnailers, and apps' and menu commands' icons, from the
 //! desktop: its icon theme (`arke_platform::linux::icons`) and shared-mime-info
 //! (`arke_platform::linux::mime`). Icons come at the physical size they are drawn at, brought down

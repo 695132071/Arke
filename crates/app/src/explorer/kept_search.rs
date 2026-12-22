@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A pane's search, kept with its tab (#1174): what the box holds, its scope and the folder
 //! "Search in this folder" searched. The session, a saved workspace and a closed tab store it;
 //! what it found is never stored.

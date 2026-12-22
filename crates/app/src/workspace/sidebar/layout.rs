@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The full sidebar's column: the places over the tab list, the line between them that
 //! sets their heights, and the lists that scroll on their own. The sections come in the order
 //! the user arranged (`layout.rs`); sections moved after the tabs are drawn below them, in a list

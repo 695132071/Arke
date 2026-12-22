@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Phones and cameras on Linux, through gvfs: where the desktop (GNOME, Cinnamon, XFCE, MATE; not
 //! KDE, which has its own) mounts an MTP phone or a PTP camera, `gvfsd-fuse` shows it as a folder
 //! of its own, `/run/user/<uid>/gvfs/mtp:host=<name>` (or `gphoto2:host=...`), with a folder for

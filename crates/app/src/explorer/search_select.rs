@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Selecting in search results (#413) and opening a hit's folder from its Location (#398).
 //!
 //! The results use the file list's own [`Selection`], keyed by each hit's path below the search

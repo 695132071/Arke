@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Linux's own part of the platform layer: what is ported so far. The app takes the stand-ins of
 //! systems Arke isn't ported to for the rest (`crates/app/src/platform/unported`).
 

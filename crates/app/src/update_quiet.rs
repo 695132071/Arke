@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Quiet updates: with "Update automatically" on, a new version found by the check downloads in
 //! the background and goes in at the next natural restart, the way browsers do it.
 //!

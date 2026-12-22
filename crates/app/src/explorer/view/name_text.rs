@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! An item's name with the words a search found marked (#1133, #1331).
 //!
 //! The text is laid out, cut off and drawn as any name is: one run, so a marked name is as wide as

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! User settings: pins, favorite tiles, tab layout, density, and the Settings page toggles.
 //!
 //! Stored in `%APPDATA%\Arke\settings.json`, never the registry. Reads and writes happen on background

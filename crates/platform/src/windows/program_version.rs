@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The version a program or library carries (its version resource): number, description and
 //! maker, as File Explorer's tooltip and Properties show them (#865, #848). The file is mapped as
 //! data; nothing in it runs.

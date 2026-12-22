@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! "Similar results" in search results (#396) and in the folder's own filtered list (#1364).
 //!
 //! A search lists the names that have the text as typed, in every scope. Names that only have its

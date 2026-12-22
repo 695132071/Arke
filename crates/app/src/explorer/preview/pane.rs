@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The preview as an entity of its own: what it shows, its reads, Quick Look's zoom and video,
 //! and the side pane it draws. The pane it belongs to (an `Explorer`) keeps its
 //! [`PreviewProps`] current, tells it which item to show ([`PreviewPane::show`]), and does what

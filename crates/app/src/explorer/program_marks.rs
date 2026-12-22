@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What other programs mark the items shown with (#743): a sync client's check, the lock of a
 //! program that encrypts files. File Explorer draws these over an icon's corner; here they stand
 //! after the name, with Git's and the cloud's.

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The status row (#528): the folder's item count and, with a selection, how many are selected
 //! and their size, in a thin row along the bottom of each pane's paper, like File Explorer's
 //! status bar. It used to be in the pane row, where it took room from the path bar.

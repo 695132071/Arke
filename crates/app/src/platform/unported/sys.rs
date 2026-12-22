@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! [`crate::platform::sys`] where Arke isn't ported, grouped as there. What each answers follows
 //! the rule of the module above: nothing found, nothing done, unsupported, or a neutral default.
 

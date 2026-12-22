@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the details columns' labels in Settings › Browsing (#2229): they show the order
 //! the details header has, a click still shows or hides a column, and a label is moved by dragging
 //! it or with the keyboard, the header following at once.

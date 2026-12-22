@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings > Keyboard shortcuts: every command with its keys. Click a key to record another in its
 //! place, or "+" to record one more (#2399); Esc cancels, and Backspace is a key like any other
 //! (#881 #891); the "×" of a key takes it away.

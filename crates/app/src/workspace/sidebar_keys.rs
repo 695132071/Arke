@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The keyboard in the sidebar, and F6 between the parts of the window (#322).
 //!
 //! F6 (Shift+F6 back) moves the keyboard from the file list to the sidebar, the path bar, the

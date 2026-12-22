@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI integration tests driving the whole Explorer view with FakeFs / FakeShell.
 //!
 //! The test thread is the UI thread (`mark_ui_thread` is called) and FakeFs panics when called

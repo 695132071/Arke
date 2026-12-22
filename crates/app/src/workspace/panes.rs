@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Dual pane: splitting a tab and merging two, the panes' layout, and drawing the area under the
 //! title row with the divider between the panes and their shared preview.
 

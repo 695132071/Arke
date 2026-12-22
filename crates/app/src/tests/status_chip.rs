@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The status row (#528): the item count and, with a selection, its count and size in a thin row
 //! along the bottom of each pane's paper, under the list, not in the pane row; one per pane,
 //! hidden by its setting, and never over a row since the list ends above it.

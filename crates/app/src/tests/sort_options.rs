@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the Sort button's flyout and the background menu's "Sort by" submenu
 //! (`explorer/sortopts.rs`, #179): both sort the list as a header click does, in every view.
 

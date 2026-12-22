@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The user's own commands (Settings › Context menu): a program or a script, started with the
 //! arguments Arke made and in the folder shown.
 //!

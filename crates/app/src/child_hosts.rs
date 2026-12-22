@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The hidden helper processes `arke.exe` also runs as: the menu, video thumbnail, file mark and
 //! video player hosts. All but the last keep shell extensions and decoders out of Arke on
 //! Windows; other systems have none of those.

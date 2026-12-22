@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the keyboard in the sidebar, F6 between the parts of the window and Tab and
 //! Shift+Tab between its stops (`workspace/sidebar_keys.rs`, #322): a screen reader user couldn't
 //! reach the sidebar at all, not even to switch drives.

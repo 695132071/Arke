@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the mouse rests on (#865): the item's whole name, its type and what one would open
 //! Properties for (a program's version, a picture's size in pixels, a video's length), then its
 //! size and date, at the right end of the status row (`status_chip.rs`). There, not in a card

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Reading what the preview shows: each kind of file on a background thread (`load`), the PDF
 //! pages kept, and the preview's side of it (`PreviewPane::show` starts a read, the
 //! `handle_preview*` methods take the results, which are dropped when a newer read started).

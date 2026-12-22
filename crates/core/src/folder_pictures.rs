@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What a folder shows of its contents on its icon in the icons view (#324): which of its files
 //! are picked (images, and videos by a frame, #1001), and the two prints laid out over a
 //! transparent square that the folder's front flap is drawn over. A folder with no picture to show

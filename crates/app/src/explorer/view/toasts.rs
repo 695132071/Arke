@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The pane's toasts: the notice ("Copied 3 items", with Undo or another action), progress of
 //! file operations and extraction, and errors, stacked in the paper's bottom-right.
 

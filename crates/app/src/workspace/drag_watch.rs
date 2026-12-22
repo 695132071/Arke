@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Drags across the window: handing the files to Windows drag and drop as they leave it, ending a
 //! drag on any release, and tidying up after one.
 

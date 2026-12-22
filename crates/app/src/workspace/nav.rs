@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Back and forward across tabs (`core::timeline`). Each pane keeps its own folder history; the
 //! timeline records the order of navigations (in any pane) and switches between tabs,
 //! so back first undoes what happened in the current tab and, past its first folder, returns to

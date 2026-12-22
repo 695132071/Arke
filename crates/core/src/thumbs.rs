@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Image thumbnails, decoded with the `image` crate on a background thread. Windows
 //! thumbnail providers are not used since they are third-party shell extensions.
 //! Local disks only; the caller decides.

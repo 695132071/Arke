@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Context menus: the rows they are made of and the state of an open menu.
 //!
 //! The menu is plain GPUI and draws on the same frame as the right-click, without waiting for

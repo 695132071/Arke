@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for selecting a preview's text with the mouse and copying it (#273), and for folding
 //! the preview pane's details away so the preview takes their room (#180).
 

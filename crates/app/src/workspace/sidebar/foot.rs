@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The sidebar's bottom row: Settings, the saved workspaces with "+" to save the tabs as one, the
 //! Shelf and the Recycle Bin, as icons. It stays while the places and tabs above it scroll, and
 //! is the same with the tabs in the sidebar and on top; the collapsed sidebar stacks the same

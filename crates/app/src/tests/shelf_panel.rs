@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the Shelf's card in the sidebar (selecting, dragging, copying, opening, the
 //! keyboard), for the tab that lists the shelf, and for the hint a drag gets.
 

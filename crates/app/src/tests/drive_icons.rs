@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Drives are drawn as what they are (#2421), with the icon they were given in Windows (#1882),
 //! and a disc by its name with no bar that is always full (#2317).
 

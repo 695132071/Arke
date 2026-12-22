@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Tab reordering by drag. Dragging over another tab swaps it immediately and the displaced tabs
 //! slide into place, like browsers and Arc, with the favorites' drag (`arke_ui::reorder`): the
 //! dragged tab's place stays empty while its copy follows the pointer, and let go over the tabs

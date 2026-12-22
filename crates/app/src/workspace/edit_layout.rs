@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The layout editor (R-1 D), on the real window: the window stays as it is drawn (the sidebar,
 //! the pane bar, the file list, the title row), and over it every region the user arranges gets
 //! an accent outline and every item a handle right where the window draws it (`layout/marks.rs`

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What other programs do to tagged items (#312): the list of tags follows.
 //!
 //! - Items of a folder shown that went away, or came back, are looked for by the number the file

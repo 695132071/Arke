@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The title row and the pane rows: the search box sits centered in the window's title row and
 //! searches the active pane (each pane keeps its own query); every pane's first row holds Up, its
 //! path bar, the folder's or the selection's buttons, and the view buttons; what a pane is

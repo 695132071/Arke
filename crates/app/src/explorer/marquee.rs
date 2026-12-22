@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Marquee selection: drag from empty list space (below or right of the rows, gaps in the grid) to
 //! select everything inside the box, in a folder's list or in search results. With Ctrl the
 //! selection from before the drag is kept and the box flips what it reaches, selecting unselected
