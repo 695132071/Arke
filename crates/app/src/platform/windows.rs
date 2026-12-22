@@ -2609,17 +2609,13 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "open_terminal must not run on the UI thread"
         );
-        // wt.exe is an app execution alias; `;` is its command separator and must be escaped.
-        let escaped = dir.to_string_lossy().replace(';', "\\;");
-        let wt = std::process::Command::new("wt.exe")
-            .arg("-d")
-            .arg(&escaped)
-            .spawn();
+        let args = terminal_folder(dir);
+        // wt.exe is an app execution alias.
+        let wt = std::process::Command::new("wt.exe").raw_arg(&args).spawn();
         let Err(err) = wt else {
             return Ok(());
         };
         // The alias can be off in Settings with the app still there (#1094).
-        let args = terminal_folder(dir);
         if TERMINAL_APPS
             .iter()
             .any(|app| packaged::activate(app, &args).is_ok())
@@ -4105,7 +4101,7 @@ fn shell_execute(program: &str, args: &str, dir: &Path) -> Result<(), ShellError
 }
 
 /// For PowerShell or cmd, builds Windows Terminal arguments (`-d "dir" powershell ...`); `None`
-/// otherwise. Windows Terminal splits commands on `;`, so it's escaped in the dir and args.
+/// otherwise. A `;` in the dir and args is one of theirs ([`arke_platform::terminal`]).
 fn through_terminal(program: &str, args: &str, dir: &Path) -> Option<String> {
     let lower = program.to_ascii_lowercase();
     let name = lower.strip_suffix(".exe").unwrap_or(&lower);
@@ -4115,7 +4111,7 @@ fn through_terminal(program: &str, args: &str, dir: &Path) -> Option<String> {
     let mut out = format!("{} {name}", terminal_folder(dir));
     if !args.is_empty() {
         out.push(' ');
-        out.push_str(&args.replace(';', "\\;"));
+        out.push_str(&arke_platform::terminal::escaped(args));
     }
     Some(out)
 }
@@ -4129,7 +4125,7 @@ const TERMINAL_APPS: [&str; 2] = [
 /// Windows Terminal's argument to start in `dir` (`-d "dir"`). A trailing backslash (`C:\`) is
 /// doubled: alone it would escape the closing quote.
 fn terminal_folder(dir: &Path) -> String {
-    let dir = dir.to_string_lossy().replace(';', "\\;");
+    let dir = arke_platform::terminal::escaped(&dir.to_string_lossy());
     let end = if dir.ends_with('\\') { "\\" } else { "" };
     format!("-d \"{dir}{end}\"")
 }
