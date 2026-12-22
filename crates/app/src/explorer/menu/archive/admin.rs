@@ -10,6 +10,7 @@
 //! rights ever reads an archive. The system's prompt comes when that move is due. A "no" there,
 //! a cancel and a failure all take the folder with what is in it away.
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -92,27 +93,39 @@ pub(super) fn refused(
     })
 }
 
-/// What the name of a [`Bench::inside`] folder starts with; the id of the process that made it
-/// and a number follow.
+/// What the name of a [`Bench::inside`] folder starts with; [`own_benches`]' mark, the id of the
+/// process that made it and a number follow.
 const BENCH_PREFIX: &str = ".arke-extract-";
 
-/// Id of the process that made a [`Bench::inside`] folder called `name`, if it is one.
-fn bench_owner(name: &str) -> Option<u32> {
-    let (pid, n) = name.strip_prefix(BENCH_PREFIX)?.split_once('-')?;
+/// What the names of the [`Bench::inside`] folders this user makes on this computer start with. A
+/// process id alone says nothing in a folder on the network, where other computers' Arkes and
+/// other users' make theirs. `None` when the user or the computer isn't known.
+fn own_benches() -> Option<String> {
+    let mut hash = DefaultHasher::new();
+    crate::platform::sys::computer_id()?.hash(&mut hash);
+    crate::platform::sys::search_service_user()?.hash(&mut hash);
+    Some(format!("{BENCH_PREFIX}{:016x}-", hash.finish()))
+}
+
+/// Id of the process that made the [`Bench::inside`] folder called `name`, if it is one of those
+/// that start with `mine`.
+fn bench_owner(name: &str, mine: &str) -> Option<u32> {
+    let (pid, n) = name.strip_prefix(mine)?.split_once('-')?;
     n.parse::<u64>().ok()?;
     pid.parse().ok()
 }
 
-/// Deletes the [`Bench::inside`] folders in `parent` that an Arke which ended mid-job (killed,
-/// crashed, a power cut) left there, hidden, with what it had taken out. Those of Arkes still
-/// running are theirs. Read only when names are to be asked about there: no listing pays for it.
-fn remove_left_benches(parent: &Path, own: u32) {
+/// Deletes the [`Bench::inside`] folders in `parent` that an Arke of this user on this computer
+/// (`mine`, of [`own_benches`]) which ended mid-job (killed, crashed, a power cut) left there,
+/// hidden, with what it had taken out. All others stay: their Arkes may still be at work. Read
+/// only when names are to be asked about there: no listing pays for it.
+fn remove_left_benches(parent: &Path, mine: &str, own: u32) {
     let Ok(entries) = std::fs::read_dir(parent) else {
         return;
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        let Some(pid) = name.to_str().and_then(bench_owner) else {
+        let Some(pid) = name.to_str().and_then(|name| bench_owner(name, mine)) else {
             continue;
         };
         let is_folder = entry.file_type().is_ok_and(|t| t.is_dir());
@@ -169,10 +182,14 @@ impl Bench {
     /// with the names taken there asked about (#1818): on the same drive, so moving is renaming.
     pub(super) fn inside(parent: &Path, shell: &dyn Shell) -> Result<Self, ArchiveError> {
         let id = std::process::id();
-        remove_left_benches(parent, id);
+        let mine = own_benches();
+        if let Some(mine) = &mine {
+            remove_left_benches(parent, mine, id);
+        }
+        let start = mine.as_deref().unwrap_or(BENCH_PREFIX);
         let mut n = 0_u64;
         let folder = loop {
-            let folder = parent.join(format!("{BENCH_PREFIX}{id}-{n}"));
+            let folder = parent.join(format!("{start}{id}-{n}"));
             match std::fs::create_dir(&folder) {
                 Ok(()) => break folder,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
@@ -336,15 +353,46 @@ impl Explorer {
 
 #[cfg(test)]
 mod tests {
-    use super::bench_owner;
+    use super::{BENCH_PREFIX, bench_owner, own_benches, remove_left_benches};
+
+    const MINE: &str = ".arke-extract-00000000000000aa-";
 
     #[test]
     fn a_bench_is_known_by_its_name() {
-        assert_eq!(bench_owner(".arke-extract-8032-0"), Some(8032));
-        assert_eq!(bench_owner(".arke-extract-8032-17"), Some(8032));
-        assert_eq!(bench_owner(".arke-extract-notes"), None);
-        assert_eq!(bench_owner(".arke-extract-8032"), None);
-        assert_eq!(bench_owner(".arke-extract-x-0"), None);
-        assert_eq!(bench_owner("arke-extract-8032-0"), None);
+        let owner = |rest: &str| bench_owner(&format!("{MINE}{rest}"), MINE);
+        assert_eq!(owner("8032-0"), Some(8032));
+        assert_eq!(owner("8032-17"), Some(8032));
+        assert_eq!(owner("notes"), None);
+        assert_eq!(owner("8032"), None);
+        assert_eq!(owner("x-0"), None);
+        assert_eq!(bench_owner(".arke-extract-8032-0", MINE), None);
+        assert_eq!(own_benches(), own_benches());
+        if let Some(mine) = own_benches() {
+            assert!(mine.starts_with(BENCH_PREFIX) && mine != MINE, "{mine}");
+        }
+    }
+
+    /// In a folder on the network, the process of another computer's or another user's folder
+    /// can't be looked up here: only this user's own from here goes, once its Arke has ended.
+    #[test]
+    fn only_this_users_left_benches_from_here_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        // No process has that id.
+        let ended = u32::MAX - 3;
+        let left = format!("{MINE}{ended}-0");
+        let others = [
+            format!("{MINE}{}-0", std::process::id()),
+            format!(".arke-extract-00000000000000bb-{ended}-0"),
+            format!(".arke-extract-{ended}-0"),
+        ];
+        for name in others.iter().chain([&left]) {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+            std::fs::write(dir.path().join(name).join("a.txt"), "half").unwrap();
+        }
+        remove_left_benches(dir.path(), MINE, 0);
+        assert!(!dir.path().join(&left).exists());
+        for name in &others {
+            assert!(dir.path().join(name).join("a.txt").exists(), "{name}");
+        }
     }
 }

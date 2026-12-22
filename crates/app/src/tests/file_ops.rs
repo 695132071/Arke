@@ -1068,10 +1068,11 @@ fn extract_here_asks_about_names_taken(cx: &mut TestAppContext) {
         zip.finish().unwrap();
     }
     std::fs::write(sandbox.join("readme.txt"), "user").unwrap();
-    // What an Arke that was ended mid-job left: no process has that id.
-    let left_behind = sandbox.join(format!(".arke-extract-{}-0", u32::MAX - 3));
-    std::fs::create_dir(&left_behind).unwrap();
-    std::fs::write(left_behind.join("readme.txt"), "half").unwrap();
+    // Another computer's Arke may be at work in the same folder on the network.
+    let other_computers =
+        sandbox.join(format!(".arke-extract-00000000000000aa-{}-0", u32::MAX - 3));
+    std::fs::create_dir(&other_computers).unwrap();
+    std::fs::write(other_computers.join("readme.txt"), "half").unwrap();
     let shell = Arc::new(FakeShell::default());
     let services = Services {
         fs: Arc::new(arke_core::RealFs),
@@ -1111,16 +1112,15 @@ fn extract_here_asks_about_names_taken(cx: &mut TestAppContext) {
     assert_eq!(sources.len(), 1, "{sources:?}");
     assert_eq!(sources[0].file_name().unwrap(), "readme.txt");
     assert_eq!(moved.replaced.len(), 1, "the user chose to replace it");
-    // The folder it came from is gone, with what the fake shell didn't move, and so is the one
-    // left behind.
-    let left: Vec<String> = std::fs::read_dir(&sandbox)
+    // The folder it came from is gone, with what the fake shell didn't move; the other computer's
+    // isn't touched.
+    let left: Vec<PathBuf> = std::fs::read_dir(&sandbox)
         .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .map(|e| e.unwrap().path())
+        .filter(|path| path.to_string_lossy().contains(".arke-extract"))
         .collect();
-    assert!(
-        left.iter().all(|name| !name.starts_with(".arke-extract")),
-        "{left:?}"
-    );
+    assert_eq!(left, std::slice::from_ref(&other_computers));
+    assert!(other_computers.join("readme.txt").exists());
 }
 
 /// An archive that is one folder named like itself doesn't end up as `album\album\` (#450).
