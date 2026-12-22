@@ -5607,23 +5607,23 @@ settings.version_line:
   sk: Verzia %{version}
   cs: Verze %{version}
 settings.about_legal:
-  en: "Arke is free software under the AGPL-3.0 and comes with no warranty."
-  zh-TW: "Arke 是採用 AGPL-3.0 授權的自由軟體，不提供任何擔保。"
-  zh-CN: "Arke 是采用 AGPL-3.0 许可证的自由软件，不提供任何担保。"
-  de: Arke ist freie Software unter der AGPL-3.0 und wird ohne Gewährleistung bereitgestellt.
-  es: Arke es software libre bajo la AGPL-3.0 y se ofrece sin garantía.
-  pt-BR: O Arke é software livre sob a AGPL-3.0 e não oferece nenhuma garantia.
-  ja: Arke は AGPL-3.0 に基づくフリーソフトウェアで、無保証です。
-  ru: "Arke — свободное программное обеспечение по лицензии AGPL-3.0, поставляется без гарантий."
-  fr: "Arke est un logiciel libre sous licence AGPL-3.0 et est fourni sans aucune garantie."
-  ko: "Arke는 AGPL-3.0에 따른 자유 소프트웨어이며 어떠한 보증도 제공하지 않습니다."
-  th: "Arke เป็นซอฟต์แวร์เสรีภายใต้ AGPL-3.0 และไม่มีการรับประกันใด ๆ"
-  vi: Arke là phần mềm tự do theo giấy phép AGPL-3.0 và không có bảo hành.
-  it: Arke è software libero con licenza AGPL-3.0 e non offre alcuna garanzia.
-  pl: Arke to wolne oprogramowanie na licencji AGPL-3.0 i jest dostarczane bez gwarancji.
-  uk: Arke — вільне програмне забезпечення за ліцензією AGPL-3.0, без жодних гарантій.
-  sk: Arke je slobodný softvér s licenciou AGPL-3.0 a je poskytovaný bez záruky.
-  cs: Arke je svobodný software pod licencí AGPL-3.0 a je poskytován bez záruky.
+  en: "Free software that you can pass on under the AGPL-3.0, with no warranty."
+  zh-TW: "自由軟體，可依 AGPL-3.0 再散布，不提供任何擔保。"
+  zh-CN: "自由软件，可依照 AGPL-3.0 再分发，不提供任何担保。"
+  de: Freie Software, die Sie unter der AGPL-3.0 weitergeben dürfen, ohne Gewährleistung.
+  es: Software libre que puede redistribuir bajo la AGPL-3.0, sin garantía.
+  pt-BR: Software livre que você pode redistribuir sob a AGPL-3.0, sem nenhuma garantia.
+  ja: AGPL-3.0 に従って再配布できるフリーソフトウェアです。無保証です。
+  ru: "Свободное программное обеспечение: его можно распространять по лицензии AGPL-3.0. Без гарантий."
+  fr: "Logiciel libre que vous pouvez redistribuer sous licence AGPL-3.0, sans aucune garantie."
+  ko: "AGPL-3.0에 따라 재배포할 수 있는 자유 소프트웨어이며 어떠한 보증도 제공하지 않습니다."
+  th: "ซอฟต์แวร์เสรีที่เผยแพร่ต่อได้ภายใต้ AGPL-3.0 โดยไม่มีการรับประกันใด ๆ"
+  vi: Phần mềm tự do, có thể phân phối lại theo giấy phép AGPL-3.0, không có bảo hành.
+  it: Software libero che si può ridistribuire con licenza AGPL-3.0, senza alcuna garanzia.
+  pl: Wolne oprogramowanie, które można rozpowszechniać na licencji AGPL-3.0, bez gwarancji.
+  uk: Вільне програмне забезпечення, яке можна поширювати за ліцензією AGPL-3.0, без жодних гарантій.
+  sk: Slobodný softvér, ktorý môžete ďalej šíriť podľa licencie AGPL-3.0, bez záruky.
+  cs: Svobodný software, který můžete dále šířit podle licence AGPL-3.0, bez záruky.
 settings.source_code:
   en: "Source code"
   zh-TW: "原始碼"

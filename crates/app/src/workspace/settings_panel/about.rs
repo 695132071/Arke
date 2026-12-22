@@ -212,7 +212,8 @@ fn about_star() -> AnyElement {
         .into_any_element()
 }
 
-/// The license line under the version, with links to the source code and the license texts.
+/// The copyright and the license line under the version, with links to the source code and the
+/// license texts: the "Appropriate Legal Notices" of the AGPL.
 fn about_legal() -> AnyElement {
     div()
         .pt(theme::s_4())
@@ -222,6 +223,12 @@ fn about_legal() -> AnyElement {
         .gap_x(theme::s_12())
         .text_size(theme::fs_12())
         .text_color(theme::text_muted())
+        .child(
+            div()
+                .debug_selector(|| "about-copyright".to_owned())
+                .w_full()
+                .child(readable(crate::build_info::COPYRIGHT)),
+        )
         .child(
             div()
                 .debug_selector(|| "about-legal".to_owned())
@@ -238,31 +245,40 @@ fn about_legal() -> AnyElement {
         .child(
             crate::components::Link::new("about-licenses", t!("settings.licenses").into_owned())
                 .key_stop()
-                .on_click(|_, _, _| open_licenses()),
+                .on_click(|_, _, cx| open_licenses(cx)),
         )
         .into_any_element()
 }
 
-/// "Licenses": writes the embedded third-party notices and license texts to `%LOCALAPPDATA%\Arke`
-/// as a `.txt`, which every PC can open (Notepad by default), and opens it. On a background thread.
-fn open_licenses() {
-    crate::explorer::spawn_thread("open-licenses", || {
-        let Some(dir) = crate::paths::local_dir() else {
-            return;
-        };
-        let path = dir.join("THIRD_PARTY_LICENSES.txt");
+/// "Licenses": writes the embedded license texts and notices to `%LOCALAPPDATA%\Arke` as a `.txt`,
+/// which every PC can open (Notepad by default), and opens it. Written on a background thread.
+fn open_licenses(cx: &mut gpui::App) {
+    let written = cx.background_spawn(async {
+        let dir = crate::paths::local_dir()?;
+        let path = dir.join("LICENSES.txt");
         let written = std::fs::create_dir_all(&dir)
             .and_then(|()| std::fs::write(&path, crate::build_info::licenses_text()));
-        match written {
-            Ok(()) => {
-                let _ = std::process::Command::new("rundll32.exe")
-                    .arg("url.dll,FileProtocolHandler")
-                    .arg(&path)
-                    .spawn();
-            }
-            Err(err) => log::warn!("writing {}: {err}", path.display()),
+        if let Err(err) = written {
+            log::warn!("writing {}: {err}", path.display());
+            return None;
         }
+        // Windows' own way needs no window's thread.
+        #[cfg(windows)]
+        let _ = std::process::Command::new("rundll32.exe")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(&path)
+            .spawn();
+        Some(path)
     });
+    #[cfg(windows)]
+    written.detach();
+    #[cfg(not(windows))]
+    cx.spawn(async move |cx| {
+        if let Some(path) = written.await {
+            cx.update(|cx| cx.open_with_system(&path));
+        }
+    })
+    .detach();
 }
 
 impl SettingsPanel {

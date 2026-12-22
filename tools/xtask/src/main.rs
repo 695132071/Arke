@@ -20,6 +20,8 @@
 //!                                                 translation helper for the locale files, and
 //!                                                 the tool that adds a language (i18n.rs)
 //! cargo xtask licenses                            regenerate THIRD_PARTY_LICENSES.md (cargo-about)
+//! cargo xtask headers                             put the copyright and license header on the
+//!                                                 source files that lack it (headers.rs)
 //! cargo xtask build <stable|rc|nightly> [--number N] [--arch x64|arm64] [--fast]
 //!                                                 package the exes into dist/ (exe, installer,
 //!                                                 each with a .sha256, the exe's .pdb, notes,
@@ -72,6 +74,7 @@ use sha2::{Digest, Sha256};
 use notes::{Bump, ChangeText, LANGS};
 
 mod gpui_patches;
+mod headers;
 mod i18n;
 use arke_notes as notes;
 
@@ -1606,12 +1609,13 @@ fn main() -> ExitCode {
         }
         Some("i18n") => i18n::run(&root(), rest),
         Some("licenses") => cmd_licenses(),
+        Some("headers") => headers::cmd_headers(),
         Some("build") => cmd_build(rest).map(|_| ()),
         Some("publish") => cmd_publish(rest),
         Some("sign-check") => cmd_sign_check(),
         Some("gpui-patches") => gpui_patches::run(&root(), rest),
         _ => Err(anyhow!(
-            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|build|publish|sign-check|gpui-patches> ..."
+            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|headers|build|publish|sign-check|gpui-patches> ..."
         )),
     };
     match result {
