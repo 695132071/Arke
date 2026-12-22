@@ -46,7 +46,7 @@ Moving and selecting:
 | Home, End | First or last item |
 | Shift+Up, Down, Page Up, Page Down, Home, End | Extend the selection |
 | Ctrl+Up, Ctrl+Down, Ctrl+Home, Ctrl+End | Move the cursor only, without changing what is selected. Then Ctrl+Space adds or removes the item under it, so items that aren't next to each other can be picked from the keyboard. In icon views Ctrl+Left and Ctrl+Right move sideways too. A screen reader announces the item under the cursor and whether it is selected |
-| Ctrl+A | Select all |
+| Ctrl+A | Select all. In Quick Look on text or a document: all of its text, which Ctrl+C then copies |
 | Ctrl+numpad plus | Size every column of the Details view to fit its content |
 | Ctrl+Space or Ctrl+Alt+Space | Add or remove the item under the cursor from the selection. Use Ctrl+Alt+Space where Ctrl+Space turns a Chinese input method on and off |
 | Type letters | Jump to the next item whose name starts with what you typed (type-to-jump). When no name does, Windows' default sound plays. Space is part of the name while you are typing. With a Chinese, Japanese or Korean input method, the jump comes when you commit what you composed; the composition shows in a small box under the selected item |

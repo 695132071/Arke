@@ -164,7 +164,9 @@ impl Explorer {
             C::CopyText => {
                 self.preview.read(cx).copy_text();
             }
-            C::SelectAllText => self.preview.update(cx, PreviewPane::select_all_text),
+            C::SelectAllText => {
+                self.preview.update(cx, PreviewPane::select_all_text);
+            }
             // From a folder's menu: into that folder; from the background's: into this one.
             C::Paste | C::PasteInto => match targets.first() {
                 Some((folder, true)) => self.paste_into(folder.clone(), cx),

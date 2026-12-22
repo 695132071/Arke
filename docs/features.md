@@ -175,7 +175,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - A file of a type Arke doesn't know shows the picture its program makes for Windows, if one is
   installed (CorelDRAW, CAD, fonts...), or its content when that is text (`.ahk`, `.csproj`,
   `.vbs`...).
-- Text in a preview can be selected and copied.
+- Text in a preview can be selected and copied. In Quick Look the Select all key takes all of the
+  text shown (text and code, Markdown, Word, the slide shown).
 - Videos show a frame, PDFs their first page and EPUB books their cover as their thumbnail.
 - In the icons view a shortcut to a picture or video shows the target's thumbnail with the
   shortcut arrow, as File Explorer does. Only targets on fixed local disks are looked at: one on a

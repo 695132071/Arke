@@ -543,6 +543,19 @@ impl Explorer {
     }
 
     pub(super) fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
+        // Quick Look covers the list: its text is what is meant (#2450). Without any, the key is
+        // the list's as before. The pane's text stays the mouse's, and gives Ctrl+C back.
+        if self.quick_look.open {
+            if self
+                .preview
+                .update(cx, super::preview::PreviewPane::select_all_text)
+            {
+                return;
+            }
+        } else {
+            self.preview
+                .update(cx, |preview, cx| preview.drop_pane_selection(cx));
+        }
         if self.search.mode {
             self.search_select_all();
             cx.notify();
