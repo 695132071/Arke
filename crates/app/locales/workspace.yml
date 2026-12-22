@@ -1451,6 +1451,24 @@ sidebar.disconnect_drive:
   uk: Відключити мережевий диск
   sk: Odpojiť sieťovú jednotku
   cs: Odpojit síťovou jednotku
+sidebar.drive_unconnected:
+  en: Not connected
+  zh-TW: "未連線"
+  zh-CN: 未连接
+  de: Nicht verbunden
+  es: Sin conectar
+  pt-BR: Não conectada
+  ja: 未接続
+  ru: "Не подключён"
+  fr: "Non connecté"
+  ko: "연결되지 않음"
+  th: "ไม่ได้เชื่อมต่อ"
+  vi: Chưa kết nối
+  it: Non connessa
+  pl: Niepołączony
+  uk: Не підключено
+  sk: Nepripojená
+  cs: Nepřipojeno
 sidebar.require_secure:
   en: "Require a secure connection"
   zh-TW: "改回只用加密連線"

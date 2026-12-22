@@ -108,6 +108,7 @@ mod quick_look;
 mod quick_look_video;
 mod quiet_toasts;
 mod quiet_update;
+mod remembered_drives;
 mod remote;
 mod row_marquee;
 mod scale;
@@ -633,6 +634,8 @@ struct FakeShell {
     /// BitLocker drives that are locked; asking to unlock one (`unlock_drive`) lists it as asked
     /// and unlocks it.
     pub(crate) locked_drives: Mutex<Vec<PathBuf>>,
+    /// Mapped drives that are remembered but not connected (#1972).
+    unconnected_drives: Mutex<Vec<PathBuf>>,
     /// What drives are, but for the plain ones (#2421).
     drive_looks: Mutex<Vec<(PathBuf, crate::drive_looks::DriveLook)>>,
     /// The icons drives were given in Windows (#1882).
@@ -2115,6 +2118,11 @@ impl Shell for FakeShell {
     fn is_drive_locked(&self, root: &Path) -> bool {
         assert!(!arke_core::fs::is_ui_thread());
         self.locked_drives.lock().iter().any(|d| d == root)
+    }
+
+    fn is_drive_unconnected(&self, root: &Path) -> bool {
+        assert!(!arke_core::fs::is_ui_thread());
+        self.unconnected_drives.lock().iter().any(|d| d == root)
     }
 
     fn drive_fault(&self, root: &Path) -> Option<crate::shell::DriveFault> {

@@ -2,8 +2,9 @@
 //!
 //! - Credentials come from Arke's own dialog (`net_dialog.rs`) and go to `WNetAddConnection2W`.
 //!   The password is used for that one call, then zeroed; never logged or stored. Only
-//!   "Remember" hands it to Windows Credential Manager. No `CONNECT_UPDATE_PROFILE`, which
-//!   would persist the connection in the registry.
+//!   "Remember" hands it to Windows Credential Manager. Connecting never asks for
+//!   `CONNECT_UPDATE_PROFILE`, which would persist the connection in the registry; disconnecting
+//!   does, so that a drive Windows remembered is forgotten.
 //! - The network is touched only when a network folder is opened or sign-in is requested.
 
 use crate::error::NetError;
@@ -23,7 +24,14 @@ use windows::Win32::NetworkManagement::WNet::{
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::core::{PCWSTR, PWSTR};
 
+/// Under `HKEY_CURRENT_USER`: the mapped drives Windows remembers for this account, a subkey per
+/// letter.
+pub(crate) const REMEMBERED_DRIVES: &str = "Network";
+
 const DRIVE_REMOTE: u32 = 4;
+
+/// Windows remembers the connection, but it isn't there now.
+const ERROR_CONNECTION_UNAVAIL: u32 = 1201;
 
 /// Maps a WNet result code to an error.
 fn net_error(code: WIN32_ERROR) -> NetError {
@@ -318,7 +326,6 @@ fn drive_target(letter: char) -> Option<(PathBuf, bool)> {
     /// No such drive: an unconnected remembered drive has no root yet.
     const DRIVE_NO_ROOT_DIR: u32 = 1;
     const DRIVE_UNKNOWN: u32 = 0;
-    const ERROR_CONNECTION_UNAVAIL: u32 = 1201;
     if !mpr() {
         return None;
     }
@@ -365,8 +372,13 @@ fn connection_of(letter: char) -> (WIN32_ERROR, PathBuf) {
 /// only SMB shares. The drive type of such a letter says nothing (no root), so the stored mapping
 /// is asked instead. No network access.
 pub fn remembered_unconnected(letter: char) -> bool {
-    const ERROR_CONNECTION_UNAVAIL: u32 = 1201;
     mpr() && connection_of(letter).0 == WIN32_ERROR(ERROR_CONNECTION_UNAVAIL)
+}
+
+/// Whether `root` (`Z:\`) is a mapped drive Windows remembers that isn't connected and whose letter
+/// nothing else uses: opening it reconnects it. No network access.
+pub fn is_unconnected(root: &Path) -> bool {
+    unavailable_drive(root).is_some()
 }
 
 /// The drive letter of `path` if it's on a mapped drive Windows remembers but hasn't connected:
@@ -380,7 +392,8 @@ fn unavailable_drive(path: &Path) -> Option<char> {
 
 /// Reconnects a remembered mapped drive the way File Explorer does, with the credentials Windows
 /// has for it. No prompt: a sign-in failure comes back as an error, and Arke's own sign-in
-/// applies. Touches the network; call from a background thread.
+/// applies. What lists drives is told, since it is no longer unconnected. Touches the network;
+/// call from a background thread.
 fn reconnect_drive(letter: char) -> std::io::Result<()> {
     // winnetwk.h; not in the windows crate.
     windows_core::link!("mpr.dll" "system" fn WNetRestoreSingleConnectionW(
@@ -398,6 +411,11 @@ fn reconnect_drive(letter: char) -> std::io::Result<()> {
     };
     if result == 0 {
         log::info!("reconnected mapped drive {letter}:");
+        super::devnotify::tell_changed();
+        Ok(())
+    } else if connection_of(letter).0 == WIN32_ERROR(0) {
+        // Asked for twice at once (the tree and the list), or another program was faster.
+        log::info!("mapped drive {letter}: was connected meanwhile");
         Ok(())
     } else {
         log::info!("reconnecting mapped drive {letter}: failed: error {result}");
@@ -662,20 +680,23 @@ fn remember(share: &Path, user: &str, password: &str) -> Option<u32> {
     Some(u32::try_from(err.code().0 & 0xFFFF).unwrap_or(0))
 }
 
-/// Disconnects a mapped drive (`Z:\`). Windows refuses while files are open; not forced.
-/// Call from a background thread.
+/// Disconnects a mapped drive (`Z:\`) for good: Windows forgets it too, or it would stay listed as
+/// one to reconnect. One that isn't connected is only forgotten. Windows refuses while files are
+/// open; not forced. Call from a background thread.
 pub fn disconnect(drive: &Path) -> Result<(), NetError> {
-    use windows::Win32::NetworkManagement::WNet::{NET_CONNECT_FLAGS, WNetCancelConnection2W};
+    use windows::Win32::NetworkManagement::WNet::{CONNECT_UPDATE_PROFILE, WNetCancelConnection2W};
+    /// Nothing was connected; what Windows remembered of it is forgotten all the same.
+    const ERROR_NOT_CONNECTED: u32 = 2250;
     if !mpr() {
         return Err(no_mpr());
     }
     let text = drive.to_string_lossy();
     let name = wide(text.trim_end_matches('\\'));
-    // SAFETY: name is a NUL-terminated wide string. Flags 0 leave the reconnect-at-logon
-    // setting alone; force is false.
+    // SAFETY: name is a NUL-terminated wide string; force is false.
     let result =
-        unsafe { WNetCancelConnection2W(PCWSTR(name.as_ptr()), NET_CONNECT_FLAGS(0), false) };
-    if result == WIN32_ERROR(0) {
+        unsafe { WNetCancelConnection2W(PCWSTR(name.as_ptr()), CONNECT_UPDATE_PROFILE, false) };
+    let forgotten = result == WIN32_ERROR(ERROR_NOT_CONNECTED) && !is_unconnected(drive);
+    if result == WIN32_ERROR(0) || forgotten {
         Ok(())
     } else {
         Err(NetError::Os(

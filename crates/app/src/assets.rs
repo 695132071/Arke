@@ -7,16 +7,17 @@ use arke_core::archive_path::ArchivePath;
 use arke_core::filetype::{FileKind, kind_for_extension};
 use arke_core::remote::{RemoteUrl, Scheme};
 pub(crate) use arke_ui::assets::{Assets, Icon, RING_TRACK, ring_arc};
-use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Pixels, Styled, div, svg};
+use gpui::{
+    AnyElement, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Styled, div, svg,
+};
 
 use crate::drive_looks::{self, DriveLook};
 use crate::shell::{KnownFolder, SystemIcon};
 use crate::{system_look, theme};
 
-/// The padlock File Explorer puts on a BitLocker drive that is locked (#623): a small lock on a
-/// rounded patch of the surface colour, over the drive icon's bottom-right corner. `icon` is the
-/// size of the drive icon `visual` was drawn at.
-fn with_lock_badge(visual: AnyElement, icon: Pixels) -> AnyElement {
+/// What the drive icon `visual` shows of its state: a small `mark` in `color` on a rounded patch of
+/// the surface colour, over its bottom-right corner. `icon` is the size `visual` was drawn at.
+fn with_badge(visual: AnyElement, icon: Pixels, mark: Icon, color: gpui::Rgba) -> AnyElement {
     let size = (icon * 0.62).max(theme::scaled_px(9.));
     let layer = |path: Icon, color: gpui::Rgba| {
         svg()
@@ -33,12 +34,13 @@ fn with_lock_badge(visual: AnyElement, icon: Pixels) -> AnyElement {
         .child(visual)
         .child(
             div()
+                .debug_selector(move || format!("drive-badge {mark:?}"))
                 .absolute()
                 .right(gpui::px(-3.))
                 .bottom(gpui::px(-3.))
                 .size(size)
                 .child(layer(Icon::LinkBadgeFill, theme::surface()))
-                .child(layer(Icon::Lock, theme::text())),
+                .child(layer(mark, color)),
         )
         .into_any_element()
 }
@@ -88,9 +90,10 @@ pub(crate) fn archive_visual(ext: &str, size: Pixels) -> AnyElement {
 
 /// [`tinted`] for the place `path`, wherever it is shown: an archive opened as a folder has the
 /// icon its file has in the list ([`archive_type`]); a drive is drawn as what it is, or with the
-/// icon it was given in Windows, and with a lock while BitLocker has it locked; a server by what
-/// it speaks. With the system's icons ([`crate::system_look`]) a drive has the system's, which
-/// shows all of that itself.
+/// icon it was given in Windows, and with a lock while BitLocker has it locked or a cross while it
+/// isn't connected; a server by what it speaks. With the system's icons
+/// ([`crate::system_look`]) a drive has the system's, which shows all of that itself; only one
+/// that isn't connected keeps Arke's, as the system isn't asked about it.
 pub(crate) fn place_visual(
     path: &Path,
     icon: Icon,
@@ -133,8 +136,12 @@ fn own_place_visual(path: &Path, icon: Icon, size: Pixels, color: Hsla) -> AnyEl
     }
     let visual = drive_looks::own_icon(path, size)
         .unwrap_or_else(|| tinted(shown_as(path, icon), size, color));
+    // The marks File Explorer has for the same: a padlock while BitLocker has it locked (#623), a
+    // red cross while a mapped drive isn't connected (#1972).
     if drive_looks::is_locked(path) {
-        with_lock_badge(visual, size)
+        with_badge(visual, size, Icon::Lock, theme::text())
+    } else if drive_looks::is_unconnected(path) {
+        with_badge(visual, size, Icon::Unconnected, theme::danger())
     } else {
         visual
     }

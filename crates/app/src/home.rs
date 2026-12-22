@@ -1538,6 +1538,14 @@ impl HomePage {
             HomeEvent::OpenFolder(path) => Some(path.clone()),
             _ => None,
         };
+        // A mapped drive that isn't connected says so in place of its space (#1972).
+        let (detail, space) = match menu_path.as_deref() {
+            Some(path) => (
+                crate::drive_looks::state_text(path).or(detail),
+                crate::drive_looks::shown_space(path, space),
+            ),
+            None => (detail, space),
+        };
         let detail = space
             .map(|(free, total)| {
                 t!(

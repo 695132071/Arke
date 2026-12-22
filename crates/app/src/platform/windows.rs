@@ -1982,6 +1982,9 @@ impl Shell for WinShell {
             SystemIcon::Folder => icons::folder(px),
             SystemIcon::Known(folder) => icons::known_folder(known_folder_id(*folder), px),
             SystemIcon::Type(ext) => icons::of_type(ext, px),
+            // Asked about a drive that isn't connected, the shell may look for its server; Arke's
+            // own icon has the cross for it (#1972).
+            SystemIcon::Drive(root) if net::is_unconnected(root) => None,
             SystemIcon::Drive(root) => icons::drive(root, px),
         }
     }
@@ -2385,6 +2388,11 @@ impl Shell for WinShell {
             "is_drive_locked must not run on the UI thread"
         );
         bitlocker::is_locked(root)
+    }
+
+    fn is_drive_unconnected(&self, root: &Path) -> bool {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        net::is_unconnected(root)
     }
 
     fn drive_fault(&self, root: &Path) -> Option<crate::shell::DriveFault> {

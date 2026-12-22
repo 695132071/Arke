@@ -39,6 +39,9 @@ pub(crate) fn follow_drive_removals(cx: &mut App, services: &Services) {
                     drives_changed(cx);
                     drive_check::noticed(&shell, cx);
                 }),
+                platform::DriveEvent::MayHaveChanged => {
+                    cx.update(|cx| drive_check::check(&shell, cx));
+                }
                 platform::DriveEvent::Dismounted => {
                     cx.update(|cx| drive_check::dismounted(&shell, cx));
                 }

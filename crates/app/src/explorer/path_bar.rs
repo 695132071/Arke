@@ -647,13 +647,16 @@ impl Explorer {
             let PlaceKind::Drive { remote, space } = place.kind else {
                 continue;
             };
-            let detail = space.filter(|&(_, total)| total > 0).map(|(free, total)| {
-                t!(
-                    "home.space",
-                    free = arke_core::format::format_size(free),
-                    total = arke_core::format::format_size(total)
+            let detail = crate::drive_looks::state_text(&place.path).or_else(|| {
+                let (free, total) = space.filter(|&(_, total)| total > 0)?;
+                Some(
+                    t!(
+                        "home.space",
+                        free = arke_core::format::format_size(free),
+                        total = arke_core::format::format_size(total)
+                    )
+                    .into_owned(),
                 )
-                .into_owned()
             });
             items.push(PopupItem {
                 icon: Some(if remote { Icon::NetDrive } else { Icon::Drive }),

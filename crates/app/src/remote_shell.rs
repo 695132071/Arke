@@ -2458,6 +2458,9 @@ impl Shell for RemoteShell {
     fn is_drive_locked(&self, root: &Path) -> bool {
         !off_disk(root) && self.inner.is_drive_locked(root)
     }
+    fn is_drive_unconnected(&self, root: &Path) -> bool {
+        !off_disk(root) && self.inner.is_drive_unconnected(root)
+    }
     fn drive_fault(&self, root: &Path) -> Option<crate::shell::DriveFault> {
         if off_disk(root) {
             return None;

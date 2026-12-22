@@ -568,6 +568,10 @@ impl Explorer {
         }
         let shell = Arc::clone(&self.services.shell);
         let read: crate::net_space::ReadSpace = Arc::new(move |root: &std::path::Path| {
+            // It has none to tell until it is connected, and the list is read again then.
+            if shell.is_drive_unconnected(root) {
+                return None;
+            }
             shell
                 .disk_spaces(std::slice::from_ref(&root.to_path_buf()))
                 .into_iter()

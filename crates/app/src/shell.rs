@@ -2060,6 +2060,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = root;
         false
     }
+    /// Whether `root` is a mapped drive the system remembers but hasn't connected (#1972): listed,
+    /// and connected when it is opened. From the system's own record, no network; background
+    /// thread.
+    fn is_drive_unconnected(&self, root: &Path) -> bool {
+        let _ = root;
+        false
+    }
     /// Why the drive at `root`, which couldn't be listed and isn't locked, can't be read (#1516):
     /// `None` when it can't be told. May take many seconds on a failing drive; background thread.
     fn drive_fault(&self, root: &Path) -> Option<DriveFault> {

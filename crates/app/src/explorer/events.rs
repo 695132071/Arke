@@ -19,6 +19,25 @@ use super::{
 };
 use crate::shell::{Place, PlaceKind};
 
+/// Why `path` couldn't be opened, for the message over the folder that stays on screen.
+fn refused_text(path: &Path, error: String, kind: FailKind) -> String {
+    if kind == FailKind::Offline {
+        // The reason names the server already; with the path in front as well, the toast runs past
+        // its four lines and gets cut off.
+        return error;
+    }
+    t!("error.open_failed", name = short_path(path), error = error).into_owned()
+}
+
+/// What helps with `path` that couldn't be opened, if anything does.
+fn refused_action(path: &Path, kind: FailKind) -> Option<ErrorAction> {
+    match kind {
+        FailKind::Offline => Some(ErrorAction::Retry(path.to_path_buf())),
+        FailKind::NeedsLogin => Some(ErrorAction::Login(path.to_path_buf())),
+        FailKind::Declined | FailKind::Other => None,
+    }
+}
+
 impl Explorer {
     #[expect(clippy::too_many_lines, reason = "one short arm per background event")]
     pub(super) fn handle_event(&mut self, event: AppEvent, cx: &mut Context<Self>) {
@@ -575,20 +594,13 @@ impl Explorer {
             // The user said no to the question for an archive's password: everything stays as it
             // was, and nothing went wrong.
             self.error = None;
-        } else if kind == FailKind::Offline {
-            // The reason names the server already; with the path in front as well, the toast
-            // runs past its four lines and gets cut off.
-            self.error = Some(error);
         } else {
-            self.error =
-                Some(t!("error.open_failed", name = short_path(&path), error = error).into_owned());
+            self.error = Some(refused_text(&path, error, kind));
         }
         self.error_action = match kind {
-            FailKind::Offline => Some(ErrorAction::Retry(path.clone())),
-            FailKind::NeedsLogin => Some(ErrorAction::Login(path.clone())),
             // The page in its place offers to ask again.
             FailKind::Declined if self.failed.is_some() => Some(ErrorAction::Retry(path.clone())),
-            FailKind::Declined | FailKind::Other => None,
+            _ => refused_action(&path, kind),
         };
         let offline = kind == FailKind::Offline;
         if offline && let Some(failed) = self.failed.as_mut() {
@@ -637,6 +649,20 @@ impl Explorer {
             // Listing the folder shown again failed: it may have been deleted.
             self.ask_if_gone(path);
         }
+        cx.notify();
+    }
+
+    /// The sidebar's tree couldn't connect the drive `path` the user expanded there (#1972): what
+    /// the pane shows stays, and it says why, with what helps.
+    pub(crate) fn expand_failed(
+        &mut self,
+        path: &Path,
+        error: String,
+        kind: FailKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = Some(refused_text(path, error, kind));
+        self.error_action = refused_action(path, kind);
         cx.notify();
     }
 
@@ -692,7 +718,16 @@ impl Explorer {
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         spawn_thread("drive-locked", move || {
-            if shell.is_drive_locked(&root) {
+            // Neither is asked about the network: a mapped drive that couldn't be connected has
+            // said why already, and has no disk here to unlock or format.
+            let network = shell
+                .net_probe()
+                .is_some_and(|probe| probe.unc(&root).is_some());
+            if network {
+                if restore {
+                    let _ = tx.send(AppEvent::DriveNotLocked);
+                }
+            } else if shell.is_drive_locked(&root) {
                 let _ = tx.send(AppEvent::DriveLocked(root));
             } else if let Some(fault) = shell.drive_fault(&root) {
                 // A failing drive may take many seconds to answer: here, on a thread of its own.

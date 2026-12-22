@@ -82,6 +82,12 @@ const TREE_MAX_CHILDREN: usize = 500;
 /// Subfolders of a tree node; `None` while listing.
 type TreeChildren = Option<Rc<[PathBuf]>>;
 
+/// The subfolders of a folder as listed, and those of them with no subfolder of their own.
+type Subfolders = (Vec<PathBuf>, Vec<PathBuf>);
+
+/// Why a mapped drive couldn't be connected, and what helps ([`arke_core::net::describe`]).
+type Refused = (String, arke_core::net::FailKind);
+
 /// What the file list hides, read from the settings: the hidden attribute and dot names unless
 /// "Show hidden items" is on, and protected system items unless they are shown. The tree lists
 /// by the same function ([`arke_core::Entry::concealed_with`]), so it follows the setting (#1570).
@@ -204,6 +210,14 @@ impl Tree {
         }
         self.leaf.extend(leaves);
         self.children.insert(dir, Some(dirs.into()));
+    }
+
+    /// `dir` couldn't be listed, as its drive couldn't be connected: it closes, and is listed anew
+    /// the next time it opens.
+    fn unlisted(&mut self, dir: &Path) {
+        self.open.remove(dir);
+        self.fav_open.remove(dir);
+        self.children.remove(dir);
     }
 
     /// The pinned folders `pins` are to be checked for subfolders under `hiding`; false when they
@@ -484,12 +498,22 @@ impl Sidebar {
         // A drive: what the number on the right is, as File Explorer's navigation pane tells.
         let space_tip = space.as_ref().map(|s| s.bytes);
         let indent = tree_indent() * depth as f32;
+        // A mapped drive that isn't connected (#1972): its icon has a cross, its name is dimmed, and
+        // the words for it are in the tooltip and read out. Only a place can be one.
+        let state = match icon {
+            TreeIcon::Place(_) => crate::drive_looks::state_text(path),
+            TreeIcon::Folder | TreeIcon::Custom(_) => None,
+        };
+        let unconnected = state.is_some();
+        let spoken = || crate::a11y::item_label(&label, state.as_slice());
         // A name the row cuts off shows whole on hover (#1672); a drive's row has its space there,
         // and a name being typed is covered by the box.
-        let cut_tip = if space.is_none() && renaming.is_none() {
-            self.cut_off_tip(&label, indent, cx)
-        } else {
+        let cut_tip = if space.is_some() || renaming.is_some() {
             None
+        } else if unconnected {
+            Some(SharedString::from(spoken()))
+        } else {
+            self.cut_off_tip(&label, indent, cx)
         };
         let key = tree_key(favorite, depth, path);
         if !here
@@ -501,7 +525,7 @@ impl Sidebar {
         }
         let row = div()
                 .id(key.clone())
-                .a11y_lazy(gpui::Role::TreeItem, || label.clone())
+                .a11y_lazy(gpui::Role::TreeItem, spoken)
                 .debug_selector(|| format!("sidebar {label}"))
                 // Nesting level, from 0 as AccessKit counts it (UI Automation gets it plus one);
                 // "selected" only on the current row.
@@ -524,6 +548,7 @@ impl Sidebar {
                 .pr(theme::s_8())
                 .rounded(theme::r_8())
                 .cursor_pointer()
+                .when(unconnected, |d| d.text_color(theme::text_subtle()))
                 // Current location: neutral wash, drawn by the row once its highlight has
                 // travelled here (#605).
                 .when(here, |d| {
@@ -1033,9 +1058,10 @@ impl Sidebar {
         let icon = place_icon(place.kind);
         let space = match place.kind {
             // A finished disc is always full, which is no news.
-            PlaceKind::Drive { space, .. } => space.filter(|&(free, total)| {
-                total > 0 && !(free == 0 && crate::drive_looks::kind(&place.path).is_disc())
-            }),
+            PlaceKind::Drive { space, .. } => crate::drive_looks::shown_space(&place.path, space)
+                .filter(|&(free, total)| {
+                    total > 0 && !(free == 0 && crate::drive_looks::kind(&place.path).is_disc())
+                }),
             _ => None,
         };
         // Drives get free space on the right and a thin usage bar under the label.
@@ -1117,14 +1143,18 @@ fn child_name(path: &Path) -> String {
 
 /// Subfolders of `dir` in the tree's order, and which of them have no subfolder of their own (only
 /// checked when `local`: network paths can be slow). A server (`\\nas`) has no folder to list:
-/// `probe` says what it shares (#938). Runs on a background thread.
+/// `probe` says what it shares (#938). A mapped drive that isn't connected is connected first, as
+/// when it is opened (#1972); an error is why that failed. Runs on a background thread.
 fn list_subfolders(
     fs: &dyn arke_core::Fs,
     probe: Option<&dyn arke_core::net::NetProbe>,
     dir: &Path,
     local: bool,
     hiding: Hiding,
-) -> (Vec<PathBuf>, Vec<PathBuf>) {
+) -> Result<Subfolders, Refused> {
+    if let Some(Err(err)) = probe.and_then(|probe| probe.reconnect(dir)) {
+        return Err(arke_core::net::describe(&err, true));
+    }
     let entries: Vec<arke_core::Entry> =
         if let Some((probe, server)) = probe.zip(arke_core::net::share_server(dir)) {
             probe
@@ -1156,7 +1186,7 @@ fn list_subfolders(
     } else {
         Vec::new()
     };
-    (dirs, leaves)
+    Ok((dirs, leaves))
 }
 
 /// The places listed under This PC. Network drives go under Network, unless Network is hidden
@@ -1180,7 +1210,14 @@ pub(in crate::workspace) const fn in_this_pc(kind: PlaceKind, mapped: bool) -> b
 /// How many places the tree can follow into: This PC's, and the mapped drives wherever they are
 /// listed (under Network too, #1830), so the tree follows again once they have loaded.
 fn this_pc_count(places: &[Place]) -> usize {
-    places.iter().filter(|p| in_this_pc(p.kind, true)).count()
+    places.iter().filter(|p| can_follow_into(p)).count()
+}
+
+/// Whether the tree follows into `place`. Not into a mapped drive that isn't connected: following
+/// connects nothing by itself, and goes on once the drive is there (#1972).
+fn can_follow_into(place: &Place) -> bool {
+    let mapped = matches!(place.kind, PlaceKind::Drive { remote: true, .. });
+    in_this_pc(place.kind, true) && !(mapped && crate::drive_looks::is_unconnected(&place.path))
 }
 
 /// Whether `here` is on a mapped drive that is listed under Network (`mapped` false), not under
@@ -1199,7 +1236,7 @@ fn in_network(places: &[Place], here: &Path, mapped: bool) -> bool {
 fn follow_chain(places: &[Place], here: &Path) -> Vec<PathBuf> {
     let Some(root) = places
         .iter()
-        .filter(|p| in_this_pc(p.kind, true) && here.starts_with(&p.path))
+        .filter(|p| here.starts_with(&p.path) && can_follow_into(p))
         .map(|p| p.path.as_path())
         .max_by_key(|root| root.components().count())
     else {
@@ -1335,7 +1372,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.list_tree_node(path, cx);
+        self.list_tree_node(path, true, cx);
     }
 
     /// An operation took `gone` away: every pane showing one of them, or a folder inside one, in
@@ -1418,20 +1455,28 @@ impl Workspace {
         // One known to have no subfolders may have its first.
         let known_empty = self.sidebar.update(cx, |s, _| s.tree.leaf.remove(dir));
         if known_empty || matches!(self.sidebar.read(cx).tree.children(dir), Some(Some(_))) {
-            self.list_tree_node(dir.to_path_buf(), cx);
+            self.list_tree_node(dir.to_path_buf(), false, cx);
         }
     }
 
-    /// Lists the subfolders of the node `path` on a background thread.
-    fn list_tree_node(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// Lists the subfolders of the node `path` on a background thread. When its drive can't be
+    /// connected, the active pane says why if the user expanded it (`asked`).
+    fn list_tree_node(&mut self, path: PathBuf, asked: bool, cx: &mut Context<Self>) {
         let fs = Arc::clone(&self.services.fs);
         let shell = Arc::clone(&self.services.shell);
         let hiding = Hiding::of(&SettingsStore::global(cx).read(cx).settings);
-        let (tx, rx) = flume::bounded::<(Vec<PathBuf>, Vec<PathBuf>)>(1);
+        let (tx, rx) = flume::bounded::<Result<Subfolders, Refused>>(1);
         let dir = path.clone();
         let spawned = std::thread::Builder::new()
             .name("tree".into())
             .spawn(move || {
+                // Only the user has a drive connected: listed again for another reason, one that
+                // isn't connected any more closes.
+                let root = dir.ancestors().last().unwrap_or(&dir);
+                if !asked && shell.is_drive_unconnected(root) {
+                    let _ = tx.send(Err((String::new(), arke_core::net::FailKind::Offline)));
+                    return;
+                }
                 let local = shell.is_local_disk(&dir);
                 let probe = shell.net_probe();
                 let _ = tx.send(list_subfolders(
@@ -1446,9 +1491,14 @@ impl Workspace {
             return;
         }
         cx.spawn(async move |this, cx| {
-            if let Ok((dirs, leaves)) = rx.recv_async().await {
+            if let Ok(listed) = rx.recv_async().await {
                 let _ = this.update(cx, |this, cx| {
-                    this.tree_listed(path, dirs, leaves, hiding, cx);
+                    if let Some((error, kind)) = this.tree_listed(&path, listed, hiding, cx)
+                        && asked
+                    {
+                        let view = this.active_view().clone();
+                        view.update(cx, |v, cx| v.expand_failed(&path, error, kind, cx));
+                    }
                 });
             }
         })
@@ -1458,20 +1508,27 @@ impl Workspace {
 
     /// A folder's subfolders arrived from the background, listed under the rules `hiding`. Under
     /// rules that changed meanwhile they are dropped: the list under the new ones is on its way
-    /// (`Self::tree_rehide`).
+    /// (`Self::tree_rehide`). A drive that couldn't be connected closes, and why is returned.
     fn tree_listed(
         &mut self,
-        dir: PathBuf,
-        dirs: Vec<PathBuf>,
-        leaves: Vec<PathBuf>,
+        dir: &Path,
+        listed: Result<Subfolders, Refused>,
         hiding: Hiding,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<Refused> {
+        cx.notify();
+        let (dirs, leaves) = match listed {
+            Ok(listed) => listed,
+            Err(refused) => {
+                self.sidebar.update(cx, |s, _| s.tree.unlisted(dir));
+                return Some(refused);
+            }
+        };
         if Hiding::of(&SettingsStore::global(cx).read(cx).settings) == hiding {
             self.sidebar
-                .update(cx, |s, _| s.tree.listed(dir, dirs, leaves));
+                .update(cx, |s, _| s.tree.listed(dir.to_path_buf(), dirs, leaves));
         }
-        cx.notify();
+        None
     }
 
     /// Settings changed: if the rules the file list hides items by did (Show hidden items, dot
@@ -1483,7 +1540,7 @@ impl Workspace {
             return;
         };
         for dir in open {
-            self.list_tree_node(dir, cx);
+            self.list_tree_node(dir, false, cx);
         }
         cx.notify();
     }
@@ -1523,7 +1580,7 @@ impl Workspace {
         let fs = Arc::clone(&self.services.fs);
         let shell = Arc::clone(&self.services.shell);
         let hiding = Hiding::of(&SettingsStore::global(cx).read(cx).settings);
-        let (tx, rx) = flume::unbounded::<(PathBuf, Vec<PathBuf>, Vec<PathBuf>)>();
+        let (tx, rx) = flume::unbounded::<(PathBuf, Result<Subfolders, Refused>)>();
         let spawned = std::thread::Builder::new()
             .name("tree-follow".into())
             .spawn(move || {
@@ -1533,9 +1590,12 @@ impl Workspace {
                         return;
                     }
                     let local = shell.is_local_disk(&dir);
-                    let (dirs, leaves) =
+                    let listed =
                         list_subfolders(fs.as_ref(), probe.as_deref(), &dir, local, hiding);
-                    if tx.send((dir, dirs, leaves)).is_err() {
+                    // The pane opens the same folder and says why its drive can't be connected;
+                    // nothing under it can be listed.
+                    let refused = listed.is_err();
+                    if tx.send((dir, listed)).is_err() || refused {
                         return;
                     }
                 }
@@ -1544,10 +1604,10 @@ impl Workspace {
             return;
         }
         cx.spawn(async move |this, cx| {
-            while let Ok((dir, dirs, leaves)) = rx.recv_async().await {
+            while let Ok((dir, listed)) = rx.recv_async().await {
                 if this
                     .update(cx, |this, cx| {
-                        this.tree_listed(dir, dirs, leaves, hiding, cx);
+                        this.tree_listed(&dir, listed, hiding, cx);
                     })
                     .is_err()
                 {
@@ -1811,6 +1871,7 @@ mod tests {
                 false,
                 Hiding::default(),
             )
+            .unwrap()
             .0
         };
         assert_eq!(
@@ -1820,6 +1881,55 @@ mod tests {
         assert!(list(r"C:\gone").is_empty());
         let names = [r"\\nas\docs", r"\\nas\docs\2026", r"C:\a"].map(|p| child_name(Path::new(p)));
         assert_eq!(names, ["docs", "2026", "a"]);
+    }
+
+    /// #1972: a mapped drive that isn't connected is connected before it is listed. When that fails
+    /// nothing is read from it, and it closes instead of being taken for one without folders.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
+    fn a_drive_that_isnt_connected_is_connected_before_it_is_listed() {
+        use arke_core::net::{FailKind, NetProbe};
+        use arke_core::{Entry, EntryKind};
+        /// Connects a drive, or fails to with this Windows error code.
+        struct Mapped(Option<i32>);
+        impl NetProbe for Mapped {
+            fn unc(&self, _: &Path) -> Option<PathBuf> {
+                None
+            }
+            fn reach(&self, _: &str) -> arke_core::net::Reach {
+                arke_core::net::Reach::Up
+            }
+            fn reconnect(&self, _: &Path) -> Option<std::io::Result<()>> {
+                Some(match self.0 {
+                    Some(code) => Err(std::io::Error::from_raw_os_error(code)),
+                    None => Ok(()),
+                })
+            }
+        }
+        const BAD_NETPATH: i32 = 53;
+        let z = Path::new(r"Z:\");
+        let fs = arke_core::fake::FakeFs::new();
+        fs.insert_dir(z, vec![Entry::new("films", EntryKind::Dir, 0, None, 0)]);
+        let list = |failing: Option<i32>| {
+            list_subfolders(
+                fs.as_ref(),
+                Some(&Mapped(failing)),
+                z,
+                false,
+                Hiding::default(),
+            )
+        };
+        assert_eq!(list(None).unwrap().0, [PathBuf::from(r"Z:\films")]);
+        let read = fs.read_dir_calls();
+        let (reason, kind) = list(Some(BAD_NETPATH)).unwrap_err();
+        assert!(!reason.is_empty() && kind == FailKind::Offline);
+        assert_eq!(fs.read_dir_calls(), read, "nothing is read from it");
+
+        let mut tree = Tree::default();
+        assert!(tree.toggle(z, false));
+        tree.unlisted(z);
+        assert!(!tree.is_open(z, false) && !tree.is_leaf(z));
+        assert!(tree.children(z).is_none(), "listed anew the next time");
     }
 
     /// A folder renamed while it is open stays open with what is under it, and one known to have
@@ -1865,7 +1975,9 @@ mod tests {
             vec![folder("a", 0), folder(".git", 0), folder("h", 0x2)],
         );
         let list = |hiding: Hiding| {
-            list_subfolders(fs.as_ref(), None, Path::new(r"C:\w"), false, hiding).0
+            list_subfolders(fs.as_ref(), None, Path::new(r"C:\w"), false, hiding)
+                .unwrap()
+                .0
         };
         let dots = Hiding {
             dot_hidden: true,

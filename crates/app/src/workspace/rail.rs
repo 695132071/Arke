@@ -1304,11 +1304,16 @@ impl Sidebar {
             .enumerate()
             .map(|(ix, (path, label, kind))| {
                 let here = current.as_deref() == Some(path.as_path());
+                // A mapped drive that isn't connected is dimmed, and its name says so (#1972).
+                let state = crate::drive_looks::state_text(&path);
                 let color = if here {
                     theme::text()
+                } else if state.is_some() {
+                    theme::text_disabled()
                 } else {
                     theme::text_muted()
                 };
+                let label = crate::a11y::item_label(&label, state.as_slice());
                 // A drive is its letter; the others have no letter, so their icon.
                 let glyph = if matches!(kind, PlaceKind::Drive { .. }) {
                     div()

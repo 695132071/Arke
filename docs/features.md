@@ -324,6 +324,12 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Drives are drawn as what they are: a disk in the computer, one on a cable, a stick, a disc drive
   with or without a disc (which goes by the disc's name), a mapped drive. Servers show what they
   speak (SFTP, WebDAV, FTP). A drive that was given an icon in Windows keeps it.
+- A network drive Windows remembers but hasn't connected (after a restart, or away from its network)
+  is listed as File Explorer lists it, in the sidebar, on Home and in the path bar's list: with a
+  cross on its icon and the words "Not connected", which screen readers read out. Opening or
+  expanding it connects it, and says why when that fails. Listing asks no server, only Windows'
+  own record, and follows when File Explorer, a VPN or another program connects, disconnects or
+  removes a drive. Disconnect in its menu removes it for good, also while it isn't connected.
 - Opening a disc drive from Home runs the program an installation disc names (its `autorun.inf`),
   as a double-click in File Explorer's This PC does; the sidebar and "Open in new tab" browse it.
 - A BitLocker drive that is locked has an Unlock button where its contents would be, which shows

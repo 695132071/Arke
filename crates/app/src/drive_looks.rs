@@ -1,11 +1,12 @@
 //! What each drive's icon shows beyond its being a drive: a disk on a cable, a stick or a disc
-//! (#2421), the icon it was given in Windows (#1882), and the lock of a BitLocker drive that is
-//! locked now (#623).
+//! (#2421), the icon it was given in Windows (#1882), the lock of a BitLocker drive that is locked
+//! now (#623), and the cross of a mapped drive that isn't connected (#1972).
 //!
 //! The drive list never waits for any of it: it is asked here, on a thread of its own after the
-//! list is in ([`refresh`]), and only of the local drives, but for an icon set in the registry. The
-//! answers are kept for the icons to read while they draw; a drive found locked by failing to open,
-//! or opened after unlocking, updates them too.
+//! list is in ([`refresh`]), and only of the local drives, but for an icon set in the registry and
+//! whether a mapped drive is connected, which Windows has on record. The answers are kept for the
+//! icons to read while they draw; a drive found locked by failing to open, or opened after
+//! unlocking, updates them too.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, Pixels, RenderImage, Window, img, prelude::*};
 use parking_lot::RwLock;
+use rust_i18n::t;
 
 pub(crate) use crate::platform::drive_look::DriveLook;
 use crate::shell::{Place, PlaceKind, Shell};
@@ -29,6 +31,8 @@ struct Look {
     kind: DriveLook,
     own: Option<OwnIcon>,
     locked: bool,
+    /// A mapped drive Windows remembers but hasn't connected.
+    unconnected: bool,
 }
 
 /// The icon a drive was given, at [`FRAMES`].
@@ -78,6 +82,24 @@ pub(crate) fn is_locked(root: &Path) -> bool {
     with_look(root, |look| look.locked).unwrap_or(false)
 }
 
+/// Whether the drive at `root` is a mapped one that isn't connected: opening it connects it.
+/// Cheap: for drawing.
+pub(crate) fn is_unconnected(root: &Path) -> bool {
+    with_look(root, |look| look.unconnected).unwrap_or(false)
+}
+
+/// (free, total) bytes to show for the drive at `root` that has `space` on record: none while it
+/// isn't connected, when what was read before says nothing about now. Cheap: for drawing.
+pub(crate) fn shown_space(root: &Path, space: Option<(u64, u64)>) -> Option<(u64, u64)> {
+    space.filter(|_| !is_unconnected(root))
+}
+
+/// The words that say so of a drive that isn't connected, `None` for any other: next to its name,
+/// and read out with it.
+pub(crate) fn state_text(root: &Path) -> Option<String> {
+    is_unconnected(root).then(|| t!("sidebar.drive_unconnected").into_owned())
+}
+
 /// What the drive at `root` is, as far as is known. Cheap: for drawing.
 pub(crate) fn kind(root: &Path) -> DriveLook {
     with_look(root, |look| look.kind).unwrap_or_default()
@@ -115,6 +137,7 @@ pub(crate) fn set_locked(root: &Path, locked: bool, cx: &mut App) {
                 kind: DriveLook::default(),
                 own: None,
                 locked,
+                unconnected: false,
             }),
         }
     }
@@ -148,9 +171,12 @@ pub(crate) fn refresh(shell: &Arc<dyn Shell>, places: &[Place], cx: &mut App) {
                 }
                 next
             });
-            let Some(asks) = next else {
+            let Some(mut asks) = next else {
                 return;
             };
+            // Mapped drives first: about them only records are read, while a local one may have to
+            // wake up.
+            asks.sort_by_key(|ask| !ask.remote);
             let (tell, told) = flume::unbounded();
             let shell = Arc::clone(&shell);
             crate::explorer::spawn_thread("drive-looks", move || {
@@ -196,6 +222,7 @@ fn read(shell: &dyn Shell, ask: Ask) -> Look {
         },
         own,
         locked: !ask.remote && !ask.ready && shell.is_drive_locked(&ask.root),
+        unconnected: ask.remote && shell.is_drive_unconnected(&ask.root),
         root: ask.root,
     }
 }
@@ -221,7 +248,7 @@ fn own_frames(shell: &dyn Shell, file: &Path, index: i32) -> Option<OwnIcon> {
 fn keep(new: Look, cx: &mut App) {
     let shows = |look: &Look| {
         let own = look.own.as_ref().map(|own| own.stamp);
-        (look.kind, look.locked, own)
+        (look.kind, look.locked, look.unconnected, own)
     };
     // One not kept yet is drawn as the plain drive.
     if with_look(&new.root, shows).unwrap_or_default() == shows(&new) {
@@ -325,6 +352,29 @@ mod tests {
         });
     }
 
+    /// #1972: a mapped drive that isn't connected shows no space, not even what it had the last
+    /// time, until it is connected again.
+    #[gpui::test]
+    fn an_unconnected_drive_shows_no_space(cx: &mut TestAppContext) {
+        let root = Path::new(r"V:\");
+        let mapped = |unconnected| Look {
+            root: root.to_path_buf(),
+            kind: DriveLook::default(),
+            own: None,
+            locked: false,
+            unconnected,
+        };
+        cx.update(|cx| {
+            assert_eq!(shown_space(root, Some((1, 2))), Some((1, 2)));
+            keep(mapped(true), cx);
+            assert!(is_unconnected(Path::new(r"v:\")) && state_text(root).is_some());
+            assert_eq!(shown_space(root, Some((1, 2))), None);
+            keep(mapped(false), cx);
+            assert!(!is_unconnected(root) && state_text(root).is_none());
+            assert_eq!(shown_space(root, Some((1, 2))), Some((1, 2)));
+        });
+    }
+
     /// What was read replaces what was known, and a drive that is gone is forgotten.
     #[gpui::test]
     fn a_drive_is_known_until_it_is_gone(cx: &mut TestAppContext) {
@@ -333,6 +383,7 @@ mod tests {
             kind,
             own: None,
             locked: false,
+            unconnected: false,
         };
         cx.update(|cx| {
             keep(stick(DriveLook::Stick), cx);
