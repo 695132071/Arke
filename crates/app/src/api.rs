@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use arke_core::archive_path::in_archive;
-use arke_core::index_query::{Kind, NameMatch, Query};
+use arke_core::index_query::{Clock, Kind, NameMatch, Query};
 use arke_core::site::{Site, off_disk, site_of};
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
@@ -287,6 +287,12 @@ fn parse_search(object: &Map<String, Value>) -> Result<Request, ApiError> {
         None => return Err(bad("\"query\" is missing")),
         Some(_) => return Err(bad("\"query\" is not a string")),
     };
+    // Which items have a tag is known to the windows only, and no hits would say none has.
+    if !Query::parse(&query, Clock::default()).tags.is_empty() {
+        return Err(bad(
+            "\"query\" has a tag: filter, which only the search box takes",
+        ));
+    }
     let limit = match object.get("limit") {
         None | Some(Value::Null) => DEFAULT_SEARCH_LIMIT,
         // A larger one is cut, not refused.
@@ -1683,6 +1689,7 @@ mod tests {
             r#"{"v":1,"cmd":"search","query":""}"#,
             r#"{"v":1,"cmd":"search","query":"  "}"#,
             r#"{"v":1,"cmd":"search","query":5}"#,
+            r#"{"v":1,"cmd":"search","query":"report tag:work"}"#,
             r#"{"v":1,"cmd":"search","query":"a","limit":0}"#,
             r#"{"v":1,"cmd":"search","query":"a","limit":-3}"#,
             r#"{"v":1,"cmd":"search","query":"a","limit":2.5}"#,
