@@ -189,6 +189,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
         Icon::ViewList,
         &["sidebar.move_to_list", "sidebar.move_to_tiles"],
     ),
+    entry("move_group", Icon::Folder, &["sidebar.move_to_group"]),
     entry(
         "rename_place",
         Icon::Rename,

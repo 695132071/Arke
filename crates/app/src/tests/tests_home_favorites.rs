@@ -118,7 +118,7 @@ fn home_keeps_its_cards_when_the_sidebar_lists_the_favorites(cx: &mut TestAppCon
 
     // a takes c's place: past the file between them, which keeps its own.
     change(cx, |st| {
-        let slot = st.home_slot(2);
+        let slot = st.home_slot(&p("a"), 2);
         st.place_pin(&p("a"), slot, &[]);
     });
     refresh(cx);

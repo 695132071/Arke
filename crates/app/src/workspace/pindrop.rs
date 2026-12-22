@@ -27,11 +27,13 @@ use rust_i18n::t;
 use super::{DraggedTab, Workspace};
 use crate::explorer::drop_policy::{Highlight, Insert, Op, Source, Target, Zone};
 use crate::explorer::{DraggedFiles, FileDrag};
-use crate::settings::{PinSlot, SettingsStore};
+use crate::settings::{PinSlot, Settings, SettingsStore};
 
 /// The favorites' lists, as their drop places name them (`DropPlace::item`).
 pub(crate) const TILES: u32 = 0;
 pub(crate) const LIST: u32 = 1;
+/// The first group's (#1272); the others follow in their order.
+const GROUPS: u32 = 2;
 
 /// How far the cursor may move from where an insertion point was reported and still drop there:
 /// the gaps between tiles and rows are narrower.
@@ -112,20 +114,25 @@ pub(super) enum PinArea {
     List,
 }
 
-impl PinArea {
-    const fn slot(self, ix: usize) -> PinSlot {
-        match self {
-            Self::Tiles => PinSlot::Tile(ix),
-            Self::List => PinSlot::List(ix),
-        }
+/// Where folders the drop policy adds `at` item `ix` of `area` go in: beside a listed favorite, in
+/// the group it is in.
+pub(super) fn slot_at(area: PinArea, ix: usize, at: Insert, settings: &Settings) -> PinSlot {
+    let after = at == Insert::After;
+    match area {
+        PinArea::Tiles => PinSlot::Tile(ix + usize::from(after)),
+        PinArea::List => settings.row_slot(ix, after),
     }
 }
 
-/// Where folders the drop policy adds `at` item `ix` of `area` go in.
-pub(super) const fn slot_at(area: PinArea, ix: usize, at: Insert) -> PinSlot {
-    match at {
-        Insert::Before | Insert::Here => area.slot(ix),
-        Insert::After => area.slot(ix + 1),
+/// How the place that takes favorites in as a whole at `slot` is named (`DropPlace::item`).
+pub(super) fn place_item(slot: PinSlot) -> (u32, usize) {
+    match slot {
+        PinSlot::Tile(ix) => (TILES, ix),
+        PinSlot::List(ix) => (LIST, ix),
+        PinSlot::Group { group, at } => {
+            let group = u32::try_from(group).unwrap_or(u32::MAX);
+            (GROUPS.saturating_add(group), at)
+        }
     }
 }
 
@@ -137,38 +144,40 @@ fn file_insert(window: &Window, cx: &App) -> Option<(PinSlot, Option<Mark>)> {
         return None;
     };
     let (list, ix) = place.item?;
-    let area = if list == TILES {
-        PinArea::Tiles
-    } else {
-        PinArea::List
+    let whole = |slot| Some((slot, None));
+    let area = match list {
+        TILES if at == Insert::Here => return whole(PinSlot::Tile(ix)),
+        LIST if at == Insert::Here => return whole(PinSlot::List(ix)),
+        TILES => PinArea::Tiles,
+        LIST => PinArea::List,
+        // A group takes them as a whole: its block lights up, no line.
+        list => {
+            return whole(PinSlot::Group {
+                group: usize::try_from(list - GROUPS).ok()?,
+                at: ix,
+            });
+        }
     };
-    let mark = match at {
-        Insert::Before => Some(Mark {
-            area,
-            ix,
-            before: true,
-        }),
-        Insert::After => Some(Mark {
-            area,
-            ix,
-            before: false,
-        }),
-        Insert::Here => None,
+    let mark = Mark {
+        area,
+        ix,
+        before: at == Insert::Before,
     };
-    Some((slot_at(area, ix, at), mark))
+    let settings = &SettingsStore::try_global(cx)?.read(cx).settings;
+    Some((slot_at(area, ix, at, settings), Some(mark)))
 }
 
-/// The insertion point over an item at `start` (`len` long, along the area's axis) for a tab at
-/// `pos`: before it (`ix`) or after it, by halves.
-fn zone(start: f32, len: f32, pos: f32, ix: usize) -> Option<usize> {
+/// Which side of an item at `start` (`len` long, along the area's axis) a tab at `pos` goes in on:
+/// before or after it, by halves.
+fn zone(start: f32, len: f32, pos: f32) -> Option<Insert> {
     if len <= 0. {
         return None;
     }
-    if (pos - start) / len < 0.5 {
-        Some(ix)
+    Some(if (pos - start) / len < 0.5 {
+        Insert::Before
     } else {
-        Some(ix + 1)
-    }
+        Insert::After
+    })
 }
 
 /// Reports where a drag at `at` would go in (`None`: nowhere). Returns whether that changed.
@@ -359,21 +368,23 @@ impl Workspace {
         if !b.contains(&pos) {
             return;
         }
-        let slot = if e.drag(cx).adds(self, cx) {
+        let side = if e.drag(cx).adds(self, cx) {
             let (start, len, at) = match area {
                 PinArea::Tiles => (b.left(), b.size.width, pos.x),
                 PinArea::List => (b.top(), b.size.height, pos.y),
             };
-            zone(start.into(), len.into(), at.into(), ix)
+            zone(start.into(), len.into(), at.into())
         } else {
             None
         };
-        let mark = slot.map(|i| Mark {
+        let mark = side.map(|side| Mark {
             area,
             ix,
-            before: i == ix,
+            before: side == Insert::Before,
         });
-        if report(slot.map(|i| area.slot(i)), mark, pos, cx) {
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let slot = side.map(|side| slot_at(area, ix, side, settings));
+        if report(slot, mark, pos, cx) {
             cx.notify();
         }
     }
@@ -476,20 +487,45 @@ impl PinDrops for gpui::Stateful<gpui::Div> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Insert, PinArea, PinSlot, slot_at, zone};
+    use super::{Insert, PinArea, PinSlot, Settings, place_item, slot_at, zone};
+    use crate::settings::FavoriteGroup;
 
     #[test]
     fn tabs_insert_on_either_half() {
         // A tile 80 wide at 100.
-        assert_eq!(zone(100., 80., 139., 3), Some(3));
-        assert_eq!(zone(100., 80., 141., 3), Some(4));
-        assert_eq!(zone(100., 0., 100., 3), None);
+        assert_eq!(zone(100., 80., 139.), Some(Insert::Before));
+        assert_eq!(zone(100., 80., 141.), Some(Insert::After));
+        assert_eq!(zone(100., 0., 100.), None);
     }
 
     #[test]
     fn folders_go_in_where_the_mark_is() {
-        assert_eq!(slot_at(PinArea::Tiles, 3, Insert::Before), PinSlot::Tile(3));
-        assert_eq!(slot_at(PinArea::List, 3, Insert::After), PinSlot::List(4));
-        assert_eq!(slot_at(PinArea::List, 0, Insert::Here), PinSlot::List(0));
+        let paths = |n: usize| {
+            (0..n)
+                .map(|i| format!(r"C:\{i}").into())
+                .collect::<Vec<_>>()
+        };
+        let mut s = Settings {
+            pinned: paths(4),
+            ..Settings::default()
+        };
+        let at = |area, ix, at, s: &Settings| slot_at(area, ix, at, s);
+        assert_eq!(at(PinArea::Tiles, 3, Insert::Before, &s), PinSlot::Tile(3));
+        assert_eq!(at(PinArea::List, 3, Insert::After, &s), PinSlot::List(4));
+        assert_eq!(at(PinArea::List, 0, Insert::Here, &s), PinSlot::List(0));
+        // Beside a row of a group: in the group.
+        s.favorite_groups = vec![FavoriteGroup {
+            name: "Work".to_owned(),
+            items: paths(4).split_off(2),
+            ..FavoriteGroup::default()
+        }];
+        assert_eq!(at(PinArea::List, 1, Insert::After, &s), PinSlot::List(2));
+        let slot = PinSlot::Group { group: 0, at: 0 };
+        assert_eq!(at(PinArea::List, 2, Insert::Before, &s), slot);
+        let slot = PinSlot::Group { group: 0, at: 2 };
+        assert_eq!(at(PinArea::List, 3, Insert::After, &s), slot);
+        // No two places are named alike.
+        assert_ne!(place_item(slot).0, place_item(PinSlot::List(2)).0);
+        assert_ne!(place_item(slot).0, place_item(PinSlot::Tile(2)).0);
     }
 }

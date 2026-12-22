@@ -144,14 +144,15 @@ screen reader announces the row under it.
 
 | Keys | Action |
 | --- | --- |
-| Up, Down | Previous or next row (favorites, Recycle Bin, section headings, folder tree) |
+| Up, Down | Previous or next row (favorites and their groups' titles, Recycle Bin, section headings, folder tree) |
 | Home, End | First or last row |
-| Right | Expand a folder, or step into it when it is already expanded |
-| Left | Collapse a folder, or go up to its parent |
-| Enter or Space | Open the row; the keyboard then goes to the file list |
+| Right | Expand a folder or a group of favorites, or step into it when it is already expanded |
+| Left | Collapse a folder or a group, or go up to its parent |
+| Enter or Space | Open the row; the keyboard then goes to the file list. On a group's title: fold or open the group |
+| F2 | Rename the favorite, the group of favorites, the drive or the network place |
 | Shift+F10 or the Menu key | The row's menu, the one its right click opens |
-| Shift+Alt+Up, Down, Left, Right | Move the favorite under the cursor one place, among the tiles or in the list, as dragging it does |
-| Shift+Alt+Home, End | Move the favorite under the cursor to the first or last place |
+| Shift+Alt+Up, Down, Left, Right | Move the favorite under the cursor one place, among the tiles or in the list, as dragging it does; past the end of its group it goes on into the next open one, or back out. On a group's title: move the group among the groups |
+| Shift+Alt+Home, End | Move the favorite under the cursor to the first or last place of its group, or of the tiles or the list; a group among the groups |
 | Esc | Go back to the file list without opening anything |
 
 ## Toolbar

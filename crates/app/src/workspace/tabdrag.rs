@@ -29,9 +29,9 @@ use crate::assets::Icon;
 use crate::explorer::DropPlace;
 use crate::explorer::drop_policy::{Role, Target};
 use crate::reorder::Reorder;
+use crate::settings::{FavoriteGroup, Settings};
 use crate::theme;
 
-use super::pindrop::{self};
 use super::sidebar::{DraggedPin, Sidebar};
 use super::{DraggedTab, Workspace};
 
@@ -83,7 +83,7 @@ pub(super) struct TabsOrigin {
     reason = "independent flags of one drag (a pin held, swapped this move, from the tiles, outside the sidebar), not a state machine"
 )]
 pub(super) struct FavoriteDrag {
-    /// Dragging a pinned folder; an empty list needs a drop target.
+    /// Dragging a pinned folder, or a group by its title; an empty list needs a drop target.
     pub(super) pin_dragging: bool,
     /// Already swapped during this mouse move; blocks further swaps until the next frame.
     moved: bool,
@@ -92,6 +92,8 @@ pub(super) struct FavoriteDrag {
     /// Favorite being dragged, from the tiles or the list: dropped outside the sidebar, it leaves
     /// the favorites (`workspace/sidebar.rs`).
     pin: Option<PathBuf>,
+    /// The group of favorites being dragged, by its name; then no favorite is.
+    group: Option<String>,
     /// That favorite is outside the sidebar now: its copy under the pointer shows it would go.
     pin_out: bool,
     /// Last reported bounds of each cell of the tile grid, in grid order (outer, without the
@@ -129,14 +131,36 @@ pub(super) struct FavoriteDrag {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum PlaceRow {
     Pinned(PathBuf, usize),
+    /// The block of a group of favorites (#1272), by its name. Its favorites' rows are drawn in it,
+    /// each one of the kind above: a row's slide is measured from where the block is drawn, so it
+    /// moves with the block and on its own only by what changed within it.
+    Group(String),
     After(usize),
 }
 
-/// Both favorites lists, as saved (`Settings::favorites`, `Settings::pinned`).
+/// The favorites, as saved (`Settings::favorites`, `Settings::pinned` and its groups).
 #[derive(Clone, Debug)]
 pub(super) struct PinSnapshot {
-    pub(super) favorites: Option<Vec<std::path::PathBuf>>,
-    pub(super) pinned: Vec<std::path::PathBuf>,
+    favorites: Option<Vec<PathBuf>>,
+    pinned: Vec<PathBuf>,
+    groups: Vec<FavoriteGroup>,
+}
+
+impl PinSnapshot {
+    pub(super) fn of(settings: &Settings) -> Self {
+        Self {
+            favorites: settings.favorites.clone(),
+            pinned: settings.pinned.clone(),
+            groups: settings.favorite_groups.clone(),
+        }
+    }
+
+    /// Puts the favorites back the way they were.
+    pub(super) fn restore(self, settings: &mut Settings) {
+        settings.favorites = self.favorites;
+        settings.pinned = self.pinned;
+        settings.favorite_groups = self.groups;
+    }
 }
 
 impl TabDrag {
@@ -166,16 +190,31 @@ impl FavoriteDrag {
             self.tiles.watch(grab);
         }
         self.pin = Some(path);
+        self.group = None;
         self.pin_out = false;
         self.rows.watch(grab);
         // The grid may have moved since the last drag (a wider sidebar): every cell reports again.
         self.tile_cells.clear();
     }
 
+    /// A drag of the group called `name` starts, taken hold of by its title at `grab`.
+    pub(super) fn start_group(&mut self, name: String, grab: Point<Pixels>) {
+        self.end_tile();
+        self.from_tile = false;
+        self.group = Some(name);
+        self.rows.watch(grab);
+    }
+
+    /// The group being dragged, if one is.
+    pub(super) fn dragged_group(&self) -> Option<&str> {
+        self.group.as_deref()
+    }
+
     /// The pin drag ended (dropped or cancelled). Slides still running finish.
     pub(super) fn end_tile(&mut self) {
         self.tile = None;
         self.pin = None;
+        self.group = None;
         self.pin_out = false;
         self.grid_hold = None;
         self.tiles.end();
@@ -255,7 +294,7 @@ impl FavoriteDrag {
 
 /// Whether dragging `from` past `over` (start and length along the strip) at `pos` should move it.
 /// The cursor has to cross the midline in either direction so touching an edge does not swap.
-fn crosses(from: usize, over: usize, pos: f32, start: f32, len: f32) -> bool {
+pub(super) fn crosses(from: usize, over: usize, pos: f32, start: f32, len: f32) -> bool {
     let mid = start + len / 2.;
     (from < over && pos > mid) || (from > over && pos < mid)
 }
@@ -676,12 +715,7 @@ impl Workspace {
             window.mouse_position(),
             super::sidebar::TILE_LIFT,
         );
-        self.sidebar
-            .update(cx, |s, _| s.favorite_drag.pin_dragging = false);
-        self.sidebar
-            .update(cx, |s, _| s.favorite_drag.origin = None);
-        self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
-        pindrop::clear(cx);
+        self.keep_pins(cx);
         cx.notify();
     }
 }

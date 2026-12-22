@@ -222,17 +222,21 @@ impl Settings {
     }
 }
 
-/// Stores `name` for `path` in `names`, cleaned up (no control characters, trimmed, at most
-/// [`NAME_MAX`] characters); empty or `default` removes the entry instead.
-fn set_name(names: &mut Names, path: &Path, name: &str, default: &str) {
-    let name: String = name
-        .chars()
+/// A typed name as it is kept: no control characters, trimmed, at most [`NAME_MAX`] characters.
+pub(crate) fn clean_name(name: &str) -> String {
+    name.chars()
         .filter(|c| !c.is_control())
         .collect::<String>()
         .trim()
         .chars()
         .take(NAME_MAX)
-        .collect();
+        .collect()
+}
+
+/// Stores `name` for `path` in `names`, cleaned up ([`clean_name`]); empty or `default` removes
+/// the entry instead.
+fn set_name(names: &mut Names, path: &Path, name: &str, default: &str) {
+    let name = clean_name(name);
     if name.is_empty() || name == default {
         names.remove(&key(path));
     } else {

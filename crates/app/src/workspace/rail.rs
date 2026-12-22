@@ -1120,8 +1120,16 @@ impl Sidebar {
     }
 
     /// The pinned list: pinned folders and files. None with Favorites hidden (#323), as in the
-    /// full sidebar. The Recycle Bin and the Shelf are sections of their own (#1026).
+    /// full sidebar. The Recycle Bin and the Shelf are sections of their own (#1026). A line parts
+    /// the groups (#1272); one folded in the full sidebar has its favorites here all the same, as
+    /// there is no title here to open it by.
     fn rail_pins(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let groups: Vec<usize> = {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            (0..settings.favorite_groups.len())
+                .map(|group| settings.group_start(group))
+                .collect()
+        };
         // Named first, with the settings borrowed rather than the names copied on every frame:
         // drawing the buttons needs `cx` to itself.
         let pinned: Vec<(PathBuf, String, bool, Option<PlaceKind>)> = {
@@ -1152,6 +1160,9 @@ impl Sidebar {
         let current = self.here(cx);
         let mut out = Vec::new();
         for (ix, ((path, label, file, kind), own)) in pinned.into_iter().zip(own).enumerate() {
+            if ix > 0 && groups.contains(&ix) {
+                out.push(divider());
+            }
             if file {
                 // A file (#348): a click opens it (`open_clicked`), and nothing is dropped into
                 // it, but into a zip (#1490).

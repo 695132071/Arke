@@ -352,11 +352,14 @@ impl Sidebar {
     /// that fits. `indent`: how far the row is indented. Measured as the tiles' names are, in the
     /// width the places list had last frame, so it costs one line's measure per row, not a layout.
     fn cut_off_tip(&self, label: &str, indent: Pixels, cx: &App) -> Option<SharedString> {
-        let room = self.places_width() - indent - row_chrome();
-        cx.text_system()
-            .line_wrapper(theme::ui_font_at(gpui::FontWeight::NORMAL), theme::fs_14())
-            .should_truncate_line(label, room, "", gpui::TruncateFrom::End)
-            .map(|_| SharedString::from(label.to_owned()))
+        // In a group's frame it is that much narrower.
+        let frame = if self.keys.nest.get() > 0 {
+            super::groups::frame_inset() * 2.
+        } else {
+            Pixels::ZERO
+        };
+        let room = self.places_width() - frame - indent - row_chrome();
+        cut_off(label, gpui::FontWeight::NORMAL, room, cx)
     }
 
     /// Expands or collapses a folder of the tree under the favorites (`favorite`) or under This
@@ -518,13 +521,15 @@ impl Sidebar {
             // F6 lands here when the current folder's own row isn't shown.
             self.keys.note_ancestor(path.components().count(), &key);
         }
+        // Under a group's title it is one deeper, though not indented for it.
+        let level = depth + self.keys.nest.get();
         let row = div()
                 .id(key.clone())
                 .a11y_lazy(gpui::Role::TreeItem, spoken)
                 .debug_selector(|| format!("sidebar {label}"))
                 // Nesting level, from 0 as AccessKit counts it (UI Automation gets it plus one);
                 // "selected" only on the current row.
-                .aria_level(depth)
+                .aria_level(level)
                 // Rows are drawn one after another; each is read as under its parent's row.
                 .a11y_tree_row(expanded.then_some(&key), parent)
                 .when(here, |d| d.aria_selected(true))
@@ -645,7 +650,7 @@ impl Sidebar {
             move || {
                 let open = Rc::clone(&at);
                 NavRow {
-                    depth: depth + 1,
+                    depth: level + 1,
                     expanded: (!leaf).then_some(expanded),
                     open: Rc::new(move |this, window, cx| {
                         this.open_clicked(
@@ -721,8 +726,10 @@ impl Sidebar {
         path: &Path,
         label: String,
         own: Option<Arc<gpui::RenderImage>>,
+        parent: Option<&SharedString>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let level = self.keys.nest.get();
         let key = tree_key(true, 0, path);
         let renaming = self.favorite_rename_box(path);
         let shared: Rc<Path> = Rc::from(path);
@@ -738,7 +745,8 @@ impl Sidebar {
             .id(key.clone())
             .a11y_lazy(gpui::Role::TreeItem, || label.clone())
             .debug_selector(|| format!("sidebar {label}"))
-            .aria_level(0)
+            .aria_level(level)
+            .a11y_tree_row(None, parent)
             .relative()
             .h(theme::h_row_side())
             .flex()
@@ -799,7 +807,7 @@ impl Sidebar {
                 let open = Rc::clone(&at);
                 let menu = Rc::clone(&at);
                 NavRow {
-                    depth: 1,
+                    depth: level + 1,
                     expanded: None,
                     open: Rc::new(move |this, _, cx| {
                         this.open_favorite_file(&open, cx);
@@ -1302,6 +1310,19 @@ fn map_drive_button(cx: &mut Context<Sidebar>) -> impl IntoElement + use<> {
         cx.emit(SidebarEvent::Action(SidebarAction::MapDrive));
     }))
     .tooltip_below(t!("sidebar.add_location"))
+}
+
+/// The whole `label` when a row of the sidebar with `room` for it, in this `weight`, cuts it off.
+pub(super) fn cut_off(
+    label: &str,
+    weight: gpui::FontWeight,
+    room: Pixels,
+    cx: &App,
+) -> Option<SharedString> {
+    cx.text_system()
+        .line_wrapper(theme::ui_font_at(weight), theme::fs_14())
+        .should_truncate_line(label, room, "", gpui::TruncateFrom::End)
+        .map(|_| SharedString::from(label.to_owned()))
 }
 
 /// Placeholder row while a tree node is listing its children.

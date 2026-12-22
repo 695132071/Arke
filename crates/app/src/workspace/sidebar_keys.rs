@@ -135,11 +135,19 @@ pub(super) struct NavRow {
     pub(super) expand: Option<Expand>,
     /// The rows of its right-click menu, which Shift+F10 and the Menu key open too (#795).
     pub(super) menu: Option<RowMenu>,
-    /// A favorite that Shift+Alt with the arrows moves, as a drag does (#836): its folder, and
-    /// its place among the tiles or in the list.
-    pub(super) pin: Option<(std::path::PathBuf, PinSlot)>,
+    /// A favorite, or a group of them, that Shift+Alt with the arrows moves, as a drag does (#836).
+    pub(super) pin: Option<Movable>,
     /// A section's heading, which Shift+Alt with Up and Down moves among the sections (R-2).
     pub(super) section: Option<crate::layout::Item>,
+}
+
+/// What Shift+Alt with the arrows moves in the favorites.
+#[derive(Clone)]
+pub(super) enum Movable {
+    /// A favorite: its folder, and its place among the tiles or in the list.
+    Favorite(std::path::PathBuf, PinSlot),
+    /// A group (#1272), by its name.
+    Group(String),
 }
 
 /// The parts of the sidebar, in the order the keyboard goes through them. Each scrolls on its own.
@@ -164,6 +172,9 @@ pub(super) struct SidebarKeys {
     rows: RefCell<HashMap<SharedString, (NavRow, DrawnAt, Part)>>,
     /// The part the rows being drawn are in.
     pub(super) part: Cell<Part>,
+    /// How much deeper the rows being drawn are than they say: 1 for the favorites in a group,
+    /// which are under its title, though they are drawn no further in.
+    pub(super) nest: Cell<usize>,
     /// The row under the cursor.
     pub(super) cursor: RefCell<Option<SharedString>>,
     /// A sidebar row was clicked last (#1045): the keyboard stays in the list, but F2 there with
@@ -258,7 +269,7 @@ impl SidebarKeys {
     /// among the favorites (the folder tree's).
     pub(super) fn set_pin(&self, key: &SharedString, path: &std::path::Path, slot: PinSlot) {
         if let Some((row, ..)) = self.rows.borrow_mut().get_mut(key) {
-            row.pin = Some((path.to_path_buf(), slot));
+            row.pin = Some(Movable::Favorite(path.to_path_buf(), slot));
         }
     }
 
@@ -622,9 +633,20 @@ impl Workspace {
         }
     }
 
+    /// What Shift+Alt with the arrows moved is somewhere else: it stays in view with the cursor on
+    /// it, and screen readers are told `said`.
+    pub(super) fn moved_by_key(&self, said: String, cx: &mut Context<Self>) {
+        let keys = &self.sidebar.read(cx).keys;
+        keys.tell(said);
+        keys.reveal.set(true);
+        self.sidebar.update(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
     /// Shift+Alt with the arrows, Home or End: the favorite under the cursor moves among the
     /// tiles or in the list, saved as a drag saves it (`move_pin`), with the cursor on it, and
-    /// screen readers are told its new place (#836). Other rows don't move.
+    /// screen readers are told its new place (#836). A group moves among the groups the same way.
+    /// Other rows don't move.
     pub(super) fn sidebar_move_pin(&mut self, to: KeyMove, cx: &mut Context<Self>) {
         let Some(row) = self.sidebar.read(cx).cursor_row() else {
             return;
@@ -641,39 +663,24 @@ impl Workspace {
                 );
             });
             if let Some((place, count)) = moved {
-                let keys = &self.sidebar.read(cx).keys;
-                keys.tell(crate::layout::moved_text(section, place, count));
-                keys.reveal.set(true);
-                self.sidebar.update(cx, |_, cx| cx.notify());
-                cx.notify();
+                self.moved_by_key(crate::layout::moved_text(section, place, count), cx);
             }
             return;
         }
-        let Some((path, slot)) = row.pin else {
-            return;
-        };
-        let places = std::sync::Arc::clone(&self.active_view().read(cx).places);
-        let count = {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
-            match slot {
-                PinSlot::Tile(_) => settings.tiles(&places).len(),
-                PinSlot::List(_) => settings.pinned.len(),
+        match row.pin {
+            Some(Movable::Group(name)) => self.move_group_by_key(&name, to, cx),
+            Some(Movable::Favorite(path, PinSlot::Tile(at))) => {
+                let places = std::sync::Arc::clone(&self.active_view().read(cx).places);
+                let settings = &SettingsStore::global(cx).read(cx).settings;
+                let count = settings.tiles(&places).len();
+                if let Some(place) = crate::key_reorder::target(at, count, to) {
+                    self.move_pin(&path, PinSlot::Tile(place), cx);
+                    self.moved_by_key(crate::key_reorder::position_text(place, count), cx);
+                }
             }
-        };
-        let (PinSlot::Tile(at) | PinSlot::List(at)) = slot;
-        let Some(place) = crate::key_reorder::target(at, count, to) else {
-            return;
-        };
-        let moved = match slot {
-            PinSlot::Tile(_) => PinSlot::Tile(place),
-            PinSlot::List(_) => PinSlot::List(place),
-        };
-        self.move_pin(&path, moved, cx);
-        let keys = &self.sidebar.read(cx).keys;
-        *keys.said.borrow_mut() = Some(crate::key_reorder::position_text(place, count));
-        keys.reveal.set(true);
-        self.sidebar.update(cx, |_, cx| cx.notify());
-        cx.notify();
+            Some(Movable::Favorite(path, slot)) => self.move_listed_by_key(&path, slot, to, cx),
+            None => {}
+        }
     }
 
     pub(super) fn sidebar_up(&mut self, _: &SidebarUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -822,6 +829,7 @@ impl Workspace {
             matches!(
                 action,
                 super::sidebar::SidebarAction::RenameFavorite(_)
+                    | super::sidebar::SidebarAction::RenameGroup(_)
                     | super::sidebar::SidebarAction::RenamePlace(_)
                     | super::sidebar::SidebarAction::RenameWorkspace(_)
             )

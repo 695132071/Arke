@@ -4711,6 +4711,24 @@ access.move_tiles:
   uk: П
   sk: R
   cs: D
+access.move_group:
+  en: "U"
+  zh-TW: "U"
+  zh-CN: "U"
+  de: "V"
+  es: "P"
+  pt-BR: "-"
+  ja: "U"
+  ru: "Г"
+  fr: "-"
+  ko: "U"
+  th: "U"
+  vi: U
+  it: "-"
+  pl: G
+  uk: Г
+  sk: U
+  cs: Ř
 access.change_icon:
   en: "G"
   zh-TW: "G"

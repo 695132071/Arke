@@ -404,7 +404,7 @@ impl Workspace {
                     MenuOf::Favorite => self.folder_menu(path, MenuFor::HomeFavorite, cx),
                     MenuOf::File => {
                         let settings = &SettingsStore::global(cx).read(cx).settings;
-                        super::sidebar::file_menu(path, false, settings)
+                        super::sidebar::file_menu(path, None, settings)
                     }
                 };
                 self.open_folder_menu(*position, items, *by_key, window, cx);
@@ -426,7 +426,8 @@ impl Workspace {
             }
             // Home's favorites are the sidebar's: reordering them on Home saves the same order.
             HomeEvent::MoveFavorite { path, to } => {
-                let slot = SettingsStore::global(cx).read(cx).settings.home_slot(*to);
+                let settings = &SettingsStore::global(cx).read(cx).settings;
+                let slot = settings.home_slot(path, *to);
                 self.move_pin(path, slot, cx);
                 return;
             }

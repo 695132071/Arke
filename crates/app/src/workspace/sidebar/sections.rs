@@ -54,29 +54,7 @@ impl Sidebar {
     ) -> Stateful<Div> {
         let (id, title) = section_id(section);
         let (cued, cue) = &self.section_cue;
-        let turning = (*cued == Some(section) && cue.live_at(std::time::Instant::now()))
-            .then(|| cue.serial());
-        let turn = move |t: f32| {
-            gpui::Transformation::rotate(gpui::percentage(if collapsed {
-                0.25 * (1. - t)
-            } else {
-                0.25 * t
-            }))
-        };
-        let glyph = svg()
-            .path(Icon::ChevronRight.path())
-            .size(theme::icon_sm())
-            .text_color(theme::text_subtle());
-        let glyph = match turning {
-            Some(serial) => glyph
-                .with_animation(
-                    gpui::ElementId::Name(format!("{id}-chev-{serial}").into()),
-                    crate::motion::fast(),
-                    move |s, t| s.with_transformation(turn(t)),
-                )
-                .into_any_element(),
-            None => glyph.with_transformation(turn(1.)).into_any_element(),
-        };
+        let glyph = heading_chevron(id, collapsed, (*cued == Some(section)).then_some(cue));
         let header = div()
             .id(id)
             .debug_selector(move || id.to_owned())
@@ -160,6 +138,37 @@ impl Sidebar {
             s.update(|st| st.toggle_collapsed(section), cx);
         });
         cx.notify();
+    }
+}
+
+/// The chevron of the heading `id`: right while `collapsed`, down while open. `cue`: it is the
+/// heading last clicked, whose chevron turns while the cue plays.
+pub(super) fn heading_chevron(
+    id: &str,
+    collapsed: bool,
+    cue: Option<&crate::motion::Cue>,
+) -> AnyElement {
+    let turn = move |t: f32| {
+        gpui::Transformation::rotate(gpui::percentage(if collapsed {
+            0.25 * (1. - t)
+        } else {
+            0.25 * t
+        }))
+    };
+    let glyph = svg()
+        .path(Icon::ChevronRight.path())
+        .flex_none()
+        .size(theme::icon_sm())
+        .text_color(theme::text_subtle());
+    match cue.filter(|cue| cue.live_at(std::time::Instant::now())) {
+        Some(cue) => glyph
+            .with_animation(
+                gpui::ElementId::Name(format!("{id}-chev-{}", cue.serial()).into()),
+                crate::motion::fast(),
+                move |s, t| s.with_transformation(turn(t)),
+            )
+            .into_any_element(),
+        None => glyph.with_transformation(turn(1.)).into_any_element(),
     }
 }
 
