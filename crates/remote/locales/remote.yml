@@ -197,6 +197,24 @@ remote.host_changed:
   uk: Ключ %{host} змінився. Підключення могли перехопити; Arke не підключився
   sk: Kľúč servera %{host} sa zmenil. Niekto môže zachytávať pripojenie; Arke sa nepripojil
   cs: Klíč serveru %{host} se změnil. Připojení může někdo odposlouchávat; Arke se nepřipojil
+remote.old_host_key:
+  en: "This server only signs with SHA-1, which is outdated; sign in to allow it"
+  zh-TW: "這台伺服器只支援過時的 SHA-1 簽章，登入時可選擇允許"
+  zh-CN: "此服务器只支持过时的 SHA-1 签名，登录时可选择允许"
+  de: "Dieser Server signiert nur mit dem veralteten SHA-1; melden Sie sich an, um dies zu erlauben"
+  es: "Este servidor solo firma con SHA-1, que está obsoleto; inicie sesión para permitirlo"
+  pt-BR: "Este servidor só assina com SHA-1, que está desatualizado; entre para permitir"
+  ja: "このサーバーは古い SHA-1 の署名にしか対応していません。許可するにはサインインしてください"
+  ru: "Этот сервер подписывает только устаревшим SHA-1; войдите, чтобы разрешить это"
+  fr: "Ce serveur ne signe qu'avec SHA-1, qui est obsolète ; connectez-vous pour l'autoriser"
+  ko: "이 서버는 오래된 SHA-1 서명만 지원합니다. 허용하려면 로그인하세요"
+  th: "เซิร์ฟเวอร์นี้ลงลายเซ็นด้วย SHA-1 ที่ล้าสมัยเท่านั้น ลงชื่อเข้าใช้เพื่ออนุญาต"
+  vi: "Máy chủ này chỉ ký bằng SHA-1 đã lỗi thời; hãy đăng nhập để cho phép"
+  it: "Questo server firma solo con SHA-1, che è obsoleto: accedi per consentirlo"
+  pl: "Ten serwer podpisuje tylko przestarzałym SHA-1; zaloguj się, aby na to zezwolić"
+  uk: "Цей сервер підписує лише застарілим SHA-1; увійдіть, щоб дозволити це"
+  sk: "Tento server podpisuje len zastaraným SHA-1; prihláste sa, aby ste to povolili"
+  cs: "Tento server podepisuje jen zastaralým SHA-1; chcete-li to povolit, přihlaste se"
 remote.insecure:
   en: "This connection would not be encrypted; sign in to allow it"
   zh-TW: "這個連線不會加密，登入時可選擇允許"

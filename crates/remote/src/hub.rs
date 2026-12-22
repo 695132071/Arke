@@ -170,7 +170,8 @@ impl Remotes {
         };
     }
 
-    /// Allows (or takes back) sending the password unencrypted (plain http, FTP) to this location.
+    /// Allows (or takes back) sending the password unencrypted (plain http, FTP) to this location,
+    /// or, for SFTP, taking a server's word signed with SHA-1 ([`RemoteError::OldHostKey`]).
     /// Keyed by origin like passwords are; a private address is not trusted by itself, so this is
     /// per location, never per network.
     pub fn set_insecure_allowed(&self, url: &RemoteUrl, allowed: bool) {
@@ -182,7 +183,7 @@ impl Remotes {
         }
     }
 
-    /// Whether the user allowed unencrypted sign-in to this location.
+    /// Whether the user allowed unencrypted sign-in, or an old signature, for this location.
     pub fn insecure_allowed(&self, url: &RemoteUrl) -> bool {
         self.insecure.lock().contains(&url.origin())
     }
@@ -219,6 +220,7 @@ impl Remotes {
         SshAuth {
             secret: typed.or_else(|| self.secrets.load(url)),
             key_file: self.key_files.lock().get(&origin).cloned(),
+            allow_sha1: self.insecure_allowed(url),
         }
     }
 

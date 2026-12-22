@@ -315,6 +315,45 @@ fn plain_http_sign_in_asks_before_sending_the_password(cx: &mut TestAppContext) 
     assert!(allowed.is_empty(), "{allowed:?}");
 }
 
+/// #2465: an SFTP server that signs with SHA-1 only: the dialog says so first, then shows the key's
+/// fingerprint as for any server, and what was allowed is kept once the sign-in worked.
+#[gpui::test]
+fn an_old_signature_is_asked_about_before_the_key(cx: &mut TestAppContext) {
+    let (root, _guard) = temp_dir("sha1");
+    std::fs::write(root.join("hello.txt"), b"hi").unwrap();
+    let port = arke_remote::testing::serve_sftp_rsa(root, true);
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_remote(cx, fs, r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    connect(cx);
+    cx.update(|window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_net_dialog(NetDialogKind::Map { letters: vec!['Z'] }, None, window, cx);
+        });
+    });
+    press(cx, &t!("net.proto_sftp"));
+    type_in(cx, &t!("net.host"), &format!("sftp://127.0.0.1:{port}/"));
+    type_in(cx, &t!("net.user"), USER);
+    type_in(cx, &t!("net.password_or_agent"), PASSWORD);
+    cx.simulate_keystrokes("enter");
+    let old = t!("net.old_key_title").into_owned();
+    wait(cx, "the old signature", &|cx| alerts(cx).contains(&old));
+    assert_eq!(alerts(cx), std::slice::from_ref(&old));
+    press(cx, &t!("net.insecure_allow"));
+    let new = t!("net.key_new_title").into_owned();
+    wait(cx, "the fingerprint", &|cx| alerts(cx).contains(&new));
+    press(cx, &t!("net.key_trust"));
+    let origin = format!("sftp://{USER}@127.0.0.1:{port}");
+    wait(cx, "what was allowed is kept", &|cx| {
+        cx.update(|_, cx| {
+            let store = SettingsStore::global(cx).read(cx);
+            store.settings.insecure_http == [origin.clone()]
+        })
+    });
+}
+
 /// FTP is a choice of the add dialog, with its own port, and sends nothing before the user said
 /// that the password and the files may go unencrypted (the address here is not this computer, and
 /// nothing is sent to it: the test stops at the warning).

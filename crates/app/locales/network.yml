@@ -1157,6 +1157,42 @@ redirect.go:
   uk: Перейти
   sk: Prejsť tam
   cs: Přejít tam
+net.old_key_title:
+  en: This server proves who it is in an outdated way
+  zh-TW: 這台伺服器用過時的方式證明身分
+  zh-CN: 此服务器用过时的方式证明身份
+  de: Dieser Server weist sich auf veraltete Weise aus
+  es: Este servidor se identifica de una forma obsoleta
+  pt-BR: Este servidor se identifica de uma forma desatualizada
+  ja: このサーバーは古い方式で身元を証明します
+  ru: Этот сервер подтверждает себя устаревшим способом
+  fr: Ce serveur prouve son identité d'une manière obsolète
+  ko: 이 서버는 오래된 방식으로 신원을 증명합니다
+  th: เซิร์ฟเวอร์นี้ยืนยันตัวตนด้วยวิธีที่ล้าสมัย
+  vi: Máy chủ này chứng minh danh tính theo cách đã lỗi thời
+  it: Questo server dimostra la propria identità in modo obsoleto
+  pl: Ten serwer potwierdza swoją tożsamość w przestarzały sposób
+  uk: Цей сервер підтверджує себе застарілим способом
+  sk: Tento server preukazuje svoju totožnosť zastaraným spôsobom
+  cs: Tento server prokazuje svou totožnost zastaralým způsobem
+net.old_key_body:
+  en: "It only signs with SHA-1 (ssh-rsa), which can be forged, so another computer could pass itself off as this server. Allow this only for a server on a network you trust."
+  zh-TW: 它只支援 SHA-1（ssh-rsa）簽章，這種簽章可能被偽造，別的電腦有機會冒充這台伺服器。只在你信任的網路上的伺服器才允許。
+  zh-CN: 它只支持 SHA-1（ssh-rsa）签名，这种签名可能被伪造，别的电脑有机会冒充此服务器。只在你信任的网络上的服务器才允许。
+  de: "Er signiert nur mit SHA-1 (ssh-rsa). Das lässt sich fälschen, sodass sich ein anderer Computer als dieser Server ausgeben könnte. Erlauben Sie dies nur für einen Server in einem Netzwerk, dem Sie vertrauen."
+  es: "Solo firma con SHA-1 (ssh-rsa), que se puede falsificar, así que otro equipo podría hacerse pasar por este servidor. Permítalo solo para un servidor de una red de confianza."
+  pt-BR: "Ele só assina com SHA-1 (ssh-rsa), que pode ser falsificado, então outro computador poderia se passar por este servidor. Permita isso somente para um servidor em uma rede em que você confia."
+  ja: SHA-1（ssh-rsa）の署名にしか対応していません。この署名は偽造できるため、別のコンピューターがこのサーバーになりすますおそれがあります。信頼できるネットワーク上のサーバーに対してのみ許可してください。
+  ru: "Он подписывает только с помощью SHA-1 (ssh-rsa). Такую подпись можно подделать, и другой компьютер сможет выдать себя за этот сервер. Разрешайте это только для сервера в сети, которой доверяете."
+  fr: "Il ne signe qu'avec SHA-1 (ssh-rsa), qui peut être falsifié : un autre ordinateur pourrait se faire passer pour ce serveur. Ne l'autorisez que pour un serveur sur un réseau de confiance."
+  ko: "SHA-1(ssh-rsa) 서명만 지원합니다. 이 서명은 위조될 수 있어 다른 컴퓨터가 이 서버인 것처럼 가장할 수 있습니다. 신뢰하는 네트워크의 서버에만 허용하세요."
+  th: "เซิร์ฟเวอร์นี้ลงลายเซ็นด้วย SHA-1 (ssh-rsa) เท่านั้น ซึ่งปลอมแปลงได้ คอมพิวเตอร์เครื่องอื่นจึงอาจแอบอ้างเป็นเซิร์ฟเวอร์นี้ อนุญาตเฉพาะเซิร์ฟเวอร์บนเครือข่ายที่คุณเชื่อถือ"
+  vi: "Máy chủ chỉ ký bằng SHA-1 (ssh-rsa), loại chữ ký có thể bị giả mạo, nên máy tính khác có thể mạo danh máy chủ này. Chỉ cho phép với máy chủ trên mạng mà bạn tin cậy."
+  it: "Firma solo con SHA-1 (ssh-rsa), che può essere falsificato: un altro computer potrebbe spacciarsi per questo server. Consentilo solo per un server su una rete attendibile."
+  pl: "Podpisuje tylko za pomocą SHA-1 (ssh-rsa), a taki podpis można sfałszować, więc inny komputer mógłby podszyć się pod ten serwer. Zezwalaj na to tylko dla serwera w sieci, której ufasz."
+  uk: "Він підписує лише за допомогою SHA-1 (ssh-rsa). Такий підпис можна підробити, тож інший комп'ютер зможе видати себе за цей сервер. Дозволяйте це лише для сервера в мережі, якій довіряєте."
+  sk: "Podpisuje len pomocou SHA-1 (ssh-rsa), čo sa dá sfalšovať, takže iný počítač by sa mohol vydávať za tento server. Povoľte to len pre server v sieti, ktorej dôverujete."
+  cs: "Podepisuje jen pomocí SHA-1 (ssh-rsa), což lze zfalšovat, takže jiný počítač by se mohl vydávat za tento server. Povolte to jen pro server v síti, které důvěřujete."
 net.insecure_allow:
   en: Allow for this location
   zh-TW: 允許這個位置
