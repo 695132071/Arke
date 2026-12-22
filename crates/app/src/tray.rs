@@ -24,13 +24,7 @@ pub(crate) fn quit(cx: &mut App) {
 pub(crate) fn toggle_takeover(cx: &mut App) -> bool {
     settings::SettingsStore::global(cx).update(cx, |store, cx| {
         let on = !store.settings.folders_open_in_arke();
-        store.update(
-            |st| {
-                st.open_folders_in_arke = on;
-                st.keep_running |= on;
-            },
-            cx,
-        );
+        store.update(|st| st.open_folders(on), cx);
         on
     })
 }

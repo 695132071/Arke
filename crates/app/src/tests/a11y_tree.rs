@@ -1502,9 +1502,9 @@ fn tab_from_the_first_home_card_walks_on(cx: &mut TestAppContext) {
     assert!(went[1..].contains(&start), "and comes back: {went:?}");
 }
 
-/// #2233: turning off "Keep running" leaves "Open folders in Arke" and Win+E as they were, greyed
-/// and unclickable with a note of what they need, which its row says before it happens. Turned on
-/// again, both are usable, with the values they had.
+/// #2233: turning off "Keep running" stops "Open folders in Arke" and Win+E, which its row says
+/// before it happens: they show off and keep the user's choice, which is back with it. #2542: they
+/// can be turned on while it is off, which turns it on too, and say so.
 #[gpui::test]
 #[cfg_attr(
     not(windows),
@@ -1528,7 +1528,7 @@ fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut Tes
     });
     cx.dispatch_action(crate::workspace::OpenSettings);
     let warning = t!("settings.keep_running_takeover");
-    let needs = t!("settings.needs_keep_running");
+    let also = t!("settings.also_keeps_running");
     let press = |cx: &mut VisualTestContext, page: &str, id: &'static str| {
         settings_category(cx, page);
         cx.run_until_parked();
@@ -1538,30 +1538,27 @@ fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut Tes
         cx.run_until_parked();
         said
     };
-    // The integration page's two switches: each one's value and whether it is greyed, and
-    // whether the page says what they need.
+    // The integration page's two switches, and whether the page says what they turn on too.
     let integration = |cx: &mut VisualTestContext| {
         settings_category(cx, &t!("settings.page_integration"));
         cx.run_until_parked();
         let tree = tree(cx);
         let state = |title: &str| {
             let node = named_as(&tree, "Switch", title);
-            (
-                node["aria"]["toggled"].clone(),
-                node["aria"]["disabled"] == Value::Bool(true),
-            )
+            assert_ne!(
+                node["aria"]["disabled"],
+                Value::Bool(true),
+                "{title}: always there to be turned on"
+            );
+            node["aria"]["toggled"] == Value::String("True".into())
         };
         (
             state(&t!("settings.takeover")),
             state(&t!("settings.win_e")),
-            tree.to_string().contains(&*needs),
+            tree.to_string().contains(&*also),
         )
     };
-    let on = Value::String("True".into());
-    assert_eq!(
-        integration(cx),
-        ((on.clone(), false), (on.clone(), false), false)
-    );
+    assert_eq!(integration(cx), (true, true, false));
 
     let general = t!("settings.page_general").into_owned();
     assert!(press(cx, &general, "keep-running"), "said before it's off");
@@ -1573,25 +1570,32 @@ fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut Tes
     );
     assert_eq!(
         integration(cx),
-        ((on.clone(), true), (on.clone(), true), true),
-        "greyed, as chosen, with the note"
+        (false, false, true),
+        "they do nothing now, and the note is there"
     );
-    // Clicked, nothing changes.
-    for id in ["takeover", "win-e"] {
-        let at = cx.debug_bounds(id).expect(id).center();
-        cx.simulate_click(at, gpui::Modifiers::none());
-        cx.run_until_parked();
-    }
-    let s = settings(cx);
-    assert!(!s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
-
-    press(cx, &general, "keep-running");
+    assert!(
+        !press(cx, &general, "keep-running"),
+        "nothing left to warn of"
+    );
     assert!(settings(cx).keep_running);
-    assert_eq!(
-        integration(cx),
-        ((on.clone(), false), (on, false), false),
-        "usable again, with the values they had"
-    );
+    assert_eq!(integration(cx), (true, true, false), "as they were");
+
+    // Off once more, and each turned on from its own switch.
+    let integrated = t!("settings.page_integration").into_owned();
+    press(cx, &general, "keep-running");
+    press(cx, &integrated, "takeover");
+    assert!(settings(cx).keep_running);
+    assert_eq!(integration(cx), (true, true, false));
+    press(cx, &integrated, "win-e");
+    assert_eq!(integration(cx), (true, false, false), "off on its own");
+    press(cx, &general, "keep-running");
+    press(cx, &integrated, "win-e");
+    let s = settings(cx);
+    assert!(s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
+    // Turned off, it leaves Arke in the background.
+    press(cx, &integrated, "takeover");
+    let s = settings(cx);
+    assert!(s.keep_running && !s.open_folders_in_arke);
 }
 
 /// The node with role `role` named `name`.

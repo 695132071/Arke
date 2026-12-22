@@ -470,7 +470,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   command by itself, and importing settings lists the commands in the file and adds them only when
   you say so.
 - Optionally (experimental) open folders in Arke instead of File Explorer (folders opened from other
-  apps included), also "Show in folder" from browsers and "Open file location" from other apps. File
+  apps included), also "Show in folder" from browsers and "Open file location" from other apps.
+  Turning it on also turns on "Keep running after closing windows", which it needs. File
   Explorer you start yourself (Win+E, the taskbar, Start) stays File Explorer unless you also turn on
   "Win+E and the File Explorer icon open Arke too". On a PC where Windows opens File Explorer
   directly from its taskbar icon, Settings says so under the option: pin Arke to the taskbar

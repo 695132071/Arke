@@ -2748,6 +2748,7 @@ fn decode_noting(bytes: &[u8]) -> serde_json::Result<(Settings, Vec<String>)> {
     let (mut settings, unread) = read::from_slice(bytes)?;
     // Not a migration: every version writes Acrylic this way, for 0.10's sake.
     settings.read_backdrop(bytes);
+    settings.keep_folders_opening(bytes);
     let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
     for migrate in MIGRATIONS.iter().skip(from) {
         migrate(&mut settings, bytes);
@@ -2902,6 +2903,19 @@ impl Settings {
         }
     }
 
+    /// Before 0.14.2 folders opened in Arke with "Keep running" off too, when a file had the two
+    /// that way; since then they need it. Such a file has it on, so they still open after the
+    /// update (#2542). Told by the file rather than by its version, which 0.14.2 didn't raise: in
+    /// one of its own the two are as the user left them.
+    fn keep_folders_opening(&mut self, bytes: &[u8]) {
+        if self.open_folders_in_arke
+            && !self.keep_running
+            && crate::session_state::in_old_settings(bytes)
+        {
+            self.keep_running = true;
+        }
+    }
+
     /// Before 0.8 only This PC could collapse (`this_pc_collapsed`): a file that has only the old
     /// switch keeps This PC collapsed. Read here like [`Self::migrate_single_window`]; the key is
     /// dropped on the next save.
@@ -2969,6 +2983,13 @@ impl Settings {
     /// Every part that acts on the choice asks here, none reads the two switches on its own.
     pub(crate) fn folders_open_in_arke(&self) -> bool {
         self.open_folders_in_arke && self.keep_running
+    }
+
+    /// Turns [`Self::folders_open_in_arke`] on or off, as every switch for it does. On keeps Arke
+    /// in the background as well, which it needs (#2542); off leaves that as it is.
+    pub(crate) const fn open_folders(&mut self, on: bool) {
+        self.open_folders_in_arke = on;
+        self.keep_running |= on;
     }
 
     /// Whether Win+E and the File Explorer icon go to Arke now: [`Self::folders_open_in_arke`] and
@@ -5127,6 +5148,23 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved["network_thumbnails"], false);
         assert!(saved["version"].as_u64().unwrap() >= 4);
+    }
+
+    /// #2542: a file of 0.14.1 or before with folders opening in Arke and "Keep running" off has it
+    /// on, which they need since 0.14.2; one 0.14.2 wrote, where the user may have turned it off
+    /// knowing that, stays as it is (#2233).
+    #[test]
+    fn folders_still_open_in_arke_after_an_update() {
+        let read =
+            |json: &str| parse_settings(json.as_bytes(), Path::new("settings.json")).unwrap();
+        let old = read(
+            r#"{"version": 4, "recent": [], "open_folders_in_arke": true, "keep_running": false}"#,
+        );
+        assert!(old.keep_running && old.folders_open_in_arke());
+        let since = read(r#"{"version": 4, "open_folders_in_arke": true, "keep_running": false}"#);
+        assert!(!since.keep_running && since.open_folders_in_arke);
+        let unused = read(r#"{"version": 4, "recent": [], "keep_running": false}"#);
+        assert!(!unused.keep_running, "nothing needs it");
     }
 
     /// Names saved under the path keys of version 1 (a drive root as `z:`, a `\\?\` path, letter
