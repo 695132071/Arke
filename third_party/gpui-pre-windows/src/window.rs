@@ -704,7 +704,12 @@ impl WindowsWindow {
 
             (dwexstyle, dwstyle)
         };
-        if !disable_direct_composition {
+        // Arke (#1868): not where it would keep the mouse from the frame a window is resized by.
+        let resized_by_frame =
+            popup.is_none() && params.kind != WindowKind::PopUp && params.is_resizable;
+        if !disable_direct_composition
+            && !(resized_by_frame && frame_needs_redirection_bitmap(windows_build_number()))
+        {
             dwexstyle |= WS_EX_NOREDIRECTIONBITMAP;
         }
 

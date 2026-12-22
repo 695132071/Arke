@@ -505,8 +505,16 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
   `windows_10_1809_at_150_percent_resizes_by_every_edge`,
   `a_side_is_resized_by_a_frame_half_the_band_or_wider`,
   `the_frame_keeps_the_systems_resize_borders_and_replaces_the_rest`,
-  `a_screen_point_makes_a_hit_test_lparam`. Not to offer upstream until the cause on 1809 is
-  known. (#1868)
+  `a_screen_point_makes_a_hit_test_lparam`. The rest of the cause on 1809 is the next entry.
+  (#1868)
+- `src/util.rs` `frame_needs_redirection_bitmap`, `src/window.rs`: on builds before 18362 a
+  resizable window that isn't a popup is made without `WS_EX_NOREDIRECTIONBITMAP`. On Windows 10
+  1809 (17763) the frame around a window with that style gets no mouse input, though
+  `WindowFromPoint` and `WM_NCHITTEST` answer for the window: the pointer stays an arrow over the
+  left, right and bottom edges and the corners, and a press goes to the window behind. The window
+  still draws through DirectComposition, on top of a redirection bitmap nothing is drawn into.
+  Popups (menus, tooltips) keep the style: they have no frame to resize by and are transparent
+  around their corners. Test: `only_1809_needs_a_redirection_bitmap_for_its_frame`. (#1868)
 - `src/events.rs` `WM_PASTE`, `handle_paste_msg`, `paste_keystroke`: the message is delivered
   to the app as a Ctrl+V key press (carrying its own Ctrl, not the thread's key state), so the
   focused element pastes through its Ctrl+V binding: text in a text box, files in the file list.
