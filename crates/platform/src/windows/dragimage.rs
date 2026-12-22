@@ -306,30 +306,8 @@ fn registered(
     what: windows::Win32::UI::Shell::ASSOCSTR,
     extra: Option<&str>,
 ) -> Option<String> {
-    use windows::Win32::UI::Shell::{ASSOCF_NONE, AssocQueryStringW};
-    use windows::core::PWSTR;
-    let assoc = wide(format!(".{ext}"));
-    let extra = extra.map(wide);
-    // Room for a command line of any length Windows starts.
-    let mut buffer = vec![0u16; 32_768];
-    let mut len = u32::try_from(buffer.len()).ok()?;
-    // SAFETY: `assoc` and `extra` are NUL-terminated; the buffer holds `len` characters; nothing
-    // is written to the registry.
-    let asked = unsafe {
-        AssocQueryStringW(
-            ASSOCF_NONE,
-            what,
-            PCWSTR(assoc.as_ptr()),
-            extra
-                .as_ref()
-                .map_or(PCWSTR::null(), |extra| PCWSTR(extra.as_ptr())),
-            Some(PWSTR(buffer.as_mut_ptr())),
-            &raw mut len,
-        )
-    };
-    // `len` counts the terminating NUL.
-    let text = buffer.get(..(len as usize).checked_sub(1)?)?;
-    (asked.is_ok() && !text.is_empty()).then(|| String::from_utf16_lossy(text))
+    use windows::Win32::UI::Shell::ASSOCF_NONE;
+    super::assoc::associated(&format!(".{ext}"), ASSOCF_NONE, what, extra)
 }
 
 /// Read-only registry access for the type lookups.

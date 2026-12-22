@@ -3,6 +3,7 @@
 //! the plain system queries are here.
 
 pub mod app_id;
+pub(crate) mod assoc;
 pub(crate) mod bin_evict;
 pub(crate) mod bin_usage;
 pub mod bitlocker;

@@ -11,7 +11,7 @@
 //! `ShellExecuteEx` with `SEE_MASK_FLAG_HINST_IS_SITE`. What the activation reads is real; the
 //! rest answers like a view whose only item, selected and focused, is the opened file.
 //!
-//! "Open with" › an app does the same ([`open_from_view`], #2172): File Explorer's submenu hands
+//! "Open with" › an app does the same ([`open_as_class`], #2172): File Explorer's submenu hands
 //! the app its view as well, so Photos opened from it steps through the folder too.
 //!
 //! A folder's empty-space menu gets a site too ([`background_site`]): a view standing for the
@@ -40,7 +40,7 @@ use windows::Win32::UI::Shell::{
     FVM_DETAILS, FVTEXTTYPE, IColumnManager, IColumnManager_Impl, IFolderView, IFolderView_Impl,
     IFolderView2, IFolderView2_Impl, ILClone, ILFindLastID, ILIsEqual, IPersistIDList,
     IPersistIDList_Impl, IShellItem, IShellItemArray, SEE_MASK_CLASSNAME,
-    SEE_MASK_FLAG_HINST_IS_SITE, SEE_MASK_NOASYNC, SHCreateItemFromIDList,
+    SEE_MASK_FLAG_HINST_IS_SITE, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromIDList,
     SHCreateShellItemArrayFromShellItem, SHELLEXECUTEINFOW, SHParseDisplayName, SORT_ASCENDING,
     SORT_DESCENDING, SORTCOLUMN, SVGIO_BACKGROUND, SVGIO_SELECTION, SVGIO_TYPE_MASK, SVSI_FOCUSED,
     SVSI_SELECT, ShellExecuteExW,
@@ -150,39 +150,40 @@ pub fn handler_wants_site(progid: Option<&str>) -> bool {
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("AppX"))
 }
 
-/// Opens `file` with the file type class `class` (a packaged app's ProgID, see
-/// [`handler_wants_site`]) as from a view sorted by `keys`: an app of the "Open with" submenu, which
-/// in File Explorer hands the app its view as a double-click does, so Photos steps through the
-/// folder from there too (#2172). `Ok(false)`, with nothing started, when no view can be made for
-/// the file. A background thread with COM initialized (STA).
-pub fn open_from_view(
+/// Opens `file` with the `verb` (`None`: the default one) of the file type class `class`, not with
+/// the type's default program, handing over `site` ([`site`]) when there is one. No message box on
+/// a failure. The class must have a program of its own for the verb: for one that has none, the
+/// shell runs a script itself (`open_with.rs`). A background thread with COM initialized (STA).
+pub(crate) fn open_as_class(
     file: &Path,
     class: &str,
-    keys: impl IntoIterator<Item = SortKey>,
-) -> windows::core::Result<bool> {
-    let Some(view) = site(file, keys) else {
-        return Ok(false);
-    };
+    verb: Option<&str>,
+    site: Option<&IServiceProvider>,
+) -> windows::core::Result<()> {
     // Past `MAX_PATH`, by a form short enough (#645).
     let shown = crate::windows::long_path::shell_form(file);
     let name = wide(shown.as_os_str());
     let dir = shown.parent().map(|p| wide(p.as_os_str()));
     let class = wide(class);
+    let verb = verb.map(wide);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).unwrap_or_default(),
         // NOASYNC: return only once the app has been handed the file, while the site still lives.
         // CLASSNAME: that app's class, not the type's default program.
-        fMask: SEE_MASK_NOASYNC | SEE_MASK_CLASSNAME | SEE_MASK_FLAG_HINST_IS_SITE,
+        fMask: SEE_MASK_NOASYNC
+            | SEE_MASK_CLASSNAME
+            | SEE_MASK_FLAG_NO_UI
+            | site.map_or(0, |_| SEE_MASK_FLAG_HINST_IS_SITE),
+        lpVerb: verb.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
         lpClass: PCWSTR(class.as_ptr()),
         lpFile: PCWSTR(name.as_ptr()),
         lpDirectory: dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
         nShow: SW_SHOWNORMAL.0,
-        hInstApp: HINSTANCE(view.as_raw()),
+        hInstApp: site.map_or_else(HINSTANCE::default, |s| HINSTANCE(s.as_raw())),
         ..Default::default()
     };
     // SAFETY: the strings and the site outlive the call; the shell only borrows the site for it.
-    unsafe { ShellExecuteExW(&raw mut info) }?;
-    Ok(true)
+    unsafe { ShellExecuteExW(&raw mut info) }
 }
 
 /// The site for `folder`'s empty-space context menu: answers `SID_SFolderView` with a view that

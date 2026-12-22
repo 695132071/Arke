@@ -241,29 +241,9 @@ pub(crate) fn split_icon_reference(reference: &str) -> (&str, i32) {
 /// by default; `None` for a type nothing is registered for (Windows would otherwise answer with
 /// its "Choose an app" dialog). Reads the registry; nothing is written.
 fn association_string(ext: &str, what: windows::Win32::UI::Shell::ASSOCSTR) -> Option<String> {
-    use windows::Win32::UI::Shell::{ASSOCF_INIT_IGNOREUNKNOWN, AssocQueryStringW};
-    use windows::core::PWSTR;
-    let assoc = wide(format!(".{ext}"));
-    let mut buffer = [0u16; 1024];
-    let mut len = 1024u32;
-    // SAFETY: `assoc` is NUL-terminated; the buffer holds `len` characters.
-    let asked = unsafe {
-        AssocQueryStringW(
-            ASSOCF_INIT_IGNOREUNKNOWN,
-            what,
-            PCWSTR(assoc.as_ptr()),
-            PCWSTR::null(),
-            Some(PWSTR(buffer.as_mut_ptr())),
-            &raw mut len,
-        )
-    };
-    if asked.is_err() {
-        return None;
-    }
-    // `len` counts the terminating NUL.
-    let end = (len as usize).saturating_sub(1).min(buffer.len());
-    let text = String::from_utf16_lossy(&buffer[..end]);
-    (!text.trim().is_empty()).then_some(text)
+    use windows::Win32::UI::Shell::ASSOCF_INIT_IGNOREUNKNOWN;
+    super::assoc::associated(&format!(".{ext}"), ASSOCF_INIT_IGNOREUNKNOWN, what, None)
+        .filter(|text| !text.trim().is_empty())
 }
 
 /// Windows' thumbnail of a file (for videos: a frame), fitted within `size`. `None` if Windows

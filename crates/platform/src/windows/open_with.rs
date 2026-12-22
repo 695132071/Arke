@@ -10,16 +10,18 @@
 use std::path::Path;
 
 use arke_core::{SortKey, wide};
+use windows::Win32::Foundation::ERROR_CANCELLED;
 use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
-use windows::Win32::System::Registry::HKEY_CLASSES_ROOT;
 use windows::Win32::UI::Shell::{
-    ASSOC_FILTER_RECOMMENDED, BHID_DataObject, IAssocHandler, IShellItem, SHAssocEnumHandlers,
-    SHCreateItemFromParsingName,
+    ASSOC_FILTER_RECOMMENDED, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_DELEGATEEXECUTE,
+    ASSOCSTR_EXECUTABLE, BHID_DataObject, IAssocHandler, IObjectWithProgID, IShellItem,
+    SHAssocEnumHandlers, SHCreateItemFromParsingName,
 };
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{Interface, PCWSTR, PWSTR};
 
 use crate::error::PlatformError;
 use crate::types::AssocApp;
+use crate::windows::assoc::associated;
 use crate::windows::fileops::Com;
 use crate::windows::{long_path, viewsite};
 
@@ -60,24 +62,27 @@ pub fn open_with_app(
     }) else {
         return Ok(false);
     };
-    // `IAssocHandler::Invoke` takes no site, so a packaged app is started through its class the
-    // way a double-click starts it, with the view (`viewsite.rs`). Classic programs never get
-    // one: handed a view, Windows Photo Viewer stays on "Loading..." (#412).
-    if let Some(keys) = view
-        && names_packaged_app(id)
-    {
-        match packaged_class(&ext, id) {
-            Some(class) => match viewsite::open_from_view(path, &class, keys.iter().copied()) {
-                Ok(true) => return Ok(true),
-                Ok(false) => log::info!("no view for {}: opened without", path.display()),
-                // Not started: the shell failed before handing the app anything.
-                Err(err) => log::info!(
-                    "could not open {} with {id} from its view: {err}",
-                    path.display()
-                ),
-            },
-            None => log::info!("no {ext} class names {id}: opened without the view"),
+    // Through the app's class, as a double-click opens it: `IAssocHandler::Invoke` takes no view,
+    // and for a type whose default app Windows wants to ask about again (one more app for it was
+    // installed), it shows "How do you want to open this file?" whichever app was picked.
+    if let Some((class, verb)) = class_of(&handler, id) {
+        // Classic programs never get the view: handed one, Windows Photo Viewer stays on
+        // "Loading..." (#412).
+        let site = view
+            .filter(|_| viewsite::handler_wants_site(Some(&class)))
+            .and_then(|keys| viewsite::site(path, keys.iter().copied()));
+        match viewsite::open_as_class(path, &class, verb.name(), site.as_ref()) {
+            Ok(()) => return Ok(true),
+            // Declined where Windows asked (as an administrator, say): not to be asked again.
+            Err(err) if err.code() == ERROR_CANCELLED.to_hresult() => return Ok(true),
+            // Not started: the shell failed before handing the app anything.
+            Err(err) => log::info!(
+                "could not open {} with {id} by its class {class}: {err}",
+                path.display()
+            ),
         }
+    } else {
+        log::info!("{id} opens {ext} by no class of its own");
     }
     // Past `MAX_PATH`, by a form short enough (#645).
     let file = wide(long_path::shell_form(path).as_os_str());
@@ -90,26 +95,51 @@ pub fn open_with_app(
     Ok(true)
 }
 
-/// Whether the handler name `id` ([`AssocApp::id`]) is a packaged app's: its app user model id
-/// (`family!app`). Any other handler is named by its program's path.
-fn names_packaged_app(id: &str) -> bool {
-    id.contains('!') && !Path::new(id).is_absolute()
+/// Which verb of a class opens a file with its app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpeningVerb {
+    Open,
+    /// The class's default one, whatever it is.
+    Default,
 }
 
-/// The class (ProgID) through which the packaged app `app` (its app user model id) opens files of
-/// type `ext` (`.jpg`): of the classes the type lists for "Open with", the packaged one whose
-/// application is `app`. `None` when there is none. Reads the registry.
-fn packaged_class(ext: &str, app: &str) -> Option<String> {
-    crate::windows::reg_value_names(HKEY_CLASSES_ROOT, &format!(r"{ext}\OpenWithProgids"))
+impl OpeningVerb {
+    const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Open => Some("open"),
+            Self::Default => None,
+        }
+    }
+}
+
+/// The class (ProgID) `handler`, named `id`, opens files by, and the verb to open them with.
+/// `None` when it has no class (a program only picked once in "Open with"), or one that isn't
+/// known to start it.
+///
+/// The handler says its class itself: its name doesn't tell a packaged app, which Windows may name
+/// by what it shows ("Photos") or by its program's path.
+fn class_of(handler: &IAssocHandler, id: &str) -> Option<(String, OpeningVerb)> {
+    let named: IObjectWithProgID = handler.cast().ok()?;
+    // SAFETY: plain COM call on this STA thread; the string is freed by `take`.
+    let class = take(unsafe { named.GetProgID() }.ok()?);
+    let verb = opening_verb(&class, id)?;
+    Some((class, verb))
+}
+
+/// The verb by which `class` starts the app named `id`: `open`, or its default one (Paint's
+/// class only has that). `None` when neither is known to: the shell would run a script itself for a
+/// class without a program of its own (`Applications\mspaint.exe`, whose `open` is `"%1" %*`).
+fn opening_verb(class: &str, id: &str) -> Option<OpeningVerb> {
+    if class.is_empty() {
+        return None;
+    }
+    [OpeningVerb::Open, OpeningVerb::Default]
         .into_iter()
-        .filter(|class| viewsite::handler_wants_site(Some(class.as_str())))
-        .find(|class| {
-            crate::windows::read_reg_string(
-                HKEY_CLASSES_ROOT,
-                &format!(r"{class}\Application"),
-                "AppUserModelID",
-            )
-            .is_some_and(|id| id.eq_ignore_ascii_case(app))
+        .find(|verb| {
+            let ask = |what| associated(class, ASSOCF_INIT_IGNOREUNKNOWN, what, verb.name());
+            // A packaged app is started by an object of Windows', a program by its path.
+            ask(ASSOCSTR_DELEGATEEXECUTE).is_some()
+                || ask(ASSOCSTR_EXECUTABLE).is_some_and(|exe| exe.eq_ignore_ascii_case(id))
         })
 }
 
@@ -197,27 +227,18 @@ fn take(text: PWSTR) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::{dotted_extension, exe_icon, names_packaged_app};
+    use super::{dotted_extension, exe_icon, opening_verb};
 
-    /// Only a packaged app is opened with the folder view (#2172); a program named by its path
-    /// never is, whatever is in its name (#412).
+    /// A class is only used to open a file when it starts the app picked: for one that has no
+    /// program of its own, the shell would run a script itself.
     #[test]
-    fn only_a_packaged_apps_name_gets_the_view() {
-        assert!(names_packaged_app(
-            "Microsoft.Windows.Photos_8wekyb3d8bbwe!App"
-        ));
-        assert!(names_packaged_app(
-            "Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo"
-        ));
-        for program in [
-            r"C:\Program Files\Windows Photo Viewer\PhotoViewer.dll",
-            r"C:\Windows\system32\mspaint.exe",
-            r"C:\Tools\wow!\viewer.exe",
-            "notepad.exe",
-            "",
-        ] {
-            assert!(!names_packaged_app(program), "{program}");
+    fn a_class_opens_only_with_the_app_it_starts() {
+        // A script's class starts the script: no app is named by that.
+        for class in ["batfile", "exefile", "NoSuchClass.arke-test", ""] {
+            assert_eq!(opening_verb(class, r"C:\Tools\edit.exe"), None, "{class}");
         }
+        // Another program's class isn't this one's.
+        assert_eq!(opening_verb("txtfile", r"C:\Tools\edit.exe"), None);
     }
 
     #[test]
