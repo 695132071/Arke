@@ -34,6 +34,7 @@ use super::super::drop_policy::Role;
 use super::super::layout;
 use super::super::photos::Laid;
 use super::super::photos::dates::{Period, Timeline, short_month};
+use super::super::tagging::TagDrag;
 use super::super::{DropPlace, Explorer, Look};
 use super::cells::{RenamePlace, copy_flash, name_cell};
 use super::decor::Decoration;
@@ -461,6 +462,17 @@ impl Explorer {
             .child(body)
             .children(arrow)
             .child(selection_layer(state, radius, &group))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(radius)
+                    .border_2()
+                    .border_color(theme::clear())
+                    .group_drag_over::<TagDrag>(group.clone(), |s| {
+                        s.border_color(theme::signal())
+                    }),
+            )
             .children(caption)
             .children(play)
             // Last: GPUI paints in order, so they cover the picture (#746).

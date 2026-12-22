@@ -29,7 +29,7 @@ use super::super::drop_policy::Role;
 use super::super::layout;
 use super::super::search_select::rel_entry;
 use super::super::similar::hit_at_row;
-use super::super::tagging::{TagDrag, carried};
+use super::super::tagging::{TagDrag, carried, tag_over};
 use super::super::{
     DragPreview, DraggedFiles, DropPlace, ErrorAction, Explorer, GoUp, Look, ViewMode,
 };
@@ -363,7 +363,8 @@ impl Explorer {
             is_cursor,
             focused,
             drop_ok.as_ref().map(Rc::clone),
-        );
+        )
+        .group_drag_over::<TagDrag>(group.clone(), tag_over);
         // The row's wash draws the highlight of a folder or program row; a file inside an expanded
         // folder passes drops to that folder and isn't highlighted itself.
         let place = match program {
@@ -420,6 +421,7 @@ impl Explorer {
             })
             .when(is_selected, |d| d.bg(theme::list_selection(focused)))
             .when(!is_selected, |d| d.hover(|s| s.bg(theme::wash())))
+            .drag_over::<TagDrag>(|s, _, _, _| tag_over(s))
     }
 
     /// The tab whose list runs the drops on this list's places, and their countdowns.
@@ -472,8 +474,8 @@ impl Explorer {
             }))
             // Drop: folders, files inside an expanded folder (into that folder), and programs.
             .when_some(place, super::super::dnd::TakesDrops::drop_target)
-            // A tag from the list of tags: onto it, or with it onto all that is selected.
-            .drag_over::<TagDrag>(|s, _, _, _| s.bg(theme::signal_wash()))
+            // A tag from the list of tags: onto it, or with it onto all that is selected. Each
+            // view outlines the item itself (`tag_over`).
             .on_drop(cx.listener(move |this, tag: &TagDrag, _, cx| {
                 this.drop_tag_on(tag.id, ix, cx);
             }))

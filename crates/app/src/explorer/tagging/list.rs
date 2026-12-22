@@ -22,9 +22,9 @@ use std::time::Duration;
 use arke_core::tags::{Tag, TagColor, TagId, next_color};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
-    Focusable as _, KeyBinding, MouseButton, MouseDownEvent, Pixels, Render, ScrollHandle,
-    SharedString, Stateful, Subscription, Task, Window, actions, anchored, deferred, div,
-    prelude::*, px, svg,
+    Focusable as _, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, Render, ScrollHandle,
+    SharedString, Stateful, StyleRefinement, Subscription, Task, Window, actions, anchored,
+    deferred, div, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
@@ -102,6 +102,10 @@ enum Open {
     Held,
 }
 
+/// How much shows of the list while a tag dragged out of it is away from it: it is where the tag
+/// came from, and what lies under it can be reached.
+const ASIDE: f32 = 0.25;
+
 /// The tag whose name and color the list shows in its place.
 struct Edit {
     tag: TagId,
@@ -120,8 +124,15 @@ pub(in crate::explorer) enum Part {
 
 /// The list of tags, and the box in it.
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "where the pointer is and what is shown, each on its own; not a state machine"
+)]
 pub(super) struct TagList {
     open: Option<Open>,
+    /// A tag was dragged out of it and is still held: it is drawn faintly ([`ASIDE`]) and takes
+    /// nothing.
+    aside: bool,
     closing: Option<Leaving<()>>,
     on_pile: bool,
     on_list: bool,
@@ -144,12 +155,34 @@ pub(super) struct TagList {
     said: (usize, Option<String>),
 }
 
-/// How many items have each tag, below the folder shown.
+/// A state of the list of tagged items, and a folder of it (all of it, if none).
+type Place = (u64, Option<String>);
+
+/// How many items have which tags, counted anew only when something changed.
 #[derive(Default)]
 struct Counts {
-    /// Of this state of the list, below this folder (everywhere, if none).
-    of: Option<(u64, Option<String>)>,
-    of_each: Rc<HashMap<TagId, usize>>,
+    /// Each tag, below the folder shown.
+    here: Option<(Place, Rc<HashMap<TagId, usize>>)>,
+    /// Each tag, everywhere.
+    all: Option<(Place, Rc<HashMap<TagId, usize>>)>,
+    /// Any of those pinned, below the folder shown.
+    pinned: Option<((Place, Vec<TagId>), usize)>,
+}
+
+/// What `kept` holds if it is of `of`, else what `count` finds, which is kept.
+fn counted<K: PartialEq, T: Clone>(
+    kept: &mut Option<(K, T)>,
+    of: K,
+    count: impl FnOnce(&K) -> T,
+) -> T {
+    if let Some((was, found)) = kept
+        && *was == of
+    {
+        return found.clone();
+    }
+    let found = count(&of);
+    *kept = Some((of, found.clone()));
+    found
 }
 
 /// A row of the list.
@@ -289,6 +322,7 @@ impl Explorer {
         let list = &mut self.tagging.list;
         list.timer = None;
         list.closing = None;
+        list.aside = false;
         if list.open.is_none() {
             list.at = None;
             list.hues = false;
@@ -444,11 +478,15 @@ impl Explorer {
             return 0;
         };
         let items = store.read(cx).items();
-        let ids = &self.tagging.pinned;
-        self.tag_folder().map_or_else(
-            || items.with_any(ids, None).len(),
-            |folder| items.count_in(&folder, ids),
-        )
+        let of = (
+            (items.revision(), self.tag_folder()),
+            self.tagging.pinned.clone(),
+        );
+        let kept = &mut self.tagging.list.counts.borrow_mut().pinned;
+        counted(kept, of, |((_, folder), ids)| match folder {
+            Some(folder) => items.count_in(folder, ids),
+            None => items.with_any(ids, None).len(),
+        })
     }
 
     /// "Work, 12 items".
@@ -656,18 +694,28 @@ impl Explorer {
             return Rc::default();
         };
         let items = store.read(cx).items();
-        let folder = self.tag_folder();
-        let of = Some((items.revision(), folder));
-        let mut counts = self.tagging.list.counts.borrow_mut();
-        if counts.of != of {
-            let folder = of.as_ref().and_then(|(_, folder)| folder.as_deref());
-            counts.of_each = Rc::new(match folder {
-                Some(folder) => items.totals_in(folder),
-                None => items.totals(),
-            });
-            counts.of = of;
-        }
-        Rc::clone(&counts.of_each)
+        let kept = &mut self.tagging.list.counts.borrow_mut().here;
+        counted(
+            kept,
+            (items.revision(), self.tag_folder()),
+            |(_, folder)| {
+                Rc::new(match folder {
+                    Some(folder) => items.totals_in(folder),
+                    None => items.totals(),
+                })
+            },
+        )
+    }
+
+    /// How many items have `tag`, wherever they are.
+    fn tagged_anywhere(&self, tag: TagId, cx: &App) -> usize {
+        let Some(store) = TagStore::try_global(cx) else {
+            return 0;
+        };
+        let items = store.read(cx).items();
+        let kept = &mut self.tagging.list.counts.borrow_mut().all;
+        let totals = counted(kept, (items.revision(), None), |_| Rc::new(items.totals()));
+        totals.get(&tag).copied().unwrap_or(0)
     }
 
     /// The folder what is counted is in, as the list of tagged items keys it; `None` for
@@ -841,16 +889,18 @@ impl Explorer {
         let pile = Self::follow_drags(pile, Part::Pile, cx);
         let popup = if open {
             let list = crate::motion::appear(
-                div().child(self.render_tag_list(tags, window, cx)),
+                div().child(self.render_tag_list(tags, false, window, cx)),
                 "tag-list-appear",
                 0.,
                 crate::motion::NUDGE,
             );
             Some(list)
+        } else if self.tagging.list.aside {
+            Some(self.render_tag_list(tags, true, window, cx))
         } else {
             self.tagging.list.closing.as_ref().map(|ghost| {
                 crate::motion::leave(
-                    div().child(self.render_tag_list(tags, window, cx)),
+                    div().child(self.render_tag_list(tags, false, window, cx)),
                     ghost.id("tag-list-leave"),
                     0.,
                     crate::motion::NUDGE,
@@ -875,7 +925,14 @@ impl Explorer {
             .into_any_element()
     }
 
-    fn render_tag_list(&self, tags: &[Tag], window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// `aside`: only to be seen, for a tag is being dragged out of it ([`TagList::aside`]).
+    fn render_tag_list(
+        &self,
+        tags: &[Tag],
+        aside: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let list = &self.tagging.list;
         let editing = list
             .edit
@@ -883,10 +940,27 @@ impl Explorer {
             .and_then(|edit| Some((edit, tags.iter().find(|tag| tag.id == edit.tag)?)));
         let body = match editing {
             Some((edit, tag)) => self.render_tag_edit(edit, tag, window, cx),
-            None => self.render_tag_rows(tags, window, cx),
+            None => self.render_tag_rows(tags, aside, window, cx),
         };
-        div()
-            .id("tag-list")
+        let list_box = |d: Stateful<Div>| {
+            d.w(width())
+                .py(theme::s_6())
+                .flex()
+                .flex_col()
+                .rounded(theme::r_12())
+                .bg(theme::overlay())
+                .shadow(theme::elev_3())
+                .text_size(theme::fs_14())
+                .text_color(theme::text())
+        };
+        if aside {
+            return list_box(div().id("tag-list-aside"))
+                .debug_selector(|| "tag-list-aside".to_owned())
+                .opacity(ASIDE)
+                .child(body)
+                .into_any_element();
+        }
+        list_box(div().id("tag-list"))
             .debug_selector(|| "tag-list".to_owned())
             .a11y(gpui::Role::Dialog, t!("tag.list"))
             .key_context(CONTEXT)
@@ -938,20 +1012,17 @@ impl Explorer {
                     this.close_tag_list(window, cx);
                 }
             }))
-            .w(width())
-            .py(theme::s_6())
-            .flex()
-            .flex_col()
-            .rounded(theme::r_12())
-            .bg(theme::overlay())
-            .shadow(theme::elev_3())
-            .text_size(theme::fs_14())
-            .text_color(theme::text())
             .child(body)
             .into_any_element()
     }
 
-    fn render_tag_rows(&self, tags: &[Tag], window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tag_rows(
+        &self,
+        tags: &[Tag],
+        aside: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let list = &self.tagging.list;
         let rows = list.rows(cx);
         let current = list.current(&rows, cx);
@@ -969,6 +1040,10 @@ impl Explorer {
         let drawn = rows.into_iter().enumerate().map(|(ix, row)| match row {
             Row::Tag(tag) => {
                 let count = counts.get(&tag.id).copied().unwrap_or(0);
+                if aside {
+                    let pinned = self.tagging.pinned.contains(&tag.id);
+                    return tag_row(ix, &tag, count, (false, pinned)).into_any_element();
+                }
                 self.render_tag_row(ix, tag, count, current == Some(ix), cx)
             }
             Row::Make(name) => {
@@ -1081,10 +1156,11 @@ impl Explorer {
         let id = tag.id;
         let pinned = self.tagging.pinned.contains(&id);
         let label = crate::a11y::active().then(|| self.tag_row_label(&tag, cx));
+        let color = tag.color;
         let drag = TagDrag {
             id,
             name: tag.name.clone().into(),
-            color: tag.color,
+            color,
         };
         let this = cx.entity().downgrade();
         let place = DropPlace::new(Target::Tag, Self::drop_tab(cx))
@@ -1094,8 +1170,7 @@ impl Explorer {
                     let _ = this.update(cx, |this, cx| this.put_tag(id, &paths, cx));
                 }
             });
-        div()
-            .id(("tag-row", ix))
+        tag_row(ix, &tag, count, (current, pinned))
             .debug_selector(move || format!("tag-row-{ix}"))
             .a11y_lazy(gpui::Role::ListBoxOption, move || label.unwrap_or_default())
             .aria_selected(pinned)
@@ -1103,46 +1178,16 @@ impl Explorer {
                 current,
                 gpui::StatefulInteractiveElement::aria_active_descendant,
             )
-            .group(group_name(ix))
-            .relative()
-            .h(theme::h_ctl_md())
-            .flex_none()
-            .mx(theme::menu_inset())
-            .px(theme::s_8())
-            .flex()
-            .items_center()
-            .gap(theme::s_8())
-            .rounded(theme::r_8())
             .cursor_pointer()
-            .when(pinned, |d| d.bg(theme::tag_wash(tag.color)))
-            .when(current && !pinned, |d| d.bg(theme::wash_strong()))
             .when(!pinned, |d| d.hover(|s| s.bg(theme::wash())))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap(theme::s_8())
-                    // None here: still there to pin or stick, but quiet.
-                    .when(count == 0 && !pinned, |d| d.opacity(0.55))
-                    .child(tag_mark(tag.color, theme::scaled_px(8.)))
-                    .child(div().flex_1().min_w_0().truncate().child(tag.name)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(theme::fs_12())
-                    .text_color(theme::text_muted())
-                    .group_hover(group_name(ix), Styled::invisible)
-                    .when(current, Styled::invisible)
-                    .when(count > 0, |d| {
-                        d.child(arke_core::format::format_count(count))
-                    }),
-            )
             .child(Self::render_tag_tools(ix, id, current, cx))
             .drop_target(place)
-            .on_drag(drag, |drag, _, _, cx| cx.new(|_| TagPreview(drag.clone())))
+            .on_drag(drag, |drag, grab, _, cx| {
+                cx.new(|_| TagPreview {
+                    drag: drag.clone(),
+                    grab,
+                })
+            })
             // Another tag let go on it takes its place in the list.
             .drag_over::<TagDrag>(|s, _, _, _| s.bg(theme::signal_wash()))
             .on_drop(cx.listener(move |_, dragged: &TagDrag, _, cx| {
@@ -1238,10 +1283,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = tag.id;
-        let on = TagStore::try_global(cx).map_or(0, |store| {
-            let totals = store.read(cx).items().totals();
-            totals.get(&id).copied().unwrap_or(0)
-        });
+        let on = self.tagged_anywhere(id, cx);
         let delete = if on == 0 {
             t!("tag.delete").into_owned()
         } else {
@@ -1319,6 +1361,54 @@ fn group_name(ix: usize) -> SharedString {
     format!("tag-row-{ix}").into()
 }
 
+/// A tag's row as it looks: its color and name, and how many items here have it. `current`: the
+/// keyboard is on it.
+fn tag_row(ix: usize, tag: &Tag, count: usize, (current, pinned): (bool, bool)) -> Stateful<Div> {
+    div()
+        .id(("tag-row", ix))
+        .group(group_name(ix))
+        .relative()
+        .h(theme::h_ctl_md())
+        .flex_none()
+        .mx(theme::menu_inset())
+        .px(theme::s_8())
+        .flex()
+        .items_center()
+        .gap(theme::s_8())
+        .rounded(theme::r_8())
+        .when(pinned, |d| d.bg(theme::tag_wash(tag.color)))
+        .when(current && !pinned, |d| d.bg(theme::wash_strong()))
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap(theme::s_8())
+                // None here: still there to pin or stick, but quiet.
+                .when(count == 0 && !pinned, |d| d.opacity(0.55))
+                .child(tag_mark(tag.color, theme::scaled_px(8.)))
+                .child(div().flex_1().min_w_0().truncate().child(tag.name.clone())),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(theme::fs_12())
+                .text_color(theme::text_muted())
+                .group_hover(group_name(ix), Styled::invisible)
+                .when(current, Styled::invisible)
+                .when(count > 0, |d| {
+                    d.child(arke_core::format::format_count(count))
+                }),
+        )
+}
+
+/// How an item a tag is dragged over looks: outlined, so the tags and the text it has stay as
+/// they are.
+pub(in crate::explorer) fn tag_over(s: StyleRefinement) -> StyleRefinement {
+    s.bg(theme::wash()).border_color(theme::signal())
+}
+
 /// A tag dragged out of the list, onto an item.
 #[derive(Clone)]
 pub(in crate::explorer) struct TagDrag {
@@ -1327,27 +1417,36 @@ pub(in crate::explorer) struct TagDrag {
     color: TagColor,
 }
 
-/// What follows the pointer meanwhile.
-struct TagPreview(TagDrag);
+/// What follows the pointer meanwhile, below and right of it: the item it is over can be read.
+struct TagPreview {
+    drag: TagDrag,
+    /// Where in its row the tag was taken: GPUI draws this as far from the pointer.
+    grab: Point<Pixels>,
+}
 
 impl Render for TagPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .ui_font()
-            .text_size(theme::fs_12())
-            .text_color(theme::text())
-            .flex()
-            .items_center()
-            .gap(theme::s_6())
-            .w_auto()
-            .max_w(theme::width_for_text(200.))
-            .px(theme::s_8())
-            .py(theme::s_4())
-            .rounded(theme::r_8())
-            .bg(theme::overlay())
-            .shadow(theme::elev_3())
-            .child(tag_mark(self.0.color, theme::scaled_px(8.)))
-            .child(div().truncate().child(self.0.name.clone()))
+            .pl(self.grab.x + theme::s_12())
+            .pt(self.grab.y + theme::s_8())
+            .child(
+                div()
+                    .ui_font()
+                    .text_size(theme::fs_14())
+                    .text_color(theme::text())
+                    .flex()
+                    .items_center()
+                    .gap(theme::s_8())
+                    .w_auto()
+                    .max_w(theme::width_for_text(240.))
+                    .px(theme::s_12())
+                    .py(theme::s_6())
+                    .rounded(theme::r_8())
+                    .bg(theme::overlay())
+                    .shadow(theme::elev_3())
+                    .child(tag_mark(self.drag.color, theme::scaled_px(10.)))
+                    .child(div().truncate().child(self.drag.name.clone())),
+            )
     }
 }
 
@@ -1374,6 +1473,22 @@ impl Explorer {
     ) {
         let paths = self.drag_paths(ix);
         self.put_tag(tag, &paths, cx);
+    }
+
+    /// A tag dragged out of the list left it: it stays in sight, out of the way.
+    fn put_tag_list_aside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close_tag_list(window, cx) {
+            let list = &mut self.tagging.list;
+            list.aside = true;
+            list.closing = None;
+        }
+    }
+
+    /// Before a frame: the list put aside for a drag goes with it.
+    pub(in crate::explorer) fn follow_tag_drag(&mut self, cx: &App) {
+        if self.tagging.list.aside && !cx.has_active_drag() {
+            self.tagging.list.aside = false;
+        }
     }
 
     /// A drag is at `inside` the pile or the list, or not: it opens the list, and closes it, as
@@ -1416,7 +1531,9 @@ impl Explorer {
         .on_drag_move(
             cx.listener(move |this, e: &DragMoveEvent<TagDrag>, window, cx| {
                 let inside = e.bounds.contains(&e.event.position);
-                this.tag_corner_dragged(part, inside, window, cx);
+                if part == Part::List && !inside {
+                    this.put_tag_list_aside(window, cx);
+                }
             }),
         )
     }

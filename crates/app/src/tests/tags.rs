@@ -600,9 +600,16 @@ fn tags_and_items_are_dragged_to_each_other(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     move_to(cx, from - point(px(12.), px(0.)));
     cx.update(|_, cx| assert!(cx.has_active_drag(), "the tag is dragged"));
+    move_to(cx, to);
+    assert_eq!(cx.debug_bounds("tag-list"), None, "out of the way");
+    assert!(cx.debug_bounds("tag-list-aside").is_some(), "but in sight");
     release_at(cx, to, Modifiers::none());
     assert_eq!(tags_of(cx, &at("b.txt")), ["Later"]);
-    cx.simulate_keystrokes("escape");
+    assert_eq!(
+        cx.debug_bounds("tag-list-aside"),
+        None,
+        "gone with the drag"
+    );
 
     start_row_drag(cx, &view, 2);
     let pile = cx.debug_bounds("tag-pile").expect("the pile").center();

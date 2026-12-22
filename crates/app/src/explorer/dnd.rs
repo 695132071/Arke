@@ -1799,9 +1799,12 @@ pub(crate) fn told_highlight<E: InteractiveElement>(
     group: SharedString,
     told: Rc<std::cell::Cell<bool>>,
 ) -> E {
-    d.can_drop(move |_, _, _| told.get())
-        .group_drag_over::<DraggedFiles>(group.clone(), into_style)
-        .group_drag_over::<ExternalPaths>(group, into_style)
+    // What isn't files (a tag) is for the row's own highlight.
+    d.can_drop(move |value, _, _| {
+        !(value.is::<DraggedFiles>() || value.is::<ExternalPaths>()) || told.get()
+    })
+    .group_drag_over::<DraggedFiles>(group.clone(), into_style)
+    .group_drag_over::<ExternalPaths>(group, into_style)
 }
 
 /// Every place that takes file drags takes them through this, so every one does what the drop
