@@ -295,6 +295,22 @@ fn an_icon_let_go_on_a_group_is_a_row_next_to_it(cx: &mut TestAppContext) {
     );
 }
 
+/// In a narrow window the menu gives way to the group beside it, and its icon buttons stay in it.
+#[gpui::test]
+fn the_icon_buttons_stay_in_a_narrow_menu(cx: &mut TestAppContext) {
+    let cx = page_with_group(cx);
+    let wide = drawn(cx, "menu-editor-menu").size.width;
+    cx.simulate_resize(size(px(700.), px(900.)));
+    refresh(cx);
+    let menu = drawn(cx, "menu-editor-menu");
+    assert!(menu.size.width < wide, "{menu:?} beside {wide:?}");
+    let last = (0..)
+        .map_while(|ix| cx.debug_bounds(format!("menu-editor icon {ix}").leak()))
+        .last()
+        .expect("icon buttons");
+    assert!(last.right() <= menu.right(), "{last:?} in {menu:?}");
+}
+
 /// One group is open at a time, the menu and the box staying where they are: a click opens
 /// another, and so does a drag held over its row as long as over any place that opens.
 #[gpui::test]

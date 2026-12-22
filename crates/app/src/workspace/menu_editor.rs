@@ -2269,6 +2269,9 @@ fn icon_cell(
     let letters: usize = icons.iter().map(|b| b.label.chars().count()).sum();
     let away = drag.lifted == Some(owner);
     let lit = drag.target == Some(Target::Icon(ix));
+    // With a group open beside it the menu gives way to it in a narrow window, and so do its
+    // buttons: their names are cut then, and read in full under the pointer.
+    let gives_way = drag.open.is_some();
     // Of a full row the last is also what the place after it stands for.
     let past = ix + 1 == count && drag.target == Some(Target::Icon(count));
     let image = button.image.clone();
@@ -2289,6 +2292,7 @@ fn icon_cell(
         .a11y(Role::ListItem, button.label.clone())
         .relative()
         .flex_1()
+        .when(gives_way, |d| d.flex_basis(gpui::Length::Auto).min_w_0())
         .px(action_room())
         .py(theme::s_6())
         .flex()
@@ -2304,9 +2308,9 @@ fn icon_cell(
         .when(button.named, |d| {
             let name = button.label.clone().into_any_element();
             let name = action_label(name, &button.label, letters, count);
-            d.child(emptied(name, away))
+            d.child(emptied(div(), away).max_w_full().child(name))
         })
-        .when(!button.named && !drag.on, |d| {
+        .when((!button.named || gives_way) && !drag.on, |d| {
             d.tooltip(crate::workspace::tooltip(button.label.clone()))
         });
     let group = SharedString::from(format!("menu-editor-icon-{ix}"));
