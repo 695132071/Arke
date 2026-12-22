@@ -113,6 +113,18 @@ fn everything_has_the_systems_icons(cx: &mut TestAppContext) {
     }
 }
 
+/// Kinds that look the same share one picture; another size is another picture.
+#[test]
+fn kinds_that_look_alike_share_a_picture() {
+    let told = std::thread::spawn(|| {
+        let (looks, shell) = (crate::system_look::Looks::default(), FakeShell::default());
+        let read = |ext, side| looks.read(&shell, &of_type(ext), side).expect("an icon");
+        let (a, b, big) = (read("a", 32), read("b", 32), read("a", 96));
+        (Arc::ptr_eq(&a, &b), Arc::ptr_eq(&a, &big))
+    });
+    assert_eq!(told.join().expect("the reading thread"), (true, false));
+}
+
 /// Icons are read again when the system says they changed, and the old one stays until then.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]

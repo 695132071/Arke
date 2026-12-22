@@ -11,24 +11,27 @@
 //!
 //! - One picture is kept for each kind of thing (a folder, a type of file, a drive) and size, not
 //!   for each file, and it is read once, on a background thread. A folder of ten thousand photos
-//!   asks for two.
+//!   asks for two. Kinds that look the same (every type nothing opens has the blank page) share
+//!   one picture, no bigger than it is drawn.
 //! - Until a picture is there its place stays empty (or shows another size of it), rather than
 //!   Arke's icon that is about to change; a drive, which may take long to answer, shows Arke's.
 //!   Where the system has none, Arke's stays.
 //! - Icons are read again when the system says they changed, the old ones shown until then.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 
-use arke_core::thumbs::Thumbnail;
 use gpui::{
     AnyElement, App, Global, IntoElement, ObjectFit, Pixels, RenderImage, RenderOnce, Window, div,
     img, prelude::*,
 };
 
+use parking_lot::Mutex;
+
 use crate::explorer::spawn_thread;
-use crate::media::{MediaStore, drop_image_later, icon_source_px, to_render_image};
+use crate::media::{MediaStore, drop_image_later, fit_icon, icon_source_px, to_render_image};
 use crate::shell::{Shell, SystemIcon};
 
 /// Whether the system's icons are drawn, as set in Settings.
@@ -53,8 +56,9 @@ pub(crate) fn set(on: bool, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// The sizes pictures are read at; one is drawn from the next larger. An icon file has these.
-const SIDES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
+/// The sizes pictures are kept at; one is drawn from the next larger. An icon file has most of
+/// these; for the others a larger one is shrunk.
+const SIDES: [u32; 10] = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
 
 fn side_for(px: u32) -> u32 {
     SIDES
@@ -81,9 +85,47 @@ struct Icons {
     shell: Arc<dyn Shell>,
     asks: flume::Sender<(SystemIcon, u32)>,
     answers: flume::Sender<Answer>,
+    looks: Arc<Looks>,
 }
 
-type Answer = (SystemIcon, u32, Option<Thumbnail>);
+type Answer = (SystemIcon, u32, Option<Picture>);
+
+/// The pictures kept, by a hash of what they show.
+#[derive(Default)]
+pub(crate) struct Looks(Mutex<HashMap<u64, Vec<Weak<RenderImage>>>>);
+
+impl Looks {
+    /// The icon of `of`, `side` wide: the picture kept already if it looks the same. For the
+    /// threads that read.
+    pub(crate) fn read(
+        &self,
+        shell: &dyn Shell,
+        of: &SystemIcon,
+        side: u32,
+    ) -> Option<Arc<RenderImage>> {
+        let picture = shell
+            .system_icon(of, side)
+            .and_then(|icon| fit_icon(icon, side))
+            .and_then(to_render_image)?;
+        let mut hasher = DefaultHasher::new();
+        picture.as_bytes(0).hash(&mut hasher);
+        let mut kept = self.0.lock();
+        kept.retain(|_, alike| {
+            alike.retain(|picture| picture.strong_count() > 0);
+            !alike.is_empty()
+        });
+        let alike = kept.entry(hasher.finish()).or_default();
+        let same = alike.iter().filter_map(Weak::upgrade).find(|other| {
+            other.size(0) == picture.size(0) && other.as_bytes(0) == picture.as_bytes(0)
+        });
+        let shown = same.unwrap_or_else(|| {
+            alike.push(Arc::downgrade(&picture));
+            picture
+        });
+        drop(kept);
+        Some(shown)
+    }
+}
 
 impl Global for Icons {}
 
@@ -116,12 +158,13 @@ fn start(cx: &mut App) -> Option<()> {
     let shell = MediaStore::existing(cx)?.read(cx).shell();
     let (asks, asked) = flume::unbounded::<(SystemIcon, u32)>();
     let (answers, answered) = flume::unbounded::<Answer>();
+    let looks = Arc::<Looks>::default();
     {
-        let shell = Arc::clone(&shell);
+        let (shell, looks) = (Arc::clone(&shell), Arc::clone(&looks));
         let answers = answers.clone();
         spawn_thread("system-icons", move || {
             for (of, side) in asked {
-                let picture = shell.system_icon(&of, side);
+                let picture = looks.read(&*shell, &of, side);
                 if answers.send((of, side, picture)).is_err() {
                     return;
                 }
@@ -133,17 +176,21 @@ fn start(cx: &mut App) -> Option<()> {
         shell,
         asks,
         answers,
+        looks,
     });
     cx.spawn(async move |cx| {
         while let Ok(first) = answered.recv_async().await {
             // Those that came meanwhile are drawn with it.
             let batch: Vec<Answer> = std::iter::once(first).chain(answered.try_iter()).collect();
             cx.update(|cx| {
+                let mut changed = false;
                 for (of, side, picture) in batch {
-                    keep(of, side, picture.and_then(to_render_image), cx);
+                    changed |= keep(of, side, picture, cx);
                 }
                 // Any view may draw any of them.
-                cx.refresh_windows();
+                if changed {
+                    cx.refresh_windows();
+                }
             });
         }
     })
@@ -156,7 +203,8 @@ fn start(cx: &mut App) -> Option<()> {
     Some(())
 }
 
-fn keep(of: SystemIcon, side: u32, picture: Option<Picture>, cx: &mut App) {
+/// Keeps the answer; `false` when it is the one kept already.
+fn keep(of: SystemIcon, side: u32, picture: Option<Picture>, cx: &mut App) -> bool {
     let old = {
         let kept = cx
             .global_mut::<Icons>()
@@ -166,12 +214,24 @@ fn keep(of: SystemIcon, side: u32, picture: Option<Picture>, cx: &mut App) {
             .entry(side)
             .or_default();
         kept.asked = false;
+        let same = match (&kept.answer, &picture) {
+            (Shown::Picture(old), Some(new)) => Arc::ptr_eq(old, new),
+            (Shown::Missing, None) => true,
+            _ => false,
+        };
+        if same {
+            return false;
+        }
         let answer = picture.map_or(Shown::Missing, Shown::Picture);
         std::mem::replace(&mut kept.answer, answer)
     };
-    if let Some(old) = old.into_picture() {
+    // Another kind may look like it.
+    if let Some(old) = old.into_picture()
+        && Arc::strong_count(&old) == 1
+    {
         drop_image_later(old, cx);
     }
+    true
 }
 
 /// Lets go of every icon.
@@ -243,8 +303,9 @@ fn ask(of: &SystemIcon, side: u32, cx: &mut App) {
     if matches!(of, SystemIcon::Drive(_)) {
         // A disk that takes its time holds up no other icon.
         let (shell, answers, of) = (Arc::clone(&icons.shell), icons.answers.clone(), of.clone());
+        let looks = Arc::clone(&icons.looks);
         spawn_thread("system-icon-drive", move || {
-            let picture = shell.system_icon(&of, side);
+            let picture = looks.read(&*shell, &of, side);
             let _ = answers.send((of, side, picture));
         });
     } else {
