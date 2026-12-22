@@ -829,6 +829,21 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .holds(on_off!(point_to_select)),
     Row::new(
+        (P::Browsing, G::Clicking, 25),
+        "archives-as-folders",
+        "settings.archives_as_folders",
+        files::archives_as_folders,
+    )
+    .words(&[
+        "zip",
+        "rar",
+        "7z",
+        "winrar",
+        "double click",
+        "default program",
+    ])
+    .holds(on_off!(archives_as_folders)),
+    Row::new(
         (P::Browsing, G::Clicking, 30),
         "show-checkboxes",
         "settings.checkboxes",

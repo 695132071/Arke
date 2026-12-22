@@ -1347,6 +1347,9 @@ pub(crate) struct Settings {
     /// Windows' "Single-click to open an item (point to select)" (#46). Off: it only highlights,
     /// as File Explorer on Windows 11 does.
     pub(crate) point_to_select: bool,
+    /// An archive that is opened is a folder in Arke even when another program is the default for
+    /// its type (#2069).
+    pub(crate) archives_as_folders: bool,
     /// Selection checkboxes to the left of items.
     pub(crate) show_checkboxes: bool,
     /// The item count and the selection's summary in a thin status row under the list (#528).
@@ -1630,6 +1633,7 @@ impl Default for Settings {
             show_protected: false,
             single_click: false,
             point_to_select: true,
+            archives_as_folders: false,
             full_dates: false,
             show_modified: true,
             show_created: false,

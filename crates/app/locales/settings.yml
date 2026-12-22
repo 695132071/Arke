@@ -5443,6 +5443,42 @@ settings.warn_extension:
   uk: Попереджати під час зміни розширення файлу
   sk: Upozorniť pri zmene prípony súboru
   cs: Upozornit při změně přípony souboru
+settings.archives_as_folders:
+  en: Open archives as folders
+  zh-TW: 把壓縮檔當成資料夾開啟
+  zh-CN: 把压缩文件作为文件夹打开
+  de: Archive als Ordner öffnen
+  es: Abrir los archivos comprimidos como carpetas
+  pt-BR: Abrir arquivos compactados como pastas
+  ja: アーカイブをフォルダーとして開く
+  ru: "Открывать архивы как папки"
+  fr: "Ouvrir les archives comme des dossiers"
+  ko: "압축 파일을 폴더로 열기"
+  th: "เปิดไฟล์บีบอัดเป็นโฟลเดอร์"
+  vi: Mở tệp nén như thư mục
+  it: Apri gli archivi come cartelle
+  pl: Otwieraj archiwa jako foldery
+  uk: Відкривати архіви як папки
+  sk: Otvárať archívy ako priečinky
+  cs: Otevírat archivy jako složky
+settings.archives_as_folders_desc:
+  en: Even when another program is their default
+  zh-TW: 即使預設由其他程式開啟
+  zh-CN: 即使默认由其他程序打开
+  de: Auch wenn ein anderes Programm der Standard dafür ist
+  es: Aunque su programa predeterminado sea otro
+  pt-BR: Mesmo quando outro programa é o padrão deles
+  ja: 既定のアプリが別のプログラムの場合も
+  ru: "Даже если по умолчанию их открывает другая программа"
+  fr: "Même si un autre programme les ouvre par défaut"
+  ko: "기본 앱이 다른 프로그램이어도 적용"
+  th: "แม้ว่าโปรแกรมเริ่มต้นจะเป็นโปรแกรมอื่น"
+  vi: Kể cả khi chương trình mặc định là chương trình khác
+  it: Anche quando il programma predefinito è un altro
+  pl: Nawet gdy domyślnie otwiera je inny program
+  uk: Навіть якщо типово їх відкриває інша програма
+  sk: Aj keď je ich predvoleným programom iný program
+  cs: I když je jejich výchozím programem jiný program
 settings.double_click_up:
   en: "Double-click empty space to go up"
   zh-TW: "在空白處按兩下回到上一層"

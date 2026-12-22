@@ -162,6 +162,15 @@ pub(super) fn point_to_select(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> A
     )
 }
 
+on_off_row!(
+    archives_as_folders,
+    Icon::Zip,
+    t!("settings.archives_as_folders"),
+    Some(t!("settings.archives_as_folders_desc")),
+    "archives-as-folders",
+    archives_as_folders
+);
+
 // What the list shows of the selection: the check boxes, and under them the item count with the
 // selection's summary in the status row under the list (#528).
 on_off_row!(

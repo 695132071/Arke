@@ -595,6 +595,25 @@ fn an_archive_opens_as_its_type_does(cx: &mut TestAppContext) {
     world.assert_kept_in(cx);
 }
 
+/// With Settings' "Open archives as folders" (#2069) the program chosen for the type is passed
+/// over, and only then.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_setting_goes_into_every_archive(cx: &mut TestAppContext) {
+    let world = World::new();
+    let (_ws, view, cx) = world.window(cx, r"C:\t");
+    let opened = || world.shell.opened.lock().clone();
+    click_drawn(cx, "name:pack.7z");
+    cx.simulate_keystrokes("enter");
+    wait_shell_in(cx, "its program has it", || opened().len() == 1);
+
+    super::favorites::change(cx, |st| st.archives_as_folders = true);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "into it", loaded(ROOTS[1]));
+    assert_eq!(opened().len(), 1);
+}
+
 /// A tab for an archive Arke goes into, by the ways a folder gets one; none for the others.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
