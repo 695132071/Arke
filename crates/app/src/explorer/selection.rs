@@ -974,7 +974,7 @@ impl Explorer {
         // On the row's blank space, not its icon or a text: dragged, it draws a marquee, as in
         // File Explorer (#917). Decided before this press changes the selection, which a marquee
         // with Ctrl keeps.
-        let marquee_base = self.blank_press_base(ix, on_name, event, window);
+        let marquee_base = self.blank_press_base(ix, on_name, event, window, cx);
         self.press.after_marquee = false;
         window.focus(&self.list_focus, cx);
         self.press.row = true;

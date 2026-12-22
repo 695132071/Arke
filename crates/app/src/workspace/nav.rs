@@ -200,13 +200,17 @@ impl Workspace {
 
     /// A sideways scroll anywhere in the window: a two-finger swipe on a precision touchpad goes
     /// back (fingers moving right) or forward, like a browser, once the list can't scroll that
-    /// way itself. A mouse wheel tilted sideways sends whole notches and is left alone.
+    /// way itself. A mouse wheel tilted sideways sends whole notches and is left alone, and so is a
+    /// finger on a touch screen, which selects or scrolls that way (#2409).
     pub(super) fn on_swipe(
         &mut self,
         event: &ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if window.is_touch_scroll() {
+            return;
+        }
         match event.delta {
             ScrollDelta::Lines(d) if d.x != 0. => self.note_sideways(d.x, d.y, "lines", event),
             ScrollDelta::Pixels(d) if f32::from(d.x) != 0. => {

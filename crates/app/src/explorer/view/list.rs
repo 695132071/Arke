@@ -373,8 +373,8 @@ impl Explorer {
                 DropPlace::folder(dir, Role::ListRow, Self::drop_tab(cx)).look(look)
             }),
         };
-        // While a marquee drawn from this row's blank space is under way, the row drags nothing.
-        Self::item_events_dragging(ix, place, self.row_drags(ix), cx)
+
+        self.item_events(ix, place, cx)
             .debug_selector(move || format!("row-{ix}"))
             .group(group)
             .relative()
@@ -395,6 +395,7 @@ impl Explorer {
     /// target drawn on the tile itself. `program`: it is a program or shortcut that takes the files
     /// dropped on it ([`Self::drop_program`]).
     fn item_shell(
+        &self,
         ix: usize,
         is_selected: bool,
         is_cursor: bool,
@@ -409,7 +410,7 @@ impl Explorer {
                 DropPlace::folder(dir, Role::Tile, Self::drop_tab(cx)).look(look)
             })
         });
-        Self::item_events(ix, place, cx)
+        self.item_events(ix, place, cx)
             .rounded(theme::r_8())
             .border_1()
             .border_color(if is_cursor && focused {
@@ -429,23 +430,15 @@ impl Explorer {
     /// Shared by rows and tiles: mouse events, dragging and drops. `place` is the folder the item
     /// takes drops into, if any.
     pub(super) fn item_events(
+        &self,
         ix: usize,
         place: Option<DropPlace>,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        Self::item_events_dragging(ix, place, true, cx)
-    }
-
-    /// [`Self::item_events`], dragging the item on a press and move only if `drags`.
-    fn item_events_dragging(
-        ix: usize,
-        place: Option<DropPlace>,
-        drags: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let source = cx.entity().downgrade();
-        // While the pointer carries a tag, a press held down sticks it on what it is drawn over.
-        let drags = drags && carried(cx).is_none();
+        // While a marquee drawn from this item is under way, it drags nothing. While the pointer
+        // carries a tag, a press held down sticks it on what it is drawn over.
+        let drags = self.row_drags(ix) && carried(cx).is_none();
         div()
             .id(ix)
             // Drag: the selected items (or just this one)
@@ -1101,7 +1094,7 @@ impl Explorer {
                         // Where an input method's composition shows (`list_ime.rs`).
                         let ime_anchor =
                             (focused && cursor == Some(ix)).then(|| self.ime_anchor_probe());
-                        Self::item_shell(ix, is_selected, is_cursor, focused, drops, cx)
+                        self.item_shell(ix, is_selected, is_cursor, focused, drops, cx)
                             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                                 self.item_a11y_label(entry, &decor)
                             })

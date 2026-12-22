@@ -8,16 +8,22 @@
 //! messages for them. Pen, touchpad and mouse pointers go to `DefWindowProc` as before.
 
 use std::cell::{Cell, RefCell};
-
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use gpui::{Pixels, Point, TouchId, TouchPhase};
 use smallvec::SmallVec;
+use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetCapture, GetKeyboardState, SetKeyboardState, VK_LBUTTON,
+};
 use windows::Win32::UI::Input::Pointer::{
     GetPointerInfo, POINTER_FLAG_CANCELED, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT,
     POINTER_FLAG_UP, POINTER_FLAGS, POINTER_INFO,
 };
-use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, PostMessageW, SetCursorPos, WM_MOUSEMOVE,
+};
 
 /// Windows' id of the touch contact followed for a drag out to other programs, or [`NO_CONTACT`].
 /// One for the whole process: the drag loop is, too.
@@ -65,12 +71,62 @@ pub fn touch_contact() -> Option<(i32, i32)> {
     Some((info.ptPixelLocation.x, info.ptPixelLocation.y))
 }
 
-/// Puts the mouse pointer where the finger is. A drag loop of Windows only looks again when a
-/// mouse message comes, and a finger makes none (it is reported as touch), so each move and the
-/// lift of the finger have the pointer set to where it is, which makes one.
+thread_local! {
+    /// Whether this thread sees the left mouse button as held for a finger (see [`hold_button`]).
+    static HOLDS_BUTTON: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Has this thread see the left mouse button as held while a finger drags files out, and as let go
+/// again. Windows' drag loop tells the program under the pointer which buttons are down, and a
+/// drop with none is taken for one of the right button: File Explorer asked what to do with the
+/// files (#1621). Does nothing where the button isn't held for a finger, so the real one stays.
+pub(crate) fn hold_button(held: bool) {
+    if HOLDS_BUTTON.replace(held) == held {
+        return;
+    }
+    let mut keys = [0; 256];
+    // SAFETY: a buffer of the size both calls want; they are about this thread's own key state.
+    unsafe {
+        if GetKeyboardState(&mut keys).is_ok() {
+            keys[usize::from(VK_LBUTTON.0)] = if held { 0x80 } else { 0 };
+            let _ = SetKeyboardState(&keys);
+        }
+    }
+}
+
+/// Puts the mouse pointer where the finger is, for Windows' drag loop to find it there.
 pub(crate) fn nudge_cursor_to(at: (i32, i32)) {
     // SAFETY: a plain call; the position is on the screen the finger touches.
     let _ = unsafe { SetCursorPos(at.0, at.1) };
+}
+
+/// Has Windows' drag loop on this thread look again, with the finger at `at`. It only looks when a
+/// mouse message comes, and a finger makes none (it is reported as touch). Moving the pointer to
+/// the finger makes one, but not where the pointer is already, as when the finger lifts where it
+/// last was: then one is posted to the window the loop holds the mouse with.
+pub(crate) fn wake_drag_loop(at: (i32, i32)) {
+    let mut before = POINT::default();
+    // SAFETY: a valid out pointer; the capture window is one of this thread's, or none.
+    unsafe {
+        let there = GetCursorPos(&raw mut before).is_ok() && (before.x, before.y) == at;
+        if !there {
+            nudge_cursor_to(at);
+            return;
+        }
+        let window = GetCapture();
+        if window.is_invalid() {
+            return;
+        }
+        let _ = ScreenToClient(window, &raw mut before);
+        let place = (before.y as u16 as u32) << 16 | before.x as u16 as u32;
+        let _ = PostMessageW(
+            Some(window),
+            WM_MOUSEMOVE,
+            // `MK_LBUTTON` while the button is held for the finger: the loop goes by this too.
+            WPARAM(usize::from(HOLDS_BUTTON.get())),
+            LPARAM(place as i32 as isize),
+        );
+    }
 }
 
 /// The touch contacts in progress in one window.

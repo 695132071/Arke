@@ -162,7 +162,7 @@ impl Explorer {
     }
 
     /// Hit `ix` is selected (`false` past the end).
-    fn hit_ix_selected(&self, ix: usize) -> bool {
+    pub(super) fn hit_ix_selected(&self, ix: usize) -> bool {
         self.search
             .results
             .as_ref()

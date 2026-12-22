@@ -786,7 +786,10 @@ impl WindowsWindowInner {
         // nothing to do with GPUI's touch: the contact is kept apart from the next ones, and
         // reported as cancelled with them, as one that ends while GPUI can't take input.
         if in_modal_drag_loop() {
-            crate::nudge_cursor_to((info.ptPixelLocation.x, info.ptPixelLocation.y));
+            if crate::touch_contact().is_none() {
+                crate::hold_button(false);
+            }
+            crate::wake_drag_loop((info.ptPixelLocation.x, info.ptPixelLocation.y));
             return touches.missed(pointer, info.pointerFlags).then_some(0);
         }
         let Some(mut func) = self.state.callbacks.input.take() else {

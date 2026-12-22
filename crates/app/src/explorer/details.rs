@@ -219,11 +219,7 @@ impl Explorer {
     /// view's levels. A touchpad's sideways swipe scrolls such a list until its end, then goes
     /// back or forward.
     pub(crate) fn can_scroll_sideways(&self, toward_start: bool) -> bool {
-        let handle = if let Some(strip) = self.strip_scroll() {
-            strip.clone()
-        } else if self.measured.cols.is_some() || self.flow_active() {
-            self.header_list()
-        } else {
+        let Some(handle) = self.sideways_scroll() else {
             return false;
         };
         let (at, max) = (handle.offset().x, handle.max_offset().x);
@@ -231,6 +227,28 @@ impl Explorer {
             at < px(-0.5)
         } else {
             -at < max - px(0.5)
+        }
+    }
+
+    /// What scrolls sideways in this view, if anything can.
+    fn sideways_scroll(&self) -> Option<gpui::ScrollHandle> {
+        if let Some(strip) = self.strip_scroll() {
+            Some(strip.clone())
+        } else if self.measured.cols.is_some() || self.flow_active() {
+            Some(self.header_list())
+        } else {
+            None
+        }
+    }
+
+    /// Whether a finger moving along `axis` scrolls the list: what is in it is longer that way
+    /// than the pane, wherever it is scrolled to.
+    pub(super) fn finger_scrolls(&self, axis: gpui::Axis) -> bool {
+        match axis {
+            gpui::Axis::Horizontal => self
+                .sideways_scroll()
+                .is_some_and(|handle| handle.max_offset().x > px(0.5)),
+            gpui::Axis::Vertical => self.header_list().max_offset().y > px(0.5),
         }
     }
 
