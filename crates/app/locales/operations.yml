@@ -3652,6 +3652,42 @@ recycle.listing_other:
   uk: "Завантаження… поки що елементів: %{count}"
   sk: "Načítava sa… zatiaľ položky: %{count}"
   cs: "Načítání… zatím položek: %{count}"
+recycle.unreadable_one:
+  en: "1 item couldn't be read"
+  zh-TW: "%{count} 個項目無法讀取"
+  zh-CN: "%{count} 个项目无法读取"
+  de: 1 Element konnte nicht gelesen werden
+  es: No se pudo leer 1 elemento
+  pt-BR: Não foi possível ler 1 item
+  ja: "%{count} 個の項目を読み取れませんでした"
+  ru: "Не удалось прочитать 1 элемент"
+  fr: "1 élément n'a pas pu être lu"
+  ko: "항목 1개를 읽을 수 없음"
+  th: "อ่านไม่ได้ 1 รายการ"
+  vi: Không đọc được %{count} mục
+  it: Impossibile leggere 1 elemento
+  pl: Nie udało się odczytać 1 elementu
+  uk: Не вдалося прочитати 1 елемент
+  sk: 1 položku sa nepodarilo prečítať
+  cs: 1 položku se nepodařilo přečíst
+recycle.unreadable_other:
+  en: "%{count} items couldn't be read"
+  zh-TW: "%{count} 個項目無法讀取"
+  zh-CN: "%{count} 个项目无法读取"
+  de: "%{count} Elemente konnten nicht gelesen werden"
+  es: "No se pudieron leer %{count} elementos"
+  pt-BR: "Não foi possível ler %{count} itens"
+  ja: "%{count} 個の項目を読み取れませんでした"
+  ru: "Не удалось прочитать элементов: %{count}"
+  fr: "%{count} éléments n'ont pas pu être lus"
+  ko: "항목 %{count}개를 읽을 수 없음"
+  th: "อ่านไม่ได้ %{count} รายการ"
+  vi: Không đọc được %{count} mục
+  it: "Impossibile leggere %{count} elementi"
+  pl: "Nie udało się odczytać elementów: %{count}"
+  uk: "Не вдалося прочитати елементів: %{count}"
+  sk: "Nepodarilo sa prečítať položky: %{count}"
+  cs: "Nepodařilo se přečíst položek: %{count}"
 recycle.selected:
   en: "%{count} selected, %{size}"
   zh-TW: "已選取 %{count} 個，共 %{size}"

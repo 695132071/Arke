@@ -1837,7 +1837,7 @@ impl Shell for WinShell {
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<crate::shell::RecycledItem>) -> bool,
-    ) -> Result<(), ShellError> {
+    ) -> Result<usize, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::recycle::list_each(found).map_err(ShellError::from)
     }

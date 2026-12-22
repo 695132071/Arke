@@ -1841,6 +1841,32 @@ fn the_bins_icon_shows_whether_it_holds_anything(cx: &mut TestAppContext) {
     assert_eq!(shell.recycle_listings.load(Ordering::Relaxed), 0);
 }
 
+/// #2444: records that can't be read are said on the page, with how many.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn records_that_cannot_be_read_are_said_on_the_page(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    shell.recycle_unreadable.store(2, Ordering::Relaxed);
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    read_bin(cx);
+    open_recycle(cx);
+    let said = t!("recycle.unreadable_other", count = "2").into_owned();
+    // Not called empty.
+    wait_screen(cx, "said in place of the list", |cx| {
+        bin_message(cx).as_ref() == Some(&said)
+    });
+
+    *shell.recycled.lock() = vec![bin_item('C', "one.txt", 100)];
+    cx.simulate_keystrokes("f5");
+    wait_screen(cx, "said beside the count", |cx| {
+        bin_rows(cx) == ["one.txt"] && bin_status(cx).ends_with(&said)
+    });
+}
+
 /// #1881: Refresh lists the bin again, whichever way it is asked: the page's F5, or the tab's
 /// Refresh (the button, the menu) while the page is over the folder, which listed only the folder
 /// under it. It reads every drive's bin, as of now: a drive that got its bin after the page

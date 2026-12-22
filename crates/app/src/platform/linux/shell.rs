@@ -730,10 +730,10 @@ impl Shell for SystemShell {
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<crate::shell::RecycledItem>) -> bool,
-    ) -> Result<(), ShellError> {
+    ) -> Result<usize, ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         super::trash::list(found);
-        Ok(())
+        Ok(0)
     }
 
     fn recycle_restore(

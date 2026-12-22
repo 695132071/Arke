@@ -46,6 +46,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   and columns from the nearest folder above it that you did, but not its grouping: that is its
   own or the default in Settings. Folders that are mostly pictures and videos open in Icons unless you
   picked another view there.
+- The Recycle Bin says how many of its items it couldn't read, when there are any.
 - The Recycle Bin shows Details or icons at any size, with thumbnails of what was deleted, and
   remembers which. An open Recycle Bin follows deletes and restores made anywhere (Arke, File
   Explorer, other programs) on every drive, and Refresh lists it again.
