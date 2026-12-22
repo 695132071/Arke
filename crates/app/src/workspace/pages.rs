@@ -23,13 +23,6 @@ pub(super) struct Owner {
     opener: Option<EntityId>,
 }
 
-impl Owner {
-    /// The tab was opened just for this page.
-    pub(super) const fn own_tab(&self) -> bool {
-        self.own_tab
-    }
-}
-
 /// The pages open in the window's tabs, each with the tab that owns it: every tab may have its
 /// own Home, and Settings, the Recycle Bin, What's new and the welcome page are open in one tab
 /// at most. Each page's

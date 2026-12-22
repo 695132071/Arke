@@ -31,7 +31,7 @@
 //!   every file and folder; otherwise the engine asks, as it does today.
 //!
 //! What the engine fails on for a path past `MAX_PATH` is the exception to the drive rules (#1905):
-//! it can't copy those at all, so after it ran, `perform.rs` hands each such failure to
+//! it can't copy or move those at all, so after it ran, `long_retry.rs` hands each such failure to
 //! [`copy_too_long`], which copies it here to any drive, one file at a time as the engine would, by
 //! the same steps below, so attributes, times and the rest come out as in any other copy made here.
 //! Nothing is looked at beforehand, so a copy with no long path costs nothing more.
@@ -41,7 +41,11 @@
 //! 1. Folders are made level by level with `CreateDirectoryExW`, with the source folder as the
 //!    template so its attributes and streams come along (`desktop.ini` customisations keep the
 //!    folder's read-only or system attribute). A cloud folder is not used as a template, so that
-//!    nothing of its placeholder can come along: it gets a plain folder with its attributes.
+//!    nothing of its placeholder can come along: it gets a plain folder with its attributes. So does
+//!    a folder with extended attributes on a destination that keeps none (#2228): the template
+//!    brings them, the ones Windows puts there itself for its app control too, and the server
+//!    refuses the whole folder for them. One with alternate data streams of its own goes to the
+//!    engine instead, so that those aren't lost ([`create_folder`]).
 //! 2. Files are copied with `CopyFile2`, which fails rather than replaces
 //!    (`COPY_FILE_FAIL_IF_EXISTS`) and goes past the cache for very large files
 //!    (`COPY_FILE_NO_BUFFERING`). Where a drive refuses that, the file is copied again without it
@@ -74,7 +78,8 @@
 //! the end while the rest go on. One that
 //! is refused with "access denied" ([`Denied`]) is tried once more by the engine before that is
 //! reported (`perform.rs`): security software on managed PCs can refuse `CopyFile2` and let the
-//! engine through (#993). Undo removes the top-level copies, like the engine's undo.
+//! engine through (#993). So is one refused for extended attributes the destination doesn't keep,
+//! which the engine leaves behind (#2228). Undo removes the top-level copies, like the engine's undo.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -92,9 +97,10 @@ use windows::Win32::Storage::FileSystem::{
     COPYFILE2_PROGRESS_CONTINUE, CopyFile2, CreateDirectoryExW, CreateDirectoryW, CreateFileW,
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES, FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic,
-    FindExSearchNameMatch, FindFirstFileExW, FindNextFileW, GetDiskFreeSpaceExW, GetDriveTypeW,
-    GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, OPEN_EXISTING,
-    SetFileAttributesW, SetFileTime, WIN32_FIND_DATAW,
+    FindExSearchNameMatch, FindFirstFileExW, FindFirstStreamW, FindNextFileW, FindNextStreamW,
+    FindStreamInfoStandard, GetDiskFreeSpaceExW, GetDriveTypeW, GetVolumeInformationW,
+    GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, OPEN_EXISTING, SetFileAttributesW,
+    SetFileTime, WIN32_FIND_DATAW, WIN32_FIND_STREAM_DATA,
 };
 use windows::core::{HSTRING, Owned};
 
@@ -175,14 +181,15 @@ pub(crate) struct Copied {
     pub(crate) rest: Vec<(usize, PathBuf)>,
     /// Files and folders that could not be copied.
     pub(crate) failed: Vec<ItemFailure>,
-    /// Files and folders refused with "access denied", for the engine to try.
+    /// Files and folders refused in a way the engine may get past, for it to try.
     pub(crate) denied: Vec<Denied>,
     /// Cancel was pressed: nothing is left to the engine.
     pub(crate) cancelled: bool,
 }
 
-/// A file or folder Windows refused to copy here with "access denied". Nothing is at its target,
-/// and for a folder nothing in it was tried, so the engine can copy it whole.
+/// A file or folder Windows refused to copy here with "access denied", or for extended attributes
+/// its destination doesn't keep. Nothing is at its target, and for a folder nothing in it was
+/// tried, so the engine can copy it whole.
 #[derive(Debug)]
 pub(crate) struct Denied {
     /// Its index among the sources when it is one of them, `None` when it is inside one.
@@ -271,7 +278,9 @@ fn copy_watched(
         Target::find(dest, &mut volumes)
     };
     let Some(target) = target else {
-        log::info!("fast copy: the destination doesn't take fast copies; left to Windows");
+        log::info!(
+            "fast copy: the destination isn't an SSD or a share that keeps streams; left to Windows"
+        );
         out.rest = everything();
         return out;
     };
@@ -303,6 +312,53 @@ pub(crate) fn copy_too_long(sources: &[PathBuf], dest: &Path, progress: &OpProgr
             },
         }
     })
+}
+
+/// Whether files keep their alternate data streams in the folder `dest`; `false` when that can't be
+/// told.
+pub(crate) fn keeps_streams(dest: &Path) -> bool {
+    Target::find_with(dest, &mut Volumes::new(false), true).is_some()
+}
+
+/// Whether the file at `path` (a `\\?\` path), or anything in the folder there, has alternate data
+/// streams that would be missed: the mark of the web isn't, which File Explorer drops without a
+/// word too. `true` when that can't be read. Looks at every item.
+pub(crate) fn holds_streams(path: &Path, cancel: &AtomicBool) -> bool {
+    let missed = |path: &Path| {
+        !named_streams(path).is_ok_and(|names| {
+            names
+                .iter()
+                .all(|name| name.eq_ignore_ascii_case("Zone.Identifier"))
+        })
+    };
+    let Some(entry) = find_one(path) else {
+        return true;
+    };
+    if missed(path) {
+        return true;
+    }
+    let mut folders = Vec::new();
+    if entry.is_dir() && !entry.is_link() {
+        folders.push(path.to_path_buf());
+    }
+    while let Some(folder) = folders.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            return true;
+        }
+        let Ok(entries) = list(&folder) else {
+            return true;
+        };
+        for entry in entries.iter().filter(|entry| !entry.is_link()) {
+            let path = folder.join(&entry.name);
+            if missed(&path) {
+                return true;
+            }
+            if entry.is_dir() {
+                folders.push(path);
+            }
+        }
+    }
+    false
 }
 
 /// [`copy_watched`] once the destination `target` is known (with the `volumes` looked up so far).
@@ -354,6 +410,17 @@ fn copy_to(
             "fast copy: none of {} items taken; left to Windows",
             out.rest.len()
         );
+        return out;
+    }
+    if plan.space() > target.free && one_at_a_time {
+        // The engine has failed on these already: nobody else asks, so this is the answer.
+        out.failed.extend(plan.items.iter().map(|item| {
+            ItemFailure::new(
+                sources[item.index].clone(),
+                arke_core::failure::FailReason::DiskFull,
+                String::new(),
+            )
+        }));
         return out;
     }
     if plan.space() > target.free {
@@ -478,7 +545,7 @@ impl Copied {
 
 /// `path` with 8.3 names (`RUNNER~1`) written out: Windows' engine reports what it made that way,
 /// whatever the destination was given as. Only a path that may hold one is looked up.
-fn long(path: &Path) -> std::borrow::Cow<'_, Path> {
+pub(crate) fn long(path: &Path) -> std::borrow::Cow<'_, Path> {
     if path.to_string_lossy().contains('~') {
         crate::windows::fileops::long_form(path).into()
     } else {
@@ -713,7 +780,8 @@ pub(crate) fn volume_root(path: &Path) -> Option<PathBuf> {
         // SAFETY: wide is NUL-terminated; the buffer and its length are passed together.
         unsafe { GetVolumePathNameW(&wide, buf) }.is_ok()
     }
-    let mut buf = [0u16; 1024];
+    // Windows works the root out in this buffer, so it has to hold the whole path first.
+    let mut buf = vec![0u16; path.as_os_str().len().max(arke_core::path::MAX_PATH) + 2];
     if !ask(path, &mut buf) && !ask(&arke_core::path::unverbatim(path), &mut buf) {
         return None;
     }
@@ -768,7 +836,7 @@ fn solid_state(volume: &str) -> bool {
     if let Some(ssd) = known {
         return ssd;
     }
-    let ssd = seek_penalty(volume) == Some(false);
+    let ssd = crate::windows::disk_seeks::seek_penalty(volume) == Some(false);
     log::info!("fast copy: {volume} solid state: {ssd}");
     SOLID_STATE.lock().push((volume.to_owned(), ssd));
     ssd
@@ -789,59 +857,6 @@ pub fn solid_state_at(path: &Path) -> bool {
     name.iter()
         .position(|&c| c == 0)
         .is_some_and(|len| solid_state(&String::from_utf16_lossy(&name[..len])))
-}
-
-/// Whether the drive under `volume` (`\\?\Volume{GUID}\`) has a seek penalty, as its driver
-/// reports it. `None` when it can't be read (a volume over several disks, an old driver).
-fn seek_penalty(volume: &str) -> Option<bool> {
-    use windows::Win32::System::IO::DeviceIoControl;
-    use windows::Win32::System::Ioctl::{
-        IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_PROPERTY_QUERY,
-        StorageDeviceSeekPenaltyProperty,
-    };
-    // The volume device itself, without the trailing backslash; no access rights are needed to
-    // ask about it.
-    let device = HSTRING::from(volume.trim_end_matches('\\'));
-    // SAFETY: device is NUL-terminated.
-    let handle = unsafe {
-        CreateFileW(
-            &device,
-            0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            None,
-        )
-    }
-    .ok()?;
-    // SAFETY: CreateFileW opened the handle for this function alone; it is closed once, on drop.
-    let handle = unsafe { Owned::new(handle) };
-    let query = STORAGE_PROPERTY_QUERY {
-        PropertyId: StorageDeviceSeekPenaltyProperty,
-        QueryType: PropertyStandardQuery,
-        ..Default::default()
-    };
-    // DEVICE_SEEK_PENALTY_DESCRIPTOR: Version, Size, then IncursSeekPenalty (one byte). Read as
-    // plain integers, so no byte the driver writes can make an invalid `bool`.
-    let mut answer = [0u32; 3];
-    let mut written = 0u32;
-    // SAFETY: the handle is open; the query and answer buffers outlive the call and their sizes
-    // are passed with them; no OVERLAPPED, so the call completes before it returns.
-    let asked = unsafe {
-        DeviceIoControl(
-            *handle,
-            IOCTL_STORAGE_QUERY_PROPERTY,
-            Some((&raw const query).cast()),
-            size_of::<STORAGE_PROPERTY_QUERY>() as u32,
-            Some(answer.as_mut_ptr().cast()),
-            size_of_val(&answer) as u32,
-            Some(&raw mut written),
-            None,
-        )
-    };
-    asked.ok()?;
-    (written >= 9).then_some(answer[2] & 0xFF != 0)
 }
 
 // ───────────────────────── Listing ─────────────────────────
@@ -1253,6 +1268,7 @@ impl Plan {
             failed: Mutex::new(Vec::new()),
             full: AtomicBool::new(false),
             refused: Refused::default(),
+            plain: AtomicUsize::new(0),
         };
         progress.set_work(crate::types::Work {
             done: 0,
@@ -1279,6 +1295,13 @@ impl Plan {
                 }
             });
         }
+        let plain = state.plain.load(Ordering::Relaxed);
+        if plain > 0 {
+            log::info!(
+                "fast copy: {plain} folders made without their extended attributes, which the \
+                 destination doesn't keep"
+            );
+        }
         // On a full drive the engine would only fail again.
         let full = state.full.load(Ordering::Relaxed);
         let (mut failed, mut denied) = (Vec::new(), Vec::new());
@@ -1291,13 +1314,14 @@ impl Plan {
         (failed, denied)
     }
 
-    /// What failed, for the engine to try when it was refused with "access denied". Not from WSL:
-    /// the engine can't copy that.
+    /// What failed, for the engine to try when it was refused with "access denied", or for extended
+    /// attributes the destination doesn't keep. Not from WSL: the engine can't copy that.
     fn denied(&self, fail: &Fail, sources: &[PathBuf]) -> Option<Denied> {
         use arke_core::failure::FailReason;
         let item = &self.items[fail.item];
         let given = sources.get(item.index)?;
-        if fail.failure.reason != FailReason::AccessDenied || from_wsl(given) {
+        let refused = fail.failure.reason == FailReason::AccessDenied || fail.no_eas;
+        if !refused || from_wsl(given) {
             return None;
         }
         let inside = fail.src.strip_prefix(&item.src).ok()?;
@@ -1334,7 +1358,10 @@ impl Plan {
             return;
         }
         match create_folder(folder) {
-            Ok(()) => {
+            Ok(made) => {
+                if made == Made::WithoutEas {
+                    state.plain.fetch_add(1, Ordering::Relaxed);
+                }
                 state.ready[at].store(true, Ordering::Relaxed);
                 state.finished(ITEM_WORK);
                 if folder.parent.is_none() {
@@ -1398,6 +1425,8 @@ struct Fail {
     parent: Option<usize>,
     /// Its source, `\\?\`.
     src: PathBuf,
+    /// It was refused for its extended attributes ([`refuses_eas`]).
+    no_eas: bool,
     failure: ItemFailure,
 }
 
@@ -1411,6 +1440,8 @@ struct State<'a> {
     full: AtomicBool,
     /// Flags the volumes copied between don't take.
     refused: Refused,
+    /// Folders made without their extended attributes, for the log.
+    plain: AtomicUsize,
 }
 
 impl State<'_> {
@@ -1438,7 +1469,7 @@ impl State<'_> {
         }
         let failure = ItemFailure::new(
             arke_core::path::unverbatim(path),
-            arke_core::failure::from_hresult(error.code().0),
+            reason_of(path, error),
             crate::windows::fileops::message(error),
         )
         .with_code(error.code().0.cast_unsigned());
@@ -1446,8 +1477,28 @@ impl State<'_> {
             item,
             parent,
             src: path.to_path_buf(),
+            no_eas: refuses_eas(error),
             failure,
         });
+    }
+}
+
+/// Why copying the item at `path` (`\\?\`) failed with `error`. No path is too long here, only a
+/// single name can be: a folder holds names of up to [`NAME_MAX`](arke_core::path::NAME_MAX) UTF-16
+/// units, and many servers only as many bytes, which a name in Chinese passes at 86 characters.
+fn reason_of(path: &Path, error: &windows::core::Error) -> arke_core::failure::FailReason {
+    use arke_core::failure::{FailReason, from_hresult};
+    use windows::Win32::Foundation::ERROR_INVALID_NAME;
+    let reason = from_hresult(error.code().0);
+    let about_length =
+        reason == FailReason::PathTooLong || error.code() == ERROR_INVALID_NAME.to_hresult();
+    let long_name = path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().len() > arke_core::path::NAME_MAX);
+    if about_length && long_name {
+        FailReason::NameTooLong
+    } else {
+        reason
     }
 }
 
@@ -1563,17 +1614,108 @@ fn refuse_flags_for_test(dst: &Path, flags: COPYFILE_FLAGS) -> windows::core::Re
         .into())
 }
 
+/// Part of a name that makes the item one with extended attributes going where none are kept, in
+/// tests (#2228).
+#[cfg(test)]
+pub(crate) const WITH_EAS: &str = "arke-with-eas";
+
+#[cfg(test)]
+fn refuse_eas_for_test(src: &Path) -> windows::core::Result<()> {
+    let refused = src
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().contains(WITH_EAS));
+    if refused {
+        return Err(windows::Win32::Foundation::ERROR_EAS_NOT_SUPPORTED
+            .to_hresult()
+            .into());
+    }
+    Ok(())
+}
+
+/// Whether `error` says the destination keeps no extended attributes and the item has some.
+fn refuses_eas(error: &windows::core::Error) -> bool {
+    error.code() == windows::Win32::Foundation::ERROR_EAS_NOT_SUPPORTED.to_hresult()
+}
+
+/// The names of the alternate data streams of the file or folder at `path` (`\\?\`); none where
+/// the file system has no such thing.
+fn named_streams(path: &Path) -> windows::core::Result<Vec<String>> {
+    use windows::Win32::Foundation::{ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER};
+    let wide = HSTRING::from(path.as_os_str());
+    let mut data = WIN32_FIND_STREAM_DATA::default();
+    // SAFETY: wide is NUL-terminated and the find data buffer outlives the call; the handle is
+    // closed below.
+    let first =
+        unsafe { FindFirstStreamW(&wide, FindStreamInfoStandard, (&raw mut data).cast(), None) };
+    let handle = match first {
+        Ok(handle) => handle,
+        // A folder without any, or a file system without them.
+        Err(e)
+            if [ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER]
+                .iter()
+                .any(|none| e.code() == none.to_hresult()) =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(e) => return Err(e),
+    };
+    let mut names = Vec::new();
+    let result = loop {
+        let len = data
+            .cStreamName
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(data.cStreamName.len());
+        // `:name:$DATA`; a file's own data has no name (`::$DATA`).
+        let full = String::from_utf16_lossy(&data.cStreamName[..len]);
+        if let Some(name) = full.split(':').nth(1).filter(|name| !name.is_empty()) {
+            names.push(name.to_owned());
+        }
+        // SAFETY: the search handle opened above; the buffer outlives the call.
+        match unsafe { FindNextStreamW(handle, (&raw mut data).cast()) } {
+            Ok(()) => {}
+            Err(e) if e.code() == ERROR_HANDLE_EOF.to_hresult() => break Ok(names),
+            Err(e) => break Err(e),
+        }
+    };
+    // As in `find`: only fails for what isn't a search handle.
+    // SAFETY: the search handle opened above, closed once.
+    let _ = unsafe { FindClose(handle) };
+    result
+}
+
+/// How [`create_folder`] made a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Made {
+    Whole,
+    /// Without its extended attributes, which the destination doesn't keep.
+    WithoutEas,
+}
+
 /// Makes the copy of `folder`, empty.
-fn create_folder(folder: &Folder) -> windows::core::Result<()> {
+fn create_folder(folder: &Folder) -> windows::core::Result<Made> {
     #[cfg(test)]
     refuse_for_test(&folder.src)?;
-    let src = HSTRING::from(folder.src.as_os_str());
-    let dst = HSTRING::from(folder.dst.as_os_str());
+    let mut made = Made::Whole;
     if folder.attributes & ATTR_REPARSE_POINT == 0 {
-        // SAFETY: both strings are NUL-terminated and outlive the call.
-        return unsafe { CreateDirectoryExW(&src, &dst, None) };
+        match create_like(folder) {
+            Ok(()) => return Ok(Made::Whole),
+            // The folder's extended attributes, which nobody sees, came along with the template:
+            // it is made without them, as File Explorer does. Only when that is all it loses: with
+            // streams of its own, or encrypted, it goes to the engine ([`Plan::denied`]).
+            Err(error)
+                if refuses_eas(&error)
+                    && folder.attributes & ATTR_ENCRYPTED == 0
+                    && named_streams(&folder.src).is_ok_and(|names| names.is_empty()) =>
+            {
+                made = Made::WithoutEas;
+            }
+            Err(error) => return Err(error),
+        }
     }
-    // A cloud folder: a plain folder with its attributes.
+    let dst = HSTRING::from(folder.dst.as_os_str());
+    // A cloud folder, or one whose extended attributes stay behind: a plain folder with its
+    // attributes.
     // SAFETY: dst is NUL-terminated and outlives the call.
     unsafe { CreateDirectoryW(&dst, None) }?;
     let kept = folder.attributes & ATTR_KEPT;
@@ -1586,7 +1728,18 @@ fn create_folder(folder: &Folder) -> windows::core::Result<()> {
             );
         }
     }
-    Ok(())
+    Ok(made)
+}
+
+/// Makes the copy of `folder` with the folder itself as the template: its attributes, streams and
+/// extended attributes come along.
+fn create_like(folder: &Folder) -> windows::core::Result<()> {
+    #[cfg(test)]
+    refuse_eas_for_test(&folder.src)?;
+    let src = HSTRING::from(folder.src.as_os_str());
+    let dst = HSTRING::from(folder.dst.as_os_str());
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    unsafe { CreateDirectoryExW(&src, &dst, None) }
 }
 
 /// Progress of one big file, for [`on_chunk`].
@@ -1752,7 +1905,7 @@ pub(crate) fn copy_one(
     refused: &Refused,
 ) -> windows::core::Result<()> {
     #[cfg(test)]
-    refuse_for_test(src)?;
+    refuse_for_test(src).and_then(|()| refuse_eas_for_test(src))?;
     let mut extra = with_compression(
         COPYFILE_FLAGS(0),
         compress,
@@ -2487,6 +2640,98 @@ mod tests {
             b"hidden"
         );
         assert!(file.exists());
+    }
+
+    /// #2234: with `\\?\` paths only a name can be too long, and the failure says so; an ordinary
+    /// name Windows refuses keeps its own reason.
+    #[test]
+    fn a_name_too_long_for_the_destination_is_said() {
+        use arke_core::failure::FailReason;
+        use windows::Win32::Foundation::WIN32_ERROR;
+        let reason = |name: &str, code: u32| {
+            let path = Path::new(r"\\?\C:\src").join(name);
+            reason_of(&path, &WIN32_ERROR(code).to_hresult().into())
+        };
+        let chinese = "報".repeat(86);
+        assert_eq!(reason(&chinese, 123), FailReason::NameTooLong);
+        assert_eq!(reason(&chinese, 206), FailReason::NameTooLong);
+        assert_eq!(reason(&chinese, 5), FailReason::AccessDenied);
+        assert_eq!(reason("a.txt", 123), FailReason::Other);
+        assert_eq!(reason("a.txt", 206), FailReason::PathTooLong);
+    }
+
+    /// Which streams would be missed where none are kept: a file's own, however deep, but not the
+    /// mark of the web.
+    #[test]
+    fn streams_that_would_be_missed_are_found() {
+        let sb = Scratch::new("missed");
+        let never = AtomicBool::new(false);
+        let holds = |rel: &str| holds_streams(&arke_core::path::verbatim(&sb.src(rel)), &never);
+        let file = sb.file(r"tree\in\a.txt", b"a");
+        assert!(!holds("tree"));
+        let stream = |name: &str| {
+            let mut path = file.clone().into_os_string();
+            path.push(name);
+            PathBuf::from(path)
+        };
+        fs::write(stream(":Zone.Identifier"), b"[ZoneTransfer]").unwrap();
+        assert!(!holds("tree"), "the mark of the web");
+        fs::write(stream(":note"), b"mine").unwrap();
+        assert!(holds("tree") && holds(r"tree\in\a.txt"));
+        assert!(holds("missing"), "what can't be read may hold some");
+    }
+
+    /// #2228: a folder whose extended attributes the destination doesn't keep is made without them,
+    /// with its attributes, its time and everything in it. One with a stream of its own, and a
+    /// file, go to the engine: nothing of them is there, and nothing is lost without a word.
+    #[test]
+    fn a_folder_goes_without_the_extended_attributes_its_destination_refuses() {
+        const HIDDEN: u32 = 0x2;
+        let sb = Scratch::new("eas");
+        let plain = format!("{WITH_EAS}-plain");
+        let streams = format!("{WITH_EAS}-streams");
+        let file = sb.file(&format!(r"tree\{WITH_EAS}.txt"), b"file");
+        sb.file(&format!(r"tree\{plain}\in\a.txt"), b"a");
+        sb.file(&format!(r"tree\{streams}\b.txt"), b"b");
+        let (plain, streams) = (
+            Path::new("tree").join(plain),
+            Path::new("tree").join(streams),
+        );
+        let src = |rel: &Path| sb.0.join("src").join(rel);
+        let dst = |rel: &Path| sb.0.join("dst").join(rel);
+        let mut stream = src(&streams).into_os_string();
+        stream.push(":note");
+        fs::write(PathBuf::from(stream), b"mine").unwrap();
+        // SAFETY: a NUL-terminated path that lives for the call.
+        unsafe {
+            SetFileAttributesW(
+                &HSTRING::from(src(&plain).as_os_str()),
+                FILE_FLAGS_AND_ATTRIBUTES(HIDDEN),
+            )
+        }
+        .unwrap();
+        let old = SystemTime::UNIX_EPOCH + Duration::from_hours(416_666);
+        set_written(&src(&plain), old);
+
+        let (copied, _) = fast(&[sb.src("tree")], &sb.dst(""));
+        assert!(copied.failed.is_empty(), "{:?}", copied.failed);
+        assert_eq!(copied.made.len(), 1);
+        assert_eq!(fs::read(dst(&plain).join(r"in\a.txt")).unwrap(), b"a");
+        let meta = fs::metadata(dst(&plain)).unwrap();
+        assert_ne!(
+            std::os::windows::fs::MetadataExt::file_attributes(&meta) & HIDDEN,
+            0
+        );
+        assert_eq!(meta.modified().unwrap(), old);
+        let mut left: Vec<&PathBuf> = copied.denied.iter().map(|d| &d.source).collect();
+        left.sort();
+        assert_eq!(left, [&src(&streams), &file]);
+        assert!(
+            copied
+                .denied
+                .iter()
+                .all(|d| absent(&dst(d.source.strip_prefix(sb.0.join("src")).unwrap())))
+        );
     }
 
     #[test]

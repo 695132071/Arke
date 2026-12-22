@@ -45,10 +45,39 @@ pub struct SubSize {
 
 type SubDir = (PathBuf, Option<SystemTime>);
 
+/// How a folder size walk goes ([`dir_size_tree_with`]).
+pub struct SizeWalk<'a> {
+    /// Stops the walk at the next folder.
+    pub cancel: &'a AtomicBool,
+    /// Held around each folder's listing: the turn a spinning disk's readers take, so a walk and
+    /// the thumbnails of the same disk read one at a time. Handed on fairly after each folder, so
+    /// a read that waits goes next instead of after the whole walk.
+    pub turn: Option<&'a parking_lot::Mutex<()>>,
+    /// A subfolder's total that needs no walk (known, and nothing in it changed since), given its
+    /// path and its modified time as its folder lists it: only the folders that changed are
+    /// walked again.
+    pub known: &'a dyn Fn(&Path, Option<SystemTime>) -> Option<DirSize>,
+}
+
+/// Knows no folder's total: everything is walked.
+fn none_known(_: &Path, _: Option<SystemTime>) -> Option<DirSize> {
+    None
+}
+
 /// Adds one directory's files to `total` and returns its subfolders. `None` if unreadable.
-fn scan(fs: &dyn Fs, dir: &Path, total: &mut DirSize) -> Option<Vec<SubDir>> {
+#[expect(
+    clippy::significant_drop_tightening,
+    reason = "the disk's turn is held for the whole listing, then handed on fairly"
+)]
+fn scan(
+    fs: &dyn Fs,
+    dir: &Path,
+    turn: Option<&parking_lot::Mutex<()>>,
+    total: &mut DirSize,
+) -> Option<Vec<SubDir>> {
     let mut dirs = Vec::new();
-    fs.scan_sizes(dir, &mut |item| match item {
+    let held = turn.map(parking_lot::Mutex::lock);
+    let listed = fs.scan_sizes(dir, &mut |item| match item {
         SizeItem::File(bytes) => {
             total.bytes += bytes;
             total.files += 1;
@@ -57,23 +86,43 @@ fn scan(fs: &dyn Fs, dir: &Path, total: &mut DirSize) -> Option<Vec<SubDir>> {
         SizeItem::Unreadable => total.partial = true,
         // Links are skipped; the target is counted wherever it lives.
         SizeItem::Link | SizeItem::Skip => {}
-    })
-    .ok()?;
+    });
+    if let Some(held) = held {
+        parking_lot::MutexGuard::unlock_fair(held);
+    }
+    listed.ok()?;
     Some(dirs)
 }
 
 /// Total size of all files under `path`. `None` if cancelled or `path` itself is unreadable.
 pub fn dir_size(fs: &dyn Fs, path: &Path, cancel: &AtomicBool) -> Option<DirSize> {
+    let walk = SizeWalk {
+        cancel,
+        turn: None,
+        known: &none_known,
+    };
+    dir_size_with(fs, path, &walk)
+}
+
+/// [`dir_size`], going as `walk` says.
+fn dir_size_with(fs: &dyn Fs, path: &Path, walk: &SizeWalk<'_>) -> Option<DirSize> {
     crate::fs::debug_assert_not_ui_thread("dir_size", path);
     let mut total = DirSize::default();
     let mut stack: Vec<PathBuf> = vec![path.to_path_buf()];
     let mut first = true;
     while let Some(dir) = stack.pop() {
-        if cancel.load(Ordering::Relaxed) {
+        if walk.cancel.load(Ordering::Relaxed) {
             return None;
         }
-        match scan(fs, &dir, &mut total) {
-            Some(dirs) => stack.extend(dirs.into_iter().map(|(path, _)| path)),
+        match scan(fs, &dir, walk.turn, &mut total) {
+            Some(dirs) => {
+                for (sub, modified) in dirs {
+                    match (walk.known)(&sub, modified) {
+                        Some(size) => total += size,
+                        None => stack.push(sub),
+                    }
+                }
+            }
             None if first => return None,
             None => total.partial = true,
         }
@@ -92,17 +141,38 @@ pub fn dir_size_tree(
     cancel: &AtomicBool,
     found: &mut dyn FnMut(SubSize),
 ) -> Option<DirSize> {
+    let walk = SizeWalk {
+        cancel,
+        turn: None,
+        known: &none_known,
+    };
+    dir_size_tree_with(fs, path, depth, &walk, found)
+}
+
+/// [`dir_size_tree`], going as `walk` says. A subfolder whose total `walk` knows is added as it
+/// is, without walking it or reporting it again.
+pub fn dir_size_tree_with(
+    fs: &dyn Fs,
+    path: &Path,
+    depth: usize,
+    walk: &SizeWalk<'_>,
+    found: &mut dyn FnMut(SubSize),
+) -> Option<DirSize> {
     crate::fs::debug_assert_not_ui_thread("dir_size_tree", path);
     if depth == 0 {
-        return dir_size(fs, path, cancel);
+        return dir_size_with(fs, path, walk);
     }
-    if cancel.load(Ordering::Relaxed) {
+    if walk.cancel.load(Ordering::Relaxed) {
         return None;
     }
     let mut total = DirSize::default();
-    let dirs = scan(fs, path, &mut total)?;
+    let dirs = scan(fs, path, walk.turn, &mut total)?;
     for (dir, modified) in dirs {
-        match dir_size_tree(fs, &dir, depth - 1, cancel, found) {
+        if let Some(size) = (walk.known)(&dir, modified) {
+            total += size;
+            continue;
+        }
+        match dir_size_tree_with(fs, &dir, depth - 1, walk, found) {
             Some(size) => {
                 total += size;
                 found(SubSize {
@@ -111,7 +181,7 @@ pub fn dir_size_tree(
                     size,
                 });
             }
-            None if cancel.load(Ordering::Relaxed) => return None,
+            None if walk.cancel.load(Ordering::Relaxed) => return None,
             None => total.partial = true,
         }
     }
@@ -1503,6 +1573,95 @@ mod tests {
             dir_size_tree(&*fs, Path::new(r"C:\s"), 2, &cancel, &mut |_| {}),
             None
         );
+    }
+
+    /// A walk adds the totals it is told are still known without walking those folders, at
+    /// every level, and doesn't report them again: only what changed is read.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn known_subfolders_are_not_walked_again() {
+        let fs = FakeFs::new();
+        fs.insert_dir(r"C:\s", vec![dir("a"), dir("same"), file("top", 1)]);
+        fs.insert_dir(r"C:\s\a", vec![dir("b"), dir("deep"), file("x", 10)]);
+        fs.insert_dir(r"C:\s\a\b", vec![file("y", 100)]);
+        fs.insert_dir(r"C:\s\a\deep", vec![dir("kept")]);
+        fs.insert_dir(r"C:\s\a\deep\kept", vec![file("k", 7)]);
+        fs.insert_dir(r"C:\s\same", vec![file("z", 1000)]);
+        let cancel = AtomicBool::new(false);
+        let kept = DirSize {
+            bytes: 5000,
+            files: 3,
+            partial: false,
+        };
+        // Known: `same` (one level down) and `kept` (below the levels reported).
+        let known = |path: &Path, _: Option<SystemTime>| match path.to_str() {
+            Some(r"C:\s\same" | r"C:\s\a\deep\kept") => Some(kept),
+            _ => None,
+        };
+        let walk = SizeWalk {
+            cancel: &cancel,
+            turn: None,
+            known: &known,
+        };
+        let reads = fs.read_dir_calls();
+        let mut found = Vec::new();
+        let total = dir_size_tree_with(&*fs, Path::new(r"C:\s"), 1, &walk, &mut |s| {
+            found.push(s.path);
+        })
+        .unwrap();
+        assert_eq!(total.bytes, 1 + 10 + 100 + 5000 + 5000);
+        assert_eq!(total.files, 1 + 1 + 1 + 3 + 3);
+        assert_eq!(found, [PathBuf::from(r"C:\s\a")], "only what was walked");
+        // C:\s, a, b and deep: neither `same` nor `kept` was read.
+        assert_eq!(fs.read_dir_calls() - reads, 4);
+    }
+
+    /// A walk holds the disk's turn while it lists a folder and lets it go between folders, so a
+    /// thumbnail read of the same disk that waits gets in between instead of after the walk.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn a_walk_takes_the_disks_turn_one_folder_at_a_time() {
+        let fs = FakeFs::new();
+        fs.insert_dir(r"C:\s", vec![dir("a"), dir("b")]);
+        fs.insert_dir(r"C:\s\a", vec![dir("c"), file("x", 1)]);
+        fs.insert_dir(r"C:\s\a\c", vec![file("y", 1)]);
+        fs.insert_dir(r"C:\s\b", vec![file("z", 1)]);
+        let turn = parking_lot::Mutex::new(());
+        let cancel = AtomicBool::new(false);
+        let between = std::cell::Cell::new(0);
+        // Asked about each subfolder after its folder was listed: the turn is free then.
+        let known = |_: &Path, _: Option<SystemTime>| {
+            assert!(!turn.is_locked(), "held between folders");
+            between.set(between.get() + 1);
+            None
+        };
+        let walk = SizeWalk {
+            cancel: &cancel,
+            turn: Some(&turn),
+            known: &known,
+        };
+        let total = dir_size_tree_with(&*fs, Path::new(r"C:\s"), 1, &walk, &mut |_| {}).unwrap();
+        assert_eq!(total.bytes, 3);
+        assert_eq!(between.get(), 3, "a, b and c");
+        assert!(!turn.is_locked());
+        // Another reader holds the turn: the walk can't read beside it, only after.
+        let held = turn.lock();
+        let reads = fs.read_dir_calls();
+        let walked = std::thread::scope(|scope| {
+            let walker = scope.spawn(|| {
+                let walk = SizeWalk {
+                    cancel: &cancel,
+                    turn: Some(&turn),
+                    known: &none_known,
+                };
+                dir_size_with(&*fs, Path::new(r"C:\s\b"), &walk)
+            });
+            assert_eq!(fs.read_dir_calls(), reads, "nothing read in another's turn");
+            drop(held);
+            walker.join().unwrap()
+        });
+        assert_eq!(walked.map(|s| s.bytes), Some(1));
+        assert_eq!(fs.read_dir_calls(), reads + 1);
     }
 
     /// The real file system's own directory read counts the same as listing entries, and reports

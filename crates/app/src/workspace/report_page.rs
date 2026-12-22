@@ -89,22 +89,46 @@ fn draft(cx: &App) -> ReportDraft {
 
 /// Who the report must not name: from the environment.
 fn identity() -> arke_core::scrub::Identity {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-    arke_core::scrub::Identity {
-        profile: var("USERPROFILE"),
-        user: var("USERNAME"),
-        computer: var("COMPUTERNAME"),
-    }
+    arke_core::scrub::Identity::from_env()
 }
 
 /// The window the report is about, as it is known on the UI thread when the report is prepared:
-/// the report's own thread can't ask GPUI.
+/// the report's own thread can't ask GPUI. With it, what Arke holds then (for the memory lines).
 #[derive(Clone, Copy, Debug, Default)]
 struct WindowFacts {
     /// How GPUI draws it.
     shown: Option<diagnostics::ShownWindow>,
     /// The system's handle of it, for what the system says about it.
     native: Option<crate::shell::WindowRef>,
+    /// What Arke holds in all its windows.
+    held: diagnostics::Held,
+}
+
+/// What Arke holds now in all its windows: the panes and what they list, their subfolder searches,
+/// the decoded and compressed thumbnails. Counts each keeps as it goes, read here: walks no folder
+/// or list. UI thread.
+fn memory_held(cx: &App) -> diagnostics::Held {
+    let mut held = diagnostics::Held::default();
+    for window in cx.windows() {
+        let Some(workspace) = window.downcast::<super::Workspace>() else {
+            continue;
+        };
+        let Ok(workspace) = workspace.read(cx) else {
+            continue;
+        };
+        for pane in workspace.tabs.iter().flat_map(|tab| &tab.panes) {
+            let (listed, search) = pane.view.read(cx).memory_held();
+            held.panes += 1;
+            held.listed += listed;
+            held.search_items += search.items();
+            held.search_bytes += search.bytes();
+        }
+    }
+    if let Some(media) = crate::media::MediaStore::existing(cx) {
+        (held.decoded_bytes, held.decoded) = media.read(cx).decoded_memory();
+    }
+    held.compressed_bytes = crate::media::thumb_cache().memory_bytes();
+    held
 }
 
 /// The active window's facts, for the display lines of the report. UI thread, outside a window's
@@ -121,6 +145,7 @@ fn window_facts(cx: &mut App) -> WindowFacts {
                             scale: window.scale_factor(),
                         }),
                         native: crate::shell::window_ref(window),
+                        held: diagnostics::Held::default(),
                     }
                 })
                 .ok()
@@ -297,6 +322,7 @@ fn compose(
         environment.push_str(&diagnostics::environment_lines(
             window.shown,
             window.native,
+            window.held,
             whole.as_deref(),
         ));
     }
@@ -573,7 +599,10 @@ fn start_prepare(generation: u64, with_log: bool, mask: bool, cx: &mut App) {
     if draft(cx).generation != generation {
         return;
     }
-    let window = window_facts(cx);
+    let window = WindowFacts {
+        held: memory_held(cx),
+        ..window_facts(cx)
+    };
     let settings = SettingsStore::global(cx).read(cx).settings.clone();
     let (tx, rx) = flume::bounded::<String>(1);
     crate::explorer::spawn_thread("report-prepare", move || {

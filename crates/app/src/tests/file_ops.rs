@@ -215,7 +215,7 @@ fn a_folders_menu_pastes_into_that_folder(cx: &mut TestAppContext) {
         menu_labels(&view, cx).unwrap().contains(&paste),
         "the folder offers Paste"
     );
-    run_command(&view, cx, MenuCommand::Paste);
+    run_command(&view, cx, MenuCommand::PasteInto);
     wait_until(cx, &view, "paste done", |v| {
         v.running.count() == 0 && !shell.ops().is_empty()
     });
@@ -1204,6 +1204,27 @@ fn redo_replays_what_the_operation_actually_did() {
         redo_of(&moved, &reached_one),
         Some(FileOp::Move {
             sources: vec![PathBuf::from(r"C:\a\1")],
+            dest: PathBuf::from(r"D:\b"),
+        })
+    );
+    // Folder 2 was merged into a folder of its name: its items went into that one, so it is
+    // moved again as a folder, not its items one by one into D:\b.
+    let merged = Undo::PutBack(
+        [("x", r"C:\a\2"), ("y", r"C:\a\2\in")]
+            .map(|(name, parent)| PutBack {
+                now: Path::new(&parent.replace(r"C:\a", r"D:\b"))
+                    .join(name)
+                    .to_string_lossy()
+                    .into_owned(),
+                parent: PathBuf::from(parent),
+                name: name.into(),
+            })
+            .into(),
+    );
+    assert_eq!(
+        redo_of(&moved, &merged),
+        Some(FileOp::Move {
+            sources: vec![PathBuf::from(r"C:\a\2")],
             dest: PathBuf::from(r"D:\b"),
         })
     );

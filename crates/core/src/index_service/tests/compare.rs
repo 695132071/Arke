@@ -221,11 +221,13 @@ fn the_delta_finds_what_a_fresh_build_finds() {
     wait("first build", || ready(&changed) && changed.status().live);
     let built = changed.rebuilds();
     change(&fs, &journal);
-    wait("changes recorded", || {
-        paths_of(&hits(&changed, "live-report")) == [r"C:\music\live\live-report.mp3"]
-            && paths_of(&hits(&changed, "report-old")) == [r"C:\archive-old\report-old.doc"]
-            && hits(&changed, "notes").is_empty()
-    });
+    // The changes are applied: caught up with the journal (`live`) only means they are queued.
+    let applied = |service: &IndexService| {
+        paths_of(&hits(service, "live-report")) == [r"C:\music\live\live-report.mp3"]
+            && paths_of(&hits(service, "report-old")) == [r"C:\archive-old\report-old.doc"]
+            && hits(service, "notes").is_empty()
+    };
+    wait("changes recorded", || applied(&changed));
     assert_eq!(
         changed.rebuilds(),
         built,
@@ -253,11 +255,7 @@ fn the_delta_finds_what_a_fresh_build_finds() {
     // Live as soon as the journal has said what it holds; what it brings again from the saved
     // positions is put in a moment later, so wait for the changes themselves too.
     wait("started again", || {
-        ready(&again)
-            && again.status().live
-            && paths_of(&hits(&again, "live-report")) == [r"C:\music\live\live-report.mp3"]
-            && paths_of(&hits(&again, "report-old")) == [r"C:\archive-old\report-old.doc"]
-            && hits(&again, "notes").is_empty()
+        ready(&again) && again.status().live && applied(&again)
     });
     let differ = compare(&again, &fresh, "started again");
     assert!(

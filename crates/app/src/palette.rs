@@ -91,7 +91,14 @@ pub(crate) struct Candidate {
 
 #[derive(Clone, Debug)]
 pub(crate) enum PaletteEvent {
-    Chosen { target: Target, split: bool },
+    /// `source` is the kind of row: only the "new tab on this folder" row (empty box) asks for a
+    /// second tab on a folder that is open; a typed or listed path goes where "One tab per
+    /// folder" says.
+    Chosen {
+        target: Target,
+        split: bool,
+        source: Source,
+    },
     Dismissed,
 }
 
@@ -201,7 +208,7 @@ impl LocationPalette {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let query = self.input.read(cx).committed_text();
+        let query = self.input.read(cx).query_text();
         let query = query.trim();
         self.command_mode = query.starts_with('>');
         if let Some(rest) = query.strip_prefix('>') {
@@ -272,7 +279,12 @@ impl LocationPalette {
         };
         // In a split, "switch to open tab" makes no sense; open the same folder beside it instead.
         let target = row.candidate.target.clone();
-        cx.emit(PaletteEvent::Chosen { target, split });
+        let source = row.candidate.source;
+        cx.emit(PaletteEvent::Chosen {
+            target,
+            split,
+            source,
+        });
     }
 
     fn up(&mut self, _: &PaletteUp, _: &mut Window, cx: &mut Context<Self>) {

@@ -24,6 +24,7 @@ use std::sync::Arc;
 use arke_core::format::format_count;
 use arke_core::index_query as iq;
 use arke_core::index_query::Facet;
+use arke_core::index_service::{Listed, OpenSearch};
 use arke_core::{Entry, EntryKind, SearchHit, SearchResults};
 use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, Focusable, KeyBinding, KeyDownEvent,
@@ -33,6 +34,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::filters::PanelGeometry;
+use super::search_select::Fresh;
 use super::{Explorer, ExplorerEvent};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -292,29 +294,70 @@ fn to_results(found: Found, generation: arke_core::service::Gen) -> SearchResult
 }
 
 /// The "this PC" scope's query against the index: its serial (stale results are dropped), the
-/// task waiting for it, the index size at the last query and the watch on the index. Only this
-/// module reads or changes it; others cancel the query in flight.
+/// task waiting for it, its place among the searches on screen, which the indexes tell of changes
+/// that concern them (#2343), and the watch on the index's status. Only this module reads or
+/// changes it; others cancel the query in flight or close the search.
+#[derive(Default)]
 pub(super) struct PcQuery {
+    /// Queries run so far, cancelled ones included.
     serial: u64,
+    /// The query running, until its results are in.
     task: Option<gpui::Task<()>>,
-    count: Option<usize>,
+    /// From the first query to the end of the scope.
+    open: Option<OnScreen>,
+    /// More names matched the last query than it lists: as typed, and similar ones.
+    full: (bool, bool),
+    /// Which of the names that matched the last query lists, when it is full.
+    best: iq::BestBy,
+    /// The tab is behind another one, or its window isn't on screen (minimized): a change waits
+    /// until it is back. A window in sight beside the program that makes the change keeps up.
+    tab_behind: bool,
+    window_hidden: bool,
     watch: Option<gpui::Subscription>,
 }
 
+/// A "this PC" search's place among the ones on screen.
+struct OnScreen {
+    search: OpenSearch,
+    /// Asks again when the indexes say so.
+    _wake: gpui::Task<()>,
+}
+
+/// Why "this PC" is asked ([`Explorer::query_pc`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// The user typed, or asked for it.
+    Typed,
+    /// The same query again: something it may list changed.
+    Changed,
+}
+
 impl PcQuery {
-    pub(super) const fn new() -> Self {
-        Self {
-            serial: 0,
-            task: None,
-            count: None,
-            watch: None,
+    /// Drops the query in flight, so its results never land.
+    fn cancel(&mut self) {
+        self.serial += 1;
+        self.task = None;
+    }
+
+    /// The scope is left: the query in flight goes, and no index tells of changes any more.
+    pub(super) fn close(&mut self) {
+        self.cancel();
+        self.open = None;
+    }
+
+    /// Items an operation deleted or moved away: one made there again is listed again.
+    pub(super) fn leave_out(&self, gone: &[PathBuf]) {
+        if let Some(open) = &self.open {
+            open.search.leave_out(gone);
         }
     }
 
-    /// Drops the query in flight, so its results never land.
-    pub(super) fn cancel(&mut self) {
-        self.serial += 1;
-        self.task = None;
+    /// The query on screen should be asked again, and nothing keeps it from it.
+    fn should_ask(&self) -> bool {
+        !self.tab_behind
+            && !self.window_hidden
+            && self.task.is_none()
+            && self.open.as_ref().is_some_and(|open| open.search.due())
     }
 }
 
@@ -375,7 +418,7 @@ impl Explorer {
             self.search.results = None;
             self.search.cursor = None;
             self.reset_search_pick();
-            self.pc_query.task = None;
+            self.pc_query.close();
         }
         self.search.global = global;
         if scope == Scope::Here {
@@ -690,46 +733,202 @@ impl Explorer {
     /// Query "this PC" in the background and swap in results when they arrive (dropped if the text
     /// or scope changed meanwhile). Old results stay until then to avoid flicker.
     pub(crate) fn run_global(&mut self, cx: &mut Context<Self>) {
+        self.query_pc(Ask::Typed, cx);
+    }
+
+    /// [`Self::run_global`], or the query on screen again after a change, which leaves everything
+    /// where it is: the cursor and the selection on their hits, the scroll position, the header's
+    /// order, and similar results listed or not. Its results that are the same change nothing.
+    fn query_pc(&mut self, ask: Ask, cx: &mut Context<Self>) {
         self.watch_global(cx);
-        self.pc_query.serial += 1;
+        self.join_open_searches(cx);
+        self.pc_query.cancel();
         let serial = self.pc_query.serial;
         // The index has names only: `content:` is left out (the result area says so).
         let query = iq::without_content(&self.query).trim().to_string();
-        let search = GlobalSearch::global(cx).and_then(|g| {
-            let g = g.read(cx);
-            self.pc_query.count = g.total_count();
-            if query.is_empty() || !g.enabled() {
-                None
-            } else {
-                // Similar names (#396) only once asked for, or when none match as typed.
-                g.search(query.clone(), MAX_COMPUTER_HITS, self.similar_opened(), cx)
-            }
+        // Before the query looks at an index: what is recorded from here on is told.
+        let back = self
+            .pc_query
+            .open
+            .as_ref()
+            .map_or_default(|open| open.search.begin(&query, crate::platform::sys::clock()));
+        if !back.is_empty() {
+            self.search
+                .gone
+                .retain(|gone| !back.contains(&arke_core::path::key(gone)));
+        }
+        // Similar names (#396) only once asked for, or when none match as typed. Listed because
+        // none did, they stay when a change brings one that does.
+        let similar = self.similar_opened()
+            || (ask == Ask::Changed && self.search.results.as_ref().is_some_and(|r| r.similar > 0));
+        let global = GlobalSearch::global(cx).filter(|_| !query.is_empty());
+        let on = global.as_ref().is_some_and(|g| g.read(cx).enabled());
+        let best = iq::BestBy::from(self.search.sort);
+        let search = global.filter(|_| on).and_then(|g| {
+            g.read(cx)
+                .search(query, MAX_COMPUTER_HITS, similar, best, cx)
         });
         let Some(search) = search else {
-            self.pc_query.task = None;
-            self.search.results = None;
-            self.search.cursor = None;
-            self.reset_search_pick();
-            cx.notify();
+            // The index is being started again: what it found stays until it can be asked.
+            if ask == Ask::Typed || !on {
+                self.search.results = None;
+                self.search.cursor = None;
+                self.reset_search_pick();
+                cx.notify();
+            }
+            self.pc_results_listed();
             return;
         };
+        self.pc_query.best = best;
         self.pc_query.task = Some(cx.spawn(async move |this, cx| {
             let found = search.await;
             let _ = this.update(cx, |this, cx| {
-                if this.pc_query.serial != serial || this.active_scope() != Scope::Computer {
+                if this.pc_query.serial != serial {
                     return;
                 }
-                let results =
-                    this.without_gone(to_results(found, this.search.service.current_gen()));
-                let results = this.arrange_results(results);
-                this.show_search_results(results);
-                cx.notify();
+                this.pc_query.task = None;
+                if this.active_scope() != Scope::Computer {
+                    return;
+                }
+                let full = |hits: usize| hits >= MAX_COMPUTER_HITS;
+                this.pc_query.full = (
+                    full(found.exact.len()),
+                    full(found.similar.as_ref().map_or(0, Vec::len)),
+                );
+                let results = to_results(found, this.search.service.current_gen());
+                let why = match ask {
+                    Ask::Typed => Fresh::Query,
+                    Ask::Changed => Fresh::Changed,
+                };
+                if this.show_search_results(results, why) {
+                    cx.notify();
+                }
+                this.pc_sorted(cx);
+                // Something changed while it ran.
+                this.ask_again_if_due(cx);
             });
         }));
     }
 
-    /// Subscribe to index status on first use of "this PC": requery when built or refreshed, redraw
-    /// on other changes (build progress).
+    /// Joins the searches on screen, for the indexes to tell this one when a change they recorded
+    /// can alter what it lists (`arke_core::index_service::OpenSearches`).
+    fn join_open_searches(&mut self, cx: &mut Context<Self>) {
+        if self.pc_query.open.is_some() {
+            return;
+        }
+        let Some(global) = GlobalSearch::global(cx) else {
+            return;
+        };
+        let (tx, rx) = flume::bounded::<()>(1);
+        let search = global.read(cx).searches().open(move || {
+            // Full: told already.
+            let _ = tx.try_send(());
+        });
+        search.leave_out(&self.search.gone);
+        let wake = cx.spawn(async move |this, cx| {
+            while rx.recv_async().await.is_ok() {
+                if this.update(cx, Self::ask_again_if_due).is_err() {
+                    return;
+                }
+            }
+        });
+        self.pc_query.open = Some(OnScreen {
+            search,
+            _wake: wake,
+        });
+    }
+
+    /// Asks "this PC" again if something it may list changed since it was asked last. Not while it
+    /// is still being asked or out of sight: then once that ends.
+    fn ask_again_if_due(&mut self, cx: &mut Context<Self>) {
+        if self.active_scope() == Scope::Computer && self.pc_query.should_ask() {
+            self.query_pc(Ask::Changed, cx);
+        }
+    }
+
+    /// The results are listed, or put in another order. When more matched than are listed, the order
+    /// asks for others: the newest of all, not the newest of those that match best (D#1496). The
+    /// ones here stay until those come. When all are listed, nothing is asked, except for the order
+    /// by match, which only the index knows.
+    pub(super) fn pc_sorted(&mut self, cx: &mut Context<Self>) {
+        let best = iq::BestBy::from(self.search.sort);
+        let some_left_out = self.pc_query.full.0 || self.pc_query.full.1;
+        // A query running calls this once it ends.
+        if self.pc_query.open.is_some()
+            && self.pc_query.task.is_none()
+            && best != self.pc_query.best
+            && (some_left_out || best == iq::BestBy::Match)
+        {
+            self.query_pc(Ask::Changed, cx);
+        } else {
+            self.pc_results_listed();
+        }
+    }
+
+    /// Tells the indexes what "this PC" lists now, by which they know what concerns it. Not while a
+    /// query runs, whose results are still to come.
+    pub(super) fn pc_results_listed(&self) {
+        let Some(open) = &self.pc_query.open else {
+            return;
+        };
+        if self.pc_query.task.is_some() {
+            return;
+        }
+        let results = self.search.results.as_ref();
+        open.search.found(Listed {
+            hits: results.map_or_default(|r| Arc::clone(&r.hits)),
+            // Opened, or looked for as nothing matched as typed.
+            similar: self.similar_opened()
+                || results.is_none_or(|r| r.similar > 0 || r.hits.is_empty()),
+            full: self.pc_query.full,
+            best: iq::BestBy::from(self.search.sort),
+        });
+    }
+
+    /// The similar results were closed: a query in flight would bring them back.
+    pub(super) fn pc_similar_closed(&mut self, cx: &mut Context<Self>) {
+        if self.pc_query.task.is_some() {
+            self.query_pc(Ask::Changed, cx);
+        } else {
+            self.pc_results_listed();
+        }
+    }
+
+    /// The tab came to the front or went behind another one. What changed meanwhile is looked for
+    /// when it is back.
+    pub(crate) fn set_tab_behind(&mut self, behind: bool, cx: &mut Context<Self>) {
+        self.pc_query.tab_behind = behind;
+        self.ask_again_if_due(cx);
+    }
+
+    /// [`Self::set_tab_behind`] for the whole window, minimized or shown again.
+    pub(super) fn set_window_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        self.pc_query.window_hidden = hidden;
+        self.ask_again_if_due(cx);
+    }
+
+    /// Queries "this PC" was asked so far.
+    #[cfg(test)]
+    pub(crate) const fn pc_queries(&self) -> u64 {
+        self.pc_query.serial
+    }
+
+    /// Something "this PC" may list changed since it was asked last.
+    #[cfg(test)]
+    pub(crate) fn pc_due(&self) -> bool {
+        self.pc_query
+            .open
+            .as_ref()
+            .is_some_and(|open| open.search.due())
+    }
+
+    /// "This PC" was asked, answered, and has nothing to ask again.
+    #[cfg(test)]
+    pub(crate) fn pc_settled(&self) -> bool {
+        self.pc_query.open.is_some() && self.pc_query.task.is_none() && !self.pc_due()
+    }
+
+    /// Redraws with the index's status (build progress), from the first use of "this PC" on.
     fn watch_global(&mut self, cx: &mut Context<Self>) {
         if self.pc_query.watch.is_some() {
             return;
@@ -737,15 +936,10 @@ impl Explorer {
         let Some(global) = GlobalSearch::global(cx) else {
             return;
         };
-        self.pc_query.watch = Some(cx.observe(&global, |this: &mut Self, global, cx| {
-            if this.active_scope() != Scope::Computer {
-                return;
+        self.pc_query.watch = Some(cx.observe(&global, |this: &mut Self, _, cx| {
+            if this.active_scope() == Scope::Computer {
+                cx.notify();
             }
-            let count = global.read(cx).total_count();
-            if count != this.pc_query.count {
-                this.run_global(cx);
-            }
-            cx.notify();
         }));
     }
 

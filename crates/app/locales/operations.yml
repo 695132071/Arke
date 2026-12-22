@@ -277,6 +277,86 @@ confirm.ext_ok:
   it: Rinomina
   pl: Zmień nazwę
   uk: Перейменувати
+confirm.taken_file_title:
+  en: "Rename file"
+  zh-TW: "重新命名檔案"
+  zh-CN: "重命名文件"
+  de: Datei umbenennen
+  es: Cambiar nombre del archivo
+  pt-BR: Renomear arquivo
+  ja: ファイル名の変更
+  ru: "Переименование файла"
+  fr: "Renommer le fichier"
+  ko: "파일 이름 바꾸기"
+  th: "เปลี่ยนชื่อไฟล์"
+  vi: Đổi tên tệp
+  it: Rinomina file
+  pl: Zmień nazwę pliku
+  uk: Перейменування файлу
+confirm.taken_file_body:
+  en: "Do you want to rename “%{name}” to “%{free}”? There is already a file with the same name in this location."
+  zh-TW: "要將「%{name}」重新命名為「%{free}」嗎？這個位置已經有同名的檔案。"
+  zh-CN: "要将“%{name}”重命名为“%{free}”吗？此位置已有同名文件。"
+  de: Möchten Sie „%{name}“ in „%{free}“ umbenennen? An diesem Ort ist bereits eine Datei mit demselben Namen vorhanden.
+  es: "¿Quiere cambiar el nombre de “%{name}” a “%{free}”? Ya hay un archivo con el mismo nombre en esta ubicación."
+  pt-BR: Deseja renomear “%{name}” para “%{free}”? Já existe um arquivo com o mesmo nome neste local.
+  ja: "「%{name}」の名前を「%{free}」に変更しますか? この場所には同じ名前のファイルが既にあります。"
+  ru: "Переименовать «%{name}» в «%{free}»? В этом расположении уже есть файл с таким именем."
+  fr: "Voulez-vous renommer « %{name} » en « %{free} » ? Il existe déjà un fichier du même nom à cet emplacement."
+  ko: "“%{name}”의 이름을 “%{free}”(으)로 바꾸시겠습니까? 이 위치에 이름이 같은 파일이 이미 있습니다."
+  th: "คุณต้องการเปลี่ยนชื่อ “%{name}” เป็น “%{free}” หรือไม่ มีไฟล์ชื่อเดียวกันอยู่ในตำแหน่งนี้แล้ว"
+  vi: Bạn có muốn đổi tên “%{name}” thành “%{free}” không? Đã có tệp cùng tên ở vị trí này.
+  it: Rinominare “%{name}” in “%{free}”? In questo percorso è già presente un file con lo stesso nome.
+  pl: Czy chcesz zmienić nazwę „%{name}” na „%{free}”? W tej lokalizacji jest już plik o tej samej nazwie.
+  uk: Перейменувати «%{name}» на «%{free}»? У цьому розташуванні вже є файл із таким іменем.
+confirm.taken_folder_title:
+  en: "Merge folders"
+  zh-TW: "合併資料夾"
+  zh-CN: "合并文件夹"
+  de: Ordner zusammenführen
+  es: Combinar carpetas
+  pt-BR: Mesclar pastas
+  ja: フォルダーの統合
+  ru: "Объединение папок"
+  fr: "Fusionner les dossiers"
+  ko: "폴더 병합"
+  th: "รวมโฟลเดอร์"
+  vi: Gộp thư mục
+  it: Unisci cartelle
+  pl: Scal foldery
+  uk: Об’єднання папок
+confirm.taken_folder_body:
+  en: "This destination already contains a folder named “%{name}”. If any files have the same names, you will be asked what to do with them. Do you want to merge the two folders?"
+  zh-TW: "這個目的地已經有名為「%{name}」的資料夾。如果有同名的檔案，會先詢問你要如何處理。要合併這兩個資料夾嗎？"
+  zh-CN: "此目标位置已包含名为“%{name}”的文件夹。如果有同名文件，会先询问你如何处理。要合并这两个文件夹吗？"
+  de: Dieses Ziel enthält bereits einen Ordner mit dem Namen „%{name}“. Bei Dateien mit gleichem Namen werden Sie gefragt, was damit geschehen soll. Möchten Sie die beiden Ordner zusammenführen?
+  es: "Este destino ya contiene una carpeta llamada “%{name}”. Si hay archivos con el mismo nombre, se le preguntará qué hacer con ellos. ¿Quiere combinar las dos carpetas?"
+  pt-BR: Este destino já contém uma pasta chamada “%{name}”. Se houver arquivos com o mesmo nome, você escolherá o que fazer com eles. Deseja mesclar as duas pastas?
+  ja: "この宛先には「%{name}」という名前のフォルダーが既にあります。同じ名前のファイルがある場合は、処理方法を確認します。2 つのフォルダーを統合しますか?"
+  ru: "В этом расположении уже есть папка «%{name}». Если имена файлов совпадут, Arke спросит, что с ними делать. Объединить эти папки?"
+  fr: "Cette destination contient déjà un dossier nommé « %{name} ». Si des fichiers portent le même nom, il vous sera demandé quoi en faire. Voulez-vous fusionner les deux dossiers ?"
+  ko: "이 대상 위치에 이름이 “%{name}”인 폴더가 이미 있습니다. 이름이 같은 파일이 있으면 처리 방법을 묻습니다. 두 폴더를 병합하시겠습니까?"
+  th: "ปลายทางนี้มีโฟลเดอร์ชื่อ “%{name}” อยู่แล้ว หากมีไฟล์ชื่อซ้ำกัน ระบบจะถามว่าต้องการจัดการอย่างไร คุณต้องการรวมสองโฟลเดอร์นี้หรือไม่"
+  vi: Đích này đã có thư mục tên “%{name}”. Nếu có tệp trùng tên, bạn sẽ được hỏi cách xử lý. Bạn có muốn gộp hai thư mục không?
+  it: Questa destinazione contiene già una cartella denominata “%{name}”. Se sono presenti file con lo stesso nome, verrà chiesto cosa farne. Unire le due cartelle?
+  pl: To miejsce docelowe zawiera już folder o nazwie „%{name}”. Jeśli jakieś pliki mają takie same nazwy, pojawi się pytanie, co z nimi zrobić. Czy chcesz scalić oba foldery?
+  uk: Це розташування вже містить папку з іменем «%{name}». Якщо імена файлів збігатимуться, Arke запитає, що з ними робити. Об’єднати ці дві папки?
+confirm.taken_folder_ok:
+  en: "Merge"
+  zh-TW: "合併"
+  zh-CN: "合并"
+  de: Zusammenführen
+  es: Combinar
+  pt-BR: Mesclar
+  ja: 統合
+  ru: "Объединить"
+  fr: "Fusionner"
+  ko: "병합"
+  th: "รวม"
+  vi: Gộp
+  it: Unisci
+  pl: Scal
+  uk: Об’єднати
 error.terminal_failed:
   en: "Couldn't open a terminal: %{error}"
   zh-TW: "無法開啟終端機：%{error}"
@@ -744,6 +824,22 @@ fail.too_long:
   it: Il percorso di “%{name}” è troppo lungo
   pl: Ścieżka elementu „%{name}” jest za długa
   uk: Шлях до «%{name}» задовгий
+fail.name_too_long:
+  en: "The name “%{name}” is longer than its destination allows"
+  zh-TW: "「%{name}」的名稱太長，目的地放不下這麼長的檔名"
+  zh-CN: "“%{name}”的名称太长，目标位置不支持这么长的文件名"
+  de: "Der Name „%{name}“ ist länger, als das Ziel zulässt"
+  es: "El nombre “%{name}” es más largo de lo que permite el destino"
+  pt-BR: "O nome “%{name}” é mais longo do que o destino permite"
+  ja: "「%{name}」の名前が長すぎて、保存先では使えません"
+  ru: "Имя «%{name}» длиннее, чем допускает место назначения"
+  fr: "Le nom « %{name} » est plus long que ce que la destination accepte"
+  ko: "“%{name}”의 이름이 대상 위치에서 허용하는 길이보다 깁니다"
+  th: "ชื่อ “%{name}” ยาวเกินกว่าที่ปลายทางรองรับ"
+  vi: "Tên “%{name}” dài hơn mức nơi đến cho phép"
+  it: "Il nome “%{name}” è più lungo di quanto consentito dalla destinazione"
+  pl: "Nazwa „%{name}” jest dłuższa, niż pozwala miejsce docelowe"
+  uk: "Назва «%{name}» довша, ніж дозволяє місце призначення"
 fail.no_recycle_bin:
   en: "“%{name}” can't go to the Recycle Bin"
   zh-TW: "「%{name}」無法移到資源回收筒"
@@ -857,21 +953,21 @@ fail.offline:
   pl: Nie można połączyć się z lokalizacją sieciową elementu „%{name}”
   uk: Немає доступу до мережевого розташування «%{name}»
 fail.name_taken:
-  en: "An item named “%{name}” appeared there meanwhile and was left as it is"
-  zh-TW: "期間那裡出現了名為「%{name}」的項目，已保持原樣"
-  zh-CN: "期间那里出现了名为“%{name}”的项目，已保持原样"
-  de: "Dort ist inzwischen ein Element namens „%{name}“ entstanden; es bleibt, wie es ist"
-  es: "Mientras tanto apareció ahí un elemento llamado “%{name}”, que se dejó como estaba"
-  pt-BR: "Enquanto isso, apareceu ali um item chamado “%{name}”, que ficou como estava"
-  ja: "その間に「%{name}」という項目ができたため、そのままにしました"
-  ru: "Элемент с именем «%{name}» тем временем появился там и оставлен как есть"
-  fr: "Un élément nommé « %{name} » est apparu entre-temps à cet endroit et a été laissé tel quel"
-  ko: "그 사이에 “%{name}”(이)라는 항목이 생겨서 그대로 두었습니다"
-  th: "มีรายการชื่อ “%{name}” โผล่ขึ้นมาที่นั่นระหว่างนี้ และคงไว้ตามเดิม"
-  vi: Một mục tên “%{name}” đã xuất hiện ở đó trong lúc này và được giữ nguyên
-  it: Nel frattempo è comparso lì un elemento chiamato “%{name}”, lasciato com’è
-  pl: W międzyczasie pojawił się tam element o nazwie „%{name}” i pozostawiono go bez zmian
-  uk: Тим часом там з’явився елемент з іменем «%{name}»; його залишено без змін
+  en: "There is already an item named “%{name}” there, which was left as it is"
+  zh-TW: "那裡已經有名為「%{name}」的項目，已保持原樣"
+  zh-CN: "那里已经有名为“%{name}”的项目，已保持原样"
+  de: "Dort gibt es bereits ein Element namens „%{name}“; es bleibt, wie es ist"
+  es: "Ya hay ahí un elemento llamado “%{name}”, que se dejó como estaba"
+  pt-BR: "Já existe ali um item chamado “%{name}”, que ficou como estava"
+  ja: "「%{name}」という項目が既にあるため、そのままにしました"
+  ru: "Там уже есть элемент с именем «%{name}»; он оставлен как есть"
+  fr: "Il existe déjà un élément nommé « %{name} » à cet endroit, laissé tel quel"
+  ko: "“%{name}”(이)라는 항목이 이미 있어서 그대로 두었습니다"
+  th: "มีรายการชื่อ “%{name}” อยู่ที่นั่นแล้ว และคงไว้ตามเดิม"
+  vi: Đã có một mục tên “%{name}” ở đó và mục này được giữ nguyên
+  it: Lì è già presente un elemento chiamato “%{name}”, lasciato com’è
+  pl: Jest tam już element o nazwie „%{name}”, który pozostawiono bez zmian
+  uk: Там уже є елемент з іменем «%{name}»; його залишено без змін
 fail.properties_lost:
   en: "“%{name}” has properties the destination can't keep"
   zh-TW: "「%{name}」有些屬性在目的地無法保留"
@@ -1096,6 +1192,22 @@ fail.why_too_long:
   it: percorso troppo lungo
   pl: ścieżka jest za długa
   uk: задовгий шлях
+fail.why_name_too_long:
+  en: name too long for the destination
+  zh-TW: 名稱對目的地來說太長
+  zh-CN: 名称对目标位置来说太长
+  de: Name zu lang für das Ziel
+  es: nombre demasiado largo para el destino
+  pt-BR: nome longo demais para o destino
+  ja: 名前が保存先には長すぎます
+  ru: "слишком длинное имя для места назначения"
+  fr: "nom trop long pour la destination"
+  ko: "대상 위치에서 쓰기에 이름이 너무 김"
+  th: "ชื่อยาวเกินไปสำหรับปลายทาง"
+  vi: tên quá dài đối với nơi đến
+  it: nome troppo lungo per la destinazione
+  pl: nazwa za długa dla miejsca docelowego
+  uk: задовга назва для місця призначення
 fail.why_no_bin:
   en: can't go to the Recycle Bin
   zh-TW: 無法移到資源回收筒
@@ -1161,21 +1273,21 @@ fail.why_too_big_for_drive:
   pl: FAT32 nie pomieści plików większych niż 4 GB
   uk: FAT32 не може зберігати файли понад 4 ГБ
 fail.why_name_taken:
-  en: an item with the same name appeared there meanwhile
-  zh-TW: 期間那裡出現了同名的項目
-  zh-CN: 期间那里出现了同名的项目
-  de: dort ist inzwischen ein Element mit gleichem Namen entstanden
-  es: mientras tanto apareció ahí un elemento con el mismo nombre
-  pt-BR: enquanto isso, apareceu ali um item com o mesmo nome
-  ja: その間に同じ名前の項目ができました
-  ru: "элемент с таким же именем тем временем появился там"
-  fr: "un élément du même nom est apparu entre-temps à cet endroit"
-  ko: "그 사이에 같은 이름의 항목이 생김"
-  th: "มีรายการชื่อเดียวกันโผล่ขึ้นมาที่นั่นระหว่างนี้"
-  vi: một mục cùng tên đã xuất hiện ở đó trong lúc này
-  it: nel frattempo è comparso lì un elemento con lo stesso nome
-  pl: w międzyczasie pojawił się tam element o tej samej nazwie
-  uk: тим часом там з’явився елемент з таким самим іменем
+  en: there is already an item with the same name there
+  zh-TW: 那裡已經有同名的項目
+  zh-CN: 那里已经有同名的项目
+  de: dort gibt es bereits ein Element mit gleichem Namen
+  es: ya hay ahí un elemento con el mismo nombre
+  pt-BR: já existe ali um item com o mesmo nome
+  ja: 同じ名前の項目が既にあります
+  ru: "там уже есть элемент с таким же именем"
+  fr: "il existe déjà un élément du même nom à cet endroit"
+  ko: "같은 이름의 항목이 이미 있음"
+  th: "มีรายการชื่อเดียวกันอยู่ที่นั่นแล้ว"
+  vi: đã có một mục cùng tên ở đó
+  it: lì è già presente un elemento con lo stesso nome
+  pl: jest tam już element o tej samej nazwie
+  uk: там уже є елемент з таким самим іменем
 fail.why_properties_lost:
   en: "properties the destination can't keep"
   zh-TW: "有目的地無法保留的屬性"
@@ -2330,22 +2442,22 @@ undo.missing:
   it: "Impossibile annullare: %{name} non c’è più"
   pl: "Nie można cofnąć: „%{name}” już tam nie ma"
   uk: "Не вдалося скасувати: %{name} більше немає"
-undo.unsupported:
-  en: "Undo isn't available here"
-  zh-TW: "這裡不能復原"
-  zh-CN: "此处无法撤销"
-  de: Rückgängig ist hier nicht verfügbar
-  es: Deshacer no está disponible aquí
-  pt-BR: Desfazer não está disponível aqui
-  ja: ここでは元に戻せません
-  ru: "Отмена здесь недоступна"
-  fr: "L'annulation n'est pas disponible ici"
-  ko: "여기에서는 실행 취소를 사용할 수 없습니다"
-  th: "ไม่สามารถเลิกทำได้ที่นี่"
-  vi: Không thể hoàn tác tại đây
-  it: L’annullamento non è disponibile qui
-  pl: Cofanie nie jest tutaj dostępne
-  uk: Тут скасування недоступне
+error.unsupported:
+  en: "This isn't available on this system"
+  zh-TW: "這個系統不支援這項功能"
+  zh-CN: "此系统不支持此功能"
+  de: Das ist auf diesem System nicht verfügbar
+  es: Esto no está disponible en este sistema
+  pt-BR: Isto não está disponível neste sistema
+  ja: このシステムでは利用できません
+  ru: "Это недоступно в этой системе"
+  fr: "Ce n'est pas disponible sur ce système"
+  ko: "이 시스템에서는 사용할 수 없습니다"
+  th: "ไม่รองรับบนระบบนี้"
+  vi: Không khả dụng trên hệ thống này
+  it: Non è disponibile su questo sistema
+  pl: To nie jest dostępne w tym systemie
+  uk: Це недоступно в цій системі
 # Ctrl+Z after something that can't be undone (an extraction among other files, an item restored
 # over another): nothing older is undone in its place.
 undo.blocked:

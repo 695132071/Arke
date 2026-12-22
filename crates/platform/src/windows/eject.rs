@@ -38,11 +38,11 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
-    DEVICE_SEEK_PENALTY_DESCRIPTOR, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME,
-    GUID_DEVINTERFACE_CDROM, GUID_DEVINTERFACE_DISK, IOCTL_STORAGE_EJECT_MEDIA,
-    IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_MEDIA_REMOVAL, IOCTL_STORAGE_QUERY_PROPERTY,
-    PREVENT_MEDIA_REMOVAL, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER,
-    STORAGE_PROPERTY_QUERY, StorageDeviceProperty, StorageDeviceSeekPenaltyProperty,
+    FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, GUID_DEVINTERFACE_CDROM, GUID_DEVINTERFACE_DISK,
+    IOCTL_STORAGE_EJECT_MEDIA, IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_MEDIA_REMOVAL,
+    IOCTL_STORAGE_QUERY_PROPERTY, PREVENT_MEDIA_REMOVAL, PropertyStandardQuery,
+    STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
+    StorageDeviceProperty,
 };
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::Shell::{
@@ -160,36 +160,6 @@ fn is_external_bus(bus: STORAGE_BUS_TYPE) -> bool {
 /// disk), though a VHD's volume is a fixed drive.
 fn is_virtual_disk_bus(bus: STORAGE_BUS_TYPE) -> bool {
     bus == BusTypeFileBackedVirtual
-}
-
-/// Whether the drive is a spinning disk (reading two places at once makes it seek back and forth).
-/// Unknown counts as not. Needs no admin rights; a query of a few microseconds.
-pub fn seeks(root: &Path) -> bool {
-    let Some(handle) = letter(root).and_then(|c| open(&format!(r"\\.\{c}:"))) else {
-        return false;
-    };
-    let query = STORAGE_PROPERTY_QUERY {
-        PropertyId: StorageDeviceSeekPenaltyProperty,
-        QueryType: PropertyStandardQuery,
-        ..STORAGE_PROPERTY_QUERY::default()
-    };
-    let mut desc = DEVICE_SEEK_PENALTY_DESCRIPTOR::default();
-    let mut returned = 0u32;
-    // SAFETY: input and output buffers are valid for the call with correct sizes; synchronous.
-    let ok = unsafe {
-        DeviceIoControl(
-            *handle.0,
-            IOCTL_STORAGE_QUERY_PROPERTY,
-            Some((&raw const query).cast()),
-            size_of::<STORAGE_PROPERTY_QUERY>() as u32,
-            Some((&raw mut desc).cast()),
-            size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32,
-            Some(&raw mut returned),
-            None,
-        )
-    }
-    .is_ok();
-    ok && returned as usize >= size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() && desc.IncursSeekPenalty
 }
 
 /// Whether a fixed drive on `bus` can be ejected: a disk on an external bus or a mounted VHD.

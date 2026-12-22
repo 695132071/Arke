@@ -7763,8 +7763,18 @@ impl Window {
     }
 
     /// Debug representation of the last frame's accessibility information.
+    ///
+    /// Arke: `None` unless [`Self::set_a11y_debug_tree`] turned keeping it on before that frame.
     pub fn debug_a11y_tree_json(&self) -> Option<String> {
         self.a11y.debug_tree_json()
+    }
+
+    /// Arke: keeps a copy of each frame's accessibility tree for
+    /// [`Self::debug_a11y_tree_json`], from the next frame on. Off by default: the copy is a clone
+    /// of the whole tree every frame while an assistive technology is connected. The test
+    /// platform turns it on when it connects one (`simulate_window_a11y_activation`).
+    pub fn set_a11y_debug_tree(&mut self, enabled: bool) {
+        self.a11y.set_debug_tree(enabled);
     }
 
     /// Register a listener for an accessibility action on a specific node.
@@ -9492,6 +9502,40 @@ mod tests {
         cx.simulate_window_resize(handle, resized_size);
         cx.run_until_parked();
         assert_eq!(window_state(cx), (false, resized_size, resized_size));
+    }
+
+    /// Arke: the accessibility tree is copied for `debug_a11y_tree_json` only while asked for,
+    /// not on every frame a screen reader is connected.
+    #[gpui::test]
+    fn a11y_debug_tree_is_kept_only_when_asked(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, _| EmptyView);
+        // The frame after a screen reader connects builds the tree; draw past it.
+        let draw = |cx: &mut TestAppContext| {
+            for _ in 0..3 {
+                cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+                    .unwrap();
+            }
+        };
+        let kept = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |_, window, _| window.debug_a11y_tree_json())
+                .unwrap()
+        };
+
+        // A screen reader connects: the tree is built and sent, but no copy is kept.
+        cx.test_window(window.into()).simulate_a11y_activation();
+        draw(cx);
+        assert_eq!(kept(cx), None);
+
+        // The test platform's own activation asks for the copy.
+        cx.simulate_window_a11y_activation(window.into());
+        draw(cx);
+        assert!(kept(cx).is_some());
+
+        window
+            .update(cx, |_, window, _| window.set_a11y_debug_tree(false))
+            .unwrap();
+        assert_eq!(kept(cx), None);
     }
 
     /// Platforms that stop requesting frames for idle windows (currently web)

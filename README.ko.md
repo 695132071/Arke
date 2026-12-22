@@ -34,7 +34,7 @@ GPU 렌더링, Rust로 작성, 작은 exe 하나.</p>
 | **설치 프로그램** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
 | **휴대용** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
 
-어느 것인지 모르겠다면, 대부분의 PC는 x64입니다.
+어느 것인지 모르겠다면, 대부분의 PC는 x64입니다. Windows 10 버전 1809, Windows Server 2019 이상이 필요합니다.
 
 [모든 릴리스](https://github.com/Koimsurai/Arke/releases) · [Scoop](#설치) · [Linux 미리 보기](#linux-미리-보기)
 

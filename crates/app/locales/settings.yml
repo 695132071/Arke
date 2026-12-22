@@ -1189,22 +1189,38 @@ menuorder.kind:
   it: "Menu"
   pl: "Menu"
   uk: "Меню"
+menuorder.shared:
+  en: "All right-click menus share one order and the same hidden items"
+  zh-TW: "所有右鍵選單共用同一份順序和不顯示的項目"
+  zh-CN: "所有右键菜单共用同一份顺序和不显示的项目"
+  de: "Alle Kontextmenüs teilen sich eine Reihenfolge und dieselben ausgeblendeten Einträge"
+  es: "Todos los menús contextuales comparten un mismo orden y los mismos elementos ocultos"
+  pt-BR: "Todos os menus de contexto compartilham a mesma ordem e os mesmos itens ocultos"
+  ja: "すべての右クリックメニューで、順序と非表示の項目は共通です"
+  ru: "У всех контекстных меню общий порядок и одни и те же скрытые пункты"
+  fr: "Tous les menus contextuels partagent le même ordre et les mêmes éléments masqués"
+  ko: "모든 오른쪽 클릭 메뉴는 순서와 숨긴 항목을 함께 씁니다"
+  th: "เมนูคลิกขวาทั้งหมดใช้ลำดับและรายการที่ซ่อนชุดเดียวกัน"
+  vi: "Mọi menu chuột phải dùng chung một thứ tự và các mục ẩn"
+  it: "Tutti i menu contestuali condividono lo stesso ordine e gli stessi elementi nascosti"
+  pl: "Wszystkie menu kontekstowe mają wspólną kolejność i te same ukryte elementy"
+  uk: "Усі контекстні меню мають спільний порядок і ті самі приховані елементи"
 menuorder.keys:
-  en: "Alt+Up or Alt+Down moves the item; Space hides it or shows it again"
-  zh-TW: "Alt+上/下鍵移動項目；空白鍵隱藏或重新顯示"
-  zh-CN: "Alt+上/下键移动项目；空格键隐藏或重新显示"
-  de: "Alt+Nach-oben oder Alt+Nach-unten verschiebt den Eintrag, die Leertaste blendet ihn aus oder wieder ein"
-  es: "Alt+Arriba o Alt+Abajo mueve el elemento; Espacio lo oculta o lo vuelve a mostrar"
-  pt-BR: "Alt+Seta para cima ou Alt+Seta para baixo move o item; Espaço o oculta ou o mostra de novo"
-  ja: "Alt+↑/↓ キーで項目を移動、Space キーで非表示または再表示"
-  ru: "Alt+Вверх или Alt+Вниз перемещает пункт, Пробел скрывает его или показывает снова"
-  fr: "Alt+Haut ou Alt+Bas déplace l'élément ; Espace le masque ou l'affiche à nouveau"
-  ko: "Alt+위쪽/아래쪽 화살표로 항목을 옮기고, Space 키로 숨기거나 다시 표시합니다"
-  th: "Alt+ลูกศรขึ้น/ลง เพื่อย้ายรายการ, Space เพื่อซ่อนหรือแสดงอีกครั้ง"
-  vi: "Alt+Lên hoặc Alt+Xuống để di chuyển mục; Space để ẩn hoặc hiện lại"
-  it: "Alt+Su o Alt+Giù sposta l'elemento; Spazio lo nasconde o lo mostra di nuovo"
-  pl: "Alt+Strzałka w górę lub w dół przenosi element; Spacja ukrywa go lub pokazuje ponownie"
-  uk: "Alt+Вгору або Alt+Вниз переміщує елемент, Пробіл приховує його або показує знову"
+  en: "Shift+Alt+Up or Shift+Alt+Down moves the item; Space hides it or shows it again"
+  zh-TW: "Shift+Alt+上/下鍵移動項目；空白鍵隱藏或重新顯示"
+  zh-CN: "Shift+Alt+上/下键移动项目；空格键隐藏或重新显示"
+  de: "Umschalt+Alt+Nach-oben oder Umschalt+Alt+Nach-unten verschiebt den Eintrag, die Leertaste blendet ihn aus oder wieder ein"
+  es: "Mayús+Alt+Arriba o Mayús+Alt+Abajo mueve el elemento; Espacio lo oculta o lo vuelve a mostrar"
+  pt-BR: "Shift+Alt+Seta para cima ou Shift+Alt+Seta para baixo move o item; Espaço o oculta ou o mostra de novo"
+  ja: "Shift+Alt+↑/↓ キーで項目を移動、Space キーで非表示または再表示"
+  ru: "Shift+Alt+Вверх или Shift+Alt+Вниз перемещает пункт, Пробел скрывает его или показывает снова"
+  fr: "Maj+Alt+Haut ou Maj+Alt+Bas déplace l'élément ; Espace le masque ou l'affiche à nouveau"
+  ko: "Shift+Alt+위쪽/아래쪽 화살표로 항목을 옮기고, Space 키로 숨기거나 다시 표시합니다"
+  th: "Shift+Alt+ลูกศรขึ้น/ลง เพื่อย้ายรายการ, Space เพื่อซ่อนหรือแสดงอีกครั้ง"
+  vi: "Shift+Alt+Lên hoặc Shift+Alt+Xuống để di chuyển mục; Space để ẩn hoặc hiện lại"
+  it: "Maiusc+Alt+Su o Maiusc+Alt+Giù sposta l'elemento; Spazio lo nasconde o lo mostra di nuovo"
+  pl: "Shift+Alt+Strzałka w górę lub w dół przenosi element; Spacja ukrywa go lub pokazuje ponownie"
+  uk: "Shift+Alt+Вгору або Shift+Alt+Вниз переміщує елемент, Пробіл приховує його або показує знову"
 menuorder.hidden:
   en: "Hidden items"
   zh-TW: "不顯示的項目"
@@ -3542,21 +3558,21 @@ settings.folders:
   pl: Foldery
   uk: Папки
 settings.folders_first:
-  en: "Before files"
-  zh-TW: "排在檔案前面"
-  zh-CN: "排在文件前面"
-  de: Vor Dateien
-  es: Antes que los archivos
-  pt-BR: Antes dos arquivos
-  ja: ファイルより前
-  ru: "Перед файлами"
-  fr: "Avant les fichiers"
-  ko: "파일보다 앞"
-  th: "ก่อนไฟล์"
-  vi: Trước các tệp
-  it: Prima dei file
-  pl: Przed plikami
-  uk: Перед файлами
+  en: "Follow the sort direction"
+  zh-TW: "跟著排序方向"
+  zh-CN: "跟随排序方向"
+  de: Der Sortierrichtung folgen
+  es: Seguir el sentido del orden
+  pt-BR: Seguir a direção da ordem
+  ja: 並べ替えの向きに従う
+  ru: "По направлению сортировки"
+  fr: "Suivre le sens du tri"
+  ko: "정렬 방향을 따름"
+  th: "ตามทิศทางการเรียง"
+  vi: Theo chiều sắp xếp
+  it: Seguire il verso dell'ordinamento
+  pl: Zgodnie z kierunkiem sortowania
+  uk: За напрямком сортування
 settings.folders_always_first:
   en: "Always first"
   zh-TW: "永遠在最前面"
@@ -3975,6 +3991,22 @@ settings.keep_running_desc:
   it: Si apre più rapidamente la volta successiva
   pl: Następnym razem otworzy się szybciej
   uk: Наступного разу відкриється швидше
+settings.needs_keep_running:
+  en: "Needs “Keep running after closing windows”"
+  zh-TW: "需要開啟「關閉視窗後繼續在背景執行」"
+  zh-CN: "需要开启“关闭窗口后继续在后台运行”"
+  de: "Benötigt „Nach dem Schließen der Fenster weiterlaufen“"
+  es: "Requiere «Seguir en ejecución al cerrar las ventanas»"
+  pt-BR: "Requer “Continuar em execução após fechar as janelas”"
+  ja: "「ウィンドウを閉じても実行を続ける」が必要です"
+  ru: "Требуется «Продолжать работу после закрытия окон»"
+  fr: "Nécessite « Continuer à s'exécuter après la fermeture des fenêtres »"
+  ko: "“창을 닫아도 계속 실행”을 켜야 합니다"
+  th: "ต้องเปิด “ทำงานต่อหลังจากปิดหน้าต่าง”"
+  vi: "Cần bật “Tiếp tục chạy sau khi đóng cửa sổ”"
+  it: "Richiede “Continua l’esecuzione dopo la chiusura delle finestre”"
+  pl: "Wymaga „Pozostaw uruchomiony po zamknięciu okien”"
+  uk: "Потрібно ввімкнути «Продовжувати працювати після закриття вікон»"
 settings.takeover:
   en: "Open folders in Arke"
   zh-TW: "用 Arke 開啟資料夾"

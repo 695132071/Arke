@@ -34,7 +34,7 @@ GPU レンダリング、Rust 製、小さな exe 1 つ。</p>
 | **インストーラー** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
 | **ポータブル版** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
 
-どちらか迷ったら、ほとんどの PC は x64 です。
+どちらか迷ったら、ほとんどの PC は x64 です。Windows 10 バージョン 1809、Windows Server 2019 以降が必要です。
 
 [すべてのリリース](https://github.com/Koimsurai/Arke/releases) · [Scoop](#インストール) · [Linux プレビュー版](#linux-プレビュー版)
 

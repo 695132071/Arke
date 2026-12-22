@@ -25,6 +25,86 @@ impl<T: io::Read + io::Seek + Send> ReadSeek for T {}
 
 /// Largest file the default [`Fs::open`] reads fully into memory.
 const OPEN_IN_MEMORY_MAX: u64 = 64 * 1024 * 1024;
+
+/// The whole file at `path`, of which `head` is the start already read: the rest is read in
+/// pieces that double, each as long as all read before it, and between two pieces `keep` is asked
+/// whether the bytes are still wanted. Once it says no, the read stops with
+/// [`io::ErrorKind::Interrupted`]. So a big file read for a thumbnail over a slow network stops
+/// soon after its row scrolls away, having read at most twice what it had when it was let go,
+/// while a fast line reads big files in big pieces and few round trips (about twenty for a file
+/// a million times the head). No piece size is fixed: the first is the head the caller read
+/// anyway. Each piece is read into room set aside for it, never filled with zeros first, so no
+/// byte of a big file is written twice. For files on the network: a local file is read whole with
+/// [`Fs::read`], in one go. Errors without reading when the file is longer than `max_len` (as
+/// [`Fs::read`]). Background thread.
+pub fn read_rest(
+    fs: &dyn Fs,
+    path: &Path,
+    head: Vec<u8>,
+    max_len: u64,
+    keep: &dyn Fn() -> bool,
+) -> io::Result<Vec<u8>> {
+    let mut file = fs.open(path)?;
+    read_rest_of(&mut *file, head, max_len, keep)
+}
+
+/// [`read_rest`] of an open file.
+fn read_rest_of(
+    file: &mut dyn ReadSeek,
+    head: Vec<u8>,
+    max_len: u64,
+    keep: &dyn Fn() -> bool,
+) -> io::Result<Vec<u8>> {
+    use io::SeekFrom;
+    // Its length as the open file has it (the listing's may be older): what is read, in one
+    // allocation, and a file grown too big isn't read.
+    let len = file.seek(SeekFrom::End(0))?;
+    if len > max_len {
+        return Err(io::Error::other(t!("io.too_large").into_owned()));
+    }
+    let len = usize::try_from(len)
+        .map_err(|_too_big| io::Error::other(t!("io.too_large").into_owned()))?;
+    let mut bytes = head;
+    file.seek(SeekFrom::Start(bytes.len() as u64))?;
+    bytes.reserve_exact(len.saturating_sub(bytes.len()));
+    while bytes.len() < len {
+        if !keep() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "no longer wanted",
+            ));
+        }
+        let start = bytes.len();
+        let piece = start.max(1).min(len - start);
+        // One read call per piece, into zeroed room: zeroing costs a few milliseconds for a large
+        // file, while reading through `Take::read_to_end` would split each piece into dozens of
+        // small reads that each wait a round trip on a share.
+        bytes.resize(start + piece, 0);
+        let got = read_full(file, &mut bytes[start..])?;
+        bytes.truncate(start + got);
+        // Shorter than it said: it was cut short meanwhile.
+        if got < piece {
+            break;
+        }
+    }
+    Ok(bytes)
+}
+
+/// Fills `buf` from `file` as far as the file goes: as many read calls as the system needs (one
+/// for a whole piece, almost always), fewer bytes only at the end of the file.
+fn read_full(file: &mut dyn ReadSeek, buf: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match file.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(filled)
+}
+
 /// Watch event handler; called on the watcher's background thread.
 pub type WatchCallback = Box<dyn Fn(WatchEvent) + Send + Sync>;
 
@@ -875,6 +955,94 @@ mod folds_case_tests {
         if on_fat {
             assert!(RealFs.folds_case(efi));
         }
+    }
+}
+
+#[cfg(test)]
+mod read_rest_tests {
+    use super::read_rest_of;
+    use std::cell::Cell;
+    use std::io::{self, Cursor, Read, Seek, SeekFrom};
+
+    /// A file in memory that counts the bytes read from it.
+    struct Counted {
+        inner: Cursor<Vec<u8>>,
+        read: usize,
+    }
+
+    impl Read for Counted {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.inner.read(buf)?;
+            self.read += n;
+            Ok(n)
+        }
+    }
+
+    impl Seek for Counted {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+
+    fn file(len: usize) -> (Vec<u8>, Counted) {
+        let content: Vec<u8> = (0..len).map(|i| u8::try_from(i % 251).unwrap()).collect();
+        let counted = Counted {
+            inner: Cursor::new(content.clone()),
+            read: 0,
+        };
+        (content, counted)
+    }
+
+    /// The rest after the head comes in pieces that double, each asked for in turn: a thousand
+    /// bytes after a head of ten take seven pieces (10, 20, 40, ... 320, then the 360 left), and
+    /// the head isn't read again.
+    #[test]
+    fn the_rest_is_read_in_doubling_pieces() {
+        let (content, mut counted) = file(1000);
+        let asked = Cell::new(0);
+        let keep = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+        let bytes = read_rest_of(&mut counted, content[..10].to_vec(), 1 << 20, &keep).unwrap();
+        assert_eq!(bytes, content);
+        assert_eq!(asked.get(), 7, "one look before each piece");
+        assert_eq!(counted.read, 990, "the head isn't read again");
+    }
+
+    /// A read let go stops before its next piece: after the head of ten, the pieces of 10 and 20
+    /// were read when it was let go, and nothing more.
+    #[test]
+    fn a_read_let_go_stops_before_the_next_piece() {
+        let (content, mut counted) = file(1000);
+        let asked = Cell::new(0);
+        let keep = || {
+            asked.set(asked.get() + 1);
+            asked.get() <= 2
+        };
+        let err = read_rest_of(&mut counted, content[..10].to_vec(), 1 << 20, &keep).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Interrupted);
+        assert_eq!(counted.read, 30);
+    }
+
+    /// A file longer than allowed isn't read at all; one that is exactly as long is.
+    #[test]
+    fn a_file_too_long_is_not_read() {
+        let (content, mut counted) = file(1000);
+        assert!(read_rest_of(&mut counted, content[..10].to_vec(), 999, &|| true).is_err());
+        assert_eq!(counted.read, 0);
+        let (content, mut counted) = file(1000);
+        let bytes = read_rest_of(&mut counted, content[..10].to_vec(), 1000, &|| true).unwrap();
+        assert_eq!(bytes, content);
+    }
+
+    /// A head that is the whole file: nothing more to read.
+    #[test]
+    fn a_head_that_is_the_whole_file_reads_nothing_more() {
+        let (content, mut counted) = file(10);
+        let bytes = read_rest_of(&mut counted, content.clone(), 1 << 20, &|| true).unwrap();
+        assert_eq!(bytes, content);
+        assert_eq!(counted.read, 0);
     }
 }
 

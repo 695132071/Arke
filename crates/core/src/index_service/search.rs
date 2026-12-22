@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use super::IndexService;
 use crate::frecency::FrecencySnapshot;
 use crate::index::{Delta, Index, IndexHit, Search, is_indexable, merge_hits};
-use crate::index_query::{Clock, NameMatch, Query};
+use crate::index_query::{Clock, NameMatch, Query, Wanted};
 use crate::rank::Stat;
 
 /// The matches of a query kept to search within for the next one.
@@ -143,18 +143,19 @@ impl IndexService {
         (within, within_delta)
     }
 
-    /// [`IndexService::search`] with the name matching `names`, that gives up once `cancel` is set
-    /// (the user typed on and a newer query replaced this one): `None`, and the scan stops within
-    /// one chunk.
+    /// [`IndexService::search`] with the names matching and the hits picked as `wanted` says, that
+    /// gives up once `cancel` is set (the user typed on and a newer query replaced this one):
+    /// `None`, and the scan stops within one chunk.
     pub fn search_until(
         &self,
         input: &str,
         clock: Clock,
-        names: NameMatch,
+        wanted: impl Into<Wanted>,
         limit: usize,
         show_hidden: bool,
         cancel: &AtomicBool,
     ) -> Option<Vec<IndexHit>> {
+        let Wanted { names, best } = wanted.into();
         // Merges wait for a quiet moment: not while someone is searching.
         *self.shared.last_query.lock() = Some(std::time::Instant::now());
         // The delta and the index it is over, taken together; before the first build ends,
@@ -166,6 +167,7 @@ impl IndexService {
         };
         let query = Query {
             names,
+            best,
             ..Query::parse(input, clock)
         };
         // The kept matches to search within, the main index's and the delta's.

@@ -42,7 +42,9 @@ const RETRY_WAITS: [Duration; 3] = [
     Duration::from_hours(1),
 ];
 /// Minutes with no window open (in the background) and no file operation running before the
-/// update goes in by itself, when it could not go in at once (a copy was still running).
+/// update goes in by itself, when it could not go in at once (a copy was still running). A
+/// grace time the user gets, not a wait for something to happen: the events (the last window
+/// closed, the last copy done) start it, and it only runs while an update waits to go in.
 pub(crate) const IDLE_MINUTES: u32 = 1;
 const MINUTE: Duration = Duration::from_mins(1);
 /// Wait after the last window closes before a downloaded update goes in, so a window opened
@@ -569,6 +571,17 @@ pub(crate) fn quit_noted() -> bool {
 /// Notes why Arke is about to quit.
 pub(crate) fn note_quit(reason: QuitReason) {
     QUIT_REASON.store(reason as u8, Ordering::Relaxed);
+}
+
+/// Why Arke is quitting, as noted ([`note_quit`]); `None` when nothing was (Windows ending the
+/// session, a quit that didn't say). Read before [`on_quit`], which uses it up.
+pub(crate) fn quit_reason() -> Option<QuitReason> {
+    match QUIT_REASON.load(Ordering::Relaxed) {
+        1 => Some(QuitReason::User),
+        2 => Some(QuitReason::Update),
+        3 => Some(QuitReason::Other),
+        _ => None,
+    }
 }
 
 /// The download to put in place when Arke quits.

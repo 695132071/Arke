@@ -44,6 +44,8 @@ controllen = "controllen"
 EXCED = "EXCED"
 # The 8.3 short name the copy engine reports a long folder by (SEGMEN~1)
 SEGMEN = "SEGMEN"
+# The 8.3 short name a change notification may name a folder by (PROJEC~1)
+PROJEC = "PROJEC"
 
 [default.extend-identifiers]
 # "PNGs" is split as PN + Gs

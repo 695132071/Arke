@@ -25,6 +25,19 @@ pub struct Identity {
     pub computer: Option<String>,
 }
 
+impl Identity {
+    /// The signed-in user's details, from the environment.
+    #[must_use]
+    pub fn from_env() -> Self {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+        Self {
+            profile: var("USERPROFILE"),
+            user: var("USERNAME"),
+            computer: var("COMPUTERNAME"),
+        }
+    }
+}
+
 /// What the profile folder becomes.
 pub const PROFILE: &str = "%USERPROFILE%";
 /// What an account name becomes.
@@ -84,6 +97,7 @@ const KNOWN: &[&str] = &[
     "index.bin",
     "known_hosts",
     "search_history.json",
+    "session.json",
     "settings.json",
     "shelf.json",
     "workspaces.json",

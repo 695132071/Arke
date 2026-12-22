@@ -168,8 +168,11 @@ const fn entry(key: &'static str, icon: Icon, label: &'static [&'static str]) ->
 /// The entries, in `menu_layout::ENTRIES`' order.
 pub(crate) const MENU_PREFS: &[MenuPref] = &[
     entry("open", Icon::Open, &["menu.open"]),
+    entry("open_as_folder", Icon::Folder, &["menu.open_as_folder"]),
     entry("new_tab", Icon::TabOpen, &["menu.open_in_new_tab"]),
     entry("new", Icon::Plus, &["menu.new"]),
+    entry("paste", Icon::Paste, &["menu.paste"]),
+    entry("undo", Icon::Undo, &["menu.undo"]),
     entry(
         "view",
         Icon::ViewList,
@@ -181,6 +184,24 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
         Icon::Pin,
         &["sidebar.add_favorite", "sidebar.remove_favorite"],
     ),
+    entry(
+        "move_place",
+        Icon::ViewList,
+        &["sidebar.move_to_list", "sidebar.move_to_tiles"],
+    ),
+    entry("rename_place", Icon::Rename, &["menu.rename"]),
+    entry("hide_place", Icon::EyeOff, &["sidebar.hide_place"]),
+    entry("disconnect", Icon::Power, &["sidebar.disconnect_drive"]),
+    entry("eject", Icon::ArrowUp, &["sidebar.eject"]),
+    entry("format", Icon::Drive, &["menu.format_drive"]),
+    entry("cleanup", Icon::Trash, &["menu.disk_cleanup"]),
+    entry(
+        "search_network",
+        Icon::Search,
+        &["sidebar.search_network", "sidebar.unsearch_network"],
+    ),
+    entry("forget", Icon::Close, &["sidebar.forget_share"]),
+    entry("secure", Icon::Globe, &["sidebar.require_secure"]),
     entry("terminal", Icon::Terminal, &["menu.open_terminal"]),
     entry("extract", Icon::Zip, &["menu.extract_here"]),
     entry("archive", Icon::Zip, &["menu.compress"]),
@@ -197,6 +218,8 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
         &["menu.copy_to_other_pane", "menu.move_to_other_pane"],
     ),
     entry("new_window", Icon::External, &["menu.open_new_window"]),
+    entry("open_split", Icon::Split, &["menu.open_in_split"]),
+    entry("paste_into", Icon::Paste, &["menu.paste_into"]),
     entry(
         "target",
         Icon::Folder,
@@ -218,6 +241,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
     entry("reveal", Icon::Explorer, &[REVEAL]),
     entry("properties", Icon::Info, &["menu.properties"]),
     entry("more_options", Icon::Menu, &["menu.more_options"]),
+    entry("remove_recent", Icon::Close, &["menu.remove_recent"]),
     entry("cut", Icon::Cut, &["menu.cut"]),
     entry("copy", Icon::Copy, &["menu.copy"]),
     entry("rename", Icon::Rename, &["menu.rename"]),
@@ -401,13 +425,18 @@ mod tests {
             include_str!("../explorer/menu/build.rs"),
             include_str!("../explorer/menu/open_with.rs"),
             include_str!("../explorer/menu.rs"),
+            // The rows of a place's menu, and the samples Settings draws.
+            include_str!("../explorer/menu/sample.rs"),
+            include_str!("sidebar/menu.rs"),
         ]
         .concat();
         for pref in super::MENU_PREFS {
             assert!(!pref.label.is_empty(), "{}", pref.key);
             for key in pref.label {
+                // "Paste into folder" only names the entry: the row reads "Paste", as the empty
+                // space's does, which this name tells apart from it.
                 assert!(
-                    menu.contains(&format!("t!(\"{key}\"")),
+                    *key == "menu.paste_into" || menu.contains(&format!("t!(\"{key}\"")),
                     "{}: the menu has no row named {key}",
                     pref.key
                 );

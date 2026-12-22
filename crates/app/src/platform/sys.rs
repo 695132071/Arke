@@ -70,7 +70,7 @@ pub(crate) use super::port::sys::keyboard_cues_always;
 pub(crate) use super::port::sys::{
     double_click_time, mouse_hover_time, move_cursor_to, pointer_is_touch_or_pen,
     refresh_ui_settings, set_dark_frame, snap_to_default_button, supports_mica, sync_ui_settings,
-    system_accent,
+    system_accent, wheel_lines_per_notch,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::menu::keyboard_cues_always;
@@ -78,7 +78,7 @@ pub(crate) use super::windows::menu::keyboard_cues_always;
 pub(crate) use super::windows::{
     double_click_time, mouse_hover_time, move_cursor_to, pointer_is_touch_or_pen,
     refresh_ui_settings, set_dark_frame, snap_to_default_button, supports_mica, sync_ui_settings,
-    system_accent,
+    system_accent, wheel_lines_per_notch,
 };
 
 // Arke's own windows
@@ -105,9 +105,11 @@ pub(crate) use super::windows::virtual_desktop::on_current_desktop;
 // What the UI thread is busy with, as the message loop marks it, for the stall log (`ui_stall.rs`;
 // `None` while the mark is being changed, or always where no mark is kept)
 #[cfg(not(windows))]
-pub(crate) use super::unported::sys::ui_activity;
+pub(crate) use super::unported::sys::{
+    note_ui_thread, ui_activity, wait_ui_busy, when_devices_ready,
+};
 #[cfg(windows)]
-pub(crate) use super::windows::ui_activity;
+pub(crate) use super::windows::{note_ui_thread, ui_activity, wait_ui_busy, when_devices_ready};
 // The progress bar on a window's taskbar button, for file operations under way (#895)
 #[cfg(not(windows))]
 pub(crate) use super::unported::sys::set_taskbar_progress;
@@ -146,14 +148,21 @@ pub(crate) use super::windows::{connection_metered, shutting_down};
 
 // Drives
 #[cfg(not(windows))]
-pub(crate) use super::port::sys::drive_seeks;
-#[cfg(not(windows))]
 pub(crate) use super::port::sys::{dos_device, fixed_drive_roots, network_drive_roots};
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::{drive_seek_penalty, drive_seeks, tree_watch_is_free};
+// Disks mounted where the sidebar lists no drive (a `/home` on a partition of its own)
+#[cfg(target_os = "linux")]
+pub(crate) use super::port::sys::unlisted_fixed_roots;
+#[cfg(windows)]
+pub(crate) use super::windows::disk_seeks::seek_penalty_at as drive_seek_penalty;
+#[cfg(windows)]
+pub(crate) use super::windows::tree_watch_is_free;
 // Where file systems are mounted, the volumes thumbnails go by where there are no drive letters
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{mount_point_of, mount_points};
 #[cfg(windows)]
-pub(crate) use super::windows::eject::seeks as drive_seeks;
+pub(crate) use super::windows::disk_seeks::seeks as drive_seeks;
 #[cfg(windows)]
 pub(crate) use super::windows::{dos_device, fixed_drive_roots, network_drive_roots};
 // Whether a path is on the network (a UNC path or a mapped drive), without network access
@@ -313,6 +322,22 @@ pub(crate) use super::windows::{long_tempdir, profile_label};
 pub(crate) use super::port::sys::{before_background, before_quit};
 #[cfg(windows)]
 pub(crate) use super::windows::{before_background, before_quit};
+// Whether this Windows can't open Arke's windows (Windows only: elsewhere the package says what
+// it needs)
+#[cfg(windows)]
+pub(crate) use super::windows::too_old_for_windows;
+// The GPU devices while no window is needed: let go once the last window is torn down, and made
+// again as soon as a window is asked for (any thread)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::{on_user_presence, prepare_gpu, release_gpu};
+#[cfg(windows)]
+pub(crate) use super::windows::{on_user_presence, prepare_gpu, release_gpu};
+// A minimized window's swap chain, given back when the system is short of memory and made again
+// when the window is restored (UI thread; whether it was given back now)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::{is_minimized, release_minimized_surface};
+#[cfg(windows)]
+pub(crate) use super::windows::{is_minimized, release_minimized_surface};
 // The platform's one-shot helper commands of arke.exe (`None`: not one of them)
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::run_helper;
@@ -362,17 +387,28 @@ pub(crate) const fn replaced_program() -> Option<std::path::PathBuf> {
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
     Crash, attach_parent_console, end_with_arke, memory_use, on_crash, process_running,
-    set_background_priority, set_thread_background_priority, wait_for_process, without_any_console,
-    without_console,
+    resource_counts, set_background_priority, set_thread_background_priority, wait_for_process,
+    without_any_console, without_console,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::process::{
     Crash, allow_foreground, as_background_helper, attach_parent_console, cap_working_set,
-    end_with_arke, has_visible_window, keep_stdio_private, lift_working_set_cap, memory_use,
-    on_crash, process_running, set_background_priority, set_memory_priority_low,
-    set_thread_background_priority, trim_working_set, wait_for_process, without_any_console,
-    without_console,
+    end_with_arke, gpu_memory, has_visible_window, keep_stdio_private, lift_working_set_cap,
+    memory_use, on_crash, private_working_set, process_running, resource_counts,
+    set_background_priority, set_memory_priority_low, set_thread_background_priority,
+    trim_working_set, wait_for_process, without_any_console, without_console,
 };
+/// The private working set and the video memory this process uses, for the problem report's
+/// memory line: not read where the system has no such counters.
+#[cfg(not(windows))]
+pub(crate) const fn private_working_set() -> Option<u64> {
+    None
+}
+/// See [`private_working_set`].
+#[cfg(not(windows))]
+pub(crate) const fn gpu_memory() -> Option<(u64, u64)> {
+    None
+}
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::process::{in_helper_job, process_alive};
 

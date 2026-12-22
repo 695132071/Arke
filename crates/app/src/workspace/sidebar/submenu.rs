@@ -16,7 +16,9 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Bounds, Context, Entity, Pixels, Window};
 
-use super::menu::{line_before, list_command, menu_access, menu_checked, menu_glyph, menu_place};
+use super::menu::{
+    line_before, list_command, menu_access, menu_checked, menu_glyph, menu_place, place_entry,
+};
 use super::{SidebarAction, SidebarRow, row};
 use crate::explorer::{Explorer, MenuCommand, PlaceMenu, SideMenu, SideRow};
 use crate::settings::SettingsStore;
@@ -78,7 +80,7 @@ fn side_rows(
 
 /// What row `ix` of a place's menu is to the file list's menus.
 fn row_command(ix: usize, action: &SidebarAction) -> MenuCommand {
-    list_command(action).unwrap_or(MenuCommand::Side(ix))
+    list_command(action).unwrap_or_else(|| MenuCommand::Side(ix, place_entry(action)))
 }
 
 /// The open menu of a place, which the file list's menu draws (`open_folder_menu`).
@@ -195,7 +197,7 @@ impl Workspace {
         }
         let listed = self.listed_rows(layout, cx);
         // Each by its place: several may do the same to different things.
-        let rows = side_rows(&listed, |ix, _| MenuCommand::Side(ix), |_| None);
+        let rows = side_rows(&listed, |ix, _| MenuCommand::Side(ix, None), |_| None);
         let actions = listed.into_iter().map(|(_, action)| action).collect();
         let view = self.active_view().clone();
         view.update(cx, |view, cx| {
@@ -338,7 +340,7 @@ impl Workspace {
                 *forever = for_good;
             }
             picked.map(|(_, action)| action)
-        } else if let MenuCommand::Side(ix) = command {
+        } else if let MenuCommand::Side(ix, _) = command {
             (self.sub_menu.take()).and_then(|sub| sub.actions.get(ix).cloned())
         } else {
             None

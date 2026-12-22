@@ -106,6 +106,11 @@ pub(crate) static FOLDER_PICTURE_READS: parking_lot::Mutex<Vec<PathBuf>> =
 pub(crate) fn thumb_cache() -> &'static ThumbCache {
     static CACHE: OnceLock<ThumbCache> = OnceLock::new();
     CACHE.get_or_init(|| {
+        // The compressed thumbnails in memory are given back with the rest when memory is wanted;
+        // the disk cache stays, so they come back from it.
+        arke_core::droppable::register("compressed thumbnails", || {
+            thumb_cache().release_memory();
+        });
         let dir = crate::paths::thumbs_dir().filter(|_| !cfg!(test));
         ThumbCache::new(COMPRESSED_BUDGET, dir.map(|d| (d, DISK_CAP)))
     })
@@ -177,6 +182,15 @@ pub(crate) fn is_preview(image: &RenderImage) -> bool {
     !previews.is_empty() && previews.contains(&image.id)
 }
 
+/// What a view draws for an item once it is loaded.
+#[derive(Clone)]
+pub(crate) struct ItemPicture {
+    pub(crate) image: Arc<RenderImage>,
+    /// It is the file's own icon (a program's, a shortcut's), which fills a tile as a thumbnail
+    /// does (#2315); the icon of a type or of a folder keeps the size of Arke's icons.
+    pub(crate) own_icon: bool,
+}
+
 /// File path plus mtime and size: an edited file gets a new key and never a stale thumbnail.
 /// Thumbnails also carry the size they are decoded at (one of [`SOURCE_SIZES`]).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -200,6 +214,28 @@ struct PerFileIcons {
 
 static PER_FILE_ICONS: LazyLock<Mutex<PerFileIcons>> = LazyLock::new(Mutex::default);
 static PROBE: OnceLock<flume::Sender<String>> = OnceLock::new();
+
+/// The version (modified time and size) each file's own icon was last read at, by a hash of its
+/// path (no path is kept). The system keeps the icons it made by name, so a file written over
+/// since its icon was read would be given the old one back: the loader asks for the icon to be
+/// read from the file again then (#2256), and only then.
+#[derive(Default)]
+struct ReadVersions(Mutex<HashMap<u64, (Option<SystemTime>, u64)>>);
+
+impl ReadVersions {
+    /// Notes the version `key` is read at; whether the same path was read before at another one.
+    /// A hash collision at worst reads an icon from its file once more.
+    fn replaced(&self, key: &MediaKey) -> bool {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.path.hash(&mut hasher);
+        let was = self
+            .0
+            .lock()
+            .insert(hasher.finish(), (key.modified, key.size));
+        was.is_some_and(|was| was != (key.modified, key.size))
+    }
+}
 
 /// A file as listed: path, modified time and size (an edited file is another one).
 type FileVersion = (PathBuf, Option<SystemTime>, u64);
@@ -405,47 +441,40 @@ fn read_shortcut_target(
         })
 }
 
-/// The network lane (#1606): what is read over the line for thumbnails goes through it, so a share
-/// shows its pictures without slowing the list, a copy, other folders or another server.
+/// The network lane (#1606, #2147): what is read over the line for thumbnails goes through it, so
+/// a share shows its pictures without slowing the list, a copy, other folders or another server.
+/// No size and no count is set: what a file costs is bounded by what is read of it and for how
+/// long it is wanted.
 ///
-/// - One read at a time per server (or mapped drive: its place), and two for all of them, so the
-///   three threads that read pictures always have one left for the local disks, and a server that
-///   doesn't answer holds one of the two, not all.
-/// - Only what the views want now: what scrolled away is let go before it starts, as everywhere,
-///   and a read that was started can't be called back, so the next one waits for it.
+/// - One read at a time per server (or mapped drive: its place), the others queued behind it in
+///   the views' order, visible first: one read keeps a line busy and leaves it usable, a fast one
+///   for longer files, a slow one for fewer.
+/// - A loader gives the network all its threads but one ([`network_share`]), so a server that
+///   doesn't answer never holds every thread that reads pictures: the local disks keep one.
+/// - Only what the views want now: what scrolled away is let go before it starts, as everywhere.
+///   A picture read whole (a JPEG bigger than its EXIF preview, a PNG) is read in growing pieces
+///   and let go between two of them once it scrolled away ([`arke_core::fs::read_rest`]). Camera
+///   raw and design files are read only where their preview is, whatever their size, and
+///   Windows' providers (videos, audio files, Office documents, PDFs) read only what they need, in
+///   a host process that ends the attempt after a while.
+/// - A thumbnail already in Arke's cache reads nothing over the line: it doesn't wait for a turn.
 /// - Nothing while Arke copies from or to the place ([`crate::op_queue::transfers_at`]): the copy
-///   has the line. Looked at again every [`NET_POLL`].
-/// - Not the files above [`NET_MAX_SOURCE`] (videos and audio files aside, where Windows reads a
-///   few places of the file, and a host process ends the attempt after a while), and not the
-///   icons of programs and shortcuts, which are read from each file (shortcuts from what they
-///   point at too): they keep the type's icon, as with thumbnails off.
+///   has the line.
+/// - Not the icons of programs and shortcuts, which are read from each file (shortcuts from what
+///   they point at too): they keep the type's icon, as with thumbnails off.
 const NET_PER_PLACE: usize = 1;
-/// See [`NET_PER_PLACE`].
-const NET_TOTAL: usize = 2;
-/// The biggest picture or document thumbnailed from a network location: reading it whole is the
-/// cost (a thumbnail of a JPEG without a preview in its EXIF block, a PNG, a document, all of it).
-pub(crate) const NET_MAX_SOURCE: u64 = 16 << 20;
-/// How long after a read over the network ends the next is looked for: the loader marks the file
-/// done a moment after it sends it.
-const NET_SOON: Duration = Duration::from_millis(15);
-/// How often what the lane holds back is looked at again while it waits for a copy.
+/// How often what the lane holds back is looked at again while it waits, besides when a read ends:
+/// a copy at the place ends without telling the lane.
 const NET_POLL: Duration = Duration::from_millis(500);
 
-/// Whether a file `size` bytes long with the extension `ext` is too big to be thumbnailed over the
-/// network ([`NET_MAX_SOURCE`]).
-fn over_network_limit(ext: &str, size: u64) -> bool {
-    size > NET_MAX_SOURCE
-        && !matches!(
-            arke_core::filetype::kind_for_extension(ext),
-            FileKind::Video | FileKind::Audio
-        )
+/// How many of a loader's `threads` may be reading over the network at once: all but one, so the
+/// local disks always have one; a loader of one thread gives it, as it has no other.
+const fn network_share(threads: usize) -> usize {
+    if threads > 1 { threads - 1 } else { 1 }
 }
 
-/// Whether `entry` gets no thumbnail where thumbnails are read over the network: too big
-/// ([`over_network_limit`]). The photo wall shows its type's icon for it, not an empty tile.
-pub(crate) fn skips_network_thumbnail(entry: &Entry) -> bool {
-    entry.kind == arke_core::EntryKind::File && over_network_limit(entry.extension(), entry.size)
-}
+/// Files whose type the lane never reads over the network, by extension, as logged once.
+static NET_NEVER_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 
 /// Whether making `key` reads a file (a thumbnail, a frame, a page, a program's own icon), which
 /// is what the network lane carries: not the icons of a type, which no file is read for, nor a
@@ -477,6 +506,21 @@ fn server_root(path: &Path) -> PathBuf {
     }
 }
 
+/// The loaders that read files over the network, as the lane counts them ([`lane_loader`]).
+const LANE_LOADERS: usize = 4;
+
+/// Which of the loaders that read files over the network makes `kind` (an index into
+/// [`NetLane::loaders`]): thumbnails, Windows' thumbnails in the host, PDFs, program icons.
+const fn lane_loader(kind: MediaKind) -> Option<usize> {
+    match kind {
+        MediaKind::Thumbnail | MediaKind::Preview => Some(0),
+        MediaKind::Video => Some(1),
+        MediaKind::Pdf => Some(2),
+        MediaKind::SystemIcon => Some(3),
+        _ => None,
+    }
+}
+
 /// What the network lane has let through while one set of wanted keys is looked through
 /// ([`MediaStore::net_holds`]).
 #[derive(Default)]
@@ -485,19 +529,54 @@ struct NetLane {
     running: HashSet<MediaKey>,
     /// By place: how many are under way or let through, and whether a copy is running there.
     places: HashMap<PathBuf, (usize, bool)>,
-    /// All places together.
-    total: usize,
+    /// By loader ([`lane_loader`]): how many are under way or let through on any network place,
+    /// and how many may be ([`network_share`] of its threads).
+    loaders: [(usize, usize); LANE_LOADERS],
     /// The last folder asked about and its place: wanted keys come folder by folder.
     last: Option<(PathBuf, Option<PathBuf>)>,
+    /// The pictures' thumbnails let through on a network place ([`MediaStore::net_thumbs`]).
+    thumbnails: HashSet<MediaKey>,
 }
 
 impl NetLane {
+    /// A lane with nothing under way, whose loaders run `threads` threads each (in
+    /// [`lane_loader`]'s order).
+    fn new(threads: [usize; LANE_LOADERS]) -> Self {
+        Self {
+            loaders: threads.map(|n| (0, network_share(n))),
+            ..Self::default()
+        }
+    }
+
     /// How many are under way or let through at `place`, and whether a copy is running there
     /// (asked of the queue once per place).
     fn place(&mut self, place: &Path) -> &mut (usize, bool) {
         self.places
             .entry(place.to_path_buf())
             .or_insert_with(|| (0, crate::op_queue::transfers_at(place)))
+    }
+
+    /// Counts `key`, at `place`, as under way or let through.
+    fn count(&mut self, key: &MediaKey, place: &Path) {
+        self.place(place).0 += 1;
+        if let Some(loader) = lane_loader(key.kind) {
+            self.loaders[loader].0 += 1;
+        }
+    }
+
+    /// `key`, on a network place, goes to its loader: a picture's thumbnail is then read in pieces.
+    fn let_through(&mut self, key: &MediaKey) {
+        if key.kind == MediaKind::Thumbnail {
+            self.thumbnails.insert(key.clone());
+        }
+    }
+
+    /// Whether `key`'s loader has given the network all the threads it may.
+    fn loader_full(&self, key: &MediaKey) -> bool {
+        lane_loader(key.kind).is_some_and(|loader| {
+            let (used, share) = self.loaders[loader];
+            used >= share
+        })
     }
 }
 
@@ -510,6 +589,20 @@ const DEVICE_PX: u32 = 384;
 /// kept on disk by an older version isn't shown. 0 was #324's smaller prints; 1 the bigger ones
 /// that videos may show in (#1001).
 const FOLDER_PICTURES_LAYOUT: u64 = 1;
+
+/// Added to the size in the key of a picture that Windows' thumbnail providers made (not of a
+/// video or music: those have no transparency), above any real file size: up to 0.14.1 a see-through
+/// one was kept opaque or with its colours off (#2370), and those aren't shown again.
+const PROVIDER_PICTURE: u64 = 1 << 63;
+
+/// Whether `path` is a video or music by its extension.
+fn is_clip(path: &Path) -> bool {
+    use arke_core::filetype::{FileKind, kind_for_extension};
+    path.extension().is_some_and(|ext| {
+        let ext = ext.to_string_lossy().to_lowercase();
+        matches!(kind_for_extension(&ext), FileKind::Video | FileKind::Audio)
+    })
+}
 
 fn icon_is_per_file(ext: &str) -> bool {
     let mut state = PER_FILE_ICONS.lock();
@@ -587,24 +680,11 @@ impl MediaKey {
                 ..key
             });
         }
-        // A design file's own thumbnail (#365), until it turns out to have none: then its type's
-        // icon, below. Without thumbnails (Details) that icon at once.
+        // A design file's own thumbnail (#365), or a camera raw file's own preview (#333), until it
+        // turns out to have none: then a provider's or its type's icon, below. Without thumbnails
+        // (Details) that icon at once.
         if let Some(px) = thumbnail_px
-            && can_design_thumbnail(entry)
-            && !has_no_preview(&path, entry)
-        {
-            return Some(Self {
-                path,
-                modified: entry.modified,
-                size: entry.size,
-                kind: MediaKind::Thumbnail,
-                px,
-            });
-        }
-        // A camera raw file's own preview (#333), until it turns out to carry none this can show:
-        // then its type's icon, below.
-        if let Some(px) = thumbnail_px
-            && can_raw_thumbnail(entry)
+            && (can_design_thumbnail(entry) || can_raw_thumbnail(entry))
             && !has_no_preview(&path, entry)
         {
             return Some(Self {
@@ -616,11 +696,13 @@ impl MediaKey {
             });
         }
         // A type the theme has no icon for but Windows has a thumbnail provider for (a macro
-        // document, a Visio drawing, a font): the thumbnail Windows makes in the thumbnail host,
-        // until it turns out to have none for this file: then the type's icon, below.
+        // document, a Visio drawing, a font), and a design file that carried no thumbnail (the
+        // program that made it registers a provider): the thumbnail Windows makes in the thumbnail
+        // host, until it turns out to have none for this file: then the type's icon, below.
         if let Some(px) = thumbnail_px
-            && (can_handler_thumbnail(entry) || can_shell_archive_thumbnail(entry))
-            && !has_no_preview(&path, entry)
+            && ((can_design_thumbnail(entry) && asks_windows(&path, entry))
+                || ((can_handler_thumbnail(entry) || can_shell_archive_thumbnail(entry))
+                    && !has_no_preview(&path, entry)))
             && has_thumbnail_handler(entry.extension())
         {
             return Some(Self {
@@ -798,6 +880,19 @@ impl MediaKey {
             .then(|| Self::of_type(entry.extension(), MediaKind::AppBadge, px))
     }
 
+    /// An icon read from the file itself: a program's, a shortcut's, an icon file's. Not one that
+    /// every file of a type shares.
+    fn is_own_icon(&self) -> bool {
+        self.kind == MediaKind::SystemIcon && self.type_icon_extension().is_none()
+    }
+
+    /// [`Self::with_icon_px`] for a view that draws a file's own icon as big as a thumbnail
+    /// ([`ItemPicture::own_icon`]): that one at `own` physical pixels, other icons at `icon`.
+    pub(crate) fn with_icon_sizes(self, icon: u32, own: u32) -> Self {
+        let px = if self.is_own_icon() { own } else { icon };
+        self.with_icon_px(px)
+    }
+
     /// A system icon key that wants its icon at `px` physical pixels (see [`icon_source_px`]), so
     /// it is drawn 1:1 instead of being shrunk by the GPU. Other kinds are returned as they are.
     pub(crate) fn with_icon_px(mut self, px: u32) -> Self {
@@ -850,12 +945,12 @@ impl MediaKey {
         ThumbKey {
             path: self.path.clone(),
             modified: self.modified,
-            // A folder's pictures are kept by the layout of their prints too, so a new one
-            // doesn't show a picture kept on disk in the old one.
-            size: if self.kind == MediaKind::FolderPictures {
-                FOLDER_PICTURES_LAYOUT
-            } else {
-                self.size
+            size: match self.kind {
+                // A folder's pictures are kept by the layout of their prints too, so a new one
+                // doesn't show a picture kept on disk in the old one.
+                MediaKind::FolderPictures => FOLDER_PICTURES_LAYOUT,
+                MediaKind::Video if !is_clip(&self.path) => self.size | PROVIDER_PICTURE,
+                _ => self.size,
             },
             px: self.px,
         }
@@ -917,10 +1012,16 @@ pub(crate) struct MediaStore {
     /// The network lane held something back for a turn or a copy ([`NetLane`]): it is looked at
     /// again in a while.
     net_waits: bool,
-    /// A look at the lane is on its way, soon after a read ended or after a wait ([`NET_SOON`],
-    /// [`NET_POLL`]).
-    net_soon: bool,
+    /// A look at the lane is on its way ([`NET_POLL`]).
     net_poll: bool,
+    /// The thumbnails the network lane let through as of the last [`Self::apply_wanted`], those
+    /// under way included: their files are on the network, so the thumbnail loader reads them in
+    /// pieces it can let go of ([`arke_core::fs::read_rest`]); every other file is read whole.
+    net_thumbs: Arc<Mutex<HashSet<MediaKey>>>,
+    /// Icons to read again ([`MediaStore::reread_icons`]), each shown as it was until then. True
+    /// for one that was being read at the time: that read may have seen the files as they were
+    /// before, so its answer doesn't count.
+    stale_icons: HashMap<MediaKey, bool>,
     /// Compressed thumbnails were decoded on the UI thread this frame (eviction is due after it).
     decoded_in_frame: bool,
     /// The loaders are told what is wanted at the end of the next frame even if it didn't change
@@ -977,12 +1078,6 @@ pub(crate) fn mount_root(points: &[PathBuf], path: &Path) -> Option<PathBuf> {
         .cloned()
 }
 
-/// Whether the disk of the volume at `root` seeks, for [`DiskTurns`]. Tests read side by side:
-/// their files are in memory.
-fn drive_seeks(root: &Path) -> bool {
-    !cfg!(test) && crate::platform::sys::drive_seeks(root)
-}
-
 /// Whether `dir`, on the volume `volume` (its drive root or mount point), is on a network
 /// location: a UNC path, or a volume the probe found not to be a local disk (a mapped network
 /// drive: `GetDriveTypeW` says remote; a mounted share). A volume not probed yet is not known to be
@@ -1034,10 +1129,7 @@ fn folder_look(
     dir: &Path,
     px: u32,
 ) -> Option<FolderLook> {
-    if !fs
-        .stat(dir)
-        .is_ok_and(|e| crate::localized::may_have_name(e.attributes))
-    {
+    if !crate::localized::is_marked(fs, dir) {
         return None;
     }
     let (spec, name) = crate::localized::read_look(fs, dir)?;
@@ -1124,7 +1216,9 @@ fn folder_pictures(
     FOLDER_PICTURE_READS.lock().push(dir.to_path_buf());
     let listing = fs.read_dir(dir).ok()?;
     let mut photos = Vec::new();
-    for entry in arke_core::folder_pictures::pick(listing) {
+    let candidates = arke_core::folder_pictures::pick(listing);
+    let tried = candidates.len();
+    for entry in candidates {
         if photos.len() == arke_core::folder_pictures::MAX_PICTURES {
             break;
         }
@@ -1139,17 +1233,37 @@ fn folder_pictures(
             if arke_core::folder_pictures::is_video(&entry) {
                 // None when the host can't be asked or Windows has no frame: the next one is
                 // taken instead.
-                return shell.video_thumbnail(&path, px.max(1)).ok().flatten();
+                return match shell.video_thumbnail(&path, px.max(1)) {
+                    Ok(frame) => frame,
+                    Err(e) => {
+                        log::info!("folder picture: no frame of {}: {e}", path.display());
+                        None
+                    }
+                };
             }
             let turn = turns.turn(&path);
-            picture_thumbnail(fs, &path, px.max(1), turn.as_deref())
+            // Only folders on local disks show their pictures: read whole, in one go.
+            picture_thumbnail(fs, &path, px.max(1), turn.as_deref(), None)
                 .ok()?
                 .ok()
         });
         photos.extend(photo);
     }
+    // A folder that holds pictures or videos but shows none keeps the plain folder icon for good
+    // (#2185): say once which folder it was, so the log tells a missing frame from a folder that
+    // simply holds nothing to show.
+    if tried > 0 && photos.is_empty() && FOLDER_PICTURES_LOGGED.first(&dir.to_string_lossy()) {
+        log::info!(
+            "folder picture: {} holds {tried} picture or video file(s) but none gave an image, \
+             so it keeps the plain folder icon",
+            dir.display()
+        );
+    }
     arke_core::folder_pictures::compose(&photos, px)
 }
+
+/// Folders [`folder_pictures`] logged as holding pictures or videos yet showing none this run.
+static FOLDER_PICTURES_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
 
 /// The default apps' icons read this run, by extension and the size asked (#280), for the system
 /// icon loader alone: a badge evicted with the decoded pictures and wanted again is taken from
@@ -1506,86 +1620,137 @@ impl MediaStore {
         let services = services.clone();
         let store = cx.new(|cx| Self::new(services, cx));
         cx.set_global(GlobalMedia(store.clone()));
+        crate::droppable::register(cx, "decoded thumbnails and previews", |cx, reason| {
+            let Some(store) = Self::existing(cx) else {
+                return;
+            };
+            match reason {
+                crate::droppable::Reason::NoWindow => {
+                    store.update(cx, |store, cx| store.drop_decoded(cx));
+                }
+                crate::droppable::Reason::MemoryShort => {
+                    let minimized = crate::droppable::minimized_windows(cx);
+                    store.update(cx, |store, cx| store.drop_off_screen(&minimized, cx));
+                }
+            }
+        });
         store
     }
 
     #[expect(clippy::too_many_lines, reason = "one short loader per kind of media")]
     fn new(services: Services, cx: &mut Context<Self>) -> Self {
         let (tx, rx) = flume::unbounded::<MediaEvent>();
-        let turns = Arc::new(DiskTurns::new(drive_seeks));
+        // The app's: folder size walks take the same turns.
+        let turns = crate::disk_turns::global(cx);
+        let net_thumbs: Arc<Mutex<HashSet<MediaKey>>> = Arc::default();
         let thumbs = {
             let fs = Arc::clone(&services.fs);
             let turns = Arc::clone(&turns);
+            let net_thumbs = Arc::clone(&net_thumbs);
             let tx = tx.clone();
             // The renderer GPUI draws SVG pictures with, so a thumbnail looks as the file does.
             let svg_renderer = cx.svg_renderer();
-            Loader::new("thumbnail", 3, move |key: &MediaKey| {
-                if key.kind == MediaKind::Preview {
-                    load_preview(fs.as_ref(), &turns, key, &tx);
-                    return;
-                }
-                #[cfg(test)]
-                THUMBNAIL_LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let ext = key
-                    .path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .map_or_else(String::new, str::to_ascii_lowercase);
-                let design = design_file(&ext);
-                let raw = arke_core::raw::is_raw_extension(&ext);
-                let thumb = thumb_cache().load(&key.thumb_key(), || match design {
-                    // Only the part that holds the picture is read, however big the file is.
-                    Some(design) => arke_core::thumbs::design_thumbnail(
-                        fs.as_ref(),
-                        &key.path,
-                        design,
-                        key.px.max(1),
-                    ),
-                    // A camera raw file: the preview it carries (#333), the same way.
-                    None if raw => {
-                        arke_core::thumbs::raw_thumbnail(fs.as_ref(), &key.path, key.px.max(1))
+            Loader::cancellable(
+                "thumbnail",
+                3,
+                move |key: &MediaKey, wanted: &dyn Fn() -> bool| {
+                    if key.kind == MediaKind::Preview {
+                        load_preview(fs.as_ref(), &turns, key, &tx);
+                        return;
                     }
-                    // An SVG is drawn as vectors at the size asked for, in this same thread.
-                    None if is_svg_extension(&ext) => {
-                        let bytes = fs.read(&key.path, MAX_THUMBNAIL_SOURCE).ok()?;
-                        let thumb = render_svg_thumbnail(&svg_renderer, &bytes, key.px.max(1));
-                        if thumb.is_none() {
-                            // Not one the renderer can draw: asked of Windows from now on.
-                            remember(&mut ASK_WINDOWS.lock(), key);
-                        }
-                        thumb
-                    }
-                    // A picture: a big JPEG's EXIF preview when it is big enough, read alone;
-                    // otherwise the whole file. Reads of a spinning disk take turns.
-                    None => {
-                        let turn = turns.turn(&key.path);
-                        let thumb = picture_thumbnail(
+                    // A read let go because the thumbnail is no longer wanted: nothing is known of
+                    // the file, so nothing is remembered of it, and it is read again when wanted.
+                    let mut let_go = false;
+                    #[cfg(test)]
+                    THUMBNAIL_LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let ext = key
+                        .path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .map_or_else(String::new, str::to_ascii_lowercase);
+                    let design = design_file(&ext);
+                    let raw = arke_core::raw::is_raw_extension(&ext);
+                    let thumb = thumb_cache().load(&key.thumb_key(), || match design {
+                        // Only the part that holds the picture is read, however big the file is.
+                        Some(design) => arke_core::thumbs::design_thumbnail(
                             fs.as_ref(),
                             &key.path,
+                            design,
                             key.px.max(1),
-                            turn.as_deref(),
-                        )
-                        .ok()?
-                        .ok();
-                        if thumb.is_none() {
-                            // Too big to decode here (#824), or a kind of file the decoder doesn't
-                            // know (#751): asked of Windows from now on.
+                        ),
+                        // A camera raw file: the preview it carries (#333), the same way.
+                        None if raw => {
+                            arke_core::thumbs::raw_thumbnail(fs.as_ref(), &key.path, key.px.max(1))
+                        }
+                        // An SVG is drawn as vectors at the size asked for, in this same thread.
+                        None if is_svg_extension(&ext) => {
+                            let bytes = fs.read(&key.path, MAX_THUMBNAIL_SOURCE).ok()?;
+                            let thumb = render_svg_thumbnail(&svg_renderer, &bytes, key.px.max(1));
+                            if thumb.is_none() {
+                                // Not one the renderer can draw: asked of Windows from now on.
+                                remember(&mut ASK_WINDOWS.lock(), key);
+                            }
+                            thumb
+                        }
+                        // A picture: a big JPEG's EXIF preview when it is big enough, read alone;
+                        // otherwise the whole file. Reads of a spinning disk take turns.
+                        None => {
+                            let turn = turns.turn(&key.path);
+                            // Over the network the rest is read in pieces and let go once it
+                            // scrolled away; a local file is read whole in one go, as ever.
+                            let on_network = {
+                                // Empty unless a network folder is shown: no hashing then.
+                                let net = net_thumbs.lock();
+                                !net.is_empty() && net.contains(key)
+                            };
+                            let read = picture_thumbnail(
+                                fs.as_ref(),
+                                &key.path,
+                                key.px.max(1),
+                                turn.as_deref(),
+                                on_network.then_some(wanted),
+                            );
+                            let thumb = match read {
+                                Ok(decoded) => decoded.ok(),
+                                Err(e) => {
+                                    let_go = e.kind() == std::io::ErrorKind::Interrupted;
+                                    return None;
+                                }
+                            };
+                            if thumb.is_none() {
+                                // Too big to decode here (#824), or a kind of file the decoder
+                                // doesn't know (#751): asked of Windows from now on.
+                                remember(&mut ASK_WINDOWS.lock(), key);
+                            }
+                            thumb
+                        }
+                    });
+                    if let_go {
+                        log::debug!(
+                            "thumbnail: read of {} let go, no longer wanted",
+                            key.path.display()
+                        );
+                        let _ = tx.send(MediaEvent::Unavailable(key.clone()));
+                        return;
+                    }
+                    if (design.is_some() || raw) && thumb.is_none() {
+                        remember_no_preview(key);
+                        if design.is_some() {
+                            // No thumbnail of its own: the provider of the type, if there is one,
+                            // is asked from now on, as for a picture Arke can't decode.
                             remember(&mut ASK_WINDOWS.lock(), key);
                         }
-                        thumb
                     }
-                });
-                if (design.is_some() || raw) && thumb.is_none() {
-                    remember_no_preview(key);
-                }
-                let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
-            })
+                    let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
+                },
+            )
         };
         let icons = {
             let shell = Arc::clone(&services.shell);
             let fs = Arc::clone(&services.fs);
             let tx = tx.clone();
             let app_icons = AppIcons::default();
+            let read_before = ReadVersions::default();
             Loader::new("system-icon", 1, move |key: &MediaKey| {
                 // Asked at the size it is drawn at (Windows then returns its hand-made small
                 // frame), and brought down to exactly that: drawn from a bigger bitmap the GPU
@@ -1618,6 +1783,9 @@ impl MediaStore {
                             &key.path,
                             icon_request_px(key.px),
                         ),
+                        None if read_before.replaced(key) => {
+                            shell.file_icon_again(&key.path, icon_request_px(key.px))
+                        }
                         None => shell.file_icon(&key.path, icon_request_px(key.px)),
                     },
                 }
@@ -1753,8 +1921,9 @@ impl MediaStore {
             shortcut_asked: HashSet::new(),
             shortcuts_wanted: false,
             net_waits: false,
-            net_soon: false,
             net_poll: false,
+            net_thumbs,
+            stale_icons: HashMap::new(),
             decoded_in_frame: false,
             resend: false,
             local_disk: HashMap::new(),
@@ -1774,16 +1943,13 @@ impl MediaStore {
     fn handle(&mut self, event: MediaEvent, cx: &mut Context<Self>) {
         match event {
             MediaEvent::Loaded(key, thumb) => {
-                // A read over the network ended: the lane may let the next one through.
-                if reads_a_file(&key) && self.network_place(&key.path).is_some() {
-                    self.net_recheck(NET_SOON, true, cx);
-                }
+                self.net_read_ended(&key, cx);
                 // Tell the queue the result was taken (it's redone only if evicted and requested
                 // again).
                 match key.kind {
                     MediaKind::Thumbnail | MediaKind::Preview => self.thumbs.acknowledge(&key),
                     MediaKind::SystemIcon | MediaKind::FolderIcon | MediaKind::AppBadge => {
-                        self.icons.acknowledge(&key);
+                        self.icon_read(&key, cx);
                     }
                     MediaKind::Video => self.videos.acknowledge(&key),
                     MediaKind::Cloud => self.clouds.acknowledge(&key),
@@ -1806,16 +1972,19 @@ impl MediaStore {
                 }
             }
             MediaEvent::Known(key, kind) => {
-                self.icons.acknowledge(&key);
+                self.icon_read(&key, cx);
                 self.known.insert(key.path.clone(), kind);
                 // No picture: not asked again until evicted, like a folder with no custom icon.
                 self.insert(key, None);
                 self.evict(cx);
             }
             MediaEvent::Unavailable(key) => {
+                self.net_read_ended(&key, cx);
                 match key.kind {
                     MediaKind::Pdf => self.pdfs.acknowledge(&key),
                     MediaKind::Cloud => self.clouds.acknowledge(&key),
+                    // A read let go because the thumbnail was no longer wanted.
+                    MediaKind::Thumbnail | MediaKind::Preview => self.thumbs.acknowledge(&key),
                     _ => self.videos.acknowledge(&key),
                 }
                 // Asked again when the next frame ends.
@@ -1871,6 +2040,54 @@ impl MediaStore {
         }
     }
 
+    /// Reads every icon again that comes from a file or from Windows' settings, as each is next
+    /// wanted (the ones on screen right away): what they are made of can change without the item
+    /// they belong to changing. A folder keeps its date when its `desktop.ini` or the `.ico` that
+    /// names is written over, so an icon read too early, or not there yet, stayed as it was until
+    /// Arke was started again (#2364). What is shown stays until the new icon comes.
+    pub(crate) fn reread_icons(cx: &mut App) {
+        let Some(store) = Self::existing(cx) else {
+            return;
+        };
+        store.update(cx, |store, cx| {
+            let icon = |key: &MediaKey| {
+                matches!(
+                    key.kind,
+                    MediaKind::SystemIcon | MediaKind::FolderIcon | MediaKind::AppBadge
+                )
+            };
+            store.stale_icons = store
+                .decoded
+                .keys()
+                .filter(|key| icon(key))
+                .map(|key| (key.clone(), false))
+                .chain(store.icons.in_flight().into_iter().map(|key| (key, true)))
+                .collect();
+            if !store.stale_icons.is_empty() {
+                store.resend = true;
+                store.open_frame(cx);
+            }
+        });
+    }
+
+    /// The loader's answer for the icon `key` came, for the caller to take in. The one it replaces
+    /// ([`Self::reread_icons`]) goes; one the loader was reading when the icons were to be read
+    /// again is asked for once more.
+    fn icon_read(&mut self, key: &MediaKey, cx: &mut Context<Self>) {
+        self.icons.acknowledge(key);
+        let Some(read_before) = self.stale_icons.remove(key) else {
+            return;
+        };
+        if let Some(old) = self.decoded.remove(key) {
+            free_image(old, cx);
+        }
+        if read_before {
+            self.stale_icons.insert(key.clone(), false);
+            self.resend = true;
+            self.open_frame(cx);
+        }
+    }
+
     /// Once the thumbnail `key` is in (or found not to load), the preview that stood in for it
     /// goes ([`MediaKind::Preview`]).
     fn drop_preview(&mut self, key: &MediaKey, cx: &mut App) {
@@ -1892,6 +2109,12 @@ impl MediaStore {
         if !self.decoded.over_budget() {
             return;
         }
+        self.evict_unpinned_to(None, cx);
+    }
+
+    /// Frees decoded images down to `target` bytes (`None`: the budget), except the ones a view
+    /// wants and the other-size pictures standing in for those still loading.
+    fn evict_unpinned_to(&mut self, target: Option<usize>, cx: &mut App) {
         let stand_ins: HashSet<MediaKey> = self
             .pins
             .pinned()
@@ -1899,12 +2122,29 @@ impl MediaStore {
             .filter_map(|key| self.stand_in(key))
             .collect();
         let pins = &self.pins;
-        for image in self
-            .decoded
-            .evict(|key| pins.is_pinned(key) || stand_ins.contains(key))
-        {
+        let keep = |key: &MediaKey| pins.is_pinned(key) || stand_ins.contains(key);
+        let freed = match target {
+            Some(target) => self.decoded.evict_to(target, keep),
+            None => self.decoded.evict(keep),
+        };
+        for image in freed {
             free_image(image, cx);
         }
+    }
+
+    /// Memory is short: frees every decoded image that no window on screen shows. What the views
+    /// of `minimized` windows pinned is let go first (a minimized window draws no frame, and pins
+    /// again when it is restored and draws); what the other windows pinned stays, since it would
+    /// only be decoded again on their next frame and blink meanwhile.
+    pub(crate) fn drop_off_screen(&mut self, minimized: &[WindowId], cx: &mut App) {
+        let mut unpinned = false;
+        for window in minimized {
+            unpinned |= self.pins.forget_window(*window);
+        }
+        if unpinned {
+            self.apply_wanted();
+        }
+        self.evict_unpinned_to(Some(0), cx);
     }
 
     /// Loaded thumbnails and icons (for the benchmark report).
@@ -1959,13 +2199,10 @@ impl MediaStore {
         self.handle(MediaEvent::Loaded(key, thumb), cx);
     }
 
-    /// With no window open: frees decoded images and the in-memory compressed thumbnails. The
-    /// disk cache stays, so the next window gets its thumbnails back without decoding again.
-    pub(crate) fn release_all(cx: &mut App) {
-        if let Some(store) = cx.try_global::<GlobalMedia>().map(|g| g.0.clone()) {
-            store.update(cx, |store, cx| store.drop_decoded(cx));
-        }
-        thumb_cache().release_memory();
+    /// The decoded images held now: their bytes (counted as they are stored) and how many, for
+    /// the problem report.
+    pub(crate) fn decoded_memory(&self) -> (usize, usize) {
+        (self.decoded.bytes(), self.decoded.image_count())
     }
 
     /// Which of Windows' own folders the folder at `path` is, as its `desktop.ini` says (#915),
@@ -1993,6 +2230,14 @@ impl MediaStore {
             return self.get(key);
         }
         self.stand_in(key).and_then(|other| self.get(&other))
+    }
+
+    /// [`Self::get_or_nearby`], with what kind of picture it is.
+    pub(crate) fn picture(&self, key: &MediaKey) -> Option<ItemPicture> {
+        Some(ItemPicture {
+            image: self.get_or_nearby(key)?,
+            own_icon: key.is_own_icon(),
+        })
     }
 
     /// For a picture not loaded at its own size: the key of the same file's picture at the closest
@@ -2085,6 +2330,8 @@ impl MediaStore {
             .filter(|root| !self.local_pending.contains(*root))
             .cloned()
             .collect();
+        // Every volume's disk is asked again at its next read, those not looked at here too.
+        self.turns.drives_changed();
         if roots.is_empty() {
             return;
         }
@@ -2213,7 +2460,7 @@ impl MediaStore {
         }
         // Held back for a turn on the network or a copy: looked at again.
         if std::mem::take(&mut self.net_waits) {
-            self.net_recheck(NET_POLL, false, cx);
+            self.net_recheck(cx);
         }
         // What shortcuts the views showed this frame and don't know yet: the read of the ones that
         // scrolled away is dropped, as the thumbnails' are.
@@ -2308,18 +2555,14 @@ impl MediaStore {
 
     /// What the loaders are reading on the network now, for the lane to count ([`NetLane`]).
     fn net_lane(&mut self) -> NetLane {
-        let under_way: Vec<MediaKey> = [
-            self.thumbs.in_flight(),
-            self.videos.in_flight(),
-            self.pdfs.in_flight(),
-            self.icons.in_flight(),
-        ]
-        .concat();
-        let mut lane = NetLane::default();
+        // In `lane_loader`'s order.
+        let loaders = [&self.thumbs, &self.videos, &self.pdfs, &self.icons];
+        let mut lane = NetLane::new(loaders.map(Loader::threads));
+        let under_way: Vec<MediaKey> = loaders.into_iter().flat_map(Loader::in_flight).collect();
         for key in under_way.into_iter().filter(reads_a_file) {
             if let Some(place) = self.network_place(&key.path) {
-                lane.place(&place).0 += 1;
-                lane.total += 1;
+                lane.count(&key, &place);
+                lane.let_through(&key);
                 lane.running.insert(key);
             }
         }
@@ -2327,9 +2570,11 @@ impl MediaStore {
     }
 
     /// Whether the network lane holds `key` back now (#1606, see [`NET_PER_PLACE`]): it is on the
-    /// network, and it is one the lane never carries, or a copy is running there, or the place or
-    /// all of them have a read under way already. One under way itself is let be. What is held
-    /// for a turn or a copy is looked at again soon ([`Self::net_waits`]).
+    /// network, and it is one the lane never carries, or a copy is running there, or the place has
+    /// a read under way already, or its loader gave the network all the threads it may. One under
+    /// way itself is let be, and so is one whose thumbnail is in the cache (nothing is read over
+    /// the line for it). What is held for a turn or a copy is looked at again when a read ends
+    /// ([`Self::net_read_ended`]) or soon ([`Self::net_waits`]).
     fn net_holds(&mut self, key: &MediaKey, lane: &mut NetLane) -> bool {
         if !reads_a_file(key) {
             return false;
@@ -2351,46 +2596,56 @@ impl MediaStore {
         let Some(place) = place else {
             return false;
         };
-        let ext = key
-            .path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map_or_else(String::new, str::to_ascii_lowercase);
-        if key.kind == MediaKind::SystemIcon || over_network_limit(&ext, key.size) {
+        if key.kind == MediaKind::SystemIcon {
+            // Said once per type, so a report tells why such files on a share keep their icon.
+            let ext = key
+                .path
+                .extension()
+                .map_or_default(|ext| ext.to_string_lossy().to_ascii_lowercase());
+            if NET_NEVER_LOGGED.first(&ext) {
+                log::info!(
+                    "thumbnails on network locations: .{ext} files keep their type's icon there \
+                     (their own icon would be read from each file; first seen: {})",
+                    key.path.display()
+                );
+            }
             return true;
         }
-        if lane.running.contains(key) {
+        if lane.running.contains(key) || thumb_cache().holds(&key.thumb_key()) {
+            lane.let_through(key);
             return false;
         }
         let (used, copying) = *lane.place(&place);
-        if copying || used >= NET_PER_PLACE || lane.total >= NET_TOTAL {
+        if copying || used >= NET_PER_PLACE || lane.loader_full(key) {
             self.net_waits = true;
             return true;
         }
-        lane.place(&place).0 += 1;
-        lane.total += 1;
+        lane.count(key, &place);
+        lane.let_through(key);
         false
     }
 
-    /// Looks at the lane again after `wait` (once at a time of each sort): what it held back for a
-    /// turn or a copy may go now. `soon`: a read just ended.
-    fn net_recheck(&mut self, wait: Duration, soon: bool, cx: &mut Context<Self>) {
-        let pending = if soon {
-            &mut self.net_soon
-        } else {
-            &mut self.net_poll
-        };
-        if std::mem::replace(pending, true) {
+    /// A loader is done with `key` (its result came, or the read was let go): when it was read
+    /// over the network, what the lane held back for that turn may go now. The loader no longer
+    /// counts it as under way once its result is taken ([`Loader::in_flight`]), which the caller
+    /// does before the frame this opens ends.
+    fn net_read_ended(&mut self, key: &MediaKey, cx: &mut Context<Self>) {
+        if reads_a_file(key) && self.network_place(&key.path).is_some() {
+            self.resend = true;
+            self.open_frame(cx);
+        }
+    }
+
+    /// Looks at the lane again after [`NET_POLL`] (once at a time): what it held back for a turn
+    /// or a copy may go now.
+    fn net_recheck(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.net_poll, true) {
             return;
         }
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(wait).await;
+            cx.background_executor().timer(NET_POLL).await;
             let _ = this.update(cx, |this, cx| {
-                if soon {
-                    this.net_soon = false;
-                } else {
-                    this.net_poll = false;
-                }
+                this.net_poll = false;
                 this.resend = true;
                 this.open_frame(cx);
             });
@@ -2405,7 +2660,8 @@ impl MediaStore {
         let (mut pdfs, mut folders, mut devices) = (Vec::new(), Vec::new(), Vec::new());
         let mut lane = self.net_lane();
         for key in &keys {
-            if self.decoded.contains(key) || self.net_holds(key, &mut lane) {
+            let loaded = self.decoded.contains(key) && !self.stale_icons.contains_key(key);
+            if loaded || self.net_holds(key, &mut lane) {
                 continue;
             }
             match key.kind {
@@ -2420,6 +2676,8 @@ impl MediaStore {
                 MediaKind::Device => devices.push(key.clone()),
             }
         }
+        // Before the loader hears of them: it reads these in pieces.
+        *self.net_thumbs.lock() = lane.thumbnails;
         // On a disk that seeks, by folder (nearly always one for the whole list).
         let mut seeks_in: Option<(PathBuf, bool)> = None;
         let thumbs = with_previews(thumbs, |preview| {
@@ -2836,6 +3094,75 @@ mod network_location_tests {
             Path::new(r"\\?\UNC\nas\photos"),
             &HashMap::new()
         ));
+    }
+}
+
+#[cfg(test)]
+mod network_lane_tests {
+    use super::{MediaKey, MediaKind, NetLane, lane_loader, network_share};
+    use std::path::{Path, PathBuf};
+
+    fn key(name: &str, kind: MediaKind) -> MediaKey {
+        MediaKey {
+            path: PathBuf::from(format!("/lane2147/{name}")),
+            modified: None,
+            size: 40 << 20,
+            kind,
+            px: 256,
+        }
+    }
+
+    /// A loader gives the network all its threads but one, so the local disks keep one; a loader
+    /// of one thread gives it (#2147: derived from the loaders, not a count of its own).
+    #[test]
+    fn a_loader_keeps_a_thread_for_the_local_disks() {
+        assert_eq!(network_share(3), 2);
+        assert_eq!(network_share(2), 1);
+        assert_eq!(network_share(1), 1);
+        assert_eq!(network_share(0), 1);
+    }
+
+    /// The lane counts reads by loader: the picture loader is full once two of its three threads
+    /// read over the network, whatever server they read from, while the host's own loader is
+    /// counted apart. A type icon reads no file and belongs to no loader's count.
+    #[test]
+    fn reads_are_counted_by_the_loader_that_makes_them() {
+        // The loaders' threads in `lane_loader`'s order: pictures, the host, PDFs, icons.
+        let mut lane = NetLane::new([3, 1, 2, 1]);
+        let photo = key("a.jpg", MediaKind::Thumbnail);
+        let deck = key("deck.pptx", MediaKind::Video);
+        assert!(!lane.loader_full(&photo) && !lane.loader_full(&deck));
+        lane.count(&photo, Path::new("/nas-one"));
+        assert!(!lane.loader_full(&photo), "one of two");
+        lane.count(&key("b.jpg", MediaKind::Thumbnail), Path::new("/nas-two"));
+        assert!(
+            lane.loader_full(&photo),
+            "two of three: one is left for local disks"
+        );
+        assert!(
+            !lane.loader_full(&deck),
+            "the host's loader is counted apart"
+        );
+        lane.count(&deck, Path::new("/nas-three"));
+        assert!(lane.loader_full(&deck), "its one thread");
+        assert_eq!(lane.place(Path::new("/nas-one")).0, 1);
+        assert_eq!(
+            lane_loader(MediaKind::Preview),
+            lane_loader(MediaKind::Thumbnail)
+        );
+        assert_eq!(lane_loader(MediaKind::FolderPictures), None);
+    }
+
+    /// Only the pictures let through on a network place are read in pieces: the thumbnail loader
+    /// is told which, and reads every other file whole, in one go, as before.
+    #[test]
+    fn only_pictures_on_the_network_are_read_in_pieces() {
+        let mut lane = NetLane::new([3, 1, 2, 1]);
+        let photo = key("a.jpg", MediaKind::Thumbnail);
+        lane.let_through(&photo);
+        lane.let_through(&key("deck.pptx", MediaKind::Video));
+        assert_eq!(lane.thumbnails.len(), 1);
+        assert!(lane.thumbnails.contains(&photo));
     }
 }
 

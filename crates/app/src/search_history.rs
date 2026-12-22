@@ -7,21 +7,21 @@
 //! (nothing is recorded or used) and clears it.
 //!
 //! Like `folder_views.rs`, the file is only read and written on background threads: read at
-//! startup, written a moment after a change.
+//! startup, written with the session (`session_state.rs`): when Arke may not be used for a while
+//! or may end, not after every folder opened, which changes it every time. Clearing it is written
+//! at once.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use arke_core::frecency::{Frecency, FrecencySnapshot, Visit};
-use gpui::{App, AppContext, Context, Entity, Global, Task};
+use gpui::{App, AppContext, Context, Entity, Global, Subscription};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::SettingsStore;
 
-/// A burst of navigations becomes one write.
-const SAVE_DELAY: Duration = Duration::from_secs(2);
 /// Written into the file so a later format can tell old files apart.
 const FILE_VERSION: u32 = 1;
 
@@ -176,8 +176,12 @@ pub(crate) struct SearchHistory {
     /// Bumped by [`Self::clear`]: a clear before the file arrived drops what it holds.
     resets: u64,
     path: Option<PathBuf>,
-    writer: Option<flume::Sender<StoredFile>>,
-    save_task: Option<Task<()>>,
+    /// The writing thread; each file comes with what to tell once it is written (quitting waits
+    /// for that).
+    writer: Option<flume::Sender<(StoredFile, Option<flume::Sender<()>>)>>,
+    /// Changed since it was last handed to the writer.
+    unsaved: bool,
+    _quit: Option<Subscription>,
 }
 
 /// The snapshot as of the last change, for searches on threads that have no GPUI context (the
@@ -213,14 +217,17 @@ impl SearchHistory {
     /// Creates the app-wide history and reads the file in the background. `path` is `None` to keep
     /// it in memory only (tests, benchmarks).
     pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
-        let store = cx.new(|_| Self {
+        let store = cx.new(|cx| Self {
             frecency: Frecency::default(),
             snapshot: Arc::default(),
             loaded: path.is_none(),
             resets: 0,
             path: path.clone(),
             writer: None,
-            save_task: None,
+            unsaved: false,
+            _quit: path
+                .is_some()
+                .then(|| cx.on_app_quit(Self::save_before_quit)),
         });
         cx.set_global(GlobalHistory(store.clone()));
         let Some(path) = path else {
@@ -290,19 +297,21 @@ impl SearchHistory {
             return;
         }
         let store = Self::global(cx);
-        store.update(cx, |store, cx| {
+        store.update(cx, |store, _| {
             store.frecency.record(path, is_dir, now());
             store.refresh_snapshot();
-            store.schedule_save(cx);
+            // Written with the session, not now (see the module's comment).
+            store.unsaved = true;
         });
     }
 
-    /// Forgets everything ("Clear history").
+    /// Forgets everything ("Clear history"): written at once, as any choice the user makes.
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.frecency.clear();
         self.resets += 1;
         self.refresh_snapshot();
-        self.schedule_save(cx);
+        self.unsaved = true;
+        self.send_to_writer(None);
         cx.notify();
     }
 
@@ -311,44 +320,64 @@ impl SearchHistory {
         *PUBLISHED.write() = Some(Arc::clone(&self.snapshot));
     }
 
-    fn schedule_save(&mut self, cx: &mut Context<Self>) {
-        if self.path.is_none() {
-            return;
+    /// Hands what changed to the writer, when anything did (`session_state::save_soon`).
+    pub(crate) fn save_changes(cx: &mut App) {
+        if let Some(history) = cx.try_global::<GlobalHistory>().map(|g| g.0.clone()) {
+            history.update(cx, |history, _| {
+                history.send_to_writer(None);
+            });
         }
-        // A newer change replaces the save that hasn't happened yet.
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            let _ = this.update(cx, |store, _| store.send_to_writer());
-        }));
     }
 
-    fn send_to_writer(&mut self) {
+    /// Quitting: what changed is written before the process ends.
+    fn save_before_quit(&mut self, _: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
+        let (tx, rx) = flume::bounded::<()>(1);
+        let sent = self.send_to_writer(Some(tx));
+        async move {
+            if sent {
+                let _ = rx.recv_async().await;
+            }
+        }
+    }
+
+    /// Gives the writer the history if it changed since it last did; `written` hears once it is
+    /// in the file. Returns whether anything was sent.
+    fn send_to_writer(&mut self, written: Option<flume::Sender<()>>) -> bool {
         let Some(path) = self.path.clone() else {
-            return;
+            return false;
         };
         // Not before the file was read: that would overwrite it with only this session's visits.
-        if !self.loaded {
-            return;
+        if !self.loaded || !self.unsaved {
+            return false;
         }
         let file = to_file(&self.frecency);
         let writer = self.writer.get_or_insert_with(|| {
-            let (tx, rx) = flume::unbounded::<StoredFile>();
+            let (tx, rx) = flume::unbounded::<(StoredFile, Option<flume::Sender<()>>)>();
             // One thread writes in order, so an older snapshot never lands after a newer one.
             crate::explorer::spawn_thread("search-history-save", move || {
-                while let Ok(mut file) = rx.recv() {
+                while let Ok(mut next) = rx.recv() {
+                    let mut waiting: Vec<flume::Sender<()>> = next.1.take().into_iter().collect();
                     while let Ok(newer) = rx.try_recv() {
-                        file = newer;
+                        waiting.extend(next.1.take());
+                        next = newer;
                     }
-                    if let Err(err) = save(&path, &file) {
+                    waiting.extend(next.1.take());
+                    if let Err(err) = save(&path, &next.0) {
                         log::warn!("{err}");
+                    }
+                    for tx in waiting {
+                        let _ = tx.send(());
                     }
                 }
             });
             tx
         });
-        if writer.send(file).is_err() {
+        if writer.send((file, written)).is_err() {
             self.writer = None;
+            return false;
         }
+        self.unsaved = false;
+        true
     }
 }
 

@@ -21,7 +21,7 @@ use crate::frecency::FrecencySnapshot;
 use crate::fs::Fs;
 use crate::index::RootDrive;
 use crate::index::{BuildRules, Index, IndexHeader, IndexHit, IndexedTree, ItemSink};
-use crate::index_query::{Clock, NameMatch};
+use crate::index_query::{Clock, NameMatch, Wanted};
 
 /// A drive's saved files are deleted once it has been away this long; one that comes back
 /// sooner finds its index as it left it.
@@ -235,14 +235,15 @@ impl IndexSet {
         &self,
         input: &str,
         clock: Clock,
-        names: NameMatch,
+        wanted: impl Into<Wanted>,
         limit: usize,
         show_hidden: bool,
         cancel: &AtomicBool,
     ) -> Option<Vec<IndexHit>> {
+        let wanted = wanted.into();
         let parts = self.parts();
         let search = |part: &Arc<IndexService>| {
-            part.search_until(input, clock, names, limit, show_hidden, cancel)
+            part.search_until(input, clock, wanted, limit, show_hidden, cancel)
         };
         let (first, others) = match parts.as_slice() {
             [] => return Some(Vec::new()),
@@ -628,6 +629,7 @@ impl SetInner {
             max_items: o.max_items,
             incremental: o.incremental,
             private_bytes: o.private_bytes,
+            searches: Arc::clone(&o.searches),
         }
     }
 }

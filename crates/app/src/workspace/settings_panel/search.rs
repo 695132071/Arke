@@ -89,7 +89,7 @@ impl Search {
 
     /// The typed query, trimmed; empty shows the pages.
     pub(super) fn query(&self, cx: &App) -> String {
-        self.input.read(cx).committed_text().trim().to_owned()
+        self.input.read(cx).query_text().trim().to_owned()
     }
 
     /// Starts noting rows for this frame: all of them while `query` is typed, and the row to

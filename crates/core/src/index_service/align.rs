@@ -25,6 +25,11 @@ impl Shared {
     /// Brings the installed index in line with the rules if it follows others, unless a build or
     /// merge runs (each asks again when it ends). Background threads only.
     pub(super) fn align_if_due(self: &Arc<Self>) {
+        // Not held for nothing: a status asked for just then would say "building". Rules changed
+        // after this look are aligned with by who changed them.
+        if !self.align_due() {
+            return;
+        }
         if self.building.swap(true, Ordering::AcqRel) {
             log::debug!(
                 "global search {}: rules changed while the index is held, brought in line after",
@@ -36,6 +41,8 @@ impl Shared {
         let taken_back = self.align_held();
         self.building.store(false, Ordering::Release);
         self.step("idle");
+        // The one told of while it was held said "building".
+        (self.on_change)();
         match taken_back {
             Some(folders) => self.list_taken_back(folders),
             None => self.request_build(Rebuild::SettingsChanged),
@@ -172,6 +179,7 @@ impl Shared {
             aligned.taken_back.len(),
             started.elapsed().as_secs_f32()
         );
+        self.opts.searches.all_changed();
         (self.on_change)();
         Some(aligned.taken_back)
     }

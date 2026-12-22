@@ -837,7 +837,7 @@ fn the_menus_offer_only_what_works(cx: &mut TestAppContext) {
             C::Delete,
             C::NewFolderIn,
             C::NewFileIn,
-            C::Paste,
+            C::PasteInto,
         ],
         &[C::Cut, C::Rename, C::Delete, C::MoveToNewFolder],
         &[C::NewFolder, C::NewTextFile, C::Paste],
@@ -1062,7 +1062,7 @@ fn favorites_the_shelf_and_home(cx: &mut TestAppContext) {
                 shelf.add([(item, false)], cx);
             });
         });
-        let recent = settings(cx).recent;
+        let recent = session_state(cx).recent;
         assert!(recent.iter().any(|p| p == Path::new(root)), "{recent:?}");
         let glyph = |place: &str| crate::assets::folder_glyph(Path::new(place));
         assert!(glyph(root) == Icon::Zip, "{root}");

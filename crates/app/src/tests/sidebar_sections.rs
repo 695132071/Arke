@@ -207,7 +207,7 @@ fn the_favorites_heading_sits_above_its_tiles(cx: &mut TestAppContext) {
 #[gpui::test]
 fn network_collapses_to_its_heading(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    change(cx, |st| st.net_places = vec![PathBuf::from(r"\\nas\docs")]);
+    change_shares(cx, |shares| *shares = vec![PathBuf::from(r"\\nas\docs")]);
     refresh(cx);
     let share = format!(
         "sidebar {}",
@@ -421,6 +421,64 @@ fn the_tab_list_has_a_scrollbar_once_full(cx: &mut TestAppContext) {
     // The active tab didn't change, so it isn't scrolled back to.
     refresh(cx);
     assert!(!tab_shown(cx, 0), "stays where it was paged to");
+}
+
+/// #2275: collapsed with the tabs first, the column has no empty block above the tabs where the
+/// places would be: they follow the buttons at the top, as in the full sidebar, and the line is
+/// under them (not over them).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_collapsed_sidebar_with_the_tabs_first_has_no_gap_above_them(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    change(cx, |st| {
+        st.sidebar_order = ["tabs", "home", "favorites", "this_pc", "network"]
+            .map(String::from)
+            .to_vec();
+        st.sidebar_collapsed = true;
+    });
+    open_tabs(&ws, cx, 3);
+    refresh(cx);
+    assert!(drawn(cx, "sidebar-rail"));
+    let toggle = bounds(cx, "sidebar-toggle");
+    let first = bounds(cx, "rail w");
+    // The back and forward buttons and a line sit between them; the block of two empty buttons
+    // that stood in the places' room is gone.
+    assert!(
+        first.top() - toggle.bottom() < px(36.) * 3.5,
+        "the first tab is {:?} under the toggle",
+        first.top() - toggle.bottom()
+    );
+    assert!(drawn(cx, "rail p00"), "the tabs are in the column");
+}
+
+/// #2267: the line under the tabs, when they are first, is as close to them as the line above them
+/// is to the places when they are last, and it can still be dragged where a tab can be dropped.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_line_is_as_close_to_the_tabs_as_to_the_places(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    open_tabs(&ws, cx, 2);
+    let gap = |cx: &mut VisualTestContext, above: &'static str| {
+        bounds(cx, "sidebar-split").top() - bounds(cx, above).bottom()
+    };
+    let places = gap(cx, "sidebar-places-frame");
+    change(cx, |st| {
+        st.sidebar_order = ["tabs", "home", "favorites", "this_pc", "network"]
+            .map(String::from)
+            .to_vec();
+    });
+    refresh(cx);
+    let tabs = gap(cx, "sidebar-tabs-frame");
+    assert!((tabs - places).abs() <= px(0.5), "{places:?} -> {tabs:?}");
+    assert!(!drawn(cx, "open-home-rule"), "one line under the tabs");
+
+    let line = bounds(cx, "sidebar-split").center();
+    cx.simulate_mouse_down(line, MouseButton::Left, Modifiers::none());
+    let moved = line + point(px(0.), px(20.));
+    cx.simulate_mouse_move(moved, Some(MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(moved, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(current(cx).sidebar_split > 0., "the line was dragged");
 }
 
 /// #1866: with the tabs first in the sidebar, the line under them sets how tall their list is, as

@@ -415,6 +415,104 @@ fn a_jpeg_xl_picture_previews_with_its_own_size(cx: &mut TestAppContext) {
     assert_eq!(info_value(cx, &t!("preview.dimensions")), None);
 }
 
+/// A picture over the size Arke decodes (a PNG of 8192 × 4572 can be), or one it can't decode,
+/// previews what Windows makes of it, as its thumbnail is, and shows the file's own size from its
+/// header. A cloud placeholder is never opened for it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_picture_arke_cant_decode_previews_what_windows_makes(cx: &mut TestAppContext) {
+    const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+    let dir = r"C:\pics2321";
+    let over = arke_core::filetype::MAX_THUMBNAIL_SOURCE + 1;
+    let fs = FakeFs::new();
+    fs.set_content(
+        format!(r"{dir}\a-over.png"),
+        super::thumbnails::png_claiming(8192, 4572),
+    );
+    // Within the size limit, but its pixels are more than Arke decodes.
+    fs.set_content(
+        format!(r"{dir}\b-claims.png"),
+        super::thumbnails::png_claiming(40_000, 40_000),
+    );
+    fs.set_content(
+        format!(r"{dir}\c-cloud.png"),
+        super::thumbnails::png_claiming(8192, 4572),
+    );
+    fs.insert_dir(
+        dir,
+        vec![
+            Entry::new("a-over.png", EntryKind::File, over, None, 0),
+            Entry::new("b-claims.png", EntryKind::File, 100, None, 0),
+            Entry::new(
+                "c-cloud.png",
+                EntryKind::File,
+                over,
+                None,
+                RECALL_ON_DATA_ACCESS,
+            ),
+        ],
+    );
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    let shown = |name: &'static str| {
+        move |v: &Explorer, cx: &App| {
+            v.preview.read(cx).shown().is_some_and(|p| {
+                p.path.ends_with(name) && !matches!(p.body, PreviewBody::Loading(_))
+            })
+        }
+    };
+
+    cx.simulate_keystrokes("down");
+    wait_until_app(cx, &view, "the oversized picture", shown("a-over.png"));
+    assert!(view.update(cx, |v, cx| matches!(
+        v.preview.read(cx).shown().map(|p| &p.body),
+        Some(PreviewBody::Image {
+            width: 8192,
+            height: 4572,
+            ..
+        })
+    )));
+    assert_eq!(
+        info_value(cx, &t!("preview.dimensions")).as_deref(),
+        Some("8192 × 4572")
+    );
+
+    cx.simulate_keystrokes("down");
+    wait_until_app(
+        cx,
+        &view,
+        "the one claiming too much",
+        shown("b-claims.png"),
+    );
+    assert!(view.update(cx, |v, cx| matches!(
+        v.preview.read(cx).shown().map(|p| &p.body),
+        Some(PreviewBody::Image {
+            width: 40_000,
+            height: 40_000,
+            ..
+        })
+    )));
+
+    cx.simulate_keystrokes("down");
+    wait_until_app(cx, &view, "the cloud file", shown("c-cloud.png"));
+    assert!(view.update(cx, |v, cx| matches!(
+        v.preview.read(cx).shown().map(|p| &p.body),
+        Some(PreviewBody::Cloud)
+    )));
+    let asked = shell.video_thumbs.lock().clone();
+    assert!(
+        asked.contains(&PathBuf::from(format!(r"{dir}\a-over.png")))
+            && asked.contains(&PathBuf::from(format!(r"{dir}\b-claims.png")))
+            && !asked.contains(&PathBuf::from(format!(r"{dir}\c-cloud.png"))),
+        "{asked:?}"
+    );
+}
+
 /// Put a video into the loading state (past the grace period) and keep the real load from
 /// replacing it.
 fn video_loading(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
@@ -669,8 +767,9 @@ fn a_previewed_folder_lists_its_total_size(cx: &mut TestAppContext) {
         Some(arke_core::format::format_size(7).as_str()),
         "the folder's late result doesn't land on the file"
     );
-    // Back on the folder: worked out meanwhile (the list's walk, started before its sizes were
-    // turned off, went on once released), so it shows without asking.
+    // Back on the folder: worked out meanwhile (the walks under way, the list's started before
+    // its sizes were turned off and the pane's, went on once released and kept the total they
+    // finished), so it shows without asking.
     cx.simulate_keystrokes("up");
     wait_info(cx, &size, &arke_core::format::format_size(1005));
 }

@@ -10,6 +10,7 @@ use gpui::{App, Context, Entity, Window, prelude::*};
 
 use super::{NewTab, OpenCommandPalette, OpenPalette, Workspace, home, sidebar};
 use crate::palette::{Candidate, Command, LocationPalette, PaletteEvent, Source, Target};
+
 use crate::settings::{NewTabAction, SettingsStore};
 
 impl Workspace {
@@ -88,7 +89,12 @@ impl Workspace {
             }
         }
         // The current folder is already the first entry ("New tab here"); do not list it again.
-        let recent = SettingsStore::global(cx).read(cx).settings.recent.clone();
+        let recent = SettingsStore::global(cx)
+            .read(cx)
+            .state
+            .get()
+            .recent
+            .clone();
         for path in recent.iter().filter(|p| **p != current) {
             push(
                 shown_text(path),
@@ -186,7 +192,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let PaletteEvent::Chosen { target, split } = event else {
+        let PaletteEvent::Chosen {
+            target,
+            split,
+            source,
+        } = event
+        else {
             self.dismiss_palette(window, cx);
             return;
         };
@@ -225,8 +236,9 @@ impl Workspace {
             self.open_in_split(tab_ix, from_pane, path, window, cx);
         } else {
             let at = self.tabs.len();
-            if crate::explorer::same_folder(&path, &self.current_dir(cx)) {
-                // "New tab here" asks for a second tab on this folder.
+            if *source == Source::Current {
+                // "New tab here" (the row of an empty box) asks for a second tab on this folder.
+                // The same path typed goes through the one-tab-per-folder check like any other.
                 self.open_tab(path, at, true, window, cx);
             } else {
                 self.open_folder_tab(path, at, true, window, cx);

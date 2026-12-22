@@ -23,7 +23,7 @@ preset rather than guessed.
 | Arke setting | Value | Basis |
 | --- | --- | --- |
 | Open items with a single click | Off | Fresh-install behavior: Folder Options › "Double-click to open an item (single-click to select)" |
-| Folders | Before files | Fresh-install behavior: folders come before files going up and after them going down; Explorer has no option to mix them or to keep them first both ways |
+| Folders | Follow the sort direction | Fresh-install behavior: folders come before files going up and after them going down; Explorer has no option to mix them or to keep them first both ways |
 | Sort by | Name, ascending | Fresh-install behavior |
 | View | Details | Fresh-install behavior for general items folders (Documents, Downloads) |
 | Show hidden items | Off | Documented: hidden items are off until turned on under View › Show ([Microsoft](https://support.microsoft.com/en-us/windows/view-hidden-files-and-folders-in-windows-97fbc472-c603-9d90-91d0-1166d1d9f4b5)) |

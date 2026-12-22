@@ -666,7 +666,8 @@ impl Explorer {
         // Network: the shares opened before, by name, as the sidebar's Network lists them.
         let mut shares: Vec<std::path::PathBuf> = crate::settings::SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .net_places
             .iter()
             .filter(|s| !crate::place_names::listed_among(&self.places, s))
@@ -766,11 +767,8 @@ impl Explorer {
         match target {
             Some(Go::Folder(target)) => self.open_from_path_bar(target, cx),
             Some(Go::Home) => cx.emit(super::ExplorerEvent::OpenHome),
-            Some(Go::ClearHistory) => {
-                // The same history "Clear history" in the bar's right-click menu forgets.
-                crate::settings::SettingsStore::global(cx)
-                    .update(cx, |s, cx| s.update(|st| st.recent.clear(), cx));
-            }
+            // The same history "Clear history" in the bar's right-click menu forgets.
+            Some(Go::ClearHistory) => crate::session_state::clear_recent_folders(cx),
             None => {}
         }
     }
@@ -790,7 +788,8 @@ impl Explorer {
         self.clear_suggestions();
         let recent = crate::settings::SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .recent
             .clone();
         let mut items: Vec<PopupItem> = recent_locations(&recent)
@@ -1176,7 +1175,7 @@ impl Explorer {
         let capture = canvas(
             move |b, window, _| {
                 if slot.replace(b.size.width) != b.size.width {
-                    window.on_next_frame(|window, _| window.refresh());
+                    crate::redraw::after_this_frame(window);
                 }
             },
             |_, (), _, _| {},
@@ -1249,7 +1248,7 @@ impl Explorer {
         let capture = canvas(
             move |b, window, _| {
                 if bounds.replace(b) != b {
-                    window.refresh();
+                    crate::redraw::after_this_frame(window);
                 }
             },
             |_, (), _, _| {},

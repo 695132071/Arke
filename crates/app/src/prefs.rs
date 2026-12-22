@@ -638,9 +638,6 @@ pub(crate) fn reordered(
     moved: Col,
     target: Col,
 ) -> [Col; Col::MOVABLE.len()] {
-    let Some(from) = order.iter().position(|c| *c == moved) else {
-        return order;
-    };
     let to = if target == Col::Name {
         0
     } else {
@@ -649,9 +646,23 @@ pub(crate) fn reordered(
             None => return order,
         }
     };
+    placed(order, moved, to)
+}
+
+/// `order` with `moved` at place `to` (from 0, the last place past the end), the others keeping
+/// theirs: what every move of a column comes to, the header's drag ([`reordered`]) and the
+/// labels' in Settings, by mouse or by key (#2229).
+pub(crate) fn placed(
+    order: [Col; Col::MOVABLE.len()],
+    moved: Col,
+    to: usize,
+) -> [Col; Col::MOVABLE.len()] {
+    let Some(from) = order.iter().position(|c| *c == moved) else {
+        return order;
+    };
     let mut list = order.to_vec();
     let col = list.remove(from);
-    list.insert(to, col);
+    list.insert(to.min(list.len()), col);
     let mut out = order;
     out.copy_from_slice(&list);
     out
@@ -831,5 +842,19 @@ mod tests {
         let first = reordered(start, Col::LinkTarget, Col::Name);
         assert_eq!(first[0], Col::LinkTarget);
         assert_eq!(reordered(start, Col::Type, Col::Type), start);
+    }
+
+    /// A column put at a place takes it, the others keep their order; past the end is the last
+    /// place (#2229).
+    #[test]
+    fn a_column_is_placed() {
+        let start = Col::MOVABLE;
+        let first = placed(start, Col::Size, 0);
+        assert_eq!(&first[..3], &[Col::Size, Col::Modified, Col::Created]);
+        let second = placed(start, Col::Modified, 1);
+        assert_eq!(&second[..3], &[Col::Created, Col::Modified, Col::Type]);
+        let last = placed(start, Col::Modified, start.len() + 4);
+        assert_eq!(last[start.len() - 1], Col::Modified);
+        assert_eq!(placed(start, Col::Type, 2), start, "where it is");
     }
 }

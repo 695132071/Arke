@@ -1183,7 +1183,7 @@ fn slot_probe(slot: &super::super::path_bar::SlotWidth) -> impl IntoElement + us
     gpui::canvas(
         move |b, window, _| {
             if slot.replace(b.size.width) != b.size.width {
-                window.on_next_frame(|window, _| window.refresh());
+                crate::redraw::after_this_frame(window);
             }
         },
         |_, (), _, _| {},

@@ -1165,6 +1165,73 @@ fn a_drop_into_a_folder_a_tab_shows_takes_the_dragged_file(cx: &mut TestAppConte
     );
 }
 
+/// #1474: a file dragged from one Arke folder to another on another drive copies, and with Shift
+/// held it moves, as in File Explorer. Shift pressed while the pointer rests says so on the drag
+/// card at once, not only after the next move; let go of, the drop goes by the keys held then.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn shift_moves_a_file_dragged_to_another_drive(cx: &mut TestAppContext) {
+    use crate::explorer::drop_policy::Label;
+    use gpui::{Modifiers, MouseButton, point, px};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"D:\src", vec![file("far.txt", 1)]);
+    fs.insert_dir(r"C:\a", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"D:\src");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"D:\src"));
+    first.update(cx, |_, cx| {
+        cx.emit(ExplorerEvent::OpenInNewTab {
+            path: PathBuf::from(r"C:\a"),
+            activate: false,
+        });
+    });
+    cx.run_until_parked();
+    pick_up_first_row(&first, cx);
+    drag_over_tab(cx, 1);
+    cx.executor().advance_clock(crate::spring::SPRING_DELAY);
+    cx.run_until_parked();
+    let second = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &second, "the second tab", loaded(r"C:\a"));
+    cx.run_until_parked();
+
+    let (bounds, row) = second.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
+    let blank = point(bounds.left() + px(60.), bounds.top() + row * 4.5);
+    assert!(bounds.contains(&blank), "the list has room below its rows");
+    cx.simulate_mouse_move(blank, Some(MouseButton::Left), Modifiers::none());
+    cx.run_until_parked();
+    let line = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            crate::explorer::hovered_at(window.mouse_position(), cx).and_then(|p| p.decision.label)
+        })
+    };
+    assert_eq!(line(cx), Some(Label::Copy), "to another drive: a copy");
+
+    // Shift goes down with the pointer still.
+    cx.simulate_modifiers_change(Modifiers::shift());
+    cx.run_until_parked();
+    assert_eq!(
+        line(cx),
+        Some(Label::Move),
+        "the card follows the keys at once"
+    );
+    cx.simulate_modifiers_change(Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(line(cx), Some(Label::Copy), "and back without them");
+
+    cx.simulate_modifiers_change(Modifiers::shift());
+    cx.simulate_mouse_up(blank, MouseButton::Left, Modifiers::shift());
+    cx.run_until_parked();
+    wait_shell_in(cx, "the move", || !shell.ops().is_empty());
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Move {
+            sources: vec![PathBuf::from(r"D:\src\far.txt")],
+            dest: PathBuf::from(r"C:\a"),
+        }]
+    );
+}
+
 /// Drops `paths` from another program on the list's blank area with `modifiers` held, as
 /// Windows hands them over: the drag's keys first, then the drag. Returns what the cursor showed
 /// over the list. Windows only: the cursor's answer is read from the OLE drop target's record.

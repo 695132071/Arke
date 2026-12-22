@@ -79,7 +79,8 @@ struct Asked {
     /// Recycle Bin and other virtual folders; what the shell passes as `%1`. Some virtual folders
     /// have none, or one the shell itself can't read back.
     name: String,
-    /// The folder itself, to hand to File Explorer.
+    /// The folder itself, as the caller has it: to hand to File Explorer, and what "Show in
+    /// folder" looks its window up by.
     id: Option<ItemId>,
     /// By File Explorer's "Open in new window": it gets a window of its own (#1528).
     new_window: bool,
@@ -93,6 +94,31 @@ struct FolderOpen {
     selection: Mutex<Option<IShellItemArray>>,
     /// The verb is `NEW_WINDOW_VERB`; every folder verb has this one class.
     new_window: AtomicBool,
+    /// What the shell told the object before `Execute`, for the log line: the verb it was made
+    /// for, the modifier keys held (`MK_*`) and the show command. Which verb a plain double click
+    /// on the desktop runs differs between Windows builds, and the verb alone decides whether the
+    /// folder gets a window of its own (#2300).
+    called_as: Mutex<CalledAs>,
+}
+
+/// See [`FolderOpen::called_as`].
+#[derive(Default)]
+struct CalledAs {
+    verb: String,
+    keys: Option<u32>,
+    show: Option<i32>,
+}
+
+impl CalledAs {
+    fn describe(&self) -> String {
+        format!(
+            "verb {:?}, keys {}, show {}",
+            self.verb,
+            self.keys
+                .map_or_else(|| "-".to_owned(), |k| format!("{k:#x}")),
+            self.show.map_or_else(|| "-".to_owned(), |s| s.to_string()),
+        )
+    }
 }
 
 impl IInitializeCommand_Impl for FolderOpen_Impl {
@@ -103,13 +129,15 @@ impl IInitializeCommand_Impl for FolderOpen_Impl {
             let verb = unsafe { verb.to_string() }.unwrap_or_default();
             let new_window = verb.eq_ignore_ascii_case(arke_core::folder_handler::NEW_WINDOW_VERB);
             self.new_window.store(new_window, Ordering::Relaxed);
+            self.called_as.lock().verb = verb;
         }
         Ok(())
     }
 }
 
 impl IExecuteCommand_Impl for FolderOpen_Impl {
-    fn SetKeyState(&self, _: u32) -> windows::core::Result<()> {
+    fn SetKeyState(&self, keys: u32) -> windows::core::Result<()> {
+        self.called_as.lock().keys = Some(keys);
         Ok(())
     }
     fn SetParameters(&self, _: &PCWSTR) -> windows::core::Result<()> {
@@ -118,7 +146,8 @@ impl IExecuteCommand_Impl for FolderOpen_Impl {
     fn SetPosition(&self, _: &POINT) -> windows::core::Result<()> {
         Ok(())
     }
-    fn SetShowWindow(&self, _: i32) -> windows::core::Result<()> {
+    fn SetShowWindow(&self, show: i32) -> windows::core::Result<()> {
+        self.called_as.lock().show = Some(show);
         Ok(())
     }
     fn SetNoShowUI(&self, _: BOOL) -> windows::core::Result<()> {
@@ -129,15 +158,18 @@ impl IExecuteCommand_Impl for FolderOpen_Impl {
     }
     fn Execute(&self) -> windows::core::Result<()> {
         touch();
+        // For the log line of a hidden shell window shown right after (#2324).
+        crate::platform::windows::takeover::note_folder_request();
         let Some(items) = self.selection.lock().clone() else {
             return Err(E_FAIL.into());
         };
         let new_window = self.new_window.load(Ordering::Relaxed);
         let folders = asked(&items, new_window);
         log::info!(
-            "folder COM: execute for {} items{}",
+            "folder COM: execute for {} items{} ({})",
             folders.len(),
-            if new_window { ", in new windows" } else { "" }
+            if new_window { ", in new windows" } else { "" },
+            self.called_as.lock().describe()
         );
         if folders.is_empty() {
             return Err(E_FAIL.into());
@@ -191,15 +223,9 @@ fn asked(items: &IShellItemArray, new_window: bool) -> Vec<Asked> {
         };
         // SAFETY: a NUL-terminated string the call allocated.
         if let Ok(name) = unsafe { name.to_string() } {
-            // Only what may go to File Explorer needs it; an ordinary folder doesn't wait for it.
-            let id = matches!(
-                arke_core::takeover::route_argument(&name),
-                Route::Explorer(_) | Route::Arke(Target::Home)
-            ) || name.is_empty();
-            let id = id.then(|| ItemId::of(&item)).flatten();
             out.push(Asked {
                 name,
-                id,
+                id: ItemId::of(&item),
                 new_window,
             });
         }
@@ -227,6 +253,7 @@ impl IClassFactory_Impl for Factory_Impl {
         let unknown: IUnknown = FolderOpen {
             selection: Mutex::new(None),
             new_window: AtomicBool::new(false),
+            called_as: Mutex::new(CalledAs::default()),
         }
         .into();
         // SAFETY: riid and object come from COM as QueryInterface takes them.
@@ -363,7 +390,7 @@ fn open(
     // "Show in folder" looks the folder's window up next: the stand-in collects what it selects.
     // Nobody selects anything after "Open in new window".
     if let Some(folder) = path.clone().filter(|p| p.is_absolute() && !new_window) {
-        let _ = crate::platform::windows::openinfolder::start(folder, |folder, items| {
+        let _ = crate::platform::windows::openinfolder::start_for(folder, id, |folder, items| {
             let count = items.len();
             let outcome =
                 instance::send(&Request::Select { folder, items }, instance::OPEN_TIMEOUT);
@@ -399,7 +426,7 @@ fn open(
 pub(crate) fn works() -> bool {
     use std::os::windows::process::CommandExt as _;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let Ok(exe) = std::env::current_exe() else {
+    let Ok(exe) = crate::paths::own_exe() else {
         return false;
     };
     let started = Instant::now();
@@ -488,6 +515,7 @@ mod tests {
         let command = ComObject::new(FolderOpen {
             selection: Mutex::new(None),
             new_window: AtomicBool::new(false),
+            called_as: Mutex::new(CalledAs::default()),
         });
         let shell: IInitializeCommand = command.to_interface();
         for (verb, want) in [
@@ -500,6 +528,8 @@ mod tests {
             unsafe { shell.Initialize(verb, None) }.unwrap();
             assert_eq!(command.new_window.load(Ordering::Relaxed), want);
         }
+        // The log line says what the shell asked, to tell a desktop double click from the menu.
+        assert!(command.called_as.lock().describe().contains("explore"));
     }
 
     #[test]

@@ -29,6 +29,7 @@ pub mod mime;
 pub mod mount_watch;
 pub mod mounts;
 pub mod open_files;
+pub mod open_with_chooser;
 pub mod os_release;
 pub mod pdf;
 pub mod recent;

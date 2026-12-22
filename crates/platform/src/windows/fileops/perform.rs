@@ -253,6 +253,17 @@ pub(super) fn engine_settled(
         let (then, then_undo) = engine_settled(&op.with_items(replace), owner, progress, elevate);
         return (and_then(first, then), first_undo.and(then_undo));
     }
+    // A saved page chosen without its folder takes the folder along, as in File Explorer. The
+    // engine is told not to bring connected files when a folder is among the items (`engine::run`),
+    // since then they are copied by their own; a page that needs them runs on its own.
+    if let Some((loose, rest)) = split_loose_pages(&op.items) {
+        let (first, first_undo) = engine_settled(&op.with_items(rest), owner, progress, elevate);
+        if !goes_on(&first) {
+            return (first, first_undo);
+        }
+        let (then, then_undo) = engine_settled(&op.with_items(loose), owner, progress, elevate);
+        return (and_then(first, then), first_undo.and(then_undo));
+    }
     HIDE_PROGRESS.set(true);
     let done = perform_recorded(
         &op.op,
@@ -263,12 +274,62 @@ pub(super) fn engine_settled(
         elevate,
     );
     HIDE_PROGRESS.set(false);
-    // The one place every copy meets the engine, so the one place what it can't copy is taken over
-    // (#1905). An elevated run is another process's: its failures are reported as they are.
-    if !elevate && matches!(op.op, FileOp::Copy { .. }) && done.0.is_err() {
+    // The one place every copy and move meets the engine, so the one place what it can't take is
+    // taken over (#1905, #2234). An elevated run is another process's: its failures are reported as
+    // they are.
+    let is_transfer = matches!(op.op, FileOp::Copy { .. } | FileOp::Move { .. });
+    if !elevate && is_transfer && done.0.is_err() {
         return super::long_retry::complete(op, done, progress);
     }
     done
+}
+
+/// Whether `item` is a saved web page (the shell copies a folder with it).
+fn is_page(item: &Placed) -> bool {
+    item.source.extension().is_some_and(|ext| {
+        ["htm", "html", "xhtml", "mht", "mhtml"]
+            .iter()
+            .any(|page| ext.eq_ignore_ascii_case(page))
+    })
+}
+
+/// Whether another of `items` is beside the page `page` and named after it (`a_files`, `a files`):
+/// its folder is chosen too, so the shell need not bring it. Names only, nothing is read.
+fn has_companion(items: &[Placed], page: &Placed) -> bool {
+    let (Some(folder), Some(stem)) = (page.source.parent(), page.source.file_stem()) else {
+        return false;
+    };
+    let stem = stem.to_string_lossy().to_lowercase();
+    items.iter().any(|other| {
+        other.source != page.source
+            && other
+                .source
+                .parent()
+                .is_some_and(|p| arke_core::path::key(p) == arke_core::path::key(folder))
+            && other
+                .source
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase())
+                .and_then(|n| {
+                    n.strip_prefix(&stem)
+                        .map(|rest| rest.starts_with(|c: char| c != '.'))
+                })
+                == Some(true)
+    })
+}
+
+/// The saved pages among `items` whose folder isn't chosen, apart from the rest, when the rest
+/// holds a folder (the only case the engine is told not to bring connected files); `None` when
+/// the items run as one. Reads the disk only when a page is there to be kept apart.
+fn split_loose_pages(items: &[Placed]) -> Option<(Vec<Placed>, Vec<Placed>)> {
+    if !items.iter().any(is_page) {
+        return None;
+    }
+    let (loose, rest): (Vec<Placed>, Vec<Placed>) = items
+        .iter()
+        .cloned()
+        .partition(|item| is_page(item) && !has_companion(items, item));
+    (!loose.is_empty() && rest.iter().any(|item| item.source.is_dir())).then_some((loose, rest))
 }
 
 /// Whether `placed` goes under its own name straight into the folder `dest`: what the fast paths
@@ -354,8 +415,8 @@ fn finish_copy(
 const TRY_FIRST: usize = 16;
 
 /// Has the `engine`, without administrator permission, copy what Windows refused Arke
-/// ([`fast_copy::Denied`], #993), and only that: each refused item into the folder it was going to,
-/// where nothing has its name. Permission is asked for only after this fails too. When it gets none
+/// ([`fast_copy::Denied`], #993, #2228), and only that: each refused item into the folder it was
+/// going to, where nothing has its name. Permission is asked for only after this fails too. When it gets none
 /// of the first few through, permission really is missing, and the others are reported as they
 /// were refused instead of failing one by one a second time. Also returns what the engine made;
 /// `None` when that went unrecorded ([`EngineUndo::Unrecorded`]).
@@ -480,11 +541,21 @@ fn hold_watches(op: &SettledOp) -> arke_core::watches::Hold<'static> {
 
 /// Removes each of `folders` (deepest first) that a move left empty, and tells the shell which
 /// went. One that still holds anything (an item skipped or refused) stays as it is: only an empty
-/// folder can be removed.
+/// folder can be removed. One marked read-only, as Windows marks folders with an icon or a name of
+/// their own, goes too, and keeps the mark when it stays.
 fn remove_emptied(folders: &[PathBuf]) {
     let mut removed = Vec::new();
+    let empty =
+        |path: &Path| std::fs::read_dir(path).is_ok_and(|mut inside| inside.next().is_none());
     for folder in folders {
-        match std::fs::remove_dir(arke_core::path::verbatim(folder)) {
+        let path = arke_core::path::verbatim(folder);
+        let result = match std::fs::remove_dir(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && empty(&path) => {
+                purge::remove_writable(&path, true, |p| std::fs::remove_dir(p))
+            }
+            other => other,
+        };
+        match result {
             Ok(()) => removed.push(shell_notify::Change::Removed {
                 path: folder.clone(),
                 is_dir: true,
@@ -647,7 +718,7 @@ mod tests {
 
     use super::*;
     use crate::types::OpProgress;
-    use crate::windows::fast_copy::REFUSED;
+    use crate::windows::fast_copy::{REFUSED, WITH_EAS};
 
     type Ran = (Result<OpOutcome, PlatformError>, Option<Undo>);
 
@@ -763,6 +834,34 @@ mod tests {
                 at.dst(&format!("{REFUSED}.txt")),
                 at.dst("tree"),
                 at.dst("z.txt"),
+            ]))
+        );
+    }
+
+    /// #2228: a file refused for extended attributes its destination doesn't keep goes through
+    /// Windows, which leaves them behind; a folder is made without them here.
+    #[test]
+    fn what_is_refused_for_its_extended_attributes_is_copied() {
+        let at = Place::new();
+        let file = format!("{WITH_EAS}.txt");
+        let inner = format!(r"{WITH_EAS}-folder\{WITH_EAS}-inner.txt");
+        let sources = vec![at.file(&file), at.src(&format!("{WITH_EAS}-folder"))];
+        at.file(&inner);
+        let mut asked = 0;
+        let (result, undo) = at.copy(sources, &mut |part| {
+            asked += part.items.len();
+            windows(part)
+        });
+        assert!(matches!(result, Ok(OpOutcome::Done)), "{result:?}");
+        assert_eq!(asked, 2, "the files only");
+        for rel in [&file, &inner] {
+            assert_eq!(fs::read_to_string(at.dst(rel)).unwrap(), *rel);
+        }
+        assert_eq!(
+            undo,
+            Some(Undo::Remove(vec![
+                at.dst(&file),
+                at.dst(&format!("{WITH_EAS}-folder")),
             ]))
         );
     }

@@ -108,11 +108,12 @@ const BUTTONS: [(MenuCommand, &str); 4] = [
 /// Open is a click there. The others change the place itself, and the menu has Arke's own where
 /// that is offered: Windows' would run without Arke's undo and questions, for a drive or a
 /// favorite too.
-const LEFT_OUT: [MenuCommand; 6] = [
+const LEFT_OUT: [MenuCommand; 7] = [
     MenuCommand::Open,
     MenuCommand::Cut,
     MenuCommand::Copy,
     MenuCommand::Paste,
+    MenuCommand::PasteInto,
     MenuCommand::Rename,
     MenuCommand::Delete,
 ];
@@ -221,7 +222,7 @@ impl Explorer {
         // A menu's icons go by command, which a row of the window's own has none of.
         for entry in &mut menu.entries {
             if let MenuEntry::Item(item) = entry
-                && let MenuCommand::Side(ix) = item.command
+                && let MenuCommand::Side(ix, _) = item.command
             {
                 item.glyph = icons.get(ix).copied().flatten();
             }

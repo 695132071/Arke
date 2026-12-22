@@ -352,8 +352,8 @@ impl Explorer {
             || (target_parent.is_some() && target_parent == here_parent)
             // From one drive to another in the parent column's drives (#523).
             || (super::columns::is_drive_root(here) && super::columns::is_drive_root(target))
-            // In a level above, scrolled to (#247).
-            || self.columns_show(target)
+            // A click in a level above (#247).
+            || self.browsing_columns()
     }
 
     /// The navigation opened its folder.

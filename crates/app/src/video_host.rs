@@ -654,7 +654,7 @@ fn host_command() -> std::io::Result<Process> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let mut command = Process::new(std::env::current_exe()?);
+        let mut command = Process::new(crate::paths::own_exe()?);
         command.arg(HOST_ARG);
         Ok(command)
     }

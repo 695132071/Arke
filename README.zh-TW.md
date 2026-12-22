@@ -34,7 +34,7 @@ GPU 繪製，用 Rust 寫成，只有一個小小的執行檔。</p>
 | **安裝版** | [arke-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-setup.exe) | [arke-arm64-setup.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64-setup.exe) |
 | **免安裝版** | [arke.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke.exe) | [arke-arm64.exe](https://github.com/Koimsurai/Arke/releases/latest/download/arke-arm64.exe) |
 
-不確定選哪個？大多數電腦是 x64。
+不確定選哪個？大多數電腦是 x64。需要 Windows 10 1809、Windows Server 2019 或更新的版本。
 
 [所有版本](https://github.com/Koimsurai/Arke/releases) · [Scoop](#安裝) · [Linux 預覽版](#linux-預覽版)
 

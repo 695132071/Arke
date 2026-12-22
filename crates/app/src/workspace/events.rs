@@ -115,14 +115,11 @@ impl Workspace {
         }
         self.history_landed(source.entity_id(), kind, cx);
         crate::search_history::SearchHistory::record(path, true, cx);
+        // The recent folders and the Network list change in memory only, written at the next
+        // moment that saves the session (`session_state.rs`); no setting changes.
         SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(
-                |st| {
-                    st.remember(path);
-                    st.remember_share(path);
-                },
-                cx,
-            );
+            s.state.remember(path, s.settings.remember_folders);
+            s.remember_share(path, cx);
         });
         self.pane_navigated(tab_ix, pane_ix, path, cx);
     }
@@ -248,6 +245,12 @@ impl Workspace {
             ExplorerEvent::PageBack(page) => {
                 if self.active_view().entity_id() == source.entity_id() && !self.page_shown() {
                     self.show_history_page(source, *page, window, cx);
+                }
+            }
+            // The bin is the page with a listing of its own to read again.
+            ExplorerEvent::RefreshPage(page) => {
+                if *page == arke_core::NavPage::RecycleBin {
+                    self.recycle_reload(source, cx);
                 }
             }
             ExplorerEvent::OpenHome => self.open_home(false, window, cx),

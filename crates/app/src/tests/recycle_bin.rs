@@ -1710,3 +1710,133 @@ fn a_file_recycled_while_the_bin_is_open_appears_in_it(cx: &mut TestAppContext) 
     view.update_in(cx, |v, window, cx| v.delete_files(&DeleteFiles, window, cx));
     wait_screen(cx, "the bin shows the file", |cx| bin_rows(cx) == ["a.txt"]);
 }
+
+/// An item in the fake bin of the drive `drive`, as the shell would list it.
+fn bin_item(drive: char, name: &str, secs: u64) -> crate::shell::RecycledItem {
+    crate::shell::RecycledItem {
+        now: format!(r"{drive}:\$Recycle.Bin\S-1\$R{name}"),
+        name: name.to_owned(),
+        from: PathBuf::from(r"C:\o"),
+        deleted: Some(std::time::UNIX_EPOCH + Duration::from_secs(secs)),
+        size: 1,
+        is_dir: false,
+    }
+}
+
+/// #1881: with the page open, items that others put in the bin (File Explorer, another program,
+/// another window) show from the watch on the bin's folder, a change that isn't the bin's (its
+/// desktop.ini) lists nothing again, and a burst of changes while the bin is listed is read once
+/// more, not once for each.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn items_others_put_in_the_bin_show_from_its_watch(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let bin = PathBuf::from(r"C:\$Recycle.Bin\S-1");
+    *shell.recycle_watch.lock() = vec![bin.clone()];
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    read_bin(cx);
+    open_recycle(cx);
+    let listings = || shell.recycle_listings.load(Ordering::Relaxed);
+    wait_screen(cx, "the empty bin is listed and watched", |cx| {
+        bin_rows(cx).is_empty() && fs.watcher_count(&bin) == 1 && listings() >= 1
+    });
+    assert_eq!(listings(), 1);
+
+    // Another program deletes a file: its record and item are made in the bin's folder.
+    *shell.recycled.lock() = vec![bin_item('C', "one.txt", 100)];
+    fs.emit_changed(&bin, &["$Ione.txt", "$Rone.txt"]);
+    wait_screen(cx, "the bin shows it", |cx| bin_rows(cx) == ["one.txt"]);
+    let after_one = listings();
+
+    // Nothing of the bin's changed: no listing.
+    fs.emit_changed(&bin, &["desktop.ini"]);
+    cx.run_until_parked();
+    assert_eq!(listings(), after_one);
+
+    // The item taken out again, as File Explorer's Restore does.
+    *shell.recycled.lock() = Vec::new();
+    fs.emit_changed(&bin, &["$Rone.txt", "$Ione.txt"]);
+    wait_screen(cx, "the bin is empty", |cx| bin_rows(cx).is_empty());
+
+    // Changes that came while a listing read the bin: read again once the listing ends, and
+    // not for each of them.
+    let (gate_tx, gate_rx) = flume::unbounded();
+    *shell.recycle_gate.lock() = Some(gate_rx);
+    shell.recycle_chunk.store(1, Ordering::Relaxed);
+    *shell.recycled.lock() = vec![bin_item('C', "a", 1), bin_item('C', "b", 2)];
+    let before = listings();
+    fs.emit_changed(&bin, &["$Ia", "$Ra"]);
+    wait_screen(cx, "a listing began", |_| listings() == before + 1);
+    for name in ["$Ib", "$Rb", "$Ib"] {
+        fs.emit_changed(&bin, &[name]);
+    }
+    cx.run_until_parked();
+    assert_eq!(listings(), before + 1, "no listing started over");
+    gate_tx.send(()).unwrap();
+    gate_tx.send(()).unwrap();
+    // The first listing shows both already; the one that reads the bin again starts after it.
+    wait_screen(cx, "both shown, and the bin read again", |cx| {
+        bin_rows(cx) == ["b", "a"] && listings() >= before + 2
+    });
+    cx.run_until_parked();
+    assert_eq!(listings(), before + 2, "read again once, as it began early");
+}
+
+/// #1881: Refresh lists the bin again, whichever way it is asked: the page's F5, or the tab's
+/// Refresh (the button, the menu) while the page is over the folder, which listed only the folder
+/// under it. It reads every drive's bin, as of now: a drive that got its bin after the page
+/// opened is followed from then on.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn refresh_lists_the_bin_again_and_follows_a_new_drive(cx: &mut TestAppContext) {
+    use crate::explorer::Refresh;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    read_bin(cx);
+    open_recycle(cx);
+    // No rows before the listing begins either: wait for the listing itself.
+    let listings = || shell.recycle_listings.load(Ordering::Relaxed);
+    wait_screen(cx, "the empty bin is listed", |cx| {
+        bin_rows(cx).is_empty() && listings() >= 1
+    });
+    assert_eq!(listings(), 1);
+
+    // The tab's Refresh, with the page shown over the folder.
+    *shell.recycled.lock() = vec![bin_item('C', "one.txt", 100)];
+    view.update_in(cx, |v, window, cx| v.refresh(&Refresh, window, cx));
+    wait_screen(cx, "Refresh lists the bin", |cx| {
+        bin_rows(cx) == ["one.txt"]
+    });
+
+    // The page's own F5.
+    *shell.recycled.lock() = vec![bin_item('C', "one.txt", 100), bin_item('C', "two.txt", 200)];
+    cx.simulate_keystrokes("f5");
+    wait_screen(cx, "F5 lists the bin", |cx| {
+        bin_rows(cx) == ["two.txt", "one.txt"]
+    });
+
+    // A drive got its bin: nobody told the page, but a refresh lists it and follows it.
+    let drive_d = PathBuf::from(r"D:\$Recycle.Bin\S-1");
+    *shell.recycle_watch.lock() = vec![drive_d.clone()];
+    *shell.recycled.lock() = vec![bin_item('D', "three.txt", 300)];
+    view.update_in(cx, |v, window, cx| v.refresh(&Refresh, window, cx));
+    wait_screen(cx, "the new drive's item shows", |cx| {
+        bin_rows(cx) == ["three.txt"] && fs.watcher_count(&drive_d) == 1
+    });
+    *shell.recycled.lock() = vec![
+        bin_item('D', "three.txt", 300),
+        bin_item('D', "four.txt", 400),
+    ];
+    fs.emit_changed(&drive_d, &["$Ifour.txt", "$Rfour.txt"]);
+    wait_screen(cx, "the new drive's later item shows", |cx| {
+        bin_rows(cx) == ["four.txt", "three.txt"]
+    });
+}

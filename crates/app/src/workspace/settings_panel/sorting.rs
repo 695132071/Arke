@@ -4,17 +4,20 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, ClickEvent, Context, SharedString, Window, div, prelude::*};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, SharedString, WeakEntity, Window, div, prelude::*,
+};
 use rust_i18n::t;
 
 use super::rows::{
-    Flag, card, choice, choice_flagged, set, sub_row, switch, text_button, two_controls,
+    Flag, card, choice, choice_flagged, readable, set, sub_row, switch, text_button, two_controls,
 };
 use super::{Page, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{GroupPick, IconSize, SORT_COLUMNS, ViewMode, group_picks};
 use crate::keynav::KeyStop as _;
+use crate::prefs::Col;
 use crate::settings::{FolderOrder, Settings, SettingsStore, SortBy};
 use crate::theme;
 
@@ -271,7 +274,7 @@ pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
         div()
             .text_size(theme::fs_12())
             .text_color(theme::text_subtle())
-            .child(t!("settings.folder_views_none").to_string())
+            .child(readable(t!("settings.folder_views_none").into_owned()))
             .into_any_element()
     };
     card(
@@ -288,14 +291,14 @@ pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
     )
 }
 
-pub(super) fn columns(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+pub(super) fn columns(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     div()
         .debug_selector(|| "columns-card".to_owned())
         .child(card(
             Icon::ViewColumns,
             t!("settings.columns"),
             Some(t!("settings.columns_desc")),
-            column_toggles(p.s),
+            column_toggles(p, cx),
         ))
         .into_any_element()
 }
@@ -433,56 +436,267 @@ pub(super) fn details_tree(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
     )
 }
 
-/// Visible columns: independently toggled chips (accent colored when on). The header's right-click
-/// menu flips the same settings.
-fn column_toggles(s: &Settings) -> AnyElement {
-    use crate::prefs::Col;
-    let chip = |col: Col| {
-        let on = col.enabled_in(s);
-        div()
-            .id(("col-chip", col as usize))
-            .a11y_toggle(col.label().into_owned(), on)
-            .key_stop()
-            .h(theme::s_24())
-            .px(theme::s_12())
-            .flex()
-            .items_center()
+/// The key context of a column's label while it has the keyboard.
+const COLUMN_CONTEXT: &str = "ColumnLabel";
+
+/// A column's label moves with Alt or Shift+Alt and the arrows, Home or End (#2229), as the rows
+/// of Settings › Context menu's order do; the labels sit side by side, so Left and Right move one
+/// too.
+pub(super) fn bind_keys(cx: &mut App) {
+    use crate::key_reorder::Layout;
+    crate::key_reorder::bind_alt_keys(cx, COLUMN_CONTEXT, Layout::Tiles);
+    crate::key_reorder::bind_keys(cx, COLUMN_CONTEXT, Layout::Tiles);
+}
+
+/// The columns' labels while one is moved (#2229): the one dragged, where it would land, and what
+/// screen readers were told of the last move by key.
+#[derive(Default)]
+pub(super) struct ColumnMoves {
+    /// The column whose label is dragged.
+    lifted: Option<Col>,
+    /// The label the pointer is over, and whether on its far half: the dragged one lands after it.
+    target: Option<(Col, bool)>,
+    said: Option<String>,
+    /// Counts the moves, so the same words told twice in a row are read twice.
+    turn: usize,
+}
+
+/// A column's label being dragged.
+#[derive(Clone, Copy)]
+struct DraggedColumn(Col);
+
+/// What follows the pointer: the label, lifted off the card.
+struct LiftedColumn {
+    label: SharedString,
+    on: bool,
+    /// Where in the label it was taken.
+    grabbed: gpui::Point<gpui::Pixels>,
+}
+
+impl Render for LiftedColumn {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use crate::theme::UiFont as _;
+        let label = column_colors(column_shape(div()), self.on).child(self.label.clone());
+        let lifted = div()
             .rounded(theme::R_FULL)
-            .border_1()
-            .cursor_pointer()
-            .text_size(theme::fs_12())
-            .when(on, |d| {
-                d.bg(theme::signal_wash())
-                    .border_color(theme::signal_line())
-                    .text_color(theme::text())
+            .bg(theme::overlay())
+            .shadow(theme::elev_float())
+            .ui_font()
+            .child(label);
+        crate::reorder::follow_pointer(self.grabbed, theme::s_24(), lifted)
+    }
+}
+
+/// A column's label: a pill with the column's name.
+fn column_shape<E: Styled>(el: E) -> E {
+    el.h(theme::s_24())
+        .px(theme::s_12())
+        .flex()
+        .items_center()
+        .rounded(theme::R_FULL)
+        .border_1()
+        .text_size(theme::fs_12())
+}
+
+/// Its colors: filled with the accent while the column is shown.
+fn column_colors<E: Styled>(el: E, on: bool) -> E {
+    if on {
+        el.bg(theme::signal_wash())
+            .border_color(theme::signal_line())
+            .text_color(theme::text())
+    } else {
+        el.border_color(theme::line_strong())
+            .text_color(theme::text_subtle())
+    }
+}
+
+/// The details columns in the order the details header has them (one setting, `column_order`,
+/// which a drag of a header writes too), each a label that shows or hides it when clicked. A label
+/// is dragged to another place as the rows of Settings › Context menu's order are (#2229): its
+/// place left empty, a copy under the pointer, the insertion mark where it lands; from the
+/// keyboard, Alt or Shift+Alt with the arrows, Home or End moves it, its new place told. The
+/// header's right-click menu flips the same settings, and the header follows a move at once.
+fn column_toggles(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let s = p.s;
+    let moves = &p.panel.column_moves;
+    let weak = cx.entity().downgrade();
+    let dragging = cx.has_active_drag();
+    let lifted = moves.lifted.filter(|_| dragging);
+    let order = crate::prefs::parse_order(&s.column_order);
+    let count = order.len();
+    // Where the label lands, beside the one under the pointer; not where it would stay.
+    let mark = lifted
+        .zip(moves.target)
+        .filter(|(col, (over, after))| landing(&order, *col, *over, *after).is_some())
+        .map(|(_, target)| target);
+    let labels = order.iter().enumerate().map(|(ix, &col)| {
+        let on = col.enabled_in(s);
+        let label = SharedString::from(col.label().into_owned());
+        let away = lifted == Some(col);
+        let el = column_shape(
+            div()
+                .id(("col-chip", col as usize))
+                .debug_selector(move || format!("col-chip {}", col.key())),
+        )
+        .a11y_toggle(label.clone(), on)
+        .aria_position_in_set(ix + 1)
+        .aria_size_of_set(count)
+        .key_stop()
+        .key_context(COLUMN_CONTEXT)
+        .relative();
+        // Lifted, its place stays, empty, and still says where the label lands over it.
+        let el = if away {
+            el.border_color(theme::line())
+        } else {
+            column_colors(el, on).when(!on && !dragging, |d| d.hover(|s| s.bg(theme::wash())))
+        };
+        let el = crate::reorder::draggable(el, false)
+            .child(div().when(away, Styled::invisible).child(label.clone()))
+            .when_some(mark.filter(|(over, _)| *over == col), |d, (_, after)| {
+                d.child(crate::reorder::insertion_mark(true, !after))
             })
-            .when(!on, |d| {
-                d.border_color(theme::line_strong())
-                    .text_color(theme::text_subtle())
-                    .hover(|s| s.bg(theme::wash()))
-            })
-            .child(SharedString::from(col.label().into_owned()))
             .on_click(move |_, _, cx| {
                 set(cx, |st| {
                     if let Some(on) = col.setting(st) {
                         *on = !*on;
                     }
                 });
+            });
+        let start = weak.clone();
+        let over = weak.clone();
+        let el = el
+            .on_drag(DraggedColumn(col), move |dragged, grabbed, _, cx| {
+                lift(&start, dragged.0, cx);
+                let label = label.clone();
+                cx.new(|_| LiftedColumn { label, on, grabbed })
             })
-    };
+            .on_drag_move(move |e: &gpui::DragMoveEvent<DraggedColumn>, _, cx| {
+                if e.bounds.contains(&e.event.position) {
+                    let after = e.event.position.x > e.bounds.center().x;
+                    aim(&over, Some((col, after)), cx);
+                }
+            });
+        let by_key = |to: crate::key_reorder::KeyMove| {
+            let weak = weak.clone();
+            move |cx: &mut App| move_by_key(&weak, col, to, cx)
+        };
+        let (earlier, later, first, last) = (
+            by_key(crate::key_reorder::KeyMove::Earlier),
+            by_key(crate::key_reorder::KeyMove::Later),
+            by_key(crate::key_reorder::KeyMove::First),
+            by_key(crate::key_reorder::KeyMove::Last),
+        );
+        el.on_action(move |_: &crate::key_reorder::MoveEarlier, _, cx| earlier(cx))
+            .on_action(move |_: &crate::key_reorder::MoveLater, _, cx| later(cx))
+            .on_action(move |_: &crate::key_reorder::MoveFirst, _, cx| first(cx))
+            .on_action(move |_: &crate::key_reorder::MoveLast, _, cx| last(cx))
+    });
+    let labels: Vec<gpui::Stateful<gpui::Div>> = labels.collect();
+    let said = moves.said.clone();
+    let (left, dropped) = (weak.clone(), weak);
     div()
+        .id("column-chips")
         .debug_selector(|| "column-chips".to_owned())
+        .a11y(gpui::Role::Group, t!("settings.columns"))
+        .a11y_announce_each(moves.turn, move || said)
         .flex()
         .flex_wrap()
         .justify_end()
         .gap(theme::s_6())
-        .children(
-            Col::ALL
-                .into_iter()
-                .filter(|c| Col::MOVABLE.contains(c))
-                .map(chip),
-        )
+        .children(labels)
+        // Off the labels it lands nowhere; back over one, that says where.
+        .on_drag_move(move |e: &gpui::DragMoveEvent<DraggedColumn>, _, cx| {
+            if !e.bounds.contains(&e.event.position) {
+                aim(&left, None, cx);
+            }
+        })
+        .on_drop(move |dragged: &DraggedColumn, _, cx| let_go(&dropped, dragged.0, cx))
         .into_any_element()
+}
+
+/// The place `col` takes, let go beside the label of `over` (after it, or before it), in `order`;
+/// `None` where it already is.
+fn landing(order: &[Col], col: Col, over: Col, after: bool) -> Option<usize> {
+    let from = order.iter().position(|c| *c == col)?;
+    let gap = order.iter().position(|c| *c == over)? + usize::from(after);
+    let place = if gap > from { gap - 1 } else { gap };
+    (place != from).then_some(place)
+}
+
+/// The order the columns are in now.
+fn column_order(cx: &mut App) -> [Col; Col::MOVABLE.len()] {
+    crate::prefs::parse_order(&SettingsStore::global(cx).read(cx).settings.column_order)
+}
+
+/// Saves `order`, which the details header follows at once.
+fn save_order(order: [Col; Col::MOVABLE.len()], cx: &mut App) {
+    set(cx, move |st| {
+        st.column_order = crate::prefs::order_keys(&order);
+    });
+}
+
+/// A drag of `col`'s label starts: its place is left empty, and it lands nowhere yet.
+fn lift(weak: &WeakEntity<SettingsPanel>, col: Col, cx: &mut App) {
+    let _ = weak.update(cx, |panel, cx| {
+        panel.column_moves.lifted = Some(col);
+        panel.column_moves.target = None;
+        cx.notify();
+    });
+}
+
+/// Notes the label the dragged one would land beside, and draws the mark there; `None` while it
+/// is over none.
+fn aim(weak: &WeakEntity<SettingsPanel>, target: Option<(Col, bool)>, cx: &mut App) {
+    let _ = weak.update(cx, |panel, cx| {
+        if panel.column_moves.target != target {
+            panel.column_moves.target = target;
+            cx.notify();
+        }
+    });
+}
+
+/// `col`'s label was let go over the labels: it goes where the mark was.
+fn let_go(weak: &WeakEntity<SettingsPanel>, col: Col, cx: &mut App) {
+    let target = weak
+        .update(cx, |panel, cx| {
+            panel.column_moves.lifted = None;
+            cx.notify();
+            panel.column_moves.target.take()
+        })
+        .ok()
+        .flatten();
+    let Some((over, after)) = target else {
+        return;
+    };
+    let order = column_order(cx);
+    if let Some(place) = landing(&order, col, over, after) {
+        save_order(crate::prefs::placed(order, col, place), cx);
+    }
+}
+
+/// Alt or Shift+Alt with an arrow, Home or End on `col`'s label: it moves one place (or to an
+/// end), as a drag there does, and keeps the keyboard; screen readers are told its new place.
+fn move_by_key(
+    weak: &WeakEntity<SettingsPanel>,
+    col: Col,
+    to: crate::key_reorder::KeyMove,
+    cx: &mut App,
+) {
+    let order = column_order(cx);
+    let Some(at) = order.iter().position(|c| *c == col) else {
+        return;
+    };
+    let Some(place) = crate::key_reorder::target(at, order.len(), to) else {
+        return;
+    };
+    save_order(crate::prefs::placed(order, col, place), cx);
+    let said = crate::key_reorder::position_text(place, order.len());
+    let _ = weak.update(cx, |panel, cx| {
+        let moves = &mut panel.column_moves;
+        moves.said = Some(said);
+        moves.turn = moves.turn.wrapping_add(1);
+        cx.notify();
+    });
 }
 
 #[cfg(test)]

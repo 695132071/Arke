@@ -208,7 +208,7 @@ pub(super) fn section(
     window: &Window,
     cx: &mut Context<SettingsPanel>,
 ) -> Vec<AnyElement> {
-    let query = page.search.read(cx).committed_text();
+    let query = page.search.read(cx).query_text();
     let shown: Vec<(usize, &'static Command)> = {
         let all: Vec<(usize, &'static Command)> = COMMANDS.iter().enumerate().collect();
         let texts: Vec<String> = all

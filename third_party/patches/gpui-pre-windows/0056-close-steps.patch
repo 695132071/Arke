@@ -196,10 +196,10 @@ index 597624a8be933a895787e33150307b5d41ef1781..35ff21ab3ddb89e9e62634ef6e22289a
  }
  
 diff --git a/src/directx_renderer.rs b/src/directx_renderer.rs
-index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe392f47a88 100644
+index 35e7d124d77ac70fa82e493345eefa55432010c0..160e51958b767e96ca293d912933b394ae331c7f 100644
 --- a/src/directx_renderer.rs
 +++ b/src/directx_renderer.rs
-@@ -61,6 +61,9 @@ pub(crate) struct DirectXRenderer {
+@@ -70,6 +70,9 @@ pub(crate) struct DirectXRenderer {
      /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
      /// meaning we lost all the allocated gpu textures and scene resources.
      skip_draws: bool,
@@ -209,7 +209,7 @@ index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe3
  }
  
  /// Direct3D objects
-@@ -278,9 +281,38 @@ impl DirectXRenderer {
+@@ -305,9 +308,38 @@ impl DirectXRenderer {
              height: 1,
              pending_size: None,
              skip_draws: false,
@@ -248,7 +248,7 @@ index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe3
      pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
          self.atlas.clone()
      }
-@@ -364,6 +396,10 @@ impl DirectXRenderer {
+@@ -401,6 +433,10 @@ impl DirectXRenderer {
      }
  
      fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
@@ -259,7 +259,7 @@ index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe3
          let disable_direct_composition = self.direct_composition.is_none();
  
          unsafe {
-@@ -374,9 +410,10 @@ impl DirectXRenderer {
+@@ -411,9 +447,10 @@ impl DirectXRenderer {
                      .log_err();
              }
  
@@ -272,7 +272,7 @@ index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe3
                  devices.device_context.ClearState();
                  devices.device_context.Flush();
                  #[cfg(debug_assertions)]
-@@ -384,10 +421,6 @@ impl DirectXRenderer {
+@@ -421,10 +458,6 @@ impl DirectXRenderer {
                      .context("Failed to report live objects after device lost")
                      .log_err();
              }
@@ -283,7 +283,7 @@ index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe3
              self.devices.take();
          }
  
-@@ -446,6 +479,10 @@ impl DirectXRenderer {
+@@ -484,6 +517,10 @@ impl DirectXRenderer {
          // zed#63821
          top_border_height: u32,
      ) -> Result<()> {
@@ -294,7 +294,7 @@ index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe3
          if self.skip_draws {
              // skip drawing this frame, we just recovered from a device lost event
              // and so likely do not have the textures anymore that are required for drawing
-@@ -762,6 +799,12 @@ impl DirectXRenderer {
+@@ -800,6 +837,12 @@ impl DirectXRenderer {
  
      /// Arke: gives the swap chain the size `resize` last noted, if any. Called before each frame.
      pub(crate) fn apply_pending_resize(&mut self) -> Result<()> {
@@ -307,7 +307,7 @@ index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe3
          match self.pending_size.take() {
              Some(new_size) => self.resize_buffers(new_size),
              None => Ok(()),
-@@ -2746,6 +2789,51 @@ mod tests {
+@@ -2962,6 +3005,51 @@ mod tests {
          assert!(!is_opaque_rectangle(&gradient));
      }
  
@@ -360,10 +360,10 @@ index 59b038517004d9e1a22fdfc72ee49cd933b9502f..9ea1a7d1840e7abf1c1065ac02893fe3
      fn new_devices_start_with_an_empty_cache() -> Result<()> {
          let Some(device) = warp_device() else {
 diff --git a/src/events.rs b/src/events.rs
-index 3619b1c534d4d6a19f34cd206cf212381fee6ce2..5fbb44ab8756d008a56964d131c430735af85a0e 100644
+index f20e60c56ba4706afb250c4d94ce11c2aedd195b..2483f96238c63ac6529d01ef11737ab19146d820 100644
 --- a/src/events.rs
 +++ b/src/events.rs
-@@ -387,25 +387,29 @@ impl WindowsWindowInner {
+@@ -396,25 +396,29 @@ impl WindowsWindowInner {
      }
  
      fn handle_destroy_msg(&self, handle: HWND) -> Option<isize> {
@@ -397,7 +397,7 @@ index 3619b1c534d4d6a19f34cd206cf212381fee6ce2..5fbb44ab8756d008a56964d131c43073
          }
          unsafe {
              PostMessageW(
-@@ -416,6 +420,14 @@ impl WindowsWindowInner {
+@@ -425,6 +429,14 @@ impl WindowsWindowInner {
              )
              .log_err();
          }
@@ -413,7 +413,7 @@ index 3619b1c534d4d6a19f34cd206cf212381fee6ce2..5fbb44ab8756d008a56964d131c43073
      }
  
 diff --git a/src/gpui_windows.rs b/src/gpui_windows.rs
-index 1aff1e2bd6701ed9af230516c34e130052d03d44..775541f3d05349f4e271517408e8fd4bb4d09dc3 100644
+index 3102aac21ba53f6bf860ffbab48c3e0a9959016b..cf91ff935098d1a31a10b33b33cc707177353d70 100644
 --- a/src/gpui_windows.rs
 +++ b/src/gpui_windows.rs
 @@ -1,6 +1,7 @@
@@ -433,7 +433,7 @@ index 1aff1e2bd6701ed9af230516c34e130052d03d44..775541f3d05349f4e271517408e8fd4b
  pub(crate) use direct_write::*;
  pub(crate) use directx_atlas::*;
 diff --git a/src/ui_activity.rs b/src/ui_activity.rs
-index e47e5b5a931e5182af71b15a8eb0489e76933a1a..2be4451d48a67dccdeb2fea70e41615c690cc9b1 100644
+index 9affebf0f6157c0b6db7c32e31a1c3ab9fb893ca..756fe832daee7ce67571469701aa7d9b58bbdd16 100644
 --- a/src/ui_activity.rs
 +++ b/src/ui_activity.rs
 @@ -1,7 +1,8 @@
@@ -444,9 +444,9 @@ index e47e5b5a931e5182af71b15a8eb0489e76933a1a..2be4451d48a67dccdeb2fea70e41615c
 +//! translated in the message loop, a foreground task, OLE calling a window's drop target, a step
 +//! of closing a window) and
  //! marks itself idle as the work returns; [`ui_activity`] reads the mark from any other thread.
- //! Arke polls it from a background thread and logs work that kept the thread for longer than half
- //! a second (`crates/app/src/ui_stall.rs`).
-@@ -51,7 +52,7 @@ pub enum UiWork {
+ //! Arke reads it from a background thread and logs work that kept the thread for longer than half
+ //! a second (`crates/app/src/ui_stall.rs`); while the UI thread idles that thread sleeps in
+@@ -61,7 +62,7 @@ pub enum UiWork {
      /// A foreground task, by where it was spawned.
      Task(&'static Location<'static>),
      /// Something else Windows calls the UI thread for, such as OLE asking a window's drop target
@@ -455,7 +455,7 @@ index e47e5b5a931e5182af71b15a8eb0489e76933a1a..2be4451d48a67dccdeb2fea70e41615c
      Event(&'static str),
  }
  
-@@ -62,6 +63,17 @@ pub(crate) static DRAG_OVER: &str = "OLE DragOver";
+@@ -72,6 +73,17 @@ pub(crate) static DRAG_OVER: &str = "OLE DragOver";
  pub(crate) static DRAG_LEAVE: &str = "OLE DragLeave";
  pub(crate) static DROP: &str = "OLE Drop";
  
@@ -474,10 +474,10 @@ index e47e5b5a931e5182af71b15a8eb0489e76933a1a..2be4451d48a67dccdeb2fea70e41615c
  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
  pub struct UiActivity {
 diff --git a/src/window.rs b/src/window.rs
-index 417ba7dab16d3fd31033cd64696cf2c661be05e6..e798ca71d99fb2ad735a4fa074baa0cec8056e98 100644
+index de283fe8a317fbaf9050f4776510c07ada221797..b5919969c553810f19384dd25d48a41814565cbb 100644
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -375,6 +375,37 @@ impl WindowsWindowInner {
+@@ -382,6 +382,37 @@ impl WindowsWindowInner {
          }))
      }
  
@@ -515,7 +515,7 @@ index 417ba7dab16d3fd31033cd64696cf2c661be05e6..e798ca71d99fb2ad735a4fa074baa0ce
      fn toggle_fullscreen(self: &Rc<Self>) {
          let this = self.clone();
          self.executor
-@@ -861,11 +892,21 @@ impl Drop for WindowsWindow {
+@@ -868,11 +899,21 @@ impl Drop for WindowsWindow {
              .spawn(async move {
                  this.dialog_owner.when_idle().await;
                  let handle = this.hwnd;

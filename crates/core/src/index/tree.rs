@@ -3,14 +3,15 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::RwLock;
 
 use super::{
     ATTR_HIDDEN, ATTR_RECALL_ON_DATA_ACCESS, Delta, FLAG_DIR, FLAG_HIDDEN, FLAG_LINK, FLAG_PRUNED,
-    Index, IndexedTree, ItemSink, Look, NO_PARENT, Node, attrs_of, eq_ignore_case, is_cloud_file,
-    is_skipped_dir, name_hash, rel_components, to_system_time,
+    Index, IndexedTree, ItemSink, Look, NO_PARENT, Node, TreeItem, attrs_of, eq_ignore_case,
+    is_cloud_file, is_skipped_dir, name_hash, rel_components, to_system_time,
 };
 use crate::entry::{Entry, EntryKind};
 
@@ -109,31 +110,36 @@ impl Children {
     }
 }
 
-/// An item of [`Index::items_under`] as a listing gives it: the attributes the Attributes column
-/// shows (`attrs`, with Hidden as `hidden` says) and, for a file, whether it's a cloud placeholder.
-fn indexed_entry(
-    name: &str,
-    kind: EntryKind,
-    size: u64,
-    mtime: u32,
-    hidden: bool,
-    cloud: bool,
-    attrs: u8,
-) -> Entry {
-    let mut attributes = attrs_of(attrs) & !ATTR_HIDDEN;
-    if hidden {
+/// What a listing says of an item the index holds as `look`: its kind, and its attributes (the
+/// ones the Attributes column shows, Hidden as the index knows it and, for a file, whether it's a
+/// cloud placeholder). One place for [`Index::items_under`] and [`Index::entry_of`], so an item
+/// kept by its id reads back as it was handed over.
+fn listed_as(look: &Look<'_>) -> (EntryKind, u32) {
+    let flags = look.flags;
+    let is_dir = flags & FLAG_DIR != 0;
+    let kind = if flags & FLAG_LINK != 0 {
+        EntryKind::Link { is_dir }
+    } else if is_dir {
+        EntryKind::Dir
+    } else {
+        EntryKind::File
+    };
+    let mut attributes = attrs_of(look.attrs) & !ATTR_HIDDEN;
+    if flags & FLAG_HIDDEN != 0 {
         attributes |= ATTR_HIDDEN;
     }
-    if cloud && kind == EntryKind::File {
+    if is_cloud_file(flags) && kind == EntryKind::File {
         attributes |= ATTR_RECALL_ON_DATA_ACCESS;
     }
-    Entry::new(name, kind, size, to_system_time(mtime), attributes)
+    (kind, attributes)
 }
 
 /// What [`Index::items_under`] keeps while it goes over the items below a folder.
-struct Below {
+struct Below<'a> {
     show_hidden: bool,
     tree: IndexedTree,
+    /// The index handed over with each item it holds as it is now ([`TreeItem::kept`]).
+    kept: Option<&'a Arc<Index>>,
 }
 
 /// What [`Below::visit`] made of a node.
@@ -146,38 +152,32 @@ enum Visited {
     Stop,
 }
 
-impl Below {
+impl Below<'_> {
     /// Hands an item (`look`: what it holds now), inside the folder at `parent_rel`, to `found`,
     /// or leaves it out (hidden). `enters`: the index goes into it, so its contents come next.
-    /// Leaves its relative path in `rel`.
+    /// `id`: its id in this index when the index holds it as it is now (not changed since the
+    /// build). Leaves its relative path in `rel`.
     fn visit(
         &mut self,
         look: &Look<'_>,
+        id: Option<u32>,
         enters: bool,
         parent_rel: &str,
         rel: &mut String,
         found: &mut ItemSink<'_>,
     ) -> Visited {
-        let flags = look.flags;
         rel.clear();
         if !parent_rel.is_empty() {
             rel.push_str(parent_rel);
             rel.push('\\');
         }
         rel.push_str(look.name);
-        let is_dir = flags & FLAG_DIR != 0;
-        let kind = if flags & FLAG_LINK != 0 {
-            EntryKind::Link { is_dir }
-        } else if is_dir {
-            EntryKind::Dir
-        } else {
-            EntryKind::File
-        };
-        let hidden = flags & FLAG_HIDDEN != 0;
+        let hidden = look.flags & FLAG_HIDDEN != 0;
         // What is inside a hidden folder isn't gone into either, as a walk leaves it.
         if hidden && !self.show_hidden {
             return Visited::Item;
         }
+        let (kind, attributes) = listed_as(look);
         let mut folder = false;
         if kind == EntryKind::Dir {
             if enters {
@@ -188,11 +188,16 @@ impl Below {
                 self.tree.unindexed.push(rel.clone());
             }
         }
-        let cloud = is_cloud_file(flags);
-        let entry = indexed_entry(
-            look.name, kind, look.size, look.mtime, hidden, cloud, look.attrs,
-        );
-        if found(rel.as_str(), entry).is_break() {
+        let item = TreeItem {
+            rel: rel.as_str(),
+            name: &rel[rel.len() - look.name.len()..],
+            kind,
+            size: look.size,
+            modified: to_system_time(look.mtime),
+            attributes,
+            kept: self.kept.zip(id),
+        };
+        if found(&item).is_break() {
             Visited::Stop
         } else if folder {
             Visited::Folder
@@ -281,10 +286,53 @@ impl Index {
         cancel: &AtomicBool,
         found: &mut ItemSink<'_>,
     ) -> Option<IndexedTree> {
+        self.items_below(None, dir, delta, show_hidden, cancel, found)
+    }
+
+    /// [`Self::items_under`] that hands each item this index holds as it is now with the index
+    /// and its id here ([`TreeItem::kept`]): what takes them can keep the index and 4 bytes per
+    /// item instead of the items (a search's results, #1912).
+    pub fn items_under_kept(
+        self: &Arc<Self>,
+        dir: &Path,
+        delta: Option<&Delta>,
+        show_hidden: bool,
+        cancel: &AtomicBool,
+        found: &mut ItemSink<'_>,
+    ) -> Option<IndexedTree> {
+        self.items_below(Some(self), dir, delta, show_hidden, cancel, found)
+    }
+
+    /// The entry [`Self::items_under`] hands over for item `id` (the name, kind, size, time and
+    /// attributes as this index holds them), as [`TreeItem::kept`] promises. `None` past the end.
+    pub fn entry_of(&self, id: u32) -> Option<Entry> {
+        let look = self.look(id)?;
+        let (kind, attributes) = listed_as(&look);
+        Some(Entry::new(
+            look.name,
+            kind,
+            look.size,
+            to_system_time(look.mtime),
+            attributes,
+        ))
+    }
+
+    /// [`Self::items_under`], with `kept` (this index) handed over with what it holds as it is
+    /// now.
+    fn items_below(
+        &self,
+        kept: Option<&Arc<Self>>,
+        dir: &Path,
+        delta: Option<&Delta>,
+        show_hidden: bool,
+        cancel: &AtomicBool,
+        found: &mut ItemSink<'_>,
+    ) -> Option<IndexedTree> {
         let top = self.resolve(dir, delta, cancel)?;
         let mut below = Below {
             show_hidden,
             tree: IndexedTree::default(),
+            kept,
         };
         // The current item's relative path, reused so an item costs no allocation of its own.
         let mut rel = String::new();
@@ -305,11 +353,13 @@ impl Index {
                     if visited.is_multiple_of(64 * 1024) && cancel.load(Ordering::Relaxed) {
                         return None;
                     }
-                    let (look, enters) = if (child as usize) < self.nodes.len() {
+                    let (look, id, enters) = if (child as usize) < self.nodes.len() {
                         let Some(look) = self.look_now(child, delta) else {
                             continue;
                         };
-                        (look, self.goes_into_now(child, delta))
+                        // Not changed since the build: what this index holds is how it is now.
+                        let id = (!self.is_gone(child)).then_some(child);
+                        (look, id, self.goes_into_now(child, delta))
                     } else {
                         let Some(look) = delta
                             .filter(|d| d.is_there(child))
@@ -317,9 +367,9 @@ impl Index {
                         else {
                             continue;
                         };
-                        (look, look.is_plain_folder())
+                        (look, None, look.is_plain_folder())
                     };
-                    match below.visit(&look, enters, &folder_rel, &mut rel, found) {
+                    match below.visit(&look, id, enters, &folder_rel, &mut rel, found) {
                         Visited::Stop => return None,
                         Visited::Folder => folders.push((child, rel.clone())),
                         Visited::Item => {}
@@ -357,7 +407,14 @@ impl Index {
                 let Some(look) = self.look(id).filter(|_| !self.is_gone(id)) else {
                     continue;
                 };
-                match below.visit(&look, self.goes_into(id), parent_rel, &mut rel, found) {
+                match below.visit(
+                    &look,
+                    Some(id),
+                    self.goes_into(id),
+                    parent_rel,
+                    &mut rel,
+                    found,
+                ) {
                     Visited::Stop => return None,
                     Visited::Folder => {
                         folders.insert(id, rel.clone());

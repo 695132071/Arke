@@ -571,3 +571,46 @@ fn share_roots_are_never_changed() {
         name: "New folder".into(),
     }));
 }
+
+/// #1791: where the shell can't connect to SMB shares (a fake without the capability, so this
+/// holds on any system), the add dialog doesn't offer a shared folder and starts on the first kind
+/// that works, and `smb://` or `\\server\share` in the path bar says so instead of failing.
+#[gpui::test]
+fn smb_is_not_offered_where_the_shell_cannot_connect_to_it(cx: &mut TestAppContext) {
+    use crate::net_dialog::NetDialogKind;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .no_smb
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+    super::screen::connect(cx);
+    cx.update(|window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_net_dialog(NetDialogKind::Map { letters: vec![] }, None, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    let screen = Screen::read(cx);
+    assert!(in_dialog(&screen, &t!("net.proto_smb")).is_none());
+    assert!(in_dialog(&screen, &t!("net.proto_sftp")).is_some());
+    // Started on the first one that works: its host field is there, not the share's.
+    assert!(field_text(cx, &t!("net.host")).is_some());
+    assert!(field_text(cx, &t!("net.folder")).is_none());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    let say = t!("net.smb_unsupported").into_owned();
+    for typed in ["smb://nas/media", r"\\nas\media"] {
+        cx.dispatch_action(FocusPathBar);
+        cx.simulate_input(typed);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(view.update(cx, |v, _| v.error.clone()), Some(say.clone()));
+        view.update(cx, |v, _| v.error = None);
+    }
+}

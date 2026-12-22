@@ -62,7 +62,7 @@ pub(super) const fn list_command(action: &SidebarAction) -> Option<MenuCommand> 
         A::OpenInExplorer(_) => C::RevealInExplorer,
         A::CutItem(_) => C::Cut,
         A::CopyItem(_) => C::Copy,
-        A::PasteInto(_) => C::Paste,
+        A::PasteInto(_) => C::PasteInto,
         A::RenameFolder(_) => C::Rename,
         A::DeleteFolder { .. } => C::Delete,
         A::CopyPath(_) => C::CopyPath,
@@ -71,6 +71,27 @@ pub(super) const fn list_command(action: &SidebarAction) -> Option<MenuCommand> 
         A::OpenFile(_) => C::Open,
         A::OpenAsFolder(_) => C::OpenAsFolder,
         A::RevealFile(_) => C::OpenFileLocation,
+        _ => return None,
+    })
+}
+
+/// The entry of Settings › Context menu (`menu_layout::ENTRIES`) of a row only a place's menu has:
+/// each is moved and turned off on its own, as every row of the list's menus. A row that is
+/// either of two (add or remove, move to the list or to the tiles) is one entry, as in the list.
+/// `None`: a row of the window's own menus, which that page doesn't arrange.
+pub(super) const fn place_entry(action: &SidebarAction) -> Option<&'static str> {
+    use SidebarAction as A;
+    Some(match action {
+        A::MoveToList(_) | A::MoveToTiles(_) => "move_place",
+        A::RenamePlace(_) | A::RenameFavorite(_) => "rename_place",
+        A::HidePlace(_) => "hide_place",
+        A::DisconnectDrive(_) => "disconnect",
+        A::EjectDrive(_) => "eject",
+        A::FormatDrive(_) => "format",
+        A::DiskCleanup(_) => "cleanup",
+        A::ForgetShare(_) | A::ForgetRemote(_) => "forget",
+        A::RequireSecure(_) => "secure",
+        A::RemoveRecent(_) => "remove_recent",
         _ => return None,
     })
 }
@@ -387,6 +408,7 @@ fn is_plain_folder(
     path: &Path,
     places: &[Place],
     settings: &Settings,
+    shares: &[PathBuf],
     device: Option<DeviceAccess>,
 ) -> bool {
     use arke_core::path::key;
@@ -410,8 +432,28 @@ fn is_plain_folder(
     let mine = key(path);
     let is_it = |place: &PathBuf| key(place) == mine;
     !(places.iter().any(|p| is_it(&p.path))
-        || settings.net_places.iter().any(is_it)
+        || shares.iter().any(is_it)
         || settings.remote_places.iter().any(|p| is_it(&p.url)))
+}
+
+/// Whether the favorite `path` is the location the pane failed to open (its error page says
+/// "not found" and the like). That is known from the pane's own background listing, so nothing
+/// here touches the disk; a favorite not opened since it broke keeps its whole menu.
+fn folder_is_gone(path: &Path, failed: Option<&crate::explorer::FailedNav>) -> bool {
+    failed.is_some_and(|failed| arke_core::path::same(&failed.path, path))
+}
+
+/// The rows of a favorite's menu that still make sense with its folder gone: taking it off the
+/// favorites, where it sits, its name, and copying its path.
+const fn works_without_folder(action: &SidebarAction) -> bool {
+    matches!(
+        action,
+        SidebarAction::TogglePin(_)
+            | SidebarAction::MoveToList(_)
+            | SidebarAction::MoveToTiles(_)
+            | SidebarAction::RenameFavorite(_)
+            | SidebarAction::CopyPath(_)
+    )
 }
 
 /// The menu of a file outside the file list: a recent file on Home, or (`favorite`) a favorite
@@ -546,6 +588,8 @@ impl Workspace {
         let view = self.active_view().read(cx);
         let places = &view.places;
         let settings = &store.read(cx).settings;
+        // The Network list (the session's), copied once as the menu opens.
+        let shares = store.read(cx).state.get().net_places.clone();
         let favorite = matches!(at, MenuFor::Favorite | MenuFor::HomeFavorite);
         if favorite && settings.is_favorite_file(path) {
             return file_menu(path, true, settings);
@@ -560,7 +604,7 @@ impl Workspace {
         let device = crate::remote_shell::device_allows(&view.services.remotes, path);
         let own = matches!(at, MenuFor::Tree { .. })
             && !top
-            && is_plain_folder(path, places, settings, device);
+            && is_plain_folder(path, places, settings, &shares, device);
         let mut items = vec![row(
             t!("sidebar.open_in_new_tab"),
             SidebarAction::OpenInNewTab(place.clone()),
@@ -578,7 +622,9 @@ impl Workspace {
 
         // Favorites. "Add" and "Remove" take the same row, so it stays put either way.
         items.push(row(
-            if settings.is_pinned(path, places) {
+            // A favorite's own menu always offers to remove it, whatever the folder it points at
+            // is doing (gone, slow, unreadable).
+            if favorite || settings.is_pinned(path, places) {
                 t!("sidebar.remove_favorite")
             } else {
                 t!("sidebar.add_favorite")
@@ -615,7 +661,7 @@ impl Workspace {
                 t!("menu.rename"),
                 SidebarAction::RenameFavorite(place.clone()),
             ));
-        } else if top && place_default_name(settings, places, path).is_some() {
+        } else if top && place_default_name(settings, &shares, places, path).is_some() {
             items.push(row(
                 t!("menu.rename"),
                 SidebarAction::RenamePlace(place.clone()),
@@ -635,7 +681,7 @@ impl Workspace {
             let kind = places.iter().find(|p| p.path == path).map(|p| p.kind);
             let mapped = matches!(kind, Some(PlaceKind::Drive { remote: true, .. }));
             let drive = matches!(kind, Some(PlaceKind::Drive { remote: false, .. }));
-            let net_place = settings.net_places.iter().any(|p| p == path);
+            let net_place = shares.iter().any(|p| p == path);
             if mapped {
                 items.push(row(
                     t!("sidebar.disconnect_drive"),
@@ -663,7 +709,7 @@ impl Workspace {
             }
             if mapped || net_place {
                 items.push(row(
-                    if crate::global_search::is_searched(settings, path) {
+                    if crate::global_search::is_searched(settings, &shares, path) {
                         t!("sidebar.unsearch_network")
                     } else {
                         t!("sidebar.search_network")
@@ -771,6 +817,11 @@ impl Workspace {
                     },
                 ),
             ]);
+        }
+        // A favorite whose folder is gone (renamed or deleted elsewhere) keeps the rows that don't
+        // need the folder, so it can still be taken off the list.
+        if favorite && folder_is_gone(path, view.failed.as_ref()) {
+            items.retain(|(_, action)| works_without_folder(action));
         }
         items
     }
@@ -1680,7 +1731,6 @@ mod tests {
             place(r"\\wsl.localhost\Ubuntu", PlaceKind::Wsl),
         ];
         let settings = Settings {
-            net_places: vec![r"\\nas\docs\team".into()],
             remote_places: vec![RemotePlace {
                 url: "sftp://me@box/srv".into(),
                 key_file: None,
@@ -1688,7 +1738,8 @@ mod tests {
             }],
             ..Settings::default()
         };
-        let can = |path: &str| is_plain_folder(Path::new(path), &places, &settings, None);
+        let shares = [PathBuf::from(r"\\nas\docs\team")];
+        let can = |path: &str| is_plain_folder(Path::new(path), &places, &settings, &shares, None);
         for path in [
             r"C:\",
             r"E:\",
@@ -1724,7 +1775,7 @@ mod tests {
         }
         // A folder on a phone, as far as the phone lets its folders be renamed and deleted.
         let dcim = Path::new("mtp://phone/Storage/DCIM");
-        let device = |access| is_plain_folder(dcim, &places, &settings, Some(access));
+        let device = |access| is_plain_folder(dcim, &places, &settings, &shares, Some(access));
         assert!(device(DeviceAccess::ALL));
         assert!(!device(DeviceAccess::default()));
         let deletes_only = DeviceAccess {
@@ -1732,6 +1783,47 @@ mod tests {
             ..DeviceAccess::default()
         };
         assert!(!device(deletes_only));
+    }
+
+    /// A favorite is gone when it is the location the pane failed to open, and only then.
+    #[test]
+    fn a_favorite_is_gone_when_the_pane_failed_to_open_it() {
+        let failed = crate::explorer::FailedNav {
+            path: PathBuf::from("renamed"),
+            reason: "not found".into(),
+        };
+        assert!(folder_is_gone(Path::new("renamed"), Some(&failed)));
+        assert!(!folder_is_gone(Path::new("here"), Some(&failed)));
+        assert!(!folder_is_gone(Path::new("renamed"), None));
+    }
+
+    /// With its folder gone a favorite keeps taking itself off the list, moving and renaming, and
+    /// nothing that opens or reads the folder.
+    #[test]
+    fn a_missing_folders_favorite_keeps_only_what_needs_no_folder() {
+        let path = || PathBuf::from("gone");
+        for keeps in [
+            SidebarAction::TogglePin(path()),
+            SidebarAction::MoveToList(path()),
+            SidebarAction::MoveToTiles(path()),
+            SidebarAction::RenameFavorite(path()),
+            SidebarAction::CopyPath(path()),
+        ] {
+            assert!(works_without_folder(&keeps));
+        }
+        for needs in [
+            SidebarAction::OpenInNewTab(path()),
+            SidebarAction::OpenInNewWindow(path()),
+            SidebarAction::OpenInSplit(path()),
+            SidebarAction::OpenTerminal(path()),
+            SidebarAction::OpenInExplorer(path()),
+            SidebarAction::PasteInto(path()),
+            SidebarAction::CopyItem(path()),
+            SidebarAction::Properties(path(), true),
+            SidebarAction::MoreOptions(path()),
+        ] {
+            assert!(!works_without_folder(&needs));
+        }
     }
 
     /// Paste needs only a place files can go into: the ones above too, but no server, phone's top,

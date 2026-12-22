@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use super::{HANDLED_KEYS, Settings, known_sections, lenient_field, string_list};
+use crate::session_state::OLD_KEYS;
 
 /// Puts `key`'s value into `slot`, which keeps its default when the file doesn't have the key.
 #[inline(never)]
@@ -84,9 +85,13 @@ macro_rules! settings {
             $(with(&mut keys, stringify!($list), $list, string_list)?;)*
             // What is left has no setting here. `HANDLED_KEYS`: migrations read those from the
             // raw file, or this version writes them itself, so keeping them would write them
-            // twice or bring an old switch back. Dropped here, so every way of reading settings
-            // (the file, a backup, a plain `serde_json` read) leaves them out.
-            keys.retain(|key, _| !HANDLED_KEYS.contains(&key.as_str()));
+            // twice or bring an old switch back. `OLD_KEYS`: the session an older version kept
+            // here, which lives in its own file now (`session_state.rs`). Dropped here, so every
+            // way of reading settings (the file, a backup, a plain `serde_json` read) leaves them
+            // out.
+            keys.retain(|key, _| {
+                !HANDLED_KEYS.contains(&key.as_str()) && !OLD_KEYS.contains(&key.as_str())
+            });
             *other = keys;
             Ok(settings)
         }
@@ -95,12 +100,12 @@ macro_rules! settings {
 
 settings! {
     plain:
-        pinned favorites quick_access_seen recycle_pinned recent one_tab_per_folder
+        pinned favorites quick_access_seen recycle_pinned one_tab_per_folder
         double_click_closes_tab preview_pane
         external_preview external_preview_switch global_search search_skip_build_dirs
         search_history remember_folders remember_commands home_recent_files search_network
         search_network_auto search_network_excluded
-        search_skipped_drives search_excluded search_defaults_added_back net_places
+        search_skipped_drives search_excluded search_defaults_added_back
         net_places_removed remote_places
         insecure_http dav_redirects place_names favorite_names favorite_files hidden_places sidebar_collapsed
         sidebar_peek sidebar_follow
@@ -120,7 +125,7 @@ settings! {
         shortcuts recent_commands update_auto update_checked update_dismissed update_route
         redirection_guard_by_policy taskbar_pins_id whats_new_auto whats_new_seen
         whats_new_previewed open_with_extra autostart start_menu start_menu_offered
-        onboarding_done onboarding_offered session session_windows window properties_window;
+        onboarding_done onboarding_offered;
     lenient:
         tab_layout tab_strip_place new_tab last_tab density search_default theme dark_shade accent
         tint material copy_path_style start_location sort_by folders default_view nav_scope

@@ -8,7 +8,7 @@ use std::time::Instant;
 use arke_core::{Entry, NavKind, SearchHit, Selection};
 use gpui::{App, Context, KeyDownEvent, MouseDownEvent, Pixels, ScrollStrategy, Window};
 
-use super::enter::{EnterIn, as_folder, opens_here};
+use super::enter::{EnterIn, as_folder, folder_shortcut_target, is_shortcut_file, opens_here};
 use super::{
     AppEvent, CursorFirst, CursorLast, CursorLeft, CursorNext, CursorPrev, CursorRight, Escape,
     Explorer, ExplorerEvent, ExtendFirst, ExtendLast, ExtendLeft, ExtendNext, ExtendPageDown,
@@ -817,9 +817,6 @@ impl Explorer {
         crate::search_history::SearchHistory::record(&path, false, cx);
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
-        let shortcut = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
         let archive = as_folder(&path);
         spawn_thread("shell-open", move || {
             if let Some(folder) = archive
@@ -828,7 +825,7 @@ impl Explorer {
                 let _ = tx.send(AppEvent::OpenFolder(folder));
                 return;
             }
-            if shortcut && let Some((target, true)) = shell.shortcut_target(&path) {
+            if let Some(target) = folder_shortcut_target(&*shell, &path) {
                 let _ = tx.send(AppEvent::OpenFolder(target));
                 return;
             }
@@ -885,9 +882,8 @@ impl Explorer {
             .into_iter()
             .partition(|path| arke_core::archive_path::in_archive(path));
         self.open_packed(packed, cx);
-        let is_shortcut =
-            |p: &PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
-        let (shortcuts, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(is_shortcut);
+        let (shortcuts, files): (Vec<_>, Vec<_>) =
+            paths.into_iter().partition(|p| is_shortcut_file(p));
         for path in shortcuts {
             self.open_file(path, cx);
         }
@@ -1275,7 +1271,8 @@ impl Explorer {
         self.open_row_in_tab(ix, activate, cx);
     }
 
-    /// Opens item `ix` in a new tab when it is a folder, or an archive Arke goes into.
+    /// Opens item `ix` in a new tab when it is a folder, an archive Arke goes into or a shortcut
+    /// to a folder (#875).
     fn open_row_in_tab(&self, ix: usize, activate: bool, cx: &mut Context<Self>) {
         match self.path_at(ix) {
             Some((path, true)) => cx.emit(ExplorerEvent::OpenInNewTab { path, activate }),

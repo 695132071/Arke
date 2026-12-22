@@ -841,6 +841,12 @@ const DROPS: &[(&str, usize, usize, &str)] = &[
         "the collapsed sidebar's folders, the zips among its favorites and its Recycle Bin",
     ),
     ("workspace/render.rs", 1, 0, "a tab after the last one"),
+    (
+        "workspace/settings_panel/sorting.rs",
+        1,
+        0,
+        "the details columns' labels in Settings: labels reordered",
+    ),
     ("workspace/sidebar.rs", 0, 1, "the shelf"),
     (
         "workspace/sidebar/favorites.rs",
@@ -946,6 +952,14 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "the crash log writer's queue; never drawn",
     ),
     (
+        "crashlog.rs WHO",
+        "the user and machine names the log leaves out; read once, never drawn",
+    ),
+    (
+        "crashlog.rs ON_PANIC",
+        "what a panic saves before the process ends; never drawn",
+    ),
+    (
         "explorer.rs CLAIMED",
         "cold-start timing logged once; never drawn",
     ),
@@ -969,6 +983,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ),
     ("explorer/dnd/hold.rs NEXT", "id counter; never drawn"),
     ("explorer/menu/archive.rs NEXT", "id counter; never drawn"),
+    (
+        "explorer/menu/parts.rs ABSENT",
+        "owners found gone, read only as a menu opens to decide what to draw ahead; the open menu itself is changed by the `Coming` event, which redraws it, and no other view follows it",
+    ),
     (
         "explorer/menu/windows_menu.rs EVERY_FILE",
         "which packaged commands the classic menu brings, learned from each; never drawn",
@@ -1215,6 +1233,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "whether Arke runs elevated, read once",
     ),
     (
+        "platform/windows.rs UI_THREAD",
+        "the UI thread's handle for the stall log's CPU reading; set once, never drawn",
+    ),
+    (
         "platform/windows/folder_com.rs LAST_CALL_MS",
         "COM server idle timer; never drawn",
     ),
@@ -1331,6 +1353,14 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "display preference: set only through its setter, which bumps prefs::Revision",
     ),
     (
+        "resource_growth.rs LOGGED_GROWTH",
+        "the resource counts a log line was last written at; never drawn",
+    ),
+    (
+        "startup_wait.rs READY",
+        "closes when the first window's devices are there; read at startup, never drawn",
+    ),
+    (
         "remote_shell.rs CHANGED",
         "queue of folders changed remotely; never drawn",
     ),
@@ -1429,6 +1459,26 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "shell_host/again.rs READ",
         "shell helper process: what open menus were read from; never drawn",
+    ),
+    (
+        "shell_host/away.rs FOLLOW",
+        "whether the menu hosts are closed while the user is away (#2157); never drawn",
+    ),
+    (
+        "shell_host/away.rs QUEUE",
+        "closing and rebuilding the menu hosts, in order; never drawn",
+    ),
+    (
+        "shell_host/away.rs RUNNING",
+        "whether a thread carries out the queue; never drawn",
+    ),
+    (
+        "shell_host/away.rs REBUILT",
+        "when the hosts were made again, for the first menu's log line; never drawn",
+    ),
+    (
+        "shell_host/away.rs SPARE_WAS",
+        "whether a spare host existed when they were closed; never drawn",
     ),
     (
         "shell_host/learned.rs LEARNED",
@@ -1565,6 +1615,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "workspace/settings_panel/reset.rs MARK",
         "the Settings row being drawn, set and read within one draw",
+    ),
+    (
+        "workspace/settings_panel/rows.rs ROW_TEXTS",
+        "the Settings row being drawn and how many of its texts have a node, set and read within one draw",
     ),
     (
         "workspace/settings_panel/search.rs BUILD",
@@ -1725,8 +1779,30 @@ const NOT_DRAWN: &[(&str, &str)] = &[
          by its pane's event, which notifies",
     ),
     (
+        "droppable.rs Registered",
+        "the functions that drop the caches; never drawn",
+    ),
+    (
         "explorer/sizes.rs SizeCache",
         "folder sizes; results reach the lists through their own events",
+    ),
+    (
+        "explorer/view.rs BackdropHeld",
+        "whether the background image is held in memory; the image is drawn from the theme, \
+         not from this",
+    ),
+    (
+        "platform/windows/folder_handler.rs Wishes",
+        "where the folder handler's thread takes a moved exe and the give-back on quit; never \
+         drawn",
+    ),
+    (
+        "low_memory.rs Subscribers",
+        "who is told when memory runs short; never drawn",
+    ),
+    (
+        "low_memory.rs Watching",
+        "whether the low-memory watch has started; never drawn",
     ),
     (
         "folder_views.rs GlobalFolderViews",
@@ -1747,6 +1823,18 @@ const NOT_DRAWN: &[(&str, &str)] = &[
     (
         "quick_access.rs State",
         "when Quick Access was last read; never drawn",
+    ),
+    (
+        "disk_turns.rs GlobalTurns",
+        "the disks' reading turns, set once; background readers wait on them, never drawn",
+    ),
+    (
+        "recent_watch.rs RecentWatch",
+        "whether the recent items changed since they were read; read on activation, never drawn",
+    ),
+    (
+        "follow_settings.rs JumpList",
+        "the jump list's thread and what it was last given; never drawn",
     ),
     (
         "saved_workspaces.rs GlobalWorkspaces",
@@ -2025,6 +2113,8 @@ const TEST_HOOKS: &[(&str, &str)] = &[
         SETS_UP,
     ),
     ("app/explorer/elevate.rs run_elevated_for_test", INSIDE),
+    ("app/resident.rs gpu_release_for_test", INSIDE),
+    ("app/shell_host/away.rs steps_for_test", INSIDE),
     ("app/archive_password.rs appears_for_test", MOTION),
     ("app/explorer/confirm.rs confirm_pressed_for_test", DRAWN),
     ("app/explorer/details.rs header_columns_for_test", DRAWN),
@@ -2114,6 +2204,8 @@ const TEST_HOOKS: &[(&str, &str)] = &[
     ),
     ("app/explorer/view/context_bar.rs row_debug_for_test", DRAWN),
     ("app/home.rs card_drag_for_test", MOTION),
+    // The field is masked: the window never shows what is in it.
+    ("app/net_dialog.rs password_for_test", INSIDE),
     ("app/net_dialog.rs remote_url_for_test", INSIDE),
     ("app/op_center.rs notified_for_test", OUTSIDE),
     ("app/properties.rs cancel_for_test", INSIDE),
@@ -2199,6 +2291,8 @@ const TEST_HOOKS: &[(&str, &str)] = &[
         "app/workspace/whats_new_page.rs whats_new_for_test",
         REACHES,
     ),
+    // Stands in for a server that keeps no extended attributes (#2228).
+    ("platform/windows/fast_copy.rs refuse_eas_for_test", SETS_UP),
     // Stands in for security software that refuses Arke's own copy of a file.
     ("platform/windows/fast_copy.rs refuse_for_test", SETS_UP),
     // Stands in for a drive that refuses copy flags (Remote Desktop's redirected drives, #1804),
@@ -2600,8 +2694,8 @@ const KEY_IN_TEXT_ALLOWED: &[(&str, &str)] = &[
     ),
     (
         "menuorder.keys",
-        "Alt with the arrows on a row of the menu order's lists: the rows' own keys in their own \
-         key context (menu_editor::bind_keys), not Go up",
+        "Shift+Alt (and Alt) with the arrows on a row of the menu order's lists: the rows' own \
+         keys in their own key context (menu_editor::bind_keys), not Go up",
     ),
 ];
 

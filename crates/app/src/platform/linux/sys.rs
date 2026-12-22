@@ -169,12 +169,30 @@ pub(crate) fn sync_ui_settings(cx: &mut gpui::App) {
 /// disk of this machine, and always for a network mount, whose every read waits on a round trip
 /// as a seek does. False when sysfs can't tell.
 pub(crate) fn drive_seeks(root: &std::path::Path) -> bool {
-    arke_platform::linux::disks::seeks(root).unwrap_or(false)
+    drive_seek_penalty(root) == Some(true)
+}
+
+/// [`drive_seeks`], with `None` when sysfs can't tell.
+pub(crate) fn drive_seek_penalty(root: &std::path::Path) -> Option<bool> {
+    arke_platform::linux::disks::seeks(root)
+}
+
+/// Whether watching a whole tree for changes costs nothing until something changes. Not here:
+/// inotify watches one folder at a time, so a tree watch first goes through every folder below
+/// (`arke_core::tree_watch`), a walk of its own.
+pub(crate) const fn tree_watch_is_free() -> bool {
+    false
 }
 
 /// The mount points of the fixed disks the user browses.
 pub(crate) fn fixed_drive_roots() -> Vec<std::path::PathBuf> {
     arke_platform::linux::disks::fixed_roots(&arke_platform::paths::home())
+}
+
+/// The mount points of fixed disks the sidebar doesn't list, next to the `indexed` drives: part of
+/// this computer, so of "This PC" search.
+pub(crate) fn unlisted_fixed_roots(indexed: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    arke_platform::linux::disks::unlisted_fixed_roots(indexed, &arke_platform::paths::home())
 }
 
 /// The mount points of the network shares (NFS, SMB, sshfs, WebDAV...) the user browses.
@@ -240,6 +258,11 @@ pub(crate) fn background_work_ok() -> bool {
 /// This process's memory use, as `/proc/self/status` tells it.
 pub(crate) fn memory_use() -> Option<(u64, u64, u64, u64)> {
     arke_platform::linux::system::memory_use()
+}
+
+/// The descriptors and threads this process holds, from `/proc/self`.
+pub(crate) fn resource_counts() -> crate::platform::types::ResourceCounts {
+    arke_platform::linux::system::resource_counts()
 }
 
 /// Whether NetworkManager says the connection is metered.

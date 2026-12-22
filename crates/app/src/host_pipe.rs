@@ -29,7 +29,7 @@ pub(crate) struct StandIn {
 /// The command that starts a host: this exe with `args`; in tests the test binary running only
 /// `stand_in`. Its stdin and stdout are piped, its stderr dropped.
 pub(crate) fn host_command(args: &[&str], stand_in: &StandIn) -> std::io::Result<Command> {
-    let mut command = Command::new(std::env::current_exe()?);
+    let mut command = Command::new(crate::paths::own_exe()?);
     if cfg!(test) {
         command
             .args([

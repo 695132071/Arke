@@ -73,7 +73,7 @@ fn start() -> Option<flume::Sender<Ask>> {
 }
 
 fn run(asks: &flume::Receiver<Ask>) {
-    let Ok(_com) = Com::init() else {
+    let Ok(_com) = Com::init_waiting() else {
         log::warn!("virtual desktops: COM isn't available");
         return;
     };
@@ -119,4 +119,49 @@ fn on_current(manager: &IVirtualDesktopManager, window: WindowRef) -> Option<boo
     unsafe { manager.IsWindowOnCurrentVirtualDesktop(hwnd) }
         .map(windows::core::BOOL::as_bool)
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GetDesktopWindow, GetWindowThreadProcessId, HWND_MESSAGE, SMTO_NORMAL,
+        SendMessageTimeoutW, WM_NULL,
+    };
+
+    use super::*;
+    use crate::types::TaskbarProgress;
+
+    /// The threads that wait for work between calls to the shell own no hidden window that never
+    /// answers: another program sending it something would wait for as long as Arke runs.
+    #[test]
+    fn waiting_threads_leave_no_window_that_never_answers() {
+        // SAFETY: plain call, no arguments.
+        let window = WindowRef::from_raw(unsafe { GetDesktopWindow() }.0 as isize);
+        assert_eq!(on_current_desktop(&[window]).len(), 1);
+        crate::windows::taskbar_progress::set(window, TaskbarProgress::Off);
+        // Asked again, so the first question has been dealt with and its thread is waiting.
+        assert_eq!(on_current_desktop(&[window]).len(), 1);
+        std::thread::sleep(WAIT);
+
+        let after = |window: HWND| {
+            // SAFETY: walks the message-only windows; a window that is gone ends the walk.
+            unsafe { FindWindowExW(Some(HWND_MESSAGE), Some(window), None, None) }
+        };
+        let mut looked_at = HWND::default();
+        while let Ok(next) = after(looked_at) {
+            looked_at = next;
+            let mut pid = 0;
+            // SAFETY: a plain handle and a valid out pointer.
+            unsafe { GetWindowThreadProcessId(next, Some(&raw mut pid)) };
+            if pid != std::process::id() {
+                continue;
+            }
+            // SAFETY: WM_NULL has no arguments; the wait is limited.
+            let answered = unsafe {
+                SendMessageTimeoutW(next, WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 2000, None)
+            };
+            assert_ne!(answered.0, 0, "{next:?} doesn't answer");
+        }
+    }
 }

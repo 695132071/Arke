@@ -776,4 +776,24 @@ mod tests {
         assert!(matches!(dav.list("/dav"), Err(RemoteError::Server(_))));
         assert!(matches!(dav.mkdir("/dav/a"), Err(RemoteError::Exists)));
     }
+
+    /// How long the answer for a folder of 10,000 files takes to read. Run in release.
+    #[test]
+    #[ignore = "benchmark; run manually"]
+    #[expect(clippy::print_stdout, reason = "the result")]
+    fn list_speed() {
+        let (head, rest) = NEXTCLOUD.split_at(NEXTCLOUD.find(" <d:response>").unwrap());
+        let (items, tail) = rest.split_at(rest.find("</d:multistatus>").unwrap());
+        let xml = format!("{head}{}{tail}", items.repeat(10_000));
+        let count = parse_multistatus(&xml).unwrap().len();
+        let mut took: Vec<_> = (0..31)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                assert_eq!(parse_multistatus(&xml).unwrap().len(), count);
+                started.elapsed()
+            })
+            .collect();
+        took.sort();
+        println!("{count} items: median {:?}, best {:?}", took[15], took[0]);
+    }
 }

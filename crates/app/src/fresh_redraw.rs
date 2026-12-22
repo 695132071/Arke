@@ -17,7 +17,7 @@
 //! - every window's reuse of what it drew last: [`App::refresh_windows`] marks them all as
 //!   refreshing, which turns off cached views and the replay of the last frame's paint;
 //! - the decoded pictures and the thumbnails held in memory, as when the last window closes
-//!   ([`crate::media::MediaStore::release_all`]): they load again from the disk cache, so wait for
+//!   ([`crate::droppable::drop_all`]): they load again from the disk cache, so wait for
 //!   them before the second picture;
 //! - each pane's layouts made from the list: the sections and the grouped grid, the List view's
 //!   cell width, the flattened tree and the selection's totals ([`Workspace::forget_drawn`]).
@@ -51,7 +51,7 @@ pub(crate) fn run(cx: &mut App) {
             let _ = workspace.update(cx, |workspace, _, cx| workspace.forget_drawn(cx));
         }
     }
-    crate::media::MediaStore::release_all(cx);
+    crate::droppable::drop_all(cx, crate::droppable::Reason::NoWindow);
     if let Err(error) = cx.text_system().add_fonts(Vec::new()) {
         log::warn!("fresh_redraw: the shaped lines were not forgotten: {error:#}");
     }

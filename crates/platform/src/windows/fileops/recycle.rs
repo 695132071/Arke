@@ -11,17 +11,26 @@
 //!    ends the delete too.
 //! 3. The rest fits. The fast Recycle Bin moves what it can (`windows/fast_recycle.rs`), and the
 //!    copy engine, with nothing left to ask, what it can't.
+//!
+//! A sync client may let nothing out of its folder, and the bin is outside it: the engine then
+//! fails with "access to the cloud file is denied" (a phone's folder, #2143). Those items are
+//! reported as having no Recycle Bin ([`without_bin`]), so Arke asks about deleting them for good
+//! as it does on such a drive; nothing here deletes them.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use arke_core::failure::FailReason;
+
 use super::engine::{EngineUndo, perform_recorded};
 use super::perform::{and_then, put_back, with_fast, with_too_big};
 use super::{HIDE_PROGRESS, WINDOWS_ASKS};
 use crate::error::PlatformError;
-use crate::types::{BinAnswer, BinQuestion, FileOp, OpOutcome, OpProgress, Undo, WindowRef};
+use crate::types::{
+    BinAnswer, BinQuestion, FileOp, ItemFailure, OpOutcome, OpProgress, Undo, WindowRef,
+};
 use crate::windows::fast_recycle::{Batch, Fit, Item, Limits, Outcome, Sorted};
 
 /// How a delete ended, and what undoes what it did.
@@ -62,9 +71,78 @@ fn recycle(
     progress: &OpProgress,
     engine: &mut Engine<'_>,
 ) -> Ended {
-    if let [one] = paths {
-        return recycle_one(one, limits, batch, progress, engine);
+    let (result, undo) = if let [one] = paths {
+        recycle_one(one, limits, batch, progress, engine)
+    } else {
+        recycle_many(paths, limits, batch, progress, engine)
+    };
+    (without_bin(paths, result), undo)
+}
+
+/// `result` of recycling `paths`, with the ones their sync client kept from leaving its folder
+/// reported as having no Recycle Bin (module docs). One failing inside a folder of `paths` stands
+/// for that folder, which didn't go either.
+fn without_bin(
+    paths: &[PathBuf],
+    result: Result<OpOutcome, PlatformError>,
+) -> Result<OpOutcome, PlatformError> {
+    use windows::Win32::Foundation::ERROR_CLOUD_FILE_ACCESS_DENIED;
+    let Err(PlatformError::Items { failed }) = result else {
+        return result;
+    };
+    let hresult = ERROR_CLOUD_FILE_ACCESS_DENIED
+        .to_hresult()
+        .0
+        .cast_unsigned();
+    let refused = |failure: &ItemFailure| {
+        failure
+            .code
+            .is_some_and(|code| code == hresult || code == ERROR_CLOUD_FILE_ACCESS_DENIED.0)
+    };
+    let mut kept: Vec<ItemFailure> = Vec::new();
+    let mut out = Vec::with_capacity(failed.len());
+    for mut failure in failed {
+        let item = refused(&failure)
+            .then(|| {
+                let path = arke_core::path::unverbatim(&failure.path);
+                paths
+                    .iter()
+                    .find(|item| arke_core::path::is_within(&path, item))
+            })
+            .flatten();
+        let Some(item) = item else {
+            out.push(failure);
+            continue;
+        };
+        if kept.iter().all(|other| other.path != *item) {
+            failure.path.clone_from(item);
+            failure.reason = FailReason::NoRecycleBin;
+            kept.push(failure);
+        }
     }
+    if let Some(first) = kept.first() {
+        let provider = first
+            .path
+            .parent()
+            .and_then(crate::windows::cloud::sync_root_provider);
+        log::info!(
+            "recycle: the copy engine was refused {} items (error 395: they may not leave their \
+             sync root), sync provider {provider:?}; to be asked about deleting them for good",
+            kept.len()
+        );
+    }
+    out.extend(kept);
+    Err(PlatformError::Items { failed: out })
+}
+
+/// [`recycle`] for more than one item.
+fn recycle_many(
+    paths: &[PathBuf],
+    limits: &mut Limits,
+    batch: Option<Batch>,
+    progress: &OpProgress,
+    engine: &mut Engine<'_>,
+) -> Ended {
     let started = Instant::now();
     let Some(mut sorted) = limits.sort(paths, progress) else {
         return (Ok(OpOutcome::Cancelled), None);
@@ -273,10 +351,8 @@ mod tests {
     use std::cell::RefCell;
     use std::fs;
 
-    use arke_core::failure::FailReason;
-
     use super::*;
-    use crate::types::{ItemFailure, PutBack};
+    use crate::types::PutBack;
 
     /// A temp folder of `count` files of 100 bytes, deleted with the guard.
     fn files(count: usize) -> (tempfile::TempDir, Vec<PathBuf>) {
@@ -542,6 +618,64 @@ mod tests {
             undo,
             Some(Undo::PutBack(paths.iter().map(|p| back(p)).collect()))
         );
+    }
+
+    /// #2143: what a sync client lets nothing take out of its folder is reported as having no
+    /// Recycle Bin, a folder once, whatever in it was refused, and nothing of it is deleted. Any
+    /// other failure stays what it is.
+    #[test]
+    fn what_a_sync_client_keeps_has_no_recycle_bin() {
+        let (dir, paths) = files(3);
+        let folder = dir.path().join("photos");
+        fs::create_dir(&folder).unwrap();
+        let refused = |path: PathBuf, code: u32| {
+            ItemFailure::new(path, FailReason::Other, "denied".into()).with_code(code)
+        };
+        let run = |paths: &[PathBuf], failed: Vec<ItemFailure>| {
+            let failed = RefCell::new(Some(failed));
+            let (result, _) = recycle(
+                paths,
+                &mut Limits::fixed(dir.path(), Some(2_000)),
+                None,
+                &OpProgress::default(),
+                &mut |_: &[PathBuf], _: bool| {
+                    let failed = failed.take().unwrap();
+                    (
+                        Err(PlatformError::Items { failed }),
+                        EngineUndo::Recorded(None),
+                    )
+                },
+            );
+            let Err(PlatformError::Items { failed }) = result else {
+                panic!("{result:?}");
+            };
+            failed
+                .into_iter()
+                .map(|f| (f.path, f.reason))
+                .collect::<Vec<_>>()
+        };
+        for code in [395, 0x8007_018B] {
+            assert_eq!(
+                run(&paths[..1], vec![refused(paths[0].clone(), code)]),
+                [(paths[0].clone(), FailReason::NoRecycleBin)]
+            );
+        }
+        let all = [paths[0].clone(), paths[1].clone(), folder.clone()];
+        assert_eq!(
+            run(
+                &all,
+                vec![
+                    refused(folder.join("a.jpg"), 395),
+                    refused(paths[0].clone(), 32),
+                    refused(folder.join("b.jpg"), 395),
+                ]
+            ),
+            [
+                (paths[0].clone(), FailReason::Other),
+                (folder.clone(), FailReason::NoRecycleBin),
+            ]
+        );
+        assert!(folder.exists() && paths.iter().all(|path| path.exists()));
     }
 
     /// Cancelled before or while the items are weighed: nothing is asked and nothing moves.

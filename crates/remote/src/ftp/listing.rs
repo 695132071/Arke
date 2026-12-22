@@ -627,4 +627,38 @@ mod tests {
         let all: Vec<&[u8]> = lines(&data).collect();
         assert_eq!(all, [&b"a"[..], &b"b"[..], &b"c"[..]]);
     }
+
+    /// How long the lines of a folder of 20,000 files take to read. Run in release.
+    #[test]
+    #[ignore = "benchmark; run manually"]
+    #[expect(clippy::print_stdout, reason = "the result")]
+    fn list_speed() {
+        for (what, line) in [
+            (
+                "unix",
+                "-rw-r--r--   1 user group   12345 Dec 10 12:00 some file name.txt\r\n",
+            ),
+            (
+                "mlsd",
+                "type=file;size=12345;modify=20261210120000;UNIX.mode=0644; some file name.txt\r\n",
+            ),
+        ] {
+            let data = line.repeat(20_000);
+            let mut took: Vec<_> = (0..101)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    let read = lines(data.as_bytes())
+                        .filter_map(|l| match what {
+                            "unix" => parse_list(l, now()),
+                            _ => parse_mlsd(l),
+                        })
+                        .count();
+                    assert_eq!(read, 20_000);
+                    started.elapsed()
+                })
+                .collect();
+            took.sort();
+            println!("{what}: median {:?}, best {:?}", took[50], took[0]);
+        }
+    }
 }

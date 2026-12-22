@@ -49,8 +49,8 @@ fn under(index: &Index, dir: &str) -> (Vec<String>, Vec<String>) {
             None,
             true,
             &AtomicBool::new(false),
-            &mut |rel, _| {
-                items.push(rel.to_owned());
+            &mut |item| {
+                items.push(item.rel.to_owned());
                 std::ops::ControlFlow::Continue(())
             },
         )
@@ -81,7 +81,7 @@ fn a_removed_folder_is_taken_out_with_its_contents() {
                 None,
                 true,
                 &AtomicBool::new(false),
-                &mut |_, _| std::ops::ControlFlow::Continue(()),
+                &mut |_| std::ops::ControlFlow::Continue(()),
             )
             .is_none()
     );

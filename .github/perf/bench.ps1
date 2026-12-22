@@ -12,7 +12,8 @@
 #   without a usable display or GPU can't open it; that is reported, not failed.
 # - scroll benchmark (`arke <folder> --bench scroll`, opens a window): scrolls the same folder to the
 #   bottom, 40 rows a frame, with the frame log on (`ARKE_FRAME_LOG`). The median and 90th
-#   percentile of each scroll frame's CPU time, from the window's render to the end of its paint.
+#   percentile of each scroll frame's CPU time, from the window's render to the end of its paint,
+#   and the 90th percentile of the interval between the scroll's frames.
 # - The two builds run alternately (the order flips every round) so drift on the runner hits both
 #   alike, after one discarded warm-up run each. The medians are compared.
 # - A median that is worse than the base by more than the threshold (and by more than a minimum
@@ -104,11 +105,17 @@ function Invoke-Scroll([string] $exe) {
         if (-not $p.WaitForExit(180000)) { $p.Kill() }
         $scrollFrames = [int][math]::Floor(100000 / 40)
         if (Test-Path $log) {
-            $cpu = @(Get-Content $log | Select-Object -Skip 1 | ForEach-Object { [double](($_ -split "`t")[2]) })
-            if ($cpu.Count -gt $scrollFrames) {
-                $sorted = @($cpu[($cpu.Count - $scrollFrames)..($cpu.Count - 1)] | Sort-Object)
+            # Columns: t_ms, interval_ms (since the previous frame began), cpu_ms.
+            $rows = @(Get-Content $log | Select-Object -Skip 1 | ForEach-Object { , ($_ -split "`t") })
+            if ($rows.Count -gt $scrollFrames) {
+                $last = $rows[($rows.Count - $scrollFrames)..($rows.Count - 1)]
+                $sorted = @($last | ForEach-Object { [double] $_[2] } | Sort-Object)
                 $r['frame_cpu_ms'] = Get-Median $sorted
                 $r['frame_cpu_p90_ms'] = $sorted[[int][math]::Floor(0.9 * ($sorted.Count - 1))]
+                # How long the user waits between two frames of the scroll, which is what a slow
+                # frame, a wait for the display or the GPU show in and the CPU time doesn't.
+                $gaps = @($last | ForEach-Object { [double] $_[1] } | Sort-Object)
+                $r['frame_interval_p90_ms'] = $gaps[[int][math]::Floor(0.9 * ($gaps.Count - 1))]
             }
         }
     } catch {
@@ -215,9 +222,11 @@ if ($scroll.head.Count -eq 0) {
     # Frame times are a few milliseconds: any worsening above the percentage counts.
     $savedMin = $MinMs
     $MinMs = 0.5
-    Add-Table 'scrolling the 100k folder (CPU per frame)' $scroll @(
-        , @('frame_cpu_ms', 'median frame', 'ms')
-        , @('frame_cpu_p90_ms', '90th percentile frame', 'ms')
+    Add-Table 'scrolling the 100k folder (per frame)' $scroll @(
+        , @('frame_cpu_ms', 'median frame CPU', 'ms')
+        , @('frame_cpu_p90_ms', '90th percentile frame CPU', 'ms')
+        # Follows the runner's display pacing as well as Arke, so it gets a wider step.
+        , @('frame_interval_p90_ms', '90th percentile interval between frames', 'ms', 30, 2)
     )
     $MinMs = $savedMin
 }

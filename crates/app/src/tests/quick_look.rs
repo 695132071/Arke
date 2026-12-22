@@ -829,6 +829,49 @@ fn delete_of_the_last_item_in_quick_look_shows_the_previous_one(cx: &mut TestApp
     assert!(view.update(cx, |v, _| v.quick_look.open), "stays open");
 }
 
+/// The deleted file can leave the list before the delete reports it is done (the watcher is
+/// first): Quick Look still goes on to the next item and stays open, the delete held back here
+/// until it has.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn quick_look_goes_on_when_the_list_loses_the_file_before_the_delete_ends(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let names = ["a.txt", "b.txt", "c.txt"];
+    fs.insert_dir(r"C:\q", names.iter().map(|n| file(n, 4)).collect());
+    for name in names {
+        fs.set_content(Path::new(r"C:\q").join(name), b"text".to_vec());
+    }
+    let shell = Arc::new(FakeShell::default());
+    let (release, held) = flume::bounded::<()>(1);
+    let gone = Arc::clone(&fs);
+    *shell.on_op.lock() = Some(Box::new(move |op| {
+        if let FileOp::Delete { paths, .. } = op {
+            for p in paths {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap();
+                gone.remove(p.parent().unwrap(), name);
+                gone.emit_changed(p.parent().unwrap(), &[name]);
+            }
+            // The operation is not over until the test says so.
+            let _ = held.recv();
+        }
+    }));
+    let (view, cx) = setup(cx, fs, shell, r"C:\q");
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    cx.simulate_keystrokes("down down space");
+    wait_until_app(cx, &view, "previewed", previewed);
+    cx.simulate_keystrokes("delete");
+    wait_until(cx, &view, "c is selected", |v| {
+        selected_names(v) == ["c.txt"]
+    });
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| v.quick_look.open), "stays open");
+    let _ = release.send(());
+    cx.run_until_parked();
+    assert_eq!(view.update(cx, |v, _| selected_names(v)), ["c.txt"]);
+    assert!(view.update(cx, |v, _| v.quick_look.open), "stays open");
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn delete_of_the_only_item_closes_quick_look(cx: &mut TestAppContext) {

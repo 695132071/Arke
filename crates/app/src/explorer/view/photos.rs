@@ -37,7 +37,7 @@ use super::list::{flash_at, sideways_is_not_down};
 use super::name_text::NameText;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::media::MediaKey;
+use crate::media::{ItemPicture, MediaKey, icon_source_px};
 use crate::theme;
 
 /// The height of the wall's bands: the list's unit of scrolling, not anything drawn.
@@ -48,6 +48,20 @@ fn band_h() -> Pixels {
 /// The icon of a tile that isn't a picture, from the column's width.
 fn tile_icon(col_w: f32) -> Pixels {
     px((col_w * 0.36).clamp(f32::from(theme::s_32()), f32::from(theme::icon_hero())))
+}
+
+/// The room a tile that isn't a picture keeps for its name: two lines, off the tile's edge.
+fn name_room() -> Pixels {
+    theme::s_32() + theme::s_12()
+}
+
+/// How big a program's or a shortcut's own icon is on a tile `w` by `h` where other icons are
+/// `icon` wide (#2315): what its name leaves of the tile, up to the picture of the largest tile in
+/// the icons view, which is as big as an icon file's icons get.
+fn own_icon((w, h): (f32, f32), icon: Pixels) -> Pixels {
+    let room = px(h) - name_room() - theme::s_8();
+    let largest = crate::explorer::IconSize::LARGEST.tile().image;
+    room.min(px(w) - theme::s_16()).min(largest).max(icon)
 }
 
 /// An item's rename box and what is wrong with the name typed, while it is renamed.
@@ -157,7 +171,7 @@ impl Explorer {
             let run = timeline.run_at(first);
             if self.photos.shown_run.get() != Some(run) {
                 self.photos.shown_run.set(Some(run));
-                window.refresh();
+                crate::redraw::after_this_frame(window);
             }
         }
         let view_h = bottom - top;
@@ -173,7 +187,7 @@ impl Explorer {
         let tiles = self.photo_tiles(&laid, &shown, &ahead, top, focused, cx);
         // A thumbnail gave a tile its shape: laid out again on the next frame.
         if self.photo_thumb_revision() != shapes {
-            window.refresh();
+            crate::redraw::after_this_frame(window);
         }
         if self.photos.moves.borrow_mut().live(Instant::now()) {
             window.request_animation_frame();
@@ -216,11 +230,12 @@ impl Explorer {
         let icon = tile_icon(laid.wall.col_w);
         if let Some(dir) = self.current_path().map(Path::to_path_buf) {
             for (k, &ix) in shown.iter().enumerate() {
-                if let (Some(entry), Some(Some(image))) = (entries.get(ix), images.get(k))
+                if let (Some(entry), Some(Some(picture))) = (entries.get(ix), images.get(k))
                     && !entry.is_dir_like()
-                    && is_picture(image, icon, scale)
+                    && !picture.own_icon
+                    && is_picture(&picture.image, icon, scale)
                 {
-                    let size = image.size(0);
+                    let size = picture.image.size(0);
                     self.note_thumb_shape(&dir, entry, (size.width.0 as f32, size.height.0 as f32));
                 }
             }
@@ -235,13 +250,6 @@ impl Explorer {
             .current_path()
             .map(Path::to_path_buf)
             .is_some_and(|dir| self.network_unread(&dir, cx));
-        // Over the network a picture too big to be read for a thumbnail shows its type's icon, as
-        // with thumbnails off there (#1606), not an empty tile.
-        let on_network = !unread
-            && self
-                .current_path()
-                .map(Path::to_path_buf)
-                .is_some_and(|dir| self.media_ok(&dir, cx) && !self.media_is_local(&dir, cx));
         let now = Instant::now();
         let moves = self.photos.moves.borrow();
         let mut tiles = shown
@@ -257,7 +265,7 @@ impl Explorer {
                     focused,
                     exact: laid.exact.get(ix).copied().unwrap_or(false),
                     size: (cell.w, cell.h),
-                    unread: unread || (on_network && crate::media::skips_network_thumbnail(entry)),
+                    unread,
                 };
                 let rename = renaming
                     .as_ref()
@@ -307,17 +315,19 @@ impl Explorer {
         let allowed = self.media_ok(&dir, cx);
         let thumbnails = self.display.show_thumbnails;
         let scale = self.measured.ui_scale;
-        let icon_px = crate::media::icon_source_px(f32::from(tile_icon(laid.wall.col_w)), scale);
+        let icon = tile_icon(laid.wall.col_w);
+        let icon_px = icon_source_px(f32::from(icon), scale);
         let media = self.media.read(cx);
         leaving
             .into_iter()
             .map(|(entry, cell, t)| {
                 let px_size =
                     thumbnails.then(|| arke_core::thumbs::source_size(cell.w.max(cell.h), scale));
+                let own_px = icon_source_px(f32::from(own_icon((cell.w, cell.h), icon)), scale);
                 let image = allowed
                     .then(|| MediaKey::sized(&dir, &entry, px_size))
                     .flatten()
-                    .and_then(|k| media.get_or_nearby(&k.with_icon_px(icon_px)));
+                    .and_then(|k| media.get_or_nearby(&k.with_icon_sizes(icon_px, own_px)));
                 div()
                     .absolute()
                     .left(px(cell.x))
@@ -371,7 +381,11 @@ impl Explorer {
                 .map(|picture| decor.fade_hidden(picture))
                 .into_any_element(),
             None if pictured && decor.picture().is_none() => div().into_any_element(),
-            None => icon_body(decor.visual(entry, icon, icon, scale)),
+            None if decor.shows_own_icon() => {
+                let own = own_icon(state.size, icon);
+                icon_body(decor.visual(entry, own, icon, scale), name_room())
+            }
+            None => icon_body(decor.visual(entry, icon, icon, scale), theme::s_20()),
         };
         let arrow = picture.and_then(|_| decor.arrow_on_picture(icon));
         // A picture's name shows when hovered (or always while it is renamed); anything else's
@@ -444,7 +458,7 @@ impl Explorer {
         shown: &[usize],
         ahead: &[usize],
         cx: &mut Context<Self>,
-    ) -> Vec<Option<Arc<RenderImage>>> {
+    ) -> Vec<Option<ItemPicture>> {
         if let (Some(&lo), Some(&hi)) = (shown.first(), shown.last()) {
             self.folder_sizes_shown(entries, lo..hi + 1, cx);
             self.cloud_items_shown(entries, lo..hi + 1, cx);
@@ -456,7 +470,13 @@ impl Explorer {
         let allowed = self.media_ok(&dir, cx);
         let thumbnails = self.display.show_thumbnails;
         let scale = self.measured.ui_scale;
-        let icon_px = crate::media::icon_source_px(f32::from(tile_icon(laid.wall.col_w)), scale);
+        let icon = tile_icon(laid.wall.col_w);
+        let icon_px = icon_source_px(f32::from(icon), scale);
+        let own_px = |ix: usize| {
+            laid.wall.cells.get(ix).map_or(icon_px, |cell| {
+                icon_source_px(f32::from(own_icon((cell.w, cell.h), icon)), scale)
+            })
+        };
         let px_of = |ix: usize| -> Option<u32> {
             let cell = laid.wall.cells.get(ix)?;
             thumbnails.then(|| arke_core::thumbs::source_size(cell.w.max(cell.h), scale))
@@ -476,14 +496,14 @@ impl Explorer {
             } else {
                 MediaKey::unread(&dir, entry, thumbnails)
             };
-            key.map(|k| k.with_icon_px(icon_px))
+            key.map(|k| k.with_icon_sizes(icon_px, own_px(ix)))
         };
         let key = |ix: usize| {
             let key = match shortcuts.get(&ix) {
                 Some(leads_to) => leads_to.clone(),
                 None => return key_of(entries.get(ix)?, ix),
             };
-            key.map(|key| key.with_icon_px(icon_px))
+            key.map(|key| key.with_icon_sizes(icon_px, own_px(ix)))
         };
         let keys: Vec<Option<MediaKey>> = shown.iter().map(|&ix| key(ix)).collect();
         // A picture renamed in place shows its old name's thumbnail until its own is loaded.
@@ -510,8 +530,8 @@ impl Explorer {
             .zip(&was)
             .map(|(k, was)| {
                 k.as_ref()
-                    .and_then(|k| media.get_or_nearby(k))
-                    .or_else(|| was.as_ref().and_then(|w| media.get_or_nearby(w)))
+                    .and_then(|k| media.picture(k))
+                    .or_else(|| was.as_ref().and_then(|w| media.picture(w)))
             })
             .collect()
     }
@@ -763,14 +783,14 @@ fn is_picture(image: &RenderImage, icon: Pixels, scale: f32) -> bool {
         || crate::media::is_preview(image)
 }
 
-/// An icon in the middle of its tile.
-fn icon_body(icon: AnyElement) -> AnyElement {
+/// An icon in the middle of what `name` leaves of its tile.
+fn icon_body(icon: AnyElement, name: Pixels) -> AnyElement {
     div()
         .size_full()
         .flex()
         .items_center()
         .justify_center()
-        .pb(theme::s_20())
+        .pb(name)
         .child(icon)
         .into_any_element()
 }

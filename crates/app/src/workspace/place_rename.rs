@@ -33,13 +33,16 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let store = SettingsStore::global(cx).read(cx);
+        let settings = &store.settings;
         // The box is drawn in the sidebar or on Home, so one of them has to show.
         if settings.sidebar_collapsed && !self.home_open() {
             return;
         }
         let places = std::sync::Arc::clone(&self.active_view().read(cx).places);
-        let Some(default) = super::sidebar::place_default_name(settings, &places, path) else {
+        let shares = store.state.get().net_places.clone();
+        let Some(default) = super::sidebar::place_default_name(settings, &shares, &places, path)
+        else {
             return;
         };
         let text = settings

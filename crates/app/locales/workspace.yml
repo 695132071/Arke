@@ -2209,6 +2209,38 @@ cmd.edit_layout:
   it: Modifica layout
   pl: Edytuj układ
   uk: Редагувати макет
+cmd.read_status_line:
+  en: Read status line
+  zh-TW: 朗讀狀態列
+  zh-CN: 朗读状态栏
+  de: Statuszeile vorlesen
+  es: Leer la barra de estado
+  pt-BR: Ler a barra de status
+  ja: ステータスバーを読み上げ
+  ru: "Прочитать строку состояния"
+  fr: "Lire la barre d'état"
+  ko: "상태 표시줄 읽기"
+  th: "อ่านแถบสถานะ"
+  vi: Đọc thanh trạng thái
+  it: Leggi la barra di stato
+  pl: Odczytaj pasek stanu
+  uk: Прочитати рядок стану
+status.nothing_to_read:
+  en: Nothing to read here
+  zh-TW: 這裡沒有可朗讀的狀態
+  zh-CN: 这里没有可朗读的状态
+  de: Hier gibt es nichts vorzulesen
+  es: No hay nada que leer aquí
+  pt-BR: Não há nada para ler aqui
+  ja: ここには読み上げる内容がありません
+  ru: "Здесь нечего читать"
+  fr: "Rien à lire ici"
+  ko: "여기에는 읽을 내용이 없습니다"
+  th: "ไม่มีสิ่งที่ต้องอ่านที่นี่"
+  vi: Không có gì để đọc ở đây
+  it: Niente da leggere qui
+  pl: Nie ma tu nic do odczytania
+  uk: Тут нічого читати
 cmd.go_up:
   en: Up one level
   zh-TW: 上一層

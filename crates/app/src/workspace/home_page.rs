@@ -350,7 +350,8 @@ impl Workspace {
         let places = Arc::clone(&self.active_view().read(cx).places);
         let shares = SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .net_places
             .clone();
         let favorites = sidebar_favorites(&places, cx);
@@ -499,8 +500,9 @@ impl Workspace {
     }
 
     /// A folder picked on Home that doesn't open under it: in a pinned tab, which keeps Home, it
-    /// opens in a new tab; on Home in a tab of its own (Ctrl+T), a tab already showing it comes
-    /// forward and the Home tab closes (one tab per folder). Returns whether it was handled.
+    /// opens in a new tab; with one tab per folder, a tab already showing it comes forward and
+    /// Home gives way (a Home tab of its own, from Ctrl+T or "+", closes). Returns whether it was
+    /// handled.
     fn home_opens_elsewhere(
         &mut self,
         event: &HomeEvent,
@@ -527,10 +529,11 @@ impl Workspace {
         if self.active_pinned_elsewhere(&folder, cx) {
             self.open_child_tab(self.active, folder.clone(), true, window, cx);
         } else {
-            let own_tab = self.home_here().is_some_and(|p| p.owner.own_tab());
+            // Home in a tab of its own closes with it; Home over a folder's tab just gives way
+            // ([`Self::dismiss_page`]), so the tab keeps its folder.
             let Some(view) = self
                 .tab_showing(&folder, cx)
-                .filter(|&(tab, _)| own_tab && tab != self.active && Self::one_tab_per_folder(cx))
+                .filter(|&(tab, _)| tab != self.active && Self::one_tab_per_folder(cx))
                 .map(|(tab, pane)| self.tabs[tab].panes[pane].view.clone())
             else {
                 return false;
@@ -594,10 +597,10 @@ impl Workspace {
         let favorites = sidebar_favorites(&places, cx);
         // This runs on every frame Home is shown: the settings are lent, not copied.
         page.view.update(cx, |home, cx| {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
-            home.set_locations(places, &settings.net_places);
+            let store = SettingsStore::global(cx).read(cx);
+            home.set_locations(places, &store.state.get().net_places);
             home.set_favorites(favorites);
-            home.set_names(&settings.place_names, rename);
+            home.set_names(&store.settings.place_names, rename);
         });
     }
 
@@ -658,10 +661,11 @@ impl Workspace {
         }
     }
 
-    /// Reloads on window activation; recent files may have changed.
+    /// On window activation: the recent files are read again where they changed since the page
+    /// read them (`recent_watch.rs`).
     pub(super) fn home_refresh(&self, cx: &mut App) {
         for page in &self.pages.homes {
-            page.view.update(cx, HomePage::reload);
+            page.view.update(cx, HomePage::reload_if_changed);
         }
     }
 

@@ -183,7 +183,18 @@ struct Cached {
     hidden_count: usize,
 }
 
+/// Every service's network folder cache, dropped together when memory is wanted back
+/// ([`crate::droppable`]). A dropped listing is read from the server again on the next visit.
+static NET_CACHES: crate::droppable::Instances<Mutex<NetCache>> =
+    crate::droppable::Instances::new("network folder listings", |cache| cache.lock().forget());
+
 impl NetCache {
+    /// Forgets every remembered folder.
+    fn forget(&mut self) {
+        self.dirs = HashMap::new();
+        self.order = VecDeque::new();
+    }
+
     fn get(&self, path: &Path, show_hidden: bool) -> Option<(Arc<Vec<Entry>>, SortSpec, usize)> {
         let c = self.dirs.get(&crate::path::key(path))?;
         (c.show_hidden == show_hidden && c.rules == crate::entry::hidden_rules_version())
@@ -231,12 +242,14 @@ const WATCH_MAX_BATCH: usize = 512;
 impl DirService {
     /// Creates the service without network handling (see [`Self::with_probe`]); spawns nothing yet.
     pub fn new(fs: Arc<dyn Fs>, sink: Sink) -> Self {
+        let cache: Arc<Mutex<NetCache>> = Arc::default();
+        NET_CACHES.add(&cache);
         Self {
             fs,
             current: Arc::new(AtomicU64::new(0)),
             sink,
             probe: None,
-            cache: Arc::default(),
+            cache,
             recheck: Arc::default(),
             watch_stop: Arc::default(),
             ahead: Mutex::default(),
@@ -645,10 +658,11 @@ impl Job {
         }
 
         let mut markers = 0u8;
+        // What the last partial snapshot showed, sorted (shared with the UI), and the entries
+        // listed since. A snapshot sorts only those and merges them in: in a folder of a million
+        // items still being listed, each snapshot used to copy and sort everything so far again.
+        let mut shown: Arc<Vec<Entry>> = Arc::default();
         let mut entries: Vec<Entry> = Vec::new();
-        // Entries up to here have their name order keys (made before each snapshot is cloned, so
-        // each key is made once).
-        let mut keyed = 0usize;
         let mut hidden_count = 0usize;
         let mut last_snapshot = start;
         for (i, item) in listed.entries.enumerate() {
@@ -666,18 +680,18 @@ impl Job {
 
             // Cached contents already shown: skip partial snapshots (the list would shrink and grow
             // again) and wait for the full listing.
-            let look = entries.len() <= CLOCK_ALWAYS || entries.len().is_multiple_of(CLOCK_EVERY);
+            let so_far = shown.len() + entries.len();
+            let look = so_far <= CLOCK_ALWAYS || so_far.is_multiple_of(CLOCK_EVERY);
             if look && !showed_cache && last_snapshot.elapsed() >= SNAPSHOT_INTERVAL {
                 last_snapshot = Instant::now();
-                crate::collate::prepare(&entries[keyed..]);
-                keyed = entries.len();
-                let mut partial = entries.clone();
+                // The new entries' name order keys, made once: the merge moves or shares them.
+                crate::collate::prepare(&entries);
                 let sort_start = Instant::now();
-                opts.sort.sort(&mut partial);
+                shown = Arc::new(opts.sort.merged(shown, std::mem::take(&mut entries), 0));
                 self.send(IoEvent::Listing {
                     generation,
                     path: path.clone(),
-                    entries: Arc::new(partial),
+                    entries: Arc::clone(&shown),
                     sorted_by: opts.sort,
                     complete: false,
                     hidden_count,
@@ -694,13 +708,22 @@ impl Job {
         if !shares && opts.follow_shortcut && self.answered_as_folder_shortcut(markers, &path) {
             return;
         }
-        if entries.len() >= BIG_LIST {
-            entries.shrink_to(entries.len() + ROOM_LEFT);
-        }
+        let total = shown.len() + entries.len();
+        let room = if total >= BIG_LIST { ROOM_LEFT } else { 0 };
+        // Without a partial snapshot the list is sorted where it is, as it always was, and gives
+        // back the room it grew into; merged into one, it is made with that room.
+        let room = if shown.is_empty() {
+            if room > 0 {
+                entries.shrink_to(total + room);
+            }
+            0
+        } else {
+            room
+        };
         let enumerate = start.elapsed();
         let sort_start = Instant::now();
-        crate::collate::prepare(&entries[keyed..]);
-        opts.sort.sort(&mut entries);
+        crate::collate::prepare(&entries);
+        let entries = Arc::new(opts.sort.merged(shown, entries, room));
         let sort = sort_start.elapsed();
         log::info!(
             "listed {} entries ({hidden_count} hidden): enumerate {:.1} ms, sort {:.1} ms, {}",
@@ -709,7 +732,6 @@ impl Job {
             sort.as_secs_f64() * 1e3,
             crate::remote::Logged(&path)
         );
-        let entries = Arc::new(entries);
         if network {
             self.remember_network(&path, &entries, opts, hidden_count);
         }
@@ -1034,6 +1056,29 @@ mod tests {
             } if p == path => Some(entries.len()),
             _ => None,
         })
+    }
+
+    /// Dropping every droppable cache (last window closed, memory low) forgets the network folders
+    /// a service remembers.
+    #[test]
+    fn dropping_all_caches_forgets_network_listings() {
+        let (svc, _events) = service(FakeFs::new());
+        let path = PathBuf::from(r"\\server\share");
+        svc.cache.lock().put(
+            &path,
+            Cached {
+                entries: Arc::new(Vec::new()),
+                sorted_by: SortSpec::default(),
+                show_hidden: false,
+                rules: crate::entry::hidden_rules_version(),
+                hidden_count: 0,
+            },
+        );
+        assert!(svc.cache.lock().get(&path, false).is_some());
+
+        crate::droppable::drop_all();
+
+        assert!(svc.cache.lock().get(&path, false).is_none());
     }
 
     /// Core guarantee: with the file system hung forever, navigate still returns immediately,

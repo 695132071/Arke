@@ -14,6 +14,8 @@ use parking_lot::Mutex;
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedValue, Value};
 
+use crate::types::ResourceCounts;
+
 // ─── Priorities
 
 /// `ioprio_set`'s "who" for one thread (a task id); 0 is the calling one.
@@ -242,6 +244,29 @@ pub fn memory_use() -> Option<(u64, u64, u64, u64)> {
         .fetch_max(status.private, Ordering::Relaxed)
         .max(status.private);
     Some((status.peak_rss, status.rss, peak, status.private))
+}
+
+/// The `Threads:` line of a `/proc/<pid>/status` text.
+fn parse_threads(text: &str) -> Option<u32> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Threads:"))?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// How many file descriptors and threads this process holds. There are no GDI or USER objects.
+pub fn resource_counts() -> ResourceCounts {
+    ResourceCounts {
+        handles: std::fs::read_dir("/proc/self/fd")
+            .ok()
+            .and_then(|fds| u32::try_from(fds.count()).ok()),
+        gdi: None,
+        user: None,
+        threads: std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|text| parse_threads(&text)),
+    }
 }
 
 /// The two numbers of `/proc/meminfo` that tell whether memory is short, in KiB: `MemTotal` and
@@ -1031,6 +1056,15 @@ mod tests {
             Some((10 * 1024, 10 * 1024))
         );
         assert_eq!(parse_status("Name: kthreadd\n"), None);
+    }
+
+    #[test]
+    fn the_thread_count_is_the_threads_line() {
+        assert_eq!(
+            parse_threads("Name:\tarke\nThreads:\t42\nVmRSS: 10 kB\n"),
+            Some(42)
+        );
+        assert_eq!(parse_threads("Name:\tarke\n"), None);
     }
 
     #[test]

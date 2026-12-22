@@ -768,10 +768,52 @@ fn free_memory() -> usize {
     0
 }
 
-/// Receives the items of [`Index::items_under`] one at a time: the path relative to the folder
-/// asked about (`sub\file.txt`) and the item as a listing gives it (of the attributes only Hidden
-/// is known). [`ControlFlow::Break`] stops the pass.
-pub type ItemSink<'a> = dyn FnMut(&str, Entry) -> std::ops::ControlFlow<()> + 'a;
+/// Receives the items of [`Index::items_under`] one at a time. [`ControlFlow::Break`] stops the
+/// pass.
+pub type ItemSink<'a> = dyn FnMut(&TreeItem<'_>) -> std::ops::ControlFlow<()> + 'a;
+
+/// An item of [`Index::items_under`] as the pass meets it. Borrowed, so handing one over costs no
+/// allocation; [`Self::entry`] makes the entry a listing gives when that is wanted.
+#[derive(Clone, Copy, Debug)]
+pub struct TreeItem<'a> {
+    /// Its path relative to the folder asked about (`sub\file.txt`).
+    pub rel: &'a str,
+    /// Its name: the end of `rel`.
+    pub name: &'a str,
+    /// File, folder or link.
+    pub kind: EntryKind,
+    /// Size in bytes (0 for a folder).
+    pub size: u64,
+    /// Last write time, if known.
+    pub modified: Option<SystemTime>,
+    /// The attributes a listing gives: the ones the Attributes column shows, Hidden as the index
+    /// knows it, and for a cloud placeholder file the bit that says its contents aren't here.
+    pub attributes: u32,
+    /// The installed index that holds the item as it is now, and its id there: as long as that
+    /// index is kept, [`Index::entry_of`] gives the same entry back, so what takes the items may
+    /// keep 4 bytes of each instead of the item. `None` for an item changed or made since the
+    /// build, and from a pass not asked through [`Index::items_under_kept`].
+    pub kept: Option<(&'a Arc<Index>, u32)>,
+}
+
+impl TreeItem<'_> {
+    /// The path of the folder it is in, relative like [`Self::rel`], with the separator after it
+    /// (empty for an item of the folder asked about): `rel` is this followed by the name.
+    pub fn folder_prefix(&self) -> &str {
+        &self.rel[..self.rel.len() - self.name.len()]
+    }
+
+    /// The entry a listing gives for it.
+    pub fn entry(&self) -> Entry {
+        Entry::new(
+            self.name,
+            self.kind,
+            self.size,
+            self.modified,
+            self.attributes,
+        )
+    }
+}
 
 /// What [`Index::items_under`] has below a folder besides the items it handed over.
 #[derive(Clone, Debug, Default)]

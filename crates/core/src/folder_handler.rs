@@ -261,7 +261,8 @@ impl Pattern {
 /// (`arke-0.1.1.exe`, `arke-0.1.1-arm64.exe`, which is also what winget installs). Only matching
 /// `arke.exe` made turning the setting off leave a release exe's values behind as "another
 /// program's", and made each update save the previous Arke's command as the value to put back.
-fn is_arke_exe(name: &str) -> bool {
+#[must_use]
+pub fn is_arke_exe(name: &str) -> bool {
     let path = Path::new(name);
     let exe = path
         .extension()
@@ -838,6 +839,11 @@ fn delete_empty(reg: &dyn Registry, mut keys: Vec<String>) -> Result<(), Error> 
 /// Whether any folder verb or Win+E is registered to start `exe`. Removing one copy of Arke hands
 /// folders back only when they are this copy's: another copy keeps what it registered.
 pub fn handled_by(reg: &dyn Registry, exe: &Path) -> bool {
+    command_exes(reg).any(|path| same_exe(&path, exe))
+}
+
+/// The exes the folder verbs' and Win+E's commands start, where Arke wrote them.
+fn command_exes(reg: &dyn Registry) -> impl Iterator<Item = PathBuf> + '_ {
     FOLDER_VERBS
         .iter()
         .map(|(verb, _)| verb_key(verb))
@@ -846,7 +852,28 @@ pub fn handled_by(reg: &dyn Registry, exe: &Path) -> bool {
         ))))
         .filter_map(|key| reg.read(&key, "").ok().flatten().and_then(|v| v.as_sz()))
         .filter_map(|command| registered_exe(&command))
-        .any(|path| same_exe(&path, exe))
+}
+
+/// What a copy of Arke that never registers (a portable one) finds of a registration another run
+/// left, which nothing would ever undo: an Arke exe named by a folder verb, Win+E or Arke's COM
+/// class that is gone (moved or deleted: then no folder opens at all), or that is `exe` itself
+/// (registered before it became portable, and it doesn't answer as the folder handler now).
+/// Another copy of Arke that is still there keeps its registration, and another program's values
+/// are never Arke's. `exists` is asked about each exe named. Only reads.
+pub fn leftover(reg: &dyn Registry, exe: &Path, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    let server = reg
+        .read(&com_class_key(), "")
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_sz())
+        .and_then(|text| command_exe(&text, ""));
+    command_exes(reg)
+        .chain(server)
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| is_arke_exe(&name.to_string_lossy()))
+        })
+        .find(|path| same_exe(path, exe) || !exists(path))
 }
 
 /// Whether the folder verbs call Arke over COM now (`DelegateExecute` is Arke's class id).
@@ -1368,6 +1395,55 @@ mod tests {
         reg.delete_value(COM_SERVER, "Leftover").unwrap();
         restore(&reg, &backup).unwrap();
         assert!(reg.snapshot().is_empty(), "{:?}", reg.snapshot());
+    }
+
+    /// A portable copy finds what another run left: an Arke exe that is gone, or itself; never
+    /// another copy that is still there, nor another program.
+    #[test]
+    fn finds_a_registration_left_for_an_exe_that_is_gone() {
+        let portable = Path::new(r"D:\Arke\arke.exe");
+        let gone = Path::new(r"C:\Users\me\Desktop\arke.exe");
+        let installed = Path::new(r"C:\Program Files\Arke\arke.exe");
+        let exists = |path: &Path| path != gone;
+        let reg = MemoryRegistry::default();
+        assert_eq!(
+            leftover(&reg, portable, &exists),
+            None,
+            "nothing registered"
+        );
+
+        reg.put(OPEN_CMD, "", &cmd(r"D:\Other\fm.exe"));
+        reg.put(COM_SERVER, "", r#""D:\Other\fm.exe""#);
+        assert_eq!(
+            leftover(&reg, portable, &|_| false),
+            None,
+            "another program's"
+        );
+
+        let reg = MemoryRegistry::default();
+        apply(&reg, &MemoryBackup::default(), installed).unwrap();
+        assert_eq!(
+            leftover(&reg, portable, &exists),
+            None,
+            "a copy that is there"
+        );
+
+        let reg = MemoryRegistry::default();
+        apply(&reg, &MemoryBackup::default(), gone).unwrap();
+        assert_eq!(leftover(&reg, portable, &exists), Some(gone.to_path_buf()));
+
+        let reg = MemoryRegistry::default();
+        apply(&reg, &MemoryBackup::default(), portable).unwrap();
+        assert_eq!(
+            leftover(&reg, portable, &|_| true),
+            Some(portable.to_path_buf()),
+            "registered before it became portable"
+        );
+
+        // Only the COM class is left.
+        let reg = MemoryRegistry::default();
+        register_com_class(&reg, &MemoryBackup::default(), gone).unwrap();
+        assert_eq!(leftover(&reg, portable, &exists), Some(gone.to_path_buf()));
     }
 
     #[test]

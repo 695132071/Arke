@@ -40,11 +40,11 @@ impl gpui::Global for DirectLaunchForTest {}
 // a miss even with no hook running).
 #[cfg(not(windows))]
 pub(crate) use super::port::takeover::{
-    KeyHook, key_skips_handler, key_skips_handler_details, set_key_wanted,
+    DirectLaunchWatch, KeyHook, key_skips_handler, key_skips_handler_details, set_key_wanted,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::e_hook::{
-    Hook as KeyHook, direct_launch_active as key_skips_handler,
+    DirectLaunchWatch, Hook as KeyHook, direct_launch_active as key_skips_handler,
     direct_launch_details as key_skips_handler_details, set_wanted as set_key_wanted,
 };
 
@@ -97,9 +97,17 @@ pub(crate) use super::port::takeover::{
 };
 #[cfg(windows)]
 pub(crate) use super::windows::folder_handler::{
-    describe as describe_registration, follow_registration, give_back_for_missing, restore_cli,
-    shell_allowed as registration_allowed,
+    describe as describe_registration, follow_registration, give_back_for_missing,
+    give_back_on_quit, restore_cli, shell_allowed as registration_allowed,
 };
+/// Arke is quitting: elsewhere the registration names no program by its path, so nothing is
+/// given back.
+#[cfg(not(windows))]
+pub(crate) const fn give_back_on_quit(
+    _reason: Option<crate::update_quiet::QuitReason>,
+    _cx: &gpui::App,
+) {
+}
 /// The program folders open in is gone for good (an update lost it, #2169): elsewhere nothing
 /// opens folders through a registered program to give back.
 #[cfg(not(windows))]

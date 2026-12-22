@@ -491,6 +491,38 @@ fn a_url_in_the_server_field_shows_its_port_and_path(cx: &mut TestAppContext) {
     assert_eq!((url.port, url.path.as_str()), (8443, "/mine"));
 }
 
+/// #2151: an address pasted into the add dialog with its password in it moves the password to the
+/// masked Password field. The Server field keeps the user, port and folder, and shows no password.
+#[gpui::test]
+fn a_password_pasted_in_the_server_field_moves_to_the_password_field(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_remote(cx, fs, r"C:\o");
+    connect(cx);
+    cx.update(|window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_net_dialog(NetDialogKind::Map { letters: vec!['Z'] }, None, window, cx);
+        });
+    });
+    let dialog = ws.update(cx, |ws, _| ws.net_dialog_for_test()).unwrap();
+    press(cx, &t!("net.proto_ftp"));
+    type_in(cx, &t!("net.host"), "ftp://root:pwd@10.2.126.37:3364/home");
+    let shown = field_text(cx, &t!("net.host")).unwrap_or_default();
+    assert!(!shown.contains("pwd"), "the password shows: {shown}");
+    assert_eq!(
+        dialog.update(cx, |d, cx| d.password_for_test(cx)),
+        "pwd",
+        "the password is in its own field"
+    );
+    let url = dialog
+        .update(cx, |d, cx| d.remote_url_for_test(cx))
+        .unwrap();
+    assert_eq!(url.user.as_deref(), Some("root"));
+    assert_eq!((url.host.as_str(), url.port), ("10.2.126.37", 3364));
+    assert_eq!(url.path, "/home");
+    assert!(!url.to_string().contains("pwd"), "{url}");
+}
+
 /// A fake phone whose reads are counted.
 struct CountingPhone {
     devices: arke_remote::testing_mtp::FakeDevices,

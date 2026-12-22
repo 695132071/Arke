@@ -419,6 +419,42 @@ fn shown_workspace(cx: &mut VisualTestContext) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// #2051: with a row being renamed, the panel's Save button (now "Rename") finishes the rename
+/// instead of saving the open tabs as another workspace named after the box above the list.
+#[gpui::test]
+fn the_save_button_finishes_a_rename_in_progress(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\t", vec![dir("one")]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\t");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\t"));
+    let names = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            WorkspaceStore::global(cx)
+                .read(cx)
+                .workspaces()
+                .list()
+                .iter()
+                .map(|w| w.name.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    cx.dispatch_action(OpenWorkspaces);
+    cx.run_until_parked();
+    save_workspace_as(cx, "Work");
+    assert_eq!(names(cx), ["Work"]);
+
+    cx.dispatch_action(OpenWorkspaces);
+    cx.run_until_parked();
+    click_row_button(cx, "ws-rename-0");
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input("Office");
+    screen::connect(cx);
+    super::network::press(cx, &t!("workspaces.rename"));
+    assert_eq!(names(cx), ["Office"], "renamed, and no second workspace");
+    assert!(workspaces_panel_shown(cx), "the panel stays open");
+}
+
 #[gpui::test]
 fn saved_workspaces_save_open_and_show_in_ctrl_t(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -1222,6 +1258,115 @@ fn a_folder_shortcut_from_another_app_reuses_the_tab_on_its_target(cx: &mut Test
     cx.run_until_parked();
     assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 2);
     assert_eq!(active(&ws, cx), 1);
+}
+
+/// #1891: every way another program (or the API) opens a folder takes the one-tab-per-folder
+/// setting into account: the tab already showing it comes forward with the setting on, a new one
+/// opens with it off.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn opening_from_outside_follows_one_tab_per_folder(cx: &mut TestAppContext) {
+    use arke_core::takeover::Target;
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\a", 1);
+    fs.insert_many(r"C:\b", 1);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b"]);
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+
+    // On: the tab on b comes forward, from another app and from the API.
+    ws.update_in(cx, |ws, window, cx| {
+        ws.open_external(Target::Folder(p(r"C:\b")), Vec::new(), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 1));
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    ws.update_in(cx, |ws, window, cx| {
+        ws.api_open(p(r"C:\b"), true, Vec::new(), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 1));
+
+    // Off: each asks for a tab of its own.
+    change(cx, |s| s.one_tab_per_folder = false);
+    ws.update_in(cx, |ws, window, cx| {
+        ws.open_external(Target::Folder(p(r"C:\b")), Vec::new(), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 3);
+    ws.update_in(cx, |ws, window, cx| {
+        ws.api_open(p(r"C:\b"), true, Vec::new(), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 4);
+}
+
+/// #875: a shortcut to a folder opens the folder it leads to in a new tab from a middle click and
+/// from the menu's "Open in new tab", as a double click opens it in the pane.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_folder_shortcut_opens_its_target_in_a_new_tab(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\a", vec![file("go.lnk", 1)]);
+    fs.insert_many(r"C:\target", 2);
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .shortcuts
+        .lock()
+        .push((p(r"C:\a\go.lnk"), p(r"C:\target"), true));
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    cx.run_until_parked();
+    let wait_for_tabs = |cx: &mut VisualTestContext, count: usize| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while tab_count(&ws, cx) != count {
+            cx.run_until_parked();
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {count} tabs"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    // The menu: the row is there, and the target opens behind this tab.
+    first.update(cx, |v, _| {
+        v.selection.select_names(["go.lnk"].map(Arc::<str>::from));
+    });
+    right_click(&first, cx, Some(0));
+    let labels = menu_labels(&first, cx).expect("the menu is open");
+    assert!(
+        labels.contains(&t!("menu.open_in_new_tab").into_owned()),
+        "{labels:?}"
+    );
+    run_command(&first, cx, MenuCommand::OpenInNewTab);
+    wait_for_tabs(cx, 2);
+    ws.update(cx, |ws, cx| {
+        assert_eq!(tab_paths(ws, cx), [Some(p(r"C:\a")), Some(p(r"C:\target"))]);
+    });
+    assert_eq!(active(&ws, cx), 0);
+
+    // Middle click, with one tab per folder off so a second tab on the target shows it.
+    change(cx, |s| s.one_tab_per_folder = false);
+    let (bounds, row) = first.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
+    let at = point(bounds.left() + px(60.), bounds.top() + row * 0.5);
+    cx.simulate_mouse_down(at, MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Middle, Modifiers::none());
+    wait_for_tabs(cx, 3);
+    ws.update(cx, |ws, cx| {
+        assert_eq!(
+            tab_paths(ws, cx),
+            [
+                Some(p(r"C:\a")),
+                Some(p(r"C:\target")),
+                Some(p(r"C:\target"))
+            ]
+        );
+    });
 }
 
 #[gpui::test]
@@ -3170,6 +3315,50 @@ fn opening_a_folder_already_in_a_tab_switches_to_it(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(tab_count(&ws, cx), 4);
+}
+
+/// #2246: Home shown in place over a folder's tab (not a tab of its own) opening a folder that
+/// another tab shows switches to that tab and Home gives way, instead of a second tab on it; and
+/// the Go to folder box takes a typed path through the same check, even the current folder's. Only
+/// the box's first row ("new tab here") asks for a second tab on the folder.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn one_tab_per_folder_holds_from_home_and_the_go_to_box(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\a", 1);
+    fs.insert_many(r"C:\b", 1);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b"]);
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+
+    // Home over the first tab, then b from it: the tab on b comes forward.
+    open_home(cx, false);
+    cx.run_until_parked();
+    assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
+    open_from_home(cx, &p(r"C:\b"));
+    cx.run_until_parked();
+    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 1));
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    assert_eq!(shown_page(cx), None, "Home gave way on the first tab");
+    ws.update(cx, |ws, cx| {
+        assert_eq!(tab_paths(ws, cx), [Some(p(r"C:\a")), Some(p(r"C:\b"))]);
+    });
+
+    // The box: the folder in front typed again is no second tab.
+    cx.simulate_keystrokes("ctrl-t");
+    cx.run_until_parked();
+    cx.simulate_input(r"C:\a");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 0));
+    // Its first row, with nothing typed, is "new tab here".
+    cx.simulate_keystrokes("ctrl-t");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 3);
 }
 
 /// "Reopen closed tab" is always in a tab's menu and in the window menu, so it is found before it

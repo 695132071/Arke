@@ -1184,7 +1184,12 @@ pub(crate) fn listed_name(path: &Path) -> Option<OsString> {
 
 /// Lists `dir` for a folder size walk (see [`crate::fs::Fs::scan_sizes`]).
 pub(crate) fn scan_sizes(dir: &Path, each: &mut dyn FnMut(SizeItem)) -> io::Result<()> {
-    let pattern = wide(dir.join("*"));
+    let mut pattern = wide(dir.join("*"));
+    if pattern.len() > FIND_PATTERN_MAX + 1 {
+        // Folders this deep are only reached by the `\\?\` form; without it everything below them
+        // was missing from the total.
+        pattern = wide(crate::path::verbatim(dir).join("*"));
+    }
     let mut data = WIN32_FIND_DATAW::default();
     // SAFETY: `pattern` is NUL-terminated; `data` is a WIN32_FIND_DATAW as FindExInfoBasic wants.
     let find = unsafe {
@@ -1926,6 +1931,19 @@ mod tests {
         watcher.close();
         assert!(started.elapsed() < Duration::from_secs(1), "close waited");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The size walk goes into folders deeper than 260 characters too.
+    #[test]
+    fn a_folder_past_260_characters_counts_in_sizes() {
+        let base = tempfile::tempdir().unwrap();
+        let deep = base.path().join("a".repeat(200)).join("b".repeat(100));
+        std::fs::create_dir_all(deep.join("c")).unwrap();
+        std::fs::write(deep.join("one.txt"), [0; 10]).unwrap();
+        std::fs::write(deep.join("c").join("two.txt"), [0; 32]).unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let size = crate::dirsize::dir_size(&crate::fs::RealFs, base.path(), &cancel).unwrap();
+        assert_eq!((size.bytes, size.files, size.partial), (42, 2, false));
     }
 
     /// A folder deeper than 260 characters is watched too, and its changes keep the plain path

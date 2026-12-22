@@ -10,8 +10,8 @@ use arke_indexd::sec::{
     OwnedHandle, SecurityDescriptor, current_user_sid, is_plain_sid, token_user_sid,
 };
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
-    GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
+    GENERIC_WRITE, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows::Win32::Security::{RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::{
@@ -220,7 +220,19 @@ fn serve_for<R: Into<Reply>>(
                 if let Err(err) = connected
                     && err.code() != ERROR_PIPE_CONNECTED.to_hresult()
                 {
-                    log::warn!("resident pipe connect failed: {err}");
+                    if err.code() == ERROR_NO_DATA.to_hresult() {
+                        // A client connected and left before this. The instance reports it until it
+                        // is disconnected, and takes nobody else meanwhile.
+                        log::info!("resident pipe: a client left before it was served");
+                        // SAFETY: current.0 is a valid pipe HANDLE.
+                        if let Err(err) = unsafe { DisconnectNamedPipe(*current.0) } {
+                            log::warn!("resident pipe disconnect failed: {err}");
+                        } else {
+                            continue;
+                        }
+                    } else {
+                        log::warn!("resident pipe connect failed: {err}");
+                    }
                     std::thread::sleep(Duration::from_millis(50));
                     continue;
                 }
@@ -634,6 +646,20 @@ mod tests {
             );
         }
         assert!(listen_at(name).is_none());
+    }
+
+    /// A client that connects and is gone before the server gets to it doesn't stop the server from
+    /// answering the ones after it.
+    #[test]
+    fn a_client_gone_before_its_turn_is_passed_over() {
+        let name = test_pipe("gone");
+        let listener = listen_at(name.clone()).unwrap();
+        drop(connect(&name).ok().unwrap());
+        serve(listener, |_| true);
+        assert_eq!(
+            send_to(name, &open_req(1), Duration::from_secs(10)),
+            SendOutcome::Delivered
+        );
     }
 
     /// `--quit` from one copy of Arke leaves another copy's resident process running.

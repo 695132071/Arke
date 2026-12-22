@@ -64,30 +64,52 @@ pub(crate) fn place_through(path: &Path) -> Option<PathBuf> {
     ArchivePath::find(&arke_core::RealFs, path).map(|place| place.to_path())
 }
 
+/// Whether `path` is a `.lnk` shortcut file, by its name.
+pub(super) fn is_shortcut_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+}
+
+/// The folder the shortcut `path` leads to, `None` for any other file or a shortcut to a file.
+/// The one place that tells, for a double click and for every "in a new tab"; reads the shortcut,
+/// so not for the UI thread.
+pub(super) fn folder_shortcut_target(shell: &dyn Shell, path: &Path) -> Option<PathBuf> {
+    if !is_shortcut_file(path) {
+        return None;
+    }
+    shell
+        .shortcut_target(path)
+        .and_then(|(target, is_dir)| is_dir.then_some(target))
+}
+
 /// Whether opening the archive `path` goes into it rather than to a program. Background thread.
 pub(crate) fn opens_here(shell: &dyn Shell, path: &Path) -> bool {
     shell.opens_as_folder(path) || shell.opens_with_arke(path)
 }
 
 impl Explorer {
-    /// Ctrl+Enter, a middle click and the like on files: the archives among them that Arke goes
-    /// into open where `how` says; nothing happens for the rest.
+    /// Ctrl+Enter, a middle click, "Open in new tab" and the like on files: the archives among
+    /// them that Arke goes into, and the shortcuts to a folder (#875, resolved as opening one
+    /// does), open where `how` says; nothing happens for the rest.
     pub(super) fn open_archives_in(&self, paths: &[PathBuf], how: EnterIn) {
-        let archives: Vec<(PathBuf, PathBuf)> = paths
+        let candidates: Vec<PathBuf> = paths
             .iter()
-            .filter_map(|path| Some((path.clone(), as_folder(path)?)))
+            .filter(|path| as_folder(path).is_some() || is_shortcut_file(path))
             .take(MAX_LOCATION_TABS)
+            .cloned()
             .collect();
-        if archives.is_empty() {
+        if candidates.is_empty() {
             return;
         }
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         spawn_thread("archive-opens", move || {
-            let folders: Vec<PathBuf> = archives
+            let folders: Vec<PathBuf> = candidates
                 .into_iter()
-                .filter(|(path, _)| opens_here(&*shell, path))
-                .map(|(_, folder)| folder)
+                .filter_map(|path| match as_folder(&path) {
+                    Some(folder) => opens_here(&*shell, &path).then_some(folder),
+                    None => folder_shortcut_target(&*shell, &path),
+                })
                 .collect();
             if !folders.is_empty() {
                 let _ = tx.send(AppEvent::EnterArchives { folders, how });

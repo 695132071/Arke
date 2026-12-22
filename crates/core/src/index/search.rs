@@ -13,7 +13,7 @@ use super::storage::{NAME_CHUNK, PoolEntry, name_entry, node_entry, pool_entry};
 use super::{
     Delta, FLAG_DIR, FLAG_HIDDEN, Index, IndexHit, NO_PARENT, is_cloud_file, to_system_time,
 };
-use crate::index_query::{NameMatch, Query, exact_text, fuzzy_text};
+use crate::index_query::{BestBy, NameMatch, Query, exact_text, fuzzy_text};
 
 /// Items taken per chunk when querying.
 const CHUNK: usize = 16 * 1024;
@@ -335,6 +335,11 @@ impl Index {
             if excluded {
                 continue;
             }
+            // Listed by date or size: that is what the places go by, not how well the name matches.
+            let score = match query.best {
+                BestBy::Match => score,
+                best => best.place(mtime, sizes.get(id as usize)).unwrap_or(score),
+            };
             let rank = Rank::new(score, len, id);
             // Heap full and worse than the last: leave the heap alone (most matches stop here).
             if work.top.len() >= m.keep {

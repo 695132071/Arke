@@ -308,7 +308,7 @@ pub(crate) fn open_new_window(path: Option<PathBuf>) {
     NEW_WINDOWS.with(|asked| asked.borrow_mut().push(path));
     #[cfg(not(test))]
     crate::explorer::spawn_thread("new-window", move || {
-        let spawned = std::env::current_exe().and_then(|exe| {
+        let spawned = crate::paths::own_exe().and_then(|exe| {
             let mut command = std::process::Command::new(exe);
             command.arg(NEW_WINDOW_ARG);
             if let Some(path) = &path {

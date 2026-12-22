@@ -436,11 +436,16 @@ impl Properties {
                         .text_color(theme::text())
                         .child(app),
                 )
-                .child(button(
-                    "props-change-app",
-                    t!("props.change"),
-                    cx.listener(|this, _: &ClickEvent, window, _| this.change_default_app(window)),
-                ))
+                // Only where the system has a chooser to change the default app with.
+                .children(self.services.shell.sets_default_app().then(|| {
+                    button(
+                        "props-change-app",
+                        t!("props.change"),
+                        cx.listener(|this, _: &ClickEvent, window, _| {
+                            this.change_default_app(window);
+                        }),
+                    )
+                }))
                 .into_any_element(),
             ROW_H + 4.,
         ))

@@ -454,6 +454,21 @@ pub fn key(path: &Path) -> String {
     }
 }
 
+/// The [`key`] of `name` (a name, or names joined by the separator) in the folder on the disk
+/// keyed `folder`: the key of the joined path, without building the path first. For callers that
+/// key many items of one folder.
+#[must_use]
+pub fn child_key(folder: &str, name: &str) -> String {
+    let name = local_key(name);
+    let mut key = String::with_capacity(folder.len() + 1 + name.len());
+    key.push_str(folder);
+    if !key.ends_with(SEP) {
+        key.push(SEP);
+    }
+    key.push_str(&name);
+    key
+}
+
 #[cfg(windows)]
 fn local_key(text: &str) -> String {
     // Lowercase before taking the prefix off, so `\\?\unc\` (in keys saved by older versions, and
@@ -1138,6 +1153,24 @@ mod tests {
             ("", ""),
         ] {
             assert_eq!(key(Path::new(path)), want, "{path:?}");
+        }
+    }
+
+    /// A child's key is the key of the joined path, below a drive root too.
+    #[test]
+    #[cfg(windows)]
+    fn a_child_key_is_the_joined_paths() {
+        for (folder, name) in [
+            (r"C:\Users", "Me"),
+            (r"C:\", "Users"),
+            (r"\\?\D:\Data", r"Photos\2024"),
+        ] {
+            let joined = Path::new(folder).join(name);
+            assert_eq!(
+                child_key(&key(Path::new(folder)), name),
+                key(&joined),
+                "{joined:?}"
+            );
         }
     }
 

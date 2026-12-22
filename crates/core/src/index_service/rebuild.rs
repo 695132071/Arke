@@ -376,6 +376,8 @@ impl Shared {
         self.rules_unsaved.store(true, Ordering::Release);
         *self.pruned.lock() = None;
         self.install(index, carried);
+        // Other contents than before, unlike a merged index, which holds the same items.
+        self.opts.searches.all_changed();
         if !away.is_empty() {
             // They are in no checkpoint of this index yet: write one soon.
             *self.last_checkpoint.lock() = None;

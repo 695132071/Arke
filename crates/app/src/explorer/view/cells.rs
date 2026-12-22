@@ -21,6 +21,7 @@ use gpui::{
 use super::super::told_highlight;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::media::ItemPicture;
 use crate::shell::KnownFolder;
 use crate::text_input::TextInput;
 use crate::theme;
@@ -368,13 +369,14 @@ impl gpui::Element for OverItems {
 /// arrow of a symlink or junction.
 pub(crate) fn entry_visual(
     entry: &Entry,
-    image: Option<Arc<RenderImage>>,
+    image: Option<ItemPicture>,
     image_size: Pixels,
     icon_size: Pixels,
     scale: f32,
 ) -> AnyElement {
     let visual = match image {
-        Some(image) => own_visual(image, image_size, icon_size, scale),
+        Some(own) if own.own_icon => file_icon(own.image, image_size),
+        Some(own) => own_visual(own.image, image_size, icon_size, scale),
         None => entry_icon(entry, icon_size),
     };
     if entry.is_link() {
@@ -602,7 +604,19 @@ pub(super) fn is_system_icon_image(width: i32, height: i32, icon_size: Pixels, s
     }
 }
 
-/// An item's own picture: its thumbnail, `image_size` wide, or its icon, `icon_size` wide.
+/// The icon in a file itself, a program's or a shortcut's, `size` wide: as big as a thumbnail, as
+/// in File Explorer (#2315).
+pub(super) fn file_icon(icon: Arc<RenderImage>, size: Pixels) -> AnyElement {
+    img(icon)
+        .debug_selector(|| "file-icon".to_owned())
+        .size(size)
+        .flex_none()
+        .object_fit(ObjectFit::Contain)
+        .into_any_element()
+}
+
+/// An item's own picture: its thumbnail, `image_size` wide, or the icon of its type or the one its
+/// folder was given, `icon_size` wide.
 pub(super) fn own_visual(
     image: Arc<RenderImage>,
     image_size: Pixels,

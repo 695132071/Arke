@@ -279,6 +279,19 @@ fn edit_label(command: EditCommand) -> SharedString {
     .into()
 }
 
+/// The keys that do `command` in a text box, as its row in the edit menu shows them and as a
+/// screen reader is told them.
+const fn edit_keys(command: EditCommand) -> &'static str {
+    match command {
+        EditCommand::Undo => "Ctrl+Z",
+        EditCommand::Cut => "Ctrl+X",
+        EditCommand::Copy => "Ctrl+C",
+        EditCommand::Paste => "Ctrl+V",
+        EditCommand::Delete => "Del",
+        EditCommand::SelectAll => "Ctrl+A",
+    }
+}
+
 /// Glyph drawn for each character in a password field
 const MASK: &str = "•";
 
@@ -422,6 +435,19 @@ impl TextInput {
         match &self.marked_range {
             Some(r) => format!("{}{}", &self.content[..r.start], &self.content[r.end..]),
             None => self.content.to_string(),
+        }
+    }
+
+    /// The text a search or filter box matches while the user types: the committed text, plus
+    /// the IME composition when that is already a finished character. A Korean IME composes
+    /// the last syllable in place (`케`), which is the text the user means, so results follow
+    /// each key rather than lagging a syllable behind. A pinyin or kana composition is still
+    /// phonetic input and a lone jamo is half a syllable: those are left out, as in
+    /// [`Self::committed_text`].
+    pub fn query_text(&self) -> String {
+        match &self.marked_range {
+            Some(r) if is_hangul_syllables(&self.content[r.clone()]) => self.content.to_string(),
+            _ => self.committed_text(),
         }
     }
 
@@ -2405,8 +2431,27 @@ impl TextInput {
         move |builder| {
             // A field under a form label (see `a11y::label_scope`) is named by it, others by
             // their placeholder.
-            let label = crate::a11y::scope_label().unwrap_or(placeholder);
-            builder.parent_node().set_label(label.to_string());
+            let label = crate::a11y::scope_label();
+            let named = label.is_some();
+            builder
+                .parent_node()
+                .set_label(label.unwrap_or_else(|| placeholder.clone()).to_string());
+            if text.is_empty() && !placeholder.is_empty() {
+                // The placeholder shown is text in the box, as in Windows' own: read with the
+                // pointer on it (#2190), and with the box where its name says something else.
+                if named {
+                    builder
+                        .parent_node()
+                        .set_placeholder(placeholder.to_string());
+                }
+                let mut hint = gpui::accesskit::Node::new(gpui::Role::Label);
+                hint.set_value(placeholder.to_string());
+                if let Some(bounds) = builder.parent_node().bounds() {
+                    hint.set_bounds(bounds);
+                }
+                let id = builder.synthetic_node_id(1);
+                builder.push_child(id, hint);
+            }
             let mut run = gpui::accesskit::Node::new(gpui::Role::TextRun);
             run.set_character_lengths(
                 text.chars()
@@ -2540,48 +2585,14 @@ impl TextInput {
     }
 
     /// The rows of the edit menu.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one table of rows and the one way each is drawn; split up they'd scatter"
-    )]
     fn menu_panel(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let rows = [
-            (
-                EditCommand::Undo,
-                edit_label(EditCommand::Undo),
-                "Ctrl+Z",
-                Some(Icon::Undo),
-            ),
-            (
-                EditCommand::Cut,
-                edit_label(EditCommand::Cut),
-                "Ctrl+X",
-                Some(Icon::Cut),
-            ),
-            (
-                EditCommand::Copy,
-                edit_label(EditCommand::Copy),
-                "Ctrl+C",
-                Some(Icon::Copy),
-            ),
-            (
-                EditCommand::Paste,
-                edit_label(EditCommand::Paste),
-                "Ctrl+V",
-                Some(Icon::Paste),
-            ),
-            (
-                EditCommand::Delete,
-                edit_label(EditCommand::Delete),
-                "Del",
-                Some(Icon::Trash),
-            ),
-            (
-                EditCommand::SelectAll,
-                edit_label(EditCommand::SelectAll),
-                "Ctrl+A",
-                None,
-            ),
+            (EditCommand::Undo, Some(Icon::Undo)),
+            (EditCommand::Cut, Some(Icon::Cut)),
+            (EditCommand::Copy, Some(Icon::Copy)),
+            (EditCommand::Paste, Some(Icon::Paste)),
+            (EditCommand::Delete, Some(Icon::Trash)),
+            (EditCommand::SelectAll, None),
         ];
         let mut panel = div()
             .id("text-input-menu")
@@ -2597,7 +2608,8 @@ impl TextInput {
             .text_color(theme::text());
         let chosen = self.menu.as_ref().and_then(|menu| menu.highlighted);
         let owner = self.menu.as_ref().and_then(|menu| menu.popup.owner());
-        for (ix, (command, label, shortcut, glyph)) in rows.into_iter().enumerate() {
+        for (ix, (command, glyph)) in rows.into_iter().enumerate() {
+            let (label, shortcut) = (edit_label(command), edit_keys(command));
             let enabled = self.can(command);
             let highlighted = chosen == Some(ix);
             if ix == 1 || ix == 5 {
@@ -2684,17 +2696,20 @@ impl Render for TextInput {
         let menu = self.render_menu(window, cx);
         // The menu is drawn in a window of its own, and the box keeps the keys: the row chosen
         // is told here, in the box's window, as the one that has the focus, so a screen reader
-        // reads it (the row in the menu's window never is, #1842).
+        // reads it (the row in the menu's window never is, #1842). Each row is an element of its
+        // own: one that only changed its name wouldn't have its key read again.
         let chosen = crate::a11y::active()
             .then(|| self.menu.as_ref().and_then(|menu| menu.highlighted))
             .flatten()
             .map(|ix| {
+                let command = MENU_ROWS[ix];
                 gpui::StatefulInteractiveElement::a11y_focus_override(
                     div()
-                        .id("text-input-menu-focus")
+                        .id(("text-input-menu-focus", ix))
                         .absolute()
                         .size(px(1.))
-                        .a11y_menu_item(edit_label(MENU_ROWS[ix]), true, false, false),
+                        .a11y_menu_item(edit_label(command), true, false, false)
+                        .aria_keyshortcuts(edit_keys(command)),
                 )
             });
         let a11y = crate::a11y::active().then(|| self.a11y_text());
@@ -3310,6 +3325,12 @@ fn fit_utf16(text: &str, units: usize) -> &str {
     text
 }
 
+/// Whether `text` is made of finished Hangul syllables only (`케`, not the jamo `ㅋ` a syllable
+/// starts as).
+fn is_hangul_syllables(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c))
+}
+
 /// Whether a character (the first of a grapheme) belongs to a word: letters, digits and `_`.
 /// Everything else (spaces, `\`, `/`, `.`, `-`, ...) separates words, so in a path or a file
 /// name each part is a word of its own.
@@ -3420,6 +3441,39 @@ mod ime_tests {
                     .bounds_for_range(1..1, bounds, window, cx)
                     .expect("the caret's place");
                 assert!(caret.left() > bounds.left(), "after the character");
+            });
+        });
+    }
+
+    /// A search box matches a Korean syllable still being composed, but not a lone jamo, pinyin
+    /// or kana: those only become text once committed (#2318).
+    #[gpui::test]
+    fn a_search_matches_a_composing_korean_syllable(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = cx.add_window_view(|_, cx| TextInput::new("", cx));
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                // "아르" typed, then "ㅋ" starts the next syllable: half a syllable stays out.
+                input.replace_text_in_range(None, "아르", window, cx);
+                input.replace_and_mark_text_in_range(None, "ㅋ", None, window, cx);
+                assert_eq!(input.text(), "아르ㅋ");
+                assert_eq!(input.query_text(), "아르");
+                // "케" is a syllable: the search follows it before it is committed.
+                input.replace_and_mark_text_in_range(None, "케", None, window, cx);
+                assert_eq!(input.query_text(), "아르케");
+                assert_eq!(input.committed_text(), "아르");
+                // Committed: the same text either way.
+                input.replace_text_in_range(None, "케", window, cx);
+                assert_eq!(input.query_text(), "아르케");
+                assert_eq!(input.committed_text(), "아르케");
+            });
+        });
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_text("", cx);
+                input.replace_and_mark_text_in_range(None, "zhao", None, window, cx);
+                assert_eq!(input.query_text(), "");
+                input.replace_and_mark_text_in_range(None, "あ", None, window, cx);
+                assert_eq!(input.query_text(), "");
             });
         });
     }

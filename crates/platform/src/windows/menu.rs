@@ -48,11 +48,11 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetMenuItemCount, GetMenuItemInfoW, HMENU, IsMenu, MENUITEMINFOW, MFS_CHECKED, MFS_DEFAULT,
-    MFS_DISABLED, MFT_BITMAP, MFT_SEPARATOR, MIIM_BITMAP, MIIM_CHECKMARKS, MIIM_FTYPE, MIIM_ID,
-    MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
-    PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW, SW_SHOWNORMAL, TranslateMessage,
-    WINDOW_EX_STYLE, WM_DRAWITEM, WM_INITMENUPOPUP, WM_MEASUREITEM, WM_MENUCHAR, WNDCLASSW,
-    WS_POPUP,
+    MFS_DISABLED, MFT_BITMAP, MFT_OWNERDRAW, MFT_SEPARATOR, MIIM_BITMAP, MIIM_CHECKMARKS,
+    MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW,
+    SW_SHOWNORMAL, TranslateMessage, WINDOW_EX_STYLE, WM_DRAWITEM, WM_INITMENUPOPUP,
+    WM_MEASUREITEM, WM_MENUCHAR, WNDCLASSW, WS_POPUP,
 };
 use windows::core::{Interface, Owned, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
@@ -1326,6 +1326,7 @@ impl<'a> Reader<'a> {
         // SAFETY: text has room for cch u16s including the NUL.
         unsafe { GetMenuItemInfoW(hmenu, pos, true, &raw mut info) }.ok()?;
         let len = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+        log_unusual_text(&text[..len], info.fType.0, info.fState.0);
         let (label, access) = read_label(&String::from_utf16_lossy(&text[..len]));
         // Owner-draw items without text can't be read; skip them.
         if label.is_empty() {
@@ -1406,6 +1407,37 @@ impl<'a> Reader<'a> {
             default: info.fState.0 & MFS_DEFAULT.0 != 0,
             icon,
         })
+    }
+}
+
+/// Texts [`log_unusual_text`] has logged already.
+static UNUSUAL_TEXTS: parking_lot::Mutex<Option<std::collections::HashSet<Vec<u16>>>> =
+    parking_lot::Mutex::new(None);
+
+/// Logs, once per distinct text, the raw code units and type flags of a row whose text looks
+/// garbled (#2293): an owner-drawn row (`MFT_OWNERDRAW`), whose text may be no text at all, or
+/// pairs of ASCII codes, which is what ANSI bytes taken for UTF-16 look like. Any other text,
+/// Chinese or not, is ordinary. Nothing is done with the text beyond this.
+fn log_unusual_text(units: &[u16], ftype: u32, state: u32) {
+    let printable = |byte: u16| (0x20..0x7f).contains(&byte);
+    let paired = !units.is_empty()
+        && units
+            .iter()
+            .all(|&unit| printable(unit >> 8) && printable(unit & 0xff));
+    let drawn = ftype & MFT_OWNERDRAW.0 != 0 && units.iter().any(|&unit| unit >= 0x80);
+    if !paired && !drawn {
+        return;
+    }
+    let first = UNUSUAL_TEXTS
+        .lock()
+        .get_or_insert_with(Default::default)
+        .insert(units.to_vec());
+    if first {
+        let shown = &units[..units.len().min(64)];
+        log::info!(
+            "menu row text: type {ftype:#x}, state {state:#x}, {} units {shown:04x?}",
+            units.len()
+        );
     }
 }
 

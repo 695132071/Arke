@@ -5,6 +5,22 @@ _version: 2
 # crates/lang and writes the texts to translate.
 # %{name} is substituted; %USERPROFILE% (no braces) is left as is.
 
+start.too_old:
+  en: "This version of Windows is too old for Arke. It needs Windows 10 version 1809, Windows Server 2019 or later."
+  zh-TW: "這個 Windows 版本太舊，無法執行 Arke。需要 Windows 10 1809、Windows Server 2019 或更新的版本。"
+  zh-CN: "此 Windows 版本太旧，无法运行 Arke。需要 Windows 10 1809、Windows Server 2019 或更新的版本。"
+  de: "Diese Windows-Version ist zu alt für Arke. Erforderlich ist Windows 10 Version 1809, Windows Server 2019 oder neuer."
+  es: "Esta versión de Windows es demasiado antigua para Arke. Se necesita Windows 10 versión 1809, Windows Server 2019 o posterior."
+  pt-BR: "Esta versão do Windows é antiga demais para o Arke. É necessário o Windows 10 versão 1809, o Windows Server 2019 ou mais recente."
+  ja: "この Windows は古いため、Arke を実行できません。Windows 10 バージョン 1809、Windows Server 2019 以降が必要です。"
+  ru: "Эта версия Windows слишком старая для Arke. Требуется Windows 10 версии 1809, Windows Server 2019 или новее."
+  fr: "Cette version de Windows est trop ancienne pour Arke. Il faut Windows 10 version 1809, Windows Server 2019 ou une version ultérieure."
+  ko: "이 Windows 버전은 너무 오래되어 Arke를 실행할 수 없습니다. Windows 10 버전 1809, Windows Server 2019 이상이 필요합니다."
+  th: "Windows รุ่นนี้เก่าเกินไปสำหรับ Arke ต้องใช้ Windows 10 เวอร์ชัน 1809, Windows Server 2019 หรือใหม่กว่า"
+  vi: "Phiên bản Windows này quá cũ để chạy Arke. Cần Windows 10 phiên bản 1809, Windows Server 2019 trở lên."
+  it: "Questa versione di Windows è troppo vecchia per Arke. Serve Windows 10 versione 1809, Windows Server 2019 o successiva."
+  pl: "Ta wersja systemu Windows jest za stara dla Arke. Wymagany jest Windows 10 w wersji 1809, Windows Server 2019 lub nowszy."
+  uk: "Ця версія Windows застаріла для Arke. Потрібна Windows 10 версії 1809, Windows Server 2019 або новіша."
 update.title:
   en: Updates
   zh-TW: 更新

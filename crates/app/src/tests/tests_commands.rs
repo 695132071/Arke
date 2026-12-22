@@ -1078,6 +1078,90 @@ fn go_to_home_is_a_command(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("home-path-row").is_some(), "Home shows");
 }
 
+/// What a screen reader was told by "Read status line" (#2206): the status nodes that are not the
+/// window's status bar or a pane's own row, as (node id, text).
+fn said_on_request(cx: &mut VisualTestContext) -> Vec<(accesskit::NodeId, String)> {
+    let screen = screen::Screen::read(cx);
+    screen
+        .with_role("Status")
+        .filter(|n| {
+            ["window-status", "status-row", "status-row-a11y"]
+                .iter()
+                .all(|id| !n.made_as(id))
+        })
+        .map(|n| (n.id(), n.label().to_owned()))
+        .collect()
+}
+
+/// #2206: "Read status line" is in the palette with no key, and reads the pane's status line out;
+/// run again it is read again, as a new line.
+#[gpui::test]
+fn read_status_line_reads_the_line_each_time(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    screen::connect(cx);
+    assert!(said_on_request(cx).is_empty(), "nothing before it is run");
+    let line = ws
+        .update(cx, |ws, cx| ws.active_view().read(cx).status_line(cx))
+        .expect("the pane has a status line");
+
+    cx.simulate_keystrokes("ctrl-shift-p");
+    cx.run_until_parked();
+    cx.simulate_input("read status");
+    cx.run_until_parked();
+    assert_eq!(
+        labels(&ws, cx).first(),
+        Some(&t!("cmd.read_status_line").into_owned())
+    );
+    assert_eq!(
+        palette(&ws, cx)
+            .update(cx, |p, _| p.row_shortcuts())
+            .first(),
+        Some(&None),
+        "no key"
+    );
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let first = said_on_request(cx);
+    assert_eq!(first.len(), 1, "{first:?}");
+    // A folder being read again at that moment adds "Loading…" after the count.
+    assert!(first[0].1.starts_with(&line), "{first:?}");
+
+    cx.dispatch_action(crate::workspace::ReadStatusLine);
+    cx.run_until_parked();
+    let second = said_on_request(cx);
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert!(second[0].1.starts_with(&line), "{second:?}");
+    assert_ne!(second[0].0, first[0].0, "a new line, so it is read again");
+}
+
+/// #2206: with the status row hidden (Settings › Browsing) the line is still read; on a page there
+/// is no list, and it says so.
+#[gpui::test]
+fn read_status_line_works_with_the_row_hidden_and_on_a_page(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    screen::connect(cx);
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.status_chip = false, cx));
+    });
+    cx.run_until_parked();
+    let line = ws
+        .update(cx, |ws, cx| ws.active_view().read(cx).status_line(cx))
+        .expect("the pane has a status line with its row hidden");
+    cx.dispatch_action(crate::workspace::ReadStatusLine);
+    cx.run_until_parked();
+    let said = said_on_request(cx);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].1.starts_with(&line), "{said:?}");
+
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    cx.dispatch_action(crate::workspace::ReadStatusLine);
+    cx.run_until_parked();
+    let said = said_on_request(cx);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].1, t!("status.nothing_to_read"));
+}
+
 #[gpui::test]
 fn open_in_terminal_is_in_the_shortcuts_list(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);

@@ -39,6 +39,17 @@ fn window_following<'a>(
     start: &str,
     follow: bool,
 ) -> (Entity<Workspace>, &'a mut VisualTestContext) {
+    window_with_places(cx, fs, start, follow, Vec::new())
+}
+
+/// [`window_following`] with more places next to the drive `C:` (a mapped network drive, say).
+fn window_with_places<'a>(
+    cx: &'a mut TestAppContext,
+    fs: Arc<FakeFs>,
+    start: &str,
+    follow: bool,
+    more: Vec<Place>,
+) -> (Entity<Workspace>, &'a mut VisualTestContext) {
     cx.update(|cx| {
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.sidebar_follow = follow, cx));
     });
@@ -51,6 +62,7 @@ fn window_following<'a>(
             space: None,
         },
     });
+    shell.extra_places.lock().extend(more);
     let (ws, cx) = setup_workspace_with(cx, fs, shell, start);
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", |v| {
@@ -172,22 +184,10 @@ fn this_pc_collapsed(cx: &mut VisualTestContext) -> bool {
 #[gpui::test]
 fn double_clicking_a_tree_row_expands_it(cx: &mut TestAppContext) {
     // On the drive itself, so following the folder (#241) has nothing to open.
-    let (ws, cx) = window_at(cx, fs(), r"C:\music");
-    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    let (ws, cx) = window_at(cx, fs(), r"C:\");
     let drive = PathBuf::from(r"C:\");
-
-    // Following `C:\music` opened the drive; the drive itself needs nothing open.
-    let at = row(cx, "Local Disk (C:)");
-    click(cx, at, 1);
-    wait_until(cx, &view, "the drive opens", loaded(r"C:\"));
-    settle(cx, "the drive closes again", |cx| {
-        !expanded(&ws, cx, r"C:\")
-    });
     refresh(cx);
-    assert!(
-        !expanded(&ws, cx, r"C:\"),
-        "a single click only opens the drive"
-    );
+    assert!(!expanded(&ws, cx, r"C:\"), "the drive itself starts closed");
 
     let at = row(cx, "Local Disk (C:)");
     double_click(cx, at);
@@ -221,8 +221,8 @@ fn double_clicking_a_tree_row_expands_it(cx: &mut TestAppContext) {
     );
 }
 
-/// #241: the tree opens down to the folder the active pane shows and marks it; what it opened
-/// closes again once the folder is elsewhere, while folders the user opened stay open.
+/// #241 #2192: the tree opens down to the folder the active pane shows and marks it; what it
+/// opened stays open once the folder is elsewhere, as do the folders the user opened.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "Windows drive letters")]
 fn the_tree_follows_the_current_folder(cx: &mut TestAppContext) {
@@ -248,19 +248,70 @@ fn the_tree_follows_the_current_folder(cx: &mut TestAppContext) {
     click_chevron(cx, r"chev-1-C:\music");
     assert!(expanded(&ws, cx, r"C:\music"));
 
-    // Back on a folder right under the drive: what the tree opened for 2026 closes.
+    // Back on a folder right under the drive: what the tree opened for 2026 stays open.
     open(&ws, cx, r"C:\music");
-    settle(cx, "the folders opened for 2026 close", |cx| {
-        !expanded(&ws, cx, r"C:\work")
-    });
-    assert!(!expanded(&ws, cx, r"C:\work\reports"));
+    for _ in 0..5 {
+        refresh(cx);
+    }
+    assert!(expanded(&ws, cx, r"C:\work"), "the followed branch stays");
+    assert!(expanded(&ws, cx, r"C:\work\reports"));
     assert!(expanded(&ws, cx, r"C:\"), "music is under the drive");
     assert!(
         expanded(&ws, cx, r"C:\music"),
         "the user's folder stays open"
     );
-    refresh(cx);
-    assert!(!shows(cx, "2026"));
+    assert!(shows(cx, "2026"));
+}
+
+/// #2192: going to a folder in the tree that is not a sibling of the followed one (a click on its
+/// row) leaves what following opened for the earlier folder open.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn clicking_a_tree_folder_keeps_the_followed_branch_open(cx: &mut TestAppContext) {
+    let (ws, cx) = window_at(cx, fs(), r"C:\work");
+    open(&ws, cx, r"C:\work\reports\2026");
+    settle(cx, "the tree opens down to 2026", |cx| {
+        expanded(&ws, cx, r"C:\work\reports") && shows(cx, "2026")
+    });
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    let at = row(cx, "music");
+    click(cx, at, 1);
+    wait_until(cx, &view, "music opens", loaded(r"C:\music"));
+    for _ in 0..5 {
+        refresh(cx);
+    }
+    assert!(expanded(&ws, cx, r"C:\work"));
+    assert!(expanded(&ws, cx, r"C:\work\reports"));
+    assert!(shows(cx, "2026"));
+}
+
+/// #2193: leaving a mapped network drive for a local folder keeps the branch following opened
+/// under it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn a_network_branch_stays_open_after_leaving_it(cx: &mut TestAppContext) {
+    let fs = fs();
+    fs.insert_dir(r"Z:\", vec![dir("share")]);
+    fs.insert_dir(r"Z:\share", vec![dir("docs")]);
+    fs.insert_dir(r"Z:\share\docs", vec![file("a.txt", 1)]);
+    let net = Place {
+        label: "share (Z:)".into(),
+        path: PathBuf::from(r"Z:\"),
+        kind: PlaceKind::Drive {
+            remote: true,
+            space: None,
+        },
+    };
+    let (ws, cx) = window_with_places(cx, fs, r"Z:\share\docs", true, vec![net]);
+    settle(cx, "the network drive opens to docs", |cx| {
+        expanded(&ws, cx, r"Z:\") && expanded(&ws, cx, r"Z:\share")
+    });
+    open(&ws, cx, r"C:\music");
+    for _ in 0..5 {
+        refresh(cx);
+    }
+    assert!(expanded(&ws, cx, r"Z:\"), "the network drive stays open");
+    assert!(expanded(&ws, cx, r"Z:\share"));
 }
 
 /// A branch the tree opened by itself and the user then closed stays closed while the folder

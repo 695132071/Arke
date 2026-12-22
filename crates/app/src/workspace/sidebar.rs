@@ -15,7 +15,6 @@
 //! Undo on a toast.
 //! The context menu is the sidebar's own small menu (open in new tab, pin, favorites, ...).
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -63,6 +62,7 @@ pub(super) use sections::{section_hidden, section_menu};
 pub(super) use submenu::{OpenPlaceMenu, SubMenu};
 pub(super) use tabs::tab_layout_button;
 pub(super) use tiles::TILE_LIFT;
+pub(super) use tree::in_this_pc;
 pub(super) use tree::place_default_name;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -495,9 +495,6 @@ pub(crate) struct Sidebar {
     pub(super) favorite_rename: Option<FavoriteRename>,
     /// The pinned tab being renamed in place.
     pub(super) tab_rename: Option<super::tab_rename::TabRename>,
-    /// Folders the tree expanded by itself to show the current folder (#241). They collapse again
-    /// once the current folder moves elsewhere; folders the user expands are never in here.
-    pub(super) tree_auto: std::collections::HashSet<PathBuf>,
     /// The folder the tree last followed, and how many places This PC had then.
     pub(super) followed: Option<(PathBuf, usize)>,
     /// A follow is already scheduled for after this frame (the sidebar draws from `&self`).
@@ -586,7 +583,6 @@ impl Sidebar {
             place_rename: None,
             favorite_rename: None,
             tab_rename: None,
-            tree_auto: HashSet::new(),
             followed: None,
             follow_pending: std::cell::Cell::new(false),
             follow_cancel: None,
@@ -1243,13 +1239,16 @@ fn here_look() -> crate::motion::Look {
 
 /// Windows is removing or dismounting `drive` (from the taskbar or another app): every window moves
 /// its tabs off it.
-/// A drive came or went: every window's sidebar reads its drives again (#330).
+/// A drive came or went: every window's sidebar reads its drives again (#330), the drives read
+/// once and the list shared by all panes of all windows.
 pub(crate) fn reload_places_everywhere(cx: &mut App) {
+    let mut targets = Vec::new();
     for window in cx.windows() {
         if let Some(workspace) = window.downcast::<Workspace>() {
-            let _ = workspace.update(cx, |ws, _, cx| ws.reload_all_places(cx));
+            let _ = workspace.update(cx, |ws, _, cx| targets.extend(ws.places_targets(cx)));
         }
     }
+    crate::explorer::reload_places_of(targets);
 }
 
 /// A remote folder changed outside Arke's own operations (a program moved cut items out of it,

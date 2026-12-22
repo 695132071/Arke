@@ -33,6 +33,39 @@ pub(crate) const PIXELS_PER_STEP: f32 = 48.;
 /// counts as one wheel notch: doubling the spread of the fingers is about three steps.
 pub(crate) const PINCH_PER_STEP: f32 = 0.2;
 
+/// How many wheel notches a scroll event is worth when zooming. A pointer wheel's `Lines` are
+/// the wheel's notches times the system's "lines per notch" (three by default, more when the user
+/// raised it), so counting lines as notches stepped three stops and Details jumped past List
+/// (#2292). Dividing by `lines_per_notch` gives back the notches, so a fast spin that Windows
+/// coalesced into two or three notches in one event is still two or three steps, and a wheel
+/// that sends fractions adds up. A touchpad's pixels are counted by [`PIXELS_PER_STEP`].
+pub(crate) fn wheel_notches(delta: ScrollDelta, lines_per_notch: f32) -> f32 {
+    match delta {
+        ScrollDelta::Lines(p) => p.y / lines_per_notch.max(1.),
+        ScrollDelta::Pixels(p) => f32::from(p.y) / PIXELS_PER_STEP,
+    }
+}
+
+/// The system's lines per wheel notch. Tests send one line per notch.
+pub(crate) fn lines_per_notch() -> f32 {
+    if cfg!(test) {
+        1.
+    } else {
+        crate::platform::sys::wheel_lines_per_notch()
+    }
+}
+
+/// Adds `notches` to what `carry` holds over and takes the whole steps out of it (positive:
+/// larger), clamped to what [`zoom`] walks. The one carry every zoom input (Ctrl+wheel, pinch, in
+/// folders and in the Recycle Bin) goes through.
+pub(crate) fn take_steps(carry: &mut f32, notches: f32) -> i32 {
+    *carry += notches;
+    let whole = carry.trunc();
+    *carry -= whole;
+    // A wheel never sends anywhere near i32's range.
+    whole.clamp(-16., 16.) as i32
+}
+
 /// What one Ctrl+wheel step lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ZoomTarget {
@@ -394,11 +427,7 @@ impl Explorer {
 
     /// Ctrl+wheel over the list. Returns whether the event was used (so the list doesn't scroll).
     fn on_zoom_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
-        let notches = match event.delta {
-            ScrollDelta::Lines(p) => p.y,
-            ScrollDelta::Pixels(p) => f32::from(p.y) / PIXELS_PER_STEP,
-        };
-        self.zoom_by_notches(notches, cx)
+        self.zoom_by_notches(wheel_notches(event.delta, lines_per_notch()), cx)
     }
 
     /// A pinch on a precision touchpad (Direct Manipulation reports it as a pinch, not as a
@@ -419,14 +448,10 @@ impl Explorer {
         if self.quick_look.open || self.search.mode || self.view_mode == ViewMode::Columns {
             return false;
         }
-        self.icons.wheel += notches;
-        let whole = self.icons.wheel.trunc();
-        if whole == 0. {
+        let steps = take_steps(&mut self.icons.wheel, notches);
+        if steps == 0 {
             return true;
         }
-        self.icons.wheel -= whole;
-        // Clamped by `zoom` anyway; a wheel never sends anywhere near i32's range.
-        let steps = whole.clamp(-16., 16.) as i32;
         match zoom(self.view_mode, self.icons.size, steps, true) {
             Some(ZoomTarget::Icons(size)) => self.pick_icon_size(size, cx),
             Some(ZoomTarget::Photos(size)) => self.pick_photo_size(size, cx),
@@ -513,6 +538,40 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pointer wheel's lines are notches times the system's lines per notch, which is divided
+    /// out (#2292): a notch is one step whatever the setting, and a coalesced fast spin of two or
+    /// three notches is two or three steps.
+    #[test]
+    fn lines_are_divided_by_the_lines_per_notch() {
+        let lines = |y: f32, per: f32| wheel_notches(ScrollDelta::Lines(gpui::point(0., y)), per);
+        assert_eq!(lines(3., 3.), 1., "default setting, one notch");
+        assert_eq!(
+            lines(9., 3.),
+            3.,
+            "a spin Windows coalesced into three notches"
+        );
+        assert_eq!(lines(-10., 5.), -2., "a raised setting");
+        assert_eq!(lines(1., 1.), 1.);
+        assert_eq!(lines(0.75, 3.), 0.25, "a high-resolution wheel");
+        let pixels = wheel_notches(
+            ScrollDelta::Pixels(gpui::point(px(0.), px(PIXELS_PER_STEP))),
+            3.,
+        );
+        assert_eq!(pixels, 1.);
+
+        let mut carry = 0.;
+        assert_eq!(take_steps(&mut carry, lines(0.5, 1.)), 0);
+        assert_eq!(take_steps(&mut carry, lines(0.5, 1.)), 1);
+        assert_eq!(take_steps(&mut carry, lines(-3., 3.)), -1);
+        assert_eq!(take_steps(&mut carry, 100.), 16, "clamped");
+        // From Details one notch is List, whatever the lines setting.
+        let steps = take_steps(&mut 0., lines(3., 3.));
+        assert_eq!(
+            zoom(ViewMode::Details, IconSize::LARGE, steps, true),
+            Some(ZoomTarget::List)
+        );
+    }
 
     #[test]
     fn wheel_walks_details_list_then_the_ladder_both_ways() {

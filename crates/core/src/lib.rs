@@ -105,6 +105,7 @@ pub mod collate;
 pub mod compare;
 pub mod content;
 pub mod dirsize;
+pub mod droppable;
 pub mod entry;
 pub mod failure;
 #[cfg(any(test, feature = "test-support"))]
@@ -129,6 +130,8 @@ pub mod link;
 pub mod loader;
 pub mod media_info;
 pub mod model;
+#[cfg(unix)]
+pub mod mounts;
 pub mod name_words;
 pub mod net;
 pub mod once;

@@ -180,14 +180,10 @@ impl Tree {
         true
     }
 
-    /// Opens `dir` under This PC for following the current folder; whether it was closed.
-    fn follow_open(&mut self, dir: &Path) -> bool {
-        self.open.insert(dir.to_path_buf())
-    }
-
-    /// Closes `dir` under This PC again once following no longer needs it open.
-    fn follow_close(&mut self, dir: &Path) {
-        self.open.remove(dir);
+    /// Opens `dir` under This PC for following the current folder. Following only opens: what it
+    /// opened stays open until the user closes it, whatever folder is current next.
+    fn follow_open(&mut self, dir: &Path) {
+        self.open.insert(dir.to_path_buf());
     }
 
     /// Whether `dir` must be listed to show `next` under it; if so it is marked as being listed.
@@ -355,12 +351,8 @@ impl Sidebar {
     }
 
     /// Expands or collapses a folder of the tree under the favorites (`favorite`) or under This
-    /// PC; either way the folder is the user's now, which following the current folder no longer
-    /// closes. Returns whether it opened without its subfolders listed yet.
+    /// PC. Returns whether it opened without its subfolders listed yet.
     pub(super) fn toggle_folder(&mut self, path: &Path, favorite: bool) -> bool {
-        if !favorite {
-            self.tree_auto.remove(path);
-        }
         self.tree.toggle(path, favorite)
     }
 
@@ -373,8 +365,6 @@ impl Sidebar {
         let mut changed = false;
         if self.tree.forget_all(&gone) {
             changed = true;
-            self.tree_auto
-                .retain(|p| !p.ancestors().any(|up| gone.contains(up)));
         }
         self.cursor_leaves(&gone);
         for path in new {
@@ -403,8 +393,8 @@ impl Sidebar {
             .map(|(depth, parent)| tree_key(favorite, depth, parent));
     }
 
-    /// Opens the tree under This PC down to `here` and closes what an earlier folder opened that
-    /// this one doesn't need. `off` says following is off, or the section that lists the folder
+    /// Opens the tree under This PC down to `here`; nothing is closed, so what an earlier folder
+    /// opened stays open until the user closes it. `off` says following is off, or the section that lists the folder
     /// (This PC, or Network for a mapped drive) is collapsed or hidden. Returns the
     /// folders on the way still to be listed, in order, or `None` when nothing changed: following
     /// is off, or `here` was followed already with as many places. A favorite that is the current
@@ -426,21 +416,9 @@ impl Sidebar {
             cancel.store(true, Ordering::Relaxed);
         }
         let chain = follow_chain(places, &here);
-        let stale: Vec<PathBuf> = self
-            .tree_auto
-            .iter()
-            .filter(|dir| !chain.contains(*dir))
-            .cloned()
-            .collect();
-        for dir in &stale {
-            self.tree_auto.remove(dir);
-            self.tree.follow_close(dir);
-        }
         let mut to_list = Vec::new();
         for (ix, dir) in chain.iter().enumerate() {
-            if self.tree.follow_open(dir) {
-                self.tree_auto.insert(dir.clone());
-            }
+            self.tree.follow_open(dir);
             let next = chain.get(ix + 1).unwrap_or(&here);
             if self.tree.wants_listing(dir, next) {
                 to_list.push(dir.clone());
@@ -956,11 +934,14 @@ impl Sidebar {
         // Named first, with the names borrowed rather than copied on every frame: drawing the rows
         // needs `cx` to itself.
         let (shares, remotes) = {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
+            let store = SettingsStore::global(cx).read(cx);
+            let settings = &store.settings;
             let names = &settings.place_names;
-            // Stored newest first (for eviction) but listed by name, so rows don't jump around as
-            // shares are visited.
-            let mut shares: Vec<PathBuf> = settings
+            // Stored newest first (for eviction, in the session) but listed by name, so rows
+            // don't jump around as shares are visited.
+            let mut shares: Vec<PathBuf> = store
+                .state
+                .get()
                 .net_places
                 .iter()
                 .filter(|s| !crate::place_names::listed_among(places, s))
@@ -1157,7 +1138,9 @@ fn list_subfolders(
 
 /// The places listed under This PC. Network drives go under Network, unless Network is hidden
 /// (`mapped`): then they stay in reach under This PC, as File Explorer lists them (#387).
-const fn in_this_pc(kind: PlaceKind, mapped: bool) -> bool {
+/// The collapsed sidebar draws the same places as its buttons (`rail.rs`), so a place can't be in
+/// one and missing from the other (#2270).
+pub(in crate::workspace) const fn in_this_pc(kind: PlaceKind, mapped: bool) -> bool {
     match kind {
         PlaceKind::Drive { remote: true, .. } => mapped,
         _ => matches!(
@@ -1231,9 +1214,11 @@ fn remote_label(url: &Path) -> String {
 }
 
 /// What a place that can be renamed is called without a custom name: a mapped drive (its name
-/// without the letter), a recently opened share or a saved remote location. `None` for the rest.
+/// without the letter), a recently opened share (`shares`, the session's network list) or a saved
+/// remote location. `None` for the rest.
 pub(in crate::workspace) fn place_default_name(
     settings: &crate::settings::Settings,
+    shares: &[PathBuf],
     places: &[Place],
     path: &Path,
 ) -> Option<String> {
@@ -1245,7 +1230,7 @@ pub(in crate::workspace) fn place_default_name(
     {
         return Some(drive_default_name(drive));
     }
-    if settings.net_places.iter().any(|p| same(p)) {
+    if shares.iter().any(|p| same(p)) {
         return Some(share_label(path));
     }
     settings

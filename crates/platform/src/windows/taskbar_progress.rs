@@ -45,7 +45,7 @@ fn start() -> Option<flume::Sender<Request>> {
 }
 
 fn run(requests: &flume::Receiver<Request>) {
-    let Ok(_com) = Com::init() else {
+    let Ok(_com) = Com::init_waiting() else {
         log::warn!("taskbar progress: COM isn't available");
         return;
     };

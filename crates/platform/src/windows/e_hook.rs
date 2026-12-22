@@ -56,12 +56,19 @@ use std::time::{Duration, Instant};
 
 use arke_core::wide;
 use parking_lot::Mutex;
-use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE, LPARAM, LRESULT, WAIT_FAILED, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_SUCCESS, HANDLE, LPARAM, LRESULT, WAIT_EVENT, WAIT_FAILED, WAIT_OBJECT_0, WPARAM,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_ANY, RegGetValueW};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME,
+    RRF_RT_ANY, RegGetValueW, RegNotifyChangeKeyValue, RegOpenKeyExW,
+};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId, SetEvent};
+use windows::Win32::System::Threading::{
+    CreateEventW, GetCurrentProcessId, INFINITE, SetEvent, WaitForMultipleObjects,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
@@ -98,7 +105,10 @@ const LATE_MAX_MS: u32 = 60_000;
 /// Installs at most this often for a late key or a request, so a PC so busy that every key is late
 /// doesn't reinstall (and log) on every key.
 const MIN_GAP_MS: u64 = 10_000;
-/// The backstop: installs again this long after the last install, whatever happened.
+/// The backstop: installs again this long after the last install, whatever happened. A time,
+/// not an event, because Windows says nothing when it removes a hook that answered too slowly,
+/// nor when another program puts its own hook ahead of Arke's (#1143, #1384); the events there
+/// are (a late key, File Explorer opening at Home) already reinstall at once.
 const PERIOD_MS: u64 = 5 * 60 * 1000;
 
 /// Where Windows notes the direct launch handlers of each session, under `HKEY_CURRENT_USER`.
@@ -742,7 +752,7 @@ pub fn refresh(before: impl FnOnce() -> UsedBefore) {
             "Win+E: File Explorer opened at Home or This PC and no Win+E hook runs; direct launch \
              {} ({})",
             if direct_launch_active() {
-                "on now, the hook starts within half a minute"
+                "on now, the hook starts when the change is noticed"
             } else {
                 "off, Win+E is left to the registration"
             },
@@ -775,6 +785,126 @@ pub fn refresh(before: impl FnOnce() -> UsedBefore) {
 /// not a hook runs for it. Cheap; from any thread.
 pub fn set_wanted(wanted: bool) {
     WANTED.store(wanted, Ordering::Relaxed);
+}
+
+/// Where the direct launch state can change, deepest first: the handlers key (its values, no
+/// subkeys), else the session's key, else `SessionInfo`, both with their subkeys so the key
+/// appearing below is heard. Each is tried in turn when the watch is armed, since a key that
+/// doesn't exist can't be watched.
+fn watch_candidates(session: &str) -> [(String, bool); 3] {
+    [
+        (handlers_key(session), false),
+        (format!(r"{SESSION_INFO}\{session}"), true),
+        (SESSION_INFO.to_owned(), true),
+    ]
+}
+
+/// Opens the first of `watch_candidates` that exists, for notifications, and asks Windows to set
+/// `changed` when it or what is below it (as the candidate says) changes. One notice per request:
+/// the caller asks again after each. `None` when none exists or Windows refuses.
+fn arm(session: &str, changed: &Event) -> Option<Owned<HKEY>> {
+    for (path, subtree) in watch_candidates(session) {
+        let path = wide(path);
+        let mut handle = HKEY::default();
+        // SAFETY: the path is NUL-terminated and outlives the call; the out pointer is valid.
+        let opened = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(path.as_ptr()),
+                None,
+                KEY_NOTIFY,
+                &raw mut handle,
+            )
+        };
+        if opened != ERROR_SUCCESS {
+            continue;
+        }
+        // SAFETY: RegOpenKeyExW opened a new key that only this holds; Owned closes it once.
+        let key = unsafe { Owned::new(handle) };
+        // SAFETY: the key is open for notifications and the event outlives it (the caller keeps
+        // both for the wait); asynchronous, so it returns at once.
+        let asked = unsafe {
+            RegNotifyChangeKeyValue(
+                *key,
+                subtree,
+                REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
+                Some(*changed.0),
+                true,
+            )
+        };
+        if asked == ERROR_SUCCESS {
+            return Some(key);
+        }
+    }
+    None
+}
+
+/// The watch thread: wakes when the registry says the direct launch state may have changed and
+/// sends `tx` a request to read it again, and sleeps otherwise.
+fn watch_registry(stop: &Event, tx: &flume::Sender<()>) {
+    let session = session().to_string();
+    let Some(changed) = Event::new(false) else {
+        return;
+    };
+    let mut was_changed = false;
+    loop {
+        // Armed again before the request goes out, so a change after the read it asks for is
+        // heard too. The key is opened anew each time: one deleted and made again (Explorer
+        // restarting) is not the key the last request was for.
+        let key = arm(&session, &changed);
+        if was_changed {
+            // Ignored: a request is already waiting when the queue is full.
+            let _ = tx.try_send(());
+        }
+        let handles = [*stop.0, *changed.0];
+        let watched = if key.is_some() {
+            &handles[..]
+        } else {
+            &handles[..1]
+        };
+        // SAFETY: both handles are events that the caller and this thread keep open.
+        let woke = unsafe { WaitForMultipleObjects(watched, false, INFINITE) };
+        if woke != WAIT_EVENT(WAIT_OBJECT_0.0 + 1) {
+            // Stopped, or the wait failed: either way nothing is left to wait for.
+            return;
+        }
+        was_changed = true;
+    }
+}
+
+/// Follows the state [`direct_launch_active`] reads without a timer: the registry tells when
+/// Windows changes it, and so does Explorer restarting (the taskbar is created again, which is
+/// when Windows rewrites it). Each of those sends a request on the channel given to
+/// [`Self::start`]; the one who gets it reads the state. Dropping this ends the thread.
+pub struct DirectLaunchWatch {
+    stop: Arc<Event>,
+}
+
+impl DirectLaunchWatch {
+    /// Starts watching; each change arrives on `tx`. The state isn't read here, so the first read
+    /// is up to the caller.
+    pub fn start(tx: flume::Sender<()>) -> Option<Self> {
+        let stop = Event::new(true)?;
+        let event = Arc::clone(&stop);
+        let thread_tx = tx.clone();
+        std::thread::Builder::new()
+            .name("direct-launch-watch".into())
+            .spawn(move || watch_registry(&event, &thread_tx))
+            .ok()?;
+        super::tray::follow_taskbar_restarts(Some(tx));
+        Some(Self { stop })
+    }
+}
+
+impl Drop for DirectLaunchWatch {
+    fn drop(&mut self) {
+        super::tray::follow_taskbar_restarts(None);
+        // SAFETY: the event lives as long as `self.stop`, which this holds.
+        if let Err(err) = unsafe { SetEvent(*self.stop.0) } {
+            // The thread stays asleep until the process ends; it holds nothing but the key.
+            log::debug!("Win+E: could not wake the direct launch watch to stop: {err}");
+        }
+    }
 }
 
 /// The running hook; dropping it removes the hook and ends its thread.
@@ -1083,6 +1213,22 @@ fn mask_start_menu() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The watch goes to the narrowest key there is, and to one that sees the handlers key
+    /// appear while it doesn't exist yet.
+    #[test]
+    fn the_watch_starts_at_the_handlers_and_widens_to_where_they_would_appear() {
+        let keys = watch_candidates("2");
+        assert_eq!(
+            keys[0],
+            (handlers_key("2"), false),
+            "the values of the handlers key itself"
+        );
+        assert!(keys[1].1 && keys[1].0.ends_with(r"SessionInfo\2"));
+        assert!(keys[2].1 && keys[2].0.ends_with("SessionInfo"));
+        // Each one contains the one before it, so a key made later is below one watched.
+        assert!(keys[0].0.starts_with(&keys[1].0) && keys[1].0.starts_with(&keys[2].0));
+    }
 
     fn press(vk: u16, up: bool) -> INPUT {
         INPUT {

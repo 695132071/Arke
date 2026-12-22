@@ -345,6 +345,16 @@ fn put_remote(
     if !replace {
         return put(url);
     }
+    // A device that can't rename has no way to put a file beside the old one and swap them: the
+    // old one is deleted, then the new one written (#2281).
+    if url.scheme.is_mtp()
+        && remotes
+            .phone_access(url)
+            .is_some_and(|access| !access.rename)
+    {
+        remotes.delete(url, &arke_remote::hub::NoProgress)?;
+        return put(url);
+    }
     let part = beside(url, "new")?;
     let result = put(&part).and_then(|whole| swap_in(remotes, &part, url).map(|()| whole));
     if result.is_err() {
@@ -1538,7 +1548,16 @@ impl RemoteShell {
             let found = self.found_at(&target);
             let replacing = item.landing == Landing::Replaces;
             let replaced: &[Seen] = if replacing { &op.replaced } else { &[] };
-            if !SettledOp::may_write(replaced, None, &target, found.as_ref()) {
+            // A device or server that dates nothing can only be told by size that the file there
+            // is the one the user chose to replace (#2281).
+            let undated_same = to_server.is_some()
+                && found.as_ref().is_some_and(|now| {
+                    replaced.iter().any(|seen| {
+                        seen.is_undated(now)
+                            && arke_core::path::key(&seen.path) == arke_core::path::key(&target)
+                    })
+                });
+            if !undated_same && !SettledOp::may_write(replaced, None, &target, found.as_ref()) {
                 failed.push(ItemFailure::new(
                     target,
                     FailReason::NameTaken,
@@ -1890,6 +1909,9 @@ impl Shell for RemoteShell {
         self.undo_in_archives(undo, owner, progress)
             .unwrap_or_else(|| self.inner.undo_tracked(undo, owner, progress))
     }
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        self.inner.recycle_bin_watch_dirs()
+    }
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<RecycledItem>) -> bool,
@@ -2062,6 +2084,12 @@ impl Shell for RemoteShell {
         }
         self.inner.file_icon(path, size)
     }
+    fn file_icon_again(&self, path: &Path, size: u32) -> Option<arke_core::thumbs::Thumbnail> {
+        if off_disk(path) {
+            return None;
+        }
+        self.inner.file_icon_again(path, size)
+    }
     fn type_icon(&self, ext: &str, px: u32) -> Option<arke_core::thumbs::Thumbnail> {
         self.inner.type_icon(ext, px)
     }
@@ -2169,6 +2197,9 @@ impl Shell for RemoteShell {
     }
     fn packaged_item_types(&self, clsid: &str) -> Vec<String> {
         self.inner.packaged_item_types(clsid)
+    }
+    fn com_class_registered(&self, clsid: &str) -> bool {
+        self.inner.com_class_registered(clsid)
     }
     fn packaged_commands(&self, kind: &str) -> Vec<String> {
         self.inner.packaged_commands(kind)
@@ -2312,6 +2343,9 @@ impl Shell for RemoteShell {
     fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
         self.inner.remove_recent_file(path)
     }
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        self.inner.recent_items_paths()
+    }
     fn is_ejectable(&self, root: &Path) -> bool {
         !off_disk(root) && self.inner.is_ejectable(root)
     }
@@ -2382,6 +2416,9 @@ impl Shell for RemoteShell {
         on_disk(path)?;
         self.inner.set_default_app(path, owner)
     }
+    fn sets_default_app(&self) -> bool {
+        self.inner.sets_default_app()
+    }
     fn open_terminal(&self, dir: &Path) -> Result<(), ShellError> {
         on_disk(dir)?;
         self.inner.open_terminal(dir)
@@ -2415,6 +2452,9 @@ impl Shell for RemoteShell {
     }
     fn net_connect(&self, request: &NetConnect) -> Result<Option<u32>, ShellError> {
         self.inner.net_connect(request)
+    }
+    fn connects_smb(&self) -> bool {
+        self.inner.connects_smb()
     }
     fn net_disconnect(&self, drive: &Path) -> Result<(), ShellError> {
         self.inner.net_disconnect(drive)
