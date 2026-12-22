@@ -396,6 +396,8 @@ struct FakeShell {
     /// Lengths in milliseconds by file name, for the files a test gives one (every other file is
     /// 3:07).
     media_lengths: Mutex<std::collections::HashMap<String, u64>>,
+    /// The same for bitrates in bits per second (every other file has 4,500 kbps).
+    media_bitrates: Mutex<std::collections::HashMap<String, u32>>,
     /// Picture sizes by file name, for the files a test gives one (every other file is 1920 × 1080).
     media_sizes: Mutex<std::collections::HashMap<String, (u32, u32)>>,
     /// Videos played in Quick Look (`Shell::open_video`), by the fake host below.
@@ -2706,6 +2708,7 @@ impl Shell for FakeShell {
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
         let millis = self.media_lengths.lock().get(&name).copied();
+        let bitrate = self.media_bitrates.lock().get(&name).copied();
         let (width, height) = self
             .media_sizes
             .lock()
@@ -2718,7 +2721,7 @@ impl Shell for FakeShell {
                 height,
                 // 100-nanosecond units: 187 s unless the test said otherwise.
                 millis.map_or(1_870_000_000, |ms| ms * 10_000),
-                4_500_000,
+                bitrate.unwrap_or(4_500_000),
                 29_970,
             )
         }))

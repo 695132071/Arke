@@ -210,7 +210,7 @@ fn a_label_moves_with_the_keyboard(cx: &mut TestAppContext) {
     let order = saved_order(cx);
     assert_eq!(
         order[count - 2..],
-        [Col::Size, Col::Length],
+        [Col::Size, Col::Bitrate],
         "one place left"
     );
     assert_eq!(label_order(cx), order);

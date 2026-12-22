@@ -137,7 +137,7 @@ settings! {
         preview_width preview_room preview_split preview_info_hidden look_width look_height video_volume
         video_muted column_view_widths
         show_type show_size show_extension show_attributes show_link_target show_dimensions
-        show_length column_order decimal_sizes kb_sizes tray_icon menu_hidden menu_order menu_layout
+        show_length show_bitrate column_order decimal_sizes kb_sizes tray_icon menu_hidden menu_order menu_layout
         menu_pinned menu_pin_owners menu_pin_verbs
         menu_pin_types menu_pin_seen pin_hint_seen expand_more_options more_options_rows mft_list
         shortcuts recent_commands update_auto update_checked update_dismissed update_route

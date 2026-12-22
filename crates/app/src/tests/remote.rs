@@ -914,6 +914,7 @@ fn created_and_dimensions_are_not_offered_for_sorting_on_a_server(cx: &mut TestA
         SortColumn::Created,
         SortColumn::Dimensions,
         SortColumn::Length,
+        SortColumn::Bitrate,
     ] {
         assert!(!columns.contains(&gone), "{gone:?} is not offered");
     }

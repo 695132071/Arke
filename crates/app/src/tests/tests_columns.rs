@@ -1113,6 +1113,126 @@ fn length_column_reads_only_what_is_on_screen_and_never_a_cloud_file(cx: &mut Te
     );
 }
 
+/// #2171: the Bitrate column is off by default and then nothing is read. Turned on, a video's or
+/// song's row shows its bitrate as the preview writes it, and a file without one shows nothing.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn bitrate_column_shows_bitrates_once_read(cx: &mut TestAppContext) {
+    let dir = r"C:\rate2171a";
+    let (fs, shell) = lengths_fs(dir);
+    shell
+        .media_bitrates
+        .lock()
+        .insert("c.mp3".to_owned(), 320_000);
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    assert!(shell.detail_reads.lock().is_empty(), "nothing was read");
+    let columns = view.update(cx, |v, _| v.header_columns_for_test());
+    assert!(columns.iter().all(|(c, ..)| *c != Col::Bitrate));
+
+    change_settings(cx, |st| st.show_bitrate = true);
+    let columns = view.update(cx, |v, _| v.header_columns_for_test());
+    assert!(columns.iter().any(|(c, ..)| *c == Col::Bitrate));
+    let row_read = |cx: &mut VisualTestContext, name: &str| -> Option<String> {
+        screen::connect(cx);
+        let start = format!("{name}, ");
+        screen::Screen::read(cx)
+            .with_role("ListBoxOption")
+            .map(|n| n.label().to_owned())
+            .find(|label| label == name || label.starts_with(&start))
+    };
+    let has = |row: Option<String>, text: &str| {
+        row.is_some_and(|row| row.contains(&format!(", {text}, ")))
+    };
+    wait_screen(cx, "bitrates read", |cx| {
+        has(row_read(cx, "a.mp4"), "4,500 kbps") && has(row_read(cx, "c.mp3"), "320 kbps")
+    });
+    for blank in ["silent.mp4", "note.txt"] {
+        let row = row_read(cx, blank).expect("the row is listed");
+        assert!(!row.contains("kbps"), "{blank} has no bitrate: {row}");
+    }
+
+    change_settings(cx, |st| st.show_bitrate = false);
+    let columns = view.update(cx, |v, _| v.header_columns_for_test());
+    assert!(columns.iter().all(|(c, ..)| *c != Col::Bitrate));
+}
+
+/// #2171: a click on the Bitrate header sorts the highest first; a second click the lowest first.
+/// Files without a bitrate come after the rest both ways.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn bitrate_column_sorts_by_bitrate_with_blanks_last(cx: &mut TestAppContext) {
+    let dir = r"C:\rate2171b";
+    let (fs, shell) = lengths_fs(dir);
+    {
+        let mut bitrates = shell.media_bitrates.lock();
+        bitrates.insert("a.mp4".to_owned(), 4_000_000);
+        bitrates.insert("b.mkv".to_owned(), 8_000_000);
+        bitrates.insert("c.mp3".to_owned(), 128_000);
+        bitrates.insert("d.flac".to_owned(), 900_000);
+    }
+    let (view, cx) = setup(cx, fs, shell, dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    change_settings(cx, |st| st.show_bitrate = true);
+    click_header(&view, cx, Col::Bitrate, Modifiers::none());
+    wait_until(cx, &view, "highest first", |v| {
+        names(v)
+            == [
+                "b.mkv",
+                "a.mp4",
+                "d.flac",
+                "c.mp3",
+                "silent.mp4",
+                "note.txt",
+            ]
+    });
+    click_header(&view, cx, Col::Bitrate, Modifiers::none());
+    wait_until(cx, &view, "lowest first", |v| {
+        names(v)
+            == [
+                "c.mp3",
+                "d.flac",
+                "a.mp4",
+                "b.mkv",
+                "note.txt",
+                "silent.mp4",
+            ]
+    });
+}
+
+/// #2171: with the Length and Bitrate columns both shown, a file is asked of the system once.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn bitrate_column_shares_the_read_with_length(cx: &mut TestAppContext) {
+    let dir = r"C:\rate2171c";
+    let (fs, shell) = media_mix_fs(dir, &["a.mp4"]);
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    cx.dispatch_action(crate::explorer::ViewDetails);
+    cx.run_until_parked();
+    change_settings(cx, |st| {
+        st.show_length = true;
+        st.show_bitrate = true;
+    });
+    wait_screen(cx, "lengths and bitrates read", |cx| {
+        screen::connect(cx);
+        let read = screen::Screen::read(cx)
+            .with_role("ListBoxOption")
+            .filter(|n| n.label().contains(", 3:07, ") && n.label().contains(", 4,500 kbps, "))
+            .count();
+        read == 2
+    });
+    let reads = shell.detail_reads.lock().clone();
+    for name in ["a.mp4", "song.mp3"] {
+        let times = reads.iter().filter(|p| p.ends_with(name)).count();
+        assert_eq!(times, 1, "{name} was asked of the system {times} times");
+    }
+}
+
 /// A folder at `dir` with a video, a song, a picture of 400 × 300 and a text file; the video is
 /// 1920 × 1080 unless the shell says otherwise.
 fn media_mix_fs(dir: &str, videos: &[&str]) -> (Arc<FakeFs>, Arc<FakeShell>) {

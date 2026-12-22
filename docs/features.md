@@ -14,8 +14,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Details, folders can expand in place, and you can sort by several columns, reorder columns (by
   dragging the headers, or the column labels in Settings › Browsing, which show the same order and
   also move with Alt and the arrow keys) and show link targets, the dimensions of pictures and videos (a video filmed upright as you see it)
-  or the length of videos and audio files (read in the background for the rows on screen, once
-  for both columns, never from online-only cloud files or servers). Items can be
+  or the length and bitrate of videos and audio files (a video's total bitrate, an audio file's
+  encoding bitrate; read in the background for the rows on screen, once however many of these
+  columns show, never from online-only cloud files or servers). Items can be
   grouped by the sort column or another one ("Group by" under Sort). By name or a date, folders go
   into the same groups as files, or form a group of their own if you like (the same choices in Settings › Browsing set the default for every
   folder that has none of its own); a click on a group's header collapses it, and its
@@ -134,8 +135,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   modified and created dates when it is one item. With folder sizes off, "Calculate size" works
   out just the selected folders', and the preview pane's folder size waits for a click too.
 - Rest the mouse on an item and the right end of that row says what it is: the whole name, the type,
-  a program's description and version, a picture's or video's size in pixels, the length, then size
-  and date. It never covers a file. The preview pane and Properties list a program's description,
+  a program's description and version, a picture's or video's size in pixels, the length and
+  bitrate, then size and date. It never covers a file. The preview pane and Properties list a program's description,
   version and company too.
 
 ## Arrange the window

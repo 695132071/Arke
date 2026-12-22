@@ -103,7 +103,7 @@ const fn folder_order_key(order: FolderOrder) -> &'static str {
 
 /// The columns offered, in the order of the Files app's menu and then the extra ones. Link target
 /// has nothing to sort by (see `Col::sort_column`).
-pub(crate) const SORT_COLUMNS: [SortColumn; 9] = [
+pub(crate) const SORT_COLUMNS: [SortColumn; 10] = [
     SortColumn::Name,
     SortColumn::Modified,
     SortColumn::Type,
@@ -113,6 +113,7 @@ pub(crate) const SORT_COLUMNS: [SortColumn; 9] = [
     SortColumn::Attributes,
     SortColumn::Dimensions,
     SortColumn::Length,
+    SortColumn::Bitrate,
 ];
 
 /// The column's name, as its Details header shows it.
@@ -128,6 +129,7 @@ pub(super) fn column_label(column: SortColumn) -> Cow<'static, str> {
         SortColumn::Dimensions => t!("col.dimensions"),
         // The preview's "Length" row names it already.
         SortColumn::Length => t!("preview.duration"),
+        SortColumn::Bitrate => t!("preview.bitrate"),
     }
 }
 
@@ -143,6 +145,7 @@ const fn column_key(column: SortColumn) -> &'static str {
         SortColumn::Attributes => "attributes",
         SortColumn::Dimensions => "dimensions",
         SortColumn::Length => "length",
+        SortColumn::Bitrate => "bitrate",
     }
 }
 
@@ -400,9 +403,9 @@ impl ChoiceRow {
 
 impl Explorer {
     /// The columns this folder can be sorted and grouped by, in the order of [`SORT_COLUMNS`].
-    /// A server and an archive list no created time, no picture sizes and no lengths (reading
-    /// those would download or unpack every file), so there they are left out of the flyout, the
-    /// menus and the headers.
+    /// A server and an archive list no created time, no picture sizes, no lengths and no bitrates
+    /// (reading those would download or unpack every file), so there they are left out of the
+    /// flyout, the menus and the headers.
     pub(crate) fn sort_columns(&self) -> Vec<SortColumn> {
         SORT_COLUMNS
             .into_iter()
@@ -415,7 +418,10 @@ impl Explorer {
         !(self.off_disk()
             && matches!(
                 column,
-                SortColumn::Created | SortColumn::Dimensions | SortColumn::Length
+                SortColumn::Created
+                    | SortColumn::Dimensions
+                    | SortColumn::Length
+                    | SortColumn::Bitrate
             ))
     }
 

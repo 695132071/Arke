@@ -1,12 +1,14 @@
-//! What the Details columns that show a value read from each file share (Dimensions, Length): the
-//! files on screen are read on a background thread, what was read is kept, and a sort by either
-//! column waits for every file of the folder to be read before it reorders the list, once.
+//! What the Details columns that show a value read from each file share (Dimensions, Length,
+//! Bitrate): the files on screen are read on a background thread, what was read is kept, and a
+//! sort by one of the columns waits for every file of the folder to be read before it reorders the
+//! list, once.
 //!
-//! The two columns share one store and one reader because a video has a size and a length in the
-//! same details: a file is read once however many of the columns are showing it. A picture's
-//! size comes from its header (the photo wall's reader and cache, [`arke_core::photo_meta`]); a
-//! video's size and length, and an audio file's length, from the system's media details the
-//! preview shows too (`explorer/preview/load.rs`). Nothing is decoded.
+//! The columns share one store and one reader because a video has a size, a length and a bitrate
+//! in the same details: a file is read once however many of the columns are showing it. A
+//! picture's size comes from its header (the photo wall's reader and cache,
+//! [`arke_core::photo_meta`]); a video's size, length and bitrate, and an audio file's length and
+//! bitrate, from the system's media details the preview shows too (`explorer/preview/load.rs`).
+//! Nothing is decoded.
 //!
 //! Only the rows on screen (and a few below them) are asked for, as thumbnails are, and only for
 //! the columns shown; Details without them never reads a file. Files that can't be read, or have
@@ -36,13 +38,16 @@ const FIRST_SCREEN_ROWS: usize = 60;
 /// Files read between two answers to the window.
 const BATCH: usize = 32;
 
-/// What is read from one file; the default is "nothing" (an empty cell, last in a Length sort).
+/// What is read from one file; the default is "nothing" (an empty cell, last in a Length or
+/// Bitrate sort).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Seen {
     /// Width and height of a picture or video (0 when it has none).
     pub(super) size: (u32, u32),
     /// Length of a video or audio file in milliseconds (0 when it has none).
     pub(super) millis: u64,
+    /// Bits per second of a video or audio file (0 when it has none).
+    pub(super) bitrate: u32,
 }
 
 /// One file read: the item's name, the file as listed, and what was read.
@@ -53,33 +58,37 @@ pub(super) type Found = (Arc<str>, Option<SystemTime>, u64, Seen);
 struct Wants {
     dimensions: bool,
     length: bool,
+    bitrate: bool,
 }
 
 impl Wants {
     const fn any(self) -> bool {
-        self.dimensions || self.length
+        self.dimensions || self.length || self.bitrate
     }
 
     /// Whether `entry` is a file one of the wanted columns has something to read from.
     fn reads(self, entry: &Entry) -> bool {
         // A song has no size, so Dimensions alone doesn't ask for it.
         (self.dimensions && (can_read_photo_header(entry) || is_readable_video(entry)))
-            || (self.length && can_read_media_length(entry))
+            || ((self.length || self.bitrate) && can_read_media_length(entry))
     }
 }
 
 impl Seen {
-    /// The size and the length, as the columns write them; without what it has none of.
+    /// The size, the length and the bitrate, as the columns write them; without what it has none
+    /// of.
     pub(super) fn texts(self) -> Vec<String> {
         let (width, height) = self.size;
         let size = (width > 0 && height > 0)
             .then(|| super::dimensions::dimensions_text(self.size).to_string());
         let length = (self.millis > 0).then(|| arke_core::media_info::format_duration(self.millis));
-        size.into_iter().chain(length).collect()
+        let bitrate =
+            (self.bitrate > 0).then(|| arke_core::media_info::format_bitrate(self.bitrate));
+        size.into_iter().chain(length).chain(bitrate).collect()
     }
 }
 
-/// Whether `entry` is a file with a size in pixels or a length to read.
+/// Whether `entry` is a file with a size in pixels, or a length and bitrate, to read.
 pub(super) fn is_readable(entry: &Entry) -> bool {
     can_read_photo_header(entry) || can_read_media_length(entry)
 }
@@ -103,7 +112,7 @@ impl Known {
     }
 }
 
-/// What the Dimensions and Length columns know of the current folder's files.
+/// What the Dimensions, Length and Bitrate columns know of the current folder's files.
 #[derive(Default)]
 pub(super) struct Reads {
     dir: Option<PathBuf>,
@@ -220,18 +229,20 @@ impl Reads {
 }
 
 impl Explorer {
-    /// Before each render: while Dimensions or Length is shown (Details) or the list is sorted by
-    /// one of them, read the files on screen, or the whole folder for the sort, on a background
+    /// Before each render: while Dimensions, Length or Bitrate is shown (Details) or the list is
+    /// sorted by one of them, read the files on screen, or the whole folder for the sort, on a background
     /// thread.
     pub(super) fn sync_reads(&mut self, cx: &mut Context<Self>) {
         let details = self.view_mode == ViewMode::Details;
         let shown = Wants {
             dimensions: details && self.col_shown(Col::Dimensions),
             length: details && self.col_shown(Col::Length),
+            bitrate: details && self.col_shown(Col::Bitrate),
         };
         let sorted = Wants {
             dimensions: self.sort.uses(SortColumn::Dimensions),
             length: self.sort.uses(SortColumn::Length),
+            bitrate: self.sort.uses(SortColumn::Bitrate),
         };
         if self.search.mode || !(shown.any() || sorted.any()) {
             self.reads.stop();
@@ -339,6 +350,7 @@ pub(super) fn read_one(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entr
         return Seen {
             size: (meta.width, meta.height),
             millis: 0,
+            bitrate: 0,
         };
     }
     super::preview::media_details_of(shell, path, entry).map_or_default(|details| Seen {
@@ -348,6 +360,7 @@ pub(super) fn read_one(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entr
             .filter(|_| is_readable_video(entry))
             .unwrap_or_default(),
         millis: details.duration_ms.unwrap_or_default(),
+        bitrate: details.bitrate.unwrap_or_default(),
     })
 }
 

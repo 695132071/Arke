@@ -634,8 +634,8 @@ pub fn can_read_photo_header(entry: &Entry) -> bool {
             || is_jxl_extension(entry.extension()))
 }
 
-/// Whether `entry` is a video or audio file whose length is worth asking the system for (the
-/// Length column): a file here, not a cloud placeholder (reading it would download it) and not
+/// Whether `entry` is a video or audio file whose length or bitrate is worth asking the system
+/// for (the Length and Bitrate columns): a file here, not a cloud placeholder (reading it would download it) and not
 /// empty.
 pub fn can_read_media_length(entry: &Entry) -> bool {
     entry.kind == EntryKind::File

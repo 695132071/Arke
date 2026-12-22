@@ -774,6 +774,7 @@ pub(crate) enum SortBy {
     Attributes,
     Dimensions,
     Length,
+    Bitrate,
 }
 
 impl SortBy {
@@ -789,6 +790,7 @@ impl SortBy {
             Self::Attributes => SortColumn::Attributes,
             Self::Dimensions => SortColumn::Dimensions,
             Self::Length => SortColumn::Length,
+            Self::Bitrate => SortColumn::Bitrate,
         }
     }
 
@@ -804,6 +806,7 @@ impl SortBy {
             SortColumn::Attributes => Self::Attributes,
             SortColumn::Dimensions => Self::Dimensions,
             SortColumn::Length => Self::Length,
+            SortColumn::Bitrate => Self::Bitrate,
         }
     }
 }
@@ -837,6 +840,7 @@ pub(crate) struct ColumnWidths {
     pub(crate) link_target: Option<u16>,
     pub(crate) dimensions: Option<u16>,
     pub(crate) length: Option<u16>,
+    pub(crate) bitrate: Option<u16>,
     pub(crate) location: Option<u16>,
     /// Those of a zip, written once the user sized them: most files never have them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -863,6 +867,7 @@ impl ColumnWidths {
             Col::LinkTarget => self.link_target,
             Col::Dimensions => self.dimensions,
             Col::Length => self.length,
+            Col::Bitrate => self.bitrate,
             Col::Location => self.location,
             Col::Packed => self.packed,
             Col::Ratio => self.ratio,
@@ -882,6 +887,7 @@ impl ColumnWidths {
             Col::LinkTarget => &mut self.link_target,
             Col::Dimensions => &mut self.dimensions,
             Col::Length => &mut self.length,
+            Col::Bitrate => &mut self.bitrate,
             Col::Location => &mut self.location,
             Col::Packed => &mut self.packed,
             Col::Ratio => &mut self.ratio,
@@ -1336,13 +1342,14 @@ pub(crate) struct Settings {
     pub(crate) column_view_widths: ColumnViewWidths,
     pub(crate) show_type: bool,
     pub(crate) show_size: bool,
-    /// Extension, Attributes (R/H/S/A), Link target, Dimensions and Length columns, hidden by
-    /// default.
+    /// Extension, Attributes (R/H/S/A), Link target, Dimensions, Length and Bitrate columns,
+    /// hidden by default.
     pub(crate) show_extension: bool,
     pub(crate) show_attributes: bool,
     pub(crate) show_link_target: bool,
     pub(crate) show_dimensions: bool,
     pub(crate) show_length: bool,
+    pub(crate) show_bitrate: bool,
     /// Details columns after Name, left to right, as dragged in the header (`prefs::Col` keys).
     /// Unknown keys are ignored and missing columns keep their default place, so files from
     /// other versions still load.
@@ -1587,6 +1594,7 @@ impl Default for Settings {
             show_link_target: false,
             show_dimensions: false,
             show_length: false,
+            show_bitrate: false,
             column_order: Vec::new(),
             decimal_sizes: false,
             kb_sizes: false,
@@ -4529,6 +4537,7 @@ mod tests {
             keys("/column_widths"),
             [
                 "attributes",
+                "bitrate",
                 "created",
                 "dimensions",
                 "extension",
@@ -4548,6 +4557,26 @@ mod tests {
         assert_eq!(loaded, settings);
         save(&path, &loaded).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), first, "byte for byte");
+    }
+
+    /// #2171: a file from before the Bitrate column loads with it off, and what chooses it (the
+    /// column, its width, the default sort) comes back as written.
+    #[test]
+    fn the_bitrate_column_is_read_and_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"show_length": true}"#).unwrap();
+        let mut settings = load(&path).expect("an older file reads");
+        assert!(!settings.show_bitrate);
+        assert_eq!(settings.column_widths.bitrate, None);
+
+        settings.show_bitrate = true;
+        settings.sort_by = SortBy::Bitrate;
+        settings
+            .column_widths
+            .set(crate::prefs::Col::Bitrate, Some(120));
+        save(&path, &settings).unwrap();
+        assert_eq!(load(&path).expect("what was written reads"), settings);
     }
 
     /// What an older version reads of the default grouping: the switch it always had.
