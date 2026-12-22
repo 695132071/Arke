@@ -389,7 +389,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   sidebar's) as a right click shows it: drag its rows into one order shared by all of them, Cut,
   Copy, Rename and Delete out of the icon row or back, pinned commands of other programs among
   Arke's own, add or remove separators, and drag what you don't use into Hidden items. From the
-  keyboard the menu (its icon-row buttons first) and Hidden items are one Tab stop each, with Add
+  keyboard the menu (its icon-row buttons first, New folder among them, which says that it stays
+  where it is) and Hidden items are one Tab stop each, with Add
   group and Add separator between them; Add separator adds the line below the row you were on: the arrows go from row to
   row, Alt (or Shift+Alt) with Up or Down moves the row, and Space hides it or shows it again; a
   screen reader reads each row's key as in the menus themselves. Add group makes a submenu of your

@@ -1445,6 +1445,24 @@ menuorder.always_shown:
   uk: "Цей елемент завжди показано"
   sk: Táto položka je vždy zobrazená
   cs: Tato položka je zobrazena vždy
+menuorder.stays:
+  en: "This one can't be moved"
+  zh-TW: "這個項目不能移動"
+  zh-CN: "这个项目不能移动"
+  de: "Dieser Eintrag kann nicht verschoben werden"
+  es: "Este elemento no se puede mover"
+  pt-BR: "Este item não pode ser movido"
+  ja: "この項目は移動できません"
+  ru: "Этот пункт нельзя переместить"
+  fr: "Cet élément ne peut pas être déplacé"
+  ko: "이 항목은 이동할 수 없습니다"
+  th: "ย้ายรายการนี้ไม่ได้"
+  vi: "Không thể di chuyển mục này"
+  it: "Questo elemento non si può spostare"
+  pl: "Tego elementu nie można przenieść"
+  uk: "Цей елемент не можна перемістити"
+  sk: Túto položku nemožno presunúť
+  cs: Tuto položku nelze přesunout
 menuorder.shown:
   en: "Shown in the menu again"
   zh-TW: "已放回選單"

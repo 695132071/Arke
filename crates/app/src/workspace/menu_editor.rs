@@ -274,6 +274,24 @@ impl RowKeys {
     }
 }
 
+/// New folder, as the keyboard has it: the one button of the icon row that stays where it is, so
+/// no entry of the layout is known by this.
+const NEW_FOLDER: MenuOwner = MenuOwner::Entry("new_folder");
+
+/// The icon row's buttons as the keyboard goes along them, left to right: New folder too, which
+/// doesn't move.
+fn icon_stops(shown: &[Shown]) -> Vec<MenuOwner> {
+    shown
+        .iter()
+        .filter_map(|place| match place {
+            Shown::Icons(buttons) => Some(buttons),
+            Shown::Row(_) | Shown::Line(_) => None,
+        })
+        .flatten()
+        .map(|button| button.key.map_or(NEW_FOLDER, MenuOwner::Entry))
+        .collect()
+}
+
 /// The icon row's buttons that move (New folder stays in the row), left to right.
 fn icon_owners(shown: &[Shown]) -> Vec<MenuOwner> {
     shown
@@ -291,7 +309,7 @@ fn icon_owners(shown: &[Shown]) -> Vec<MenuOwner> {
 /// The things the menu `shown` moves, top to bottom, each once: the icon row's buttons first, as
 /// the menu has them, so the keyboard reaches them too (#2013).
 fn menu_owners(shown: &[Shown]) -> Vec<MenuOwner> {
-    let mut owners = icon_owners(shown);
+    let mut owners = icon_stops(shown);
     owners.append(&mut groups::owners_at(shown, None));
     owners
 }
@@ -796,8 +814,10 @@ fn move_icon_by_key(
     let buttons = icon_owners(&shown);
     let at = buttons.iter().position(|o| o == owner)?;
     let place = crate::key_reorder::target(at, buttons.len(), to)?;
-    // Told as a place of the whole list the keyboard goes along, which the buttons start.
+    // Told as a place of the whole list the keyboard goes along, which the buttons start, New
+    // folder before those that move.
     let count = menu_owners(&shown).len();
+    let fixed = icon_stops(&shown).len() - buttons.len();
     let mut change = Change::of(s, kind);
     let from = change.index(owner)?;
     if let Token::Entry(key) = change.layout[from] {
@@ -812,7 +832,7 @@ fn move_icon_by_key(
     change.layout = menu_layout::dropped(&change.layout, from, after, before);
     change.save(s);
     Some(Moved {
-        place,
+        place: fixed + place,
         count,
         before: 0,
         owner: owner.clone(),
@@ -828,7 +848,11 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
         return move_icon_by_key(s, kind, owner, to);
     }
     let level = groups::level_of(&shown, owner)?;
-    let icons = if level.is_none() { buttons.len() } else { 0 };
+    let icons = if level.is_none() {
+        icon_stops(&shown).len()
+    } else {
+        0
+    };
     let mut owners = groups::owners_at(&shown, level);
     let count = owners.len();
     let at = owners.iter().position(|o| o == owner)?;
@@ -1638,6 +1662,43 @@ fn keyed(
     group_keys(el, owner, within, weak)
 }
 
+/// The keyboard of New folder in the icon row: the arrows go past it as past the other buttons,
+/// but it can't be moved or turned off. A screen reader reads that with it, and the keys that
+/// would move or hide it say so (#2013).
+fn stays(
+    el: Stateful<gpui::Div>,
+    keys: Option<RowKeys>,
+    weak: &WeakEntity<SettingsPanel>,
+) -> Stateful<gpui::Div> {
+    let Some(keys) = keys else {
+        return el;
+    };
+    let say = |text: &'static str| {
+        let weak = weak.clone();
+        move |cx: &mut App| edit(&weak, cx, |_, _| Some(t!(text).into_owned()))
+    };
+    let (shown, earlier, later, first, last, into) = (
+        say("menuorder.always_shown"),
+        say("menuorder.stays"),
+        say("menuorder.stays"),
+        say("menuorder.stays"),
+        say("menuorder.stays"),
+        say("menuorder.stays"),
+    );
+    crate::keynav::list_row(el, keys.stops, keys.at, crate::keynav::RowFocus::Menu)
+        .aria_position_in_set(keys.at)
+        .when(crate::a11y::active(), |d| {
+            d.aria_description(t!("menuorder.stays"))
+        })
+        .key_context(ROW_CONTEXT)
+        .on_action(move |_: &HideOrShow, _, cx| shown(cx))
+        .on_action(move |_: &MoveEarlier, _, cx| earlier(cx))
+        .on_action(move |_: &MoveLater, _, cx| later(cx))
+        .on_action(move |_: &MoveFirst, _, cx| first(cx))
+        .on_action(move |_: &MoveLast, _, cx| last(cx))
+        .on_action(move |_: &IntoGroup, _, cx| into(cx))
+}
+
 /// Which list a row is in, for its keys.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum List {
@@ -1971,7 +2032,8 @@ fn icon_row(
                 away,
             ));
         let Some(key) = button.key else {
-            return cell.into_any_element();
+            let row_keys = keys.of(editor, &NEW_FOLDER);
+            return stays(cell, row_keys, weak).into_any_element();
         };
         let group = SharedString::from(format!("menu-editor-icon-{ix}"));
         let owner = MenuOwner::Entry(key);

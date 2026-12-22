@@ -751,6 +751,44 @@ fn the_icon_rows_buttons_take_the_keyboard(cx: &mut TestAppContext) {
     assert!(told(cx, &t!("menuorder.always_shown")));
 }
 
+/// #2013: New folder, the icon row's button that doesn't move, takes the keyboard too: it is the
+/// first stop of a folder's menu, a screen reader reads that it stays, and neither Shift+Alt with
+/// the arrows nor Space changes anything.
+#[gpui::test]
+fn the_new_folder_button_takes_the_keyboard_and_stays(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    // The kind of menu is the first Tab stop; a folder's is the next one after a file's.
+    cx.simulate_keystrokes("tab down");
+    refresh(cx);
+    let menu = crate::explorer::MenuKind::Folder.sentence().into_owned();
+    let new_folder = t!("menu.new_folder").into_owned();
+    let stays = t!("menuorder.stays").into_owned();
+
+    on_row(cx, "menu-editor icon 0");
+    assert_eq!(
+        keyboard_on(cx),
+        ("ListItem".to_owned(), new_folder.clone(), menu)
+    );
+    let said_with_it = screen::Screen::read(cx)
+        .focused()
+        .map(|n| n.description().to_owned());
+    assert_eq!(said_with_it, Some(stays.clone()));
+
+    cx.simulate_keystrokes("alt-shift-down");
+    assert!(settings(cx).menu_layout.is_empty());
+    assert!(told(cx, &stays));
+    cx.simulate_keystrokes("space");
+    assert!(settings(cx).menu_hidden.is_empty());
+    assert!(told(cx, &t!("menuorder.always_shown")));
+    assert_eq!(reads(cx), Some(new_folder.clone()), "still on it");
+
+    // The arrows go on to the next button and back.
+    cx.simulate_keystrokes("down");
+    assert_ne!(reads(cx), Some(new_folder.clone()));
+    cx.simulate_keystrokes("up");
+    assert_eq!(reads(cx), Some(new_folder));
+}
+
 /// #2013: "Add separator" puts the line right below the row the keyboard was on, not where the
 /// first one that fits is.
 #[gpui::test]
