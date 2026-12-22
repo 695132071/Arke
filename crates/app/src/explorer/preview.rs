@@ -486,6 +486,7 @@ impl Explorer {
             hidden_rules: self.display.hidden_rules,
             sort: self.sort,
             position: (self.current_cursor(), self.list_len()),
+            side_by_side: self.side_by_side(),
             icon: PreviewIcon::default(),
         }
     }

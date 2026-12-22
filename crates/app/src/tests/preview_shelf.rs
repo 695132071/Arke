@@ -852,6 +852,55 @@ fn slide(v: &Explorer, cx: &App) -> Option<(usize, usize)> {
     }
 }
 
+/// In a view whose items sit side by side, Left and Right in Quick Look go to the next file also
+/// from a presentation; Page Up and Page Down turn its slides there, as they do in Details (#2416).
+#[gpui::test]
+fn arrows_leave_a_presentation_where_items_are_side_by_side(cx: &mut TestAppContext) {
+    use crate::explorer::ViewMode;
+    use arke_core::office::fixtures;
+    let fs = FakeFs::new();
+    let deck = fixtures::pptx(&[("One", &["a"]), ("Two", &[]), ("Three", &["b"])], None);
+    let names = ["a.txt", "b.pptx", "c.txt"];
+    let size = deck.len() as u64;
+    fs.insert_dir(
+        r"C:\o",
+        vec![file(names[0], 1), file(names[1], size), file(names[2], 1)],
+    );
+    for (name, bytes) in names.into_iter().zip([b"a".to_vec(), deck, b"c".to_vec()]) {
+        fs.set_content(Path::new(r"C:\o").join(name), bytes);
+    }
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\o");
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    for mode in [ViewMode::Icons, ViewMode::Photos, ViewMode::List] {
+        view.update(cx, |v, cx| {
+            v.pick_view_mode(mode, cx);
+            v.select_index(1, cx);
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space");
+        wait_until_app(cx, &view, "slides", |v, cx| slide(v, cx) == Some((0, 3)));
+        cx.simulate_keystrokes("pagedown");
+        wait_until_app(cx, &view, "slide 2", |v, cx| slide(v, cx) == Some((1, 3)));
+        cx.simulate_keystrokes("pageup");
+        wait_until_app(cx, &view, "slide 1", |v, cx| slide(v, cx) == Some((0, 3)));
+        assert_eq!(view.update(cx, |v, _| selected_names(v)), [names[1]]);
+        cx.simulate_keystrokes("right");
+        assert_eq!(
+            view.update(cx, |v, _| selected_names(v)),
+            [names[2]],
+            "{mode:?}"
+        );
+        cx.simulate_keystrokes("left left");
+        assert_eq!(
+            view.update(cx, |v, _| selected_names(v)),
+            [names[0]],
+            "{mode:?}: past the presentation"
+        );
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+}
+
 /// Office files are parsed off the UI thread: slides turn with the page keys, workbooks switch
 /// sheets, documents show their blocks, and protected or old binary files don't pretend.
 #[gpui::test]

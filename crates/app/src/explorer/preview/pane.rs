@@ -61,6 +61,8 @@ pub(crate) struct PreviewProps {
     pub(crate) sort: arke_core::SortSpec,
     /// The cursor's place in the list and the list's length, for Quick Look's bottom bar.
     pub(crate) position: (Option<usize>, usize),
+    /// The list's items sit side by side: Left and Right go to the next one, not to a page.
+    pub(crate) side_by_side: bool,
     /// The item's own icon, for an item with nothing to preview (#1138).
     pub(crate) icon: PreviewIcon,
 }
