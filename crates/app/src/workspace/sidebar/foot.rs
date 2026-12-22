@@ -595,6 +595,8 @@ impl Sidebar {
         let (click, right) = (Rc::clone(&open), Rc::clone(&menu));
         let el = Self::foot_button(button, shape, icon)
             .w(shape.workspace_w())
+            // Readers say nothing of a selected button, only of a pressed one.
+            .aria_toggled(crate::a11y::toggled(now))
             .when(now, |d| d.child(self.foot_here.noted()))
             .tooltip(crate::workspace::tooltip(name))
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
@@ -631,6 +633,7 @@ impl Sidebar {
         let (click, right) = (Rc::clone(&open), Rc::clone(&menu));
         let el = Self::foot_button(button, shape, workspace_icon::draw_unsaved(theme::icon()))
             .w(shape.workspace_w())
+            .aria_toggled(crate::a11y::toggled(now))
             .when(now, |d| d.child(self.foot_here.noted()))
             .tooltip(crate::workspace::tooltip(label.to_string()))
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {

@@ -475,6 +475,26 @@ fn a_pinned_tab_leaves_the_others_in_order(cx: &mut TestAppContext) {
     assert_eq!(tabs(&ws, cx), before);
 }
 
+/// A screen reader hears which workspace is shown.
+#[gpui::test]
+fn the_workspace_shown_reads_as_pressed(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Horizontal);
+    save_as(cx, "Work");
+    open(&ws, cx, r"C:\x");
+    save_as(cx, "Home");
+    for (shown, other) in [("Work", "Home"), ("Home", "Work")] {
+        click(cx, &icon(shown));
+        let screen = screen::Screen::read(cx);
+        let state = |name: &str| {
+            let button = screen.in_order().into_iter();
+            let mut button = button.filter(|n| n.made_as("foot-workspace") && n.label() == name);
+            button.next().and_then(|n| n.toggled().map(str::to_owned))
+        };
+        assert_eq!(state(shown).as_deref(), Some("True"), "{shown}");
+        assert_eq!(state(other).as_deref(), Some("False"), "{other}");
+    }
+}
+
 /// Collapsed to icons, the same buttons are one above the other at the sidebar's foot, under the
 /// places.
 #[gpui::test]
