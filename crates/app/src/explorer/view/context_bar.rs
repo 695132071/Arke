@@ -343,7 +343,8 @@ impl Explorer {
                 // Regular button, not accent: new folder isn't common enough to be the loudest
                 // thing on screen.
                 Item::NewFolder if can_new => {
-                    buttons.push(self.bar_item(Item::NewFolder, new_folder_button(compact, cx), cx))
+                    let button = new_folder_button(compact, cx);
+                    buttons.push(self.bar_item(Item::NewFolder, button, cx));
                 }
                 _ => {}
             }
@@ -620,7 +621,7 @@ impl Explorer {
         // Action buttons are always icon-only to keep the bar uncluttered.
         let compact = true;
         Some(match act {
-            Act::NewFolder => new_folder_button(compact, cx).into_any_element(),
+            Act::NewFolder => new_folder_button(compact, cx),
             Act::Open => action_button(
                 "sel-open",
                 Icon::ArrowRight,
@@ -1105,7 +1106,7 @@ fn peer_name(peer: &Path) -> String {
 }
 
 /// "New folder" in the pane row: the same button with and without a selection.
-fn new_folder_button(compact: bool, cx: &mut Context<Explorer>) -> impl IntoElement + use<> {
+fn new_folder_button(compact: bool, cx: &mut Context<Explorer>) -> AnyElement {
     action_button(
         "new-folder",
         Icon::FolderPlus,
@@ -1116,6 +1117,7 @@ fn new_folder_button(compact: bool, cx: &mut Context<Explorer>) -> impl IntoElem
             this.new_folder(&NewFolder, w, cx);
         }),
     )
+    .into_any_element()
 }
 
 /// The selection row's buttons, as [`hide_order`] lists them.
@@ -1353,6 +1355,7 @@ fn peer_button(
     let key = crate::commands::key_now(command, cx);
     div()
         .id(id)
+        .debug_selector(move || id.to_owned())
         .h(theme::h_ctl_sm())
         .px(theme::s_8())
         .flex()

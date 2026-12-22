@@ -95,7 +95,11 @@ fn wait_for_mark(cx: &mut VisualTestContext, marked: bool) {
         if cx.debug_bounds("drive-badge Unconnected").is_some() == marked {
             return;
         }
-        assert!(Instant::now() < deadline, "marked: {marked} expected");
+        assert!(
+            Instant::now() < deadline,
+            "marked: {marked} expected, known as unconnected: {}",
+            crate::drive_looks::is_unconnected(Path::new(Z))
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -127,13 +131,14 @@ fn a_drive_that_isnt_connected_is_listed_as_such(cx: &mut TestAppContext) {
 
     // Connected by another program: the list is read again.
     shell.unconnected_drives.lock().clear();
-    cx.update(|_, cx| crate::workspace::reload_places_everywhere(cx));
+    cx.cx.update(crate::workspace::reload_places_everywhere);
     wait_for_mark(cx, false);
     assert!(reads(cx, "TreeItem", NAME), "the sidebar");
     assert!(!reads(cx, "Button", &unconnected), "Home");
 
     shell.unconnected_drives.lock().push(PathBuf::from(Z));
-    cx.update(|_, cx| {
+    // From outside the window, as a drive's news comes: a window being updated is passed over.
+    cx.cx.update(|cx| {
         crate::workspace::reload_places_everywhere(cx);
         crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.sidebar_collapsed = true, cx);

@@ -107,6 +107,12 @@ pub fn is_remote(path: &Path) -> bool {
     path.to_str().is_some_and(|s| split_scheme(s).is_some())
 }
 
+/// Whether `text` starts as an address but names no server or device (`mtp://`, `https://`): there
+/// is nothing to open or list there, and it is no name in a folder either.
+pub fn names_no_target(text: &str) -> bool {
+    split_scheme(text).is_some() && RemoteUrl::parse(text, false).is_none()
+}
+
 /// `text` as an `http(s)://` address a browser could open, where it says nothing of being a WebDAV
 /// location: `dav(s)://` and an address with a user name are one. A page and a WebDAV folder look
 /// the same otherwise, so the caller knows which servers are the user's (#1627).

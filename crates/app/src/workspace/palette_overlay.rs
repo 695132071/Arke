@@ -22,8 +22,11 @@ use crate::settings::{NewTabAction, SettingsStore};
 /// "New tab" command only opens on the current folder, and its key is shown only while that is
 /// what a click does too (#2397).
 pub(super) fn new_tab_button_hint(cx: &App) -> (SharedString, &'static str) {
-    let settings = &SettingsStore::global(cx).read(cx).settings;
-    let (name, command) = hint_ids(settings.new_tab, settings.new_tab_folder.is_some(), || {
+    let (action, has_folder) = SettingsStore::try_global(cx).map_or_default(|store| {
+        let settings = &store.read(cx).settings;
+        (settings.new_tab, settings.new_tab_folder.is_some())
+    });
+    let (name, command) = hint_ids(action, has_folder, || {
         crate::commands::key_now("new_tab", cx).is_some()
     });
     (t!(name).into_owned().into(), command)
@@ -41,29 +44,6 @@ fn hint_ids(
         }
         (NewTabAction::CurrentFolder, _) if new_tab_has_key() => ("sidebar.new_tab", "new_tab"),
         _ => ("sidebar.new_tab", "go_to_folder"),
-    }
-}
-
-#[cfg(test)]
-mod hint_tests {
-    use super::{NewTabAction, hint_ids};
-
-    /// #2397: the key shown is one that does what the click does.
-    #[test]
-    fn the_key_beside_the_plus_does_what_it_does() {
-        let of = |action, folder, key| hint_ids(action, folder, || key);
-        let go_to = ("sidebar.new_tab_go_to", "go_to_folder");
-        let new_tab = ("sidebar.new_tab", "go_to_folder");
-        // "New tab" opens on the current folder: it is not what these clicks do.
-        assert_eq!(of(NewTabAction::GoToFolder, false, true), go_to);
-        assert_eq!(of(NewTabAction::Folder, false, true), go_to);
-        assert_eq!(of(NewTabAction::Folder, true, true), new_tab);
-        assert_eq!(of(NewTabAction::Home, false, true), new_tab);
-        assert_eq!(
-            of(NewTabAction::CurrentFolder, false, true),
-            ("sidebar.new_tab", "new_tab")
-        );
-        assert_eq!(of(NewTabAction::CurrentFolder, false, false), new_tab);
     }
 }
 
@@ -346,5 +326,28 @@ impl Workspace {
                 self.open_folder_tab(path, at, true, window, cx);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::{NewTabAction, hint_ids};
+
+    /// #2397: the key shown is one that does what the click does.
+    #[test]
+    fn the_key_beside_the_plus_does_what_it_does() {
+        let of = |action, folder, key| hint_ids(action, folder, || key);
+        let go_to = ("sidebar.new_tab_go_to", "go_to_folder");
+        let new_tab = ("sidebar.new_tab", "go_to_folder");
+        // "New tab" opens on the current folder: it is not what these clicks do.
+        assert_eq!(of(NewTabAction::GoToFolder, false, true), go_to);
+        assert_eq!(of(NewTabAction::Folder, false, true), go_to);
+        assert_eq!(of(NewTabAction::Folder, true, true), new_tab);
+        assert_eq!(of(NewTabAction::Home, false, true), new_tab);
+        assert_eq!(
+            of(NewTabAction::CurrentFolder, false, true),
+            ("sidebar.new_tab", "new_tab")
+        );
+        assert_eq!(of(NewTabAction::CurrentFolder, false, false), new_tab);
     }
 }

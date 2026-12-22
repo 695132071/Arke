@@ -20,7 +20,7 @@ pub fn resolve_input(current: &Path, input: &str) -> Option<PathBuf> {
     }
     // An address that names no server or device (`mtp://`, `sftp://`) stays as typed, so opening
     // it says there is nothing there, and no name like it is looked for in this folder (#2443).
-    if crate::remote::is_remote(Path::new(trimmed)) {
+    if crate::remote::names_no_target(trimmed) {
         return Some(PathBuf::from(trimmed));
     }
     // A place in an archive as Arke writes it. One that can't be read stays as it is: opening it

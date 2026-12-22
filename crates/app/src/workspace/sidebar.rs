@@ -1293,8 +1293,6 @@ fn here_look() -> crate::motion::Look {
     }
 }
 
-/// Windows is removing or dismounting `drive` (from the taskbar or another app): every window moves
-/// its tabs off it.
 /// A drive came or went: every window's sidebar reads its drives again (#330), the drives read
 /// once and the list shared by all panes of all windows.
 pub(crate) fn reload_places_everywhere(cx: &mut App) {
@@ -1317,6 +1315,8 @@ pub(crate) fn reload_remote_everywhere(folder: &Path, cx: &mut App) {
     }
 }
 
+/// Windows is removing or dismounting `drive` (from the taskbar or another app): every window moves
+/// its tabs off it.
 pub(crate) fn leave_drive_everywhere(drive: &Path, cx: &mut App) {
     for window in cx.windows() {
         if let Some(workspace) = window.downcast::<Workspace>() {

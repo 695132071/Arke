@@ -224,7 +224,7 @@ fn markdown_in_quick_look_can_be_selected_and_copied(cx: &mut TestAppContext) {
     assert!(shell.clipboard().is_none(), "no file on the clipboard");
 }
 
-/// A folder of `first` (with [`NOTES`]) and `second.txt`, Quick Look open on `first`.
+/// A folder of `first` (with [`NOTES`], or a few bytes that are no text in a `.bin`) and `second.txt`, Quick Look open on `first`.
 fn looking_at<'a>(
     cx: &'a mut TestAppContext,
     shell: Arc<FakeShell>,
@@ -237,7 +237,12 @@ fn looking_at<'a>(
         dir,
         vec![file(first, NOTES.len() as u64), file("second.txt", 1)],
     );
-    fs.set_content(Path::new(dir).join(first), NOTES.as_bytes().to_vec());
+    let content = if first.ends_with(".bin") {
+        vec![0, 1, 2, 3]
+    } else {
+        NOTES.as_bytes().to_vec()
+    };
+    fs.set_content(Path::new(dir).join(first), content);
     let (view, cx) = setup(cx, fs, shell, dir);
     wait_until(cx, &view, "load", loaded(dir));
     cx.simulate_resize(gpui::size(px(1500.), px(900.)));

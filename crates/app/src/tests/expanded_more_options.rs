@@ -730,7 +730,8 @@ fn a_pin_takes_one_of_two_commands_of_one_name(cx: &mut TestAppContext) {
     // The exports in the menu, top first: the first one is the pinned row.
     let exports = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
         let commands = view.update(cx, |v, _| {
-            v.context_menu.open.as_ref().map(|m| m.commands())
+            let menu = v.context_menu.open.as_ref()?;
+            Some(menu.commands())
         });
         (commands.unwrap_or_default().into_iter())
             .filter(|c| matches!(c, MenuCommand::Shell(17 | 42)))
