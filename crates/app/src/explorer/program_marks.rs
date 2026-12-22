@@ -7,7 +7,12 @@
 //! after the name, with Git's and the cloud's.
 //!
 //! - Only the items on screen are asked about, on a background thread for each program, so one
-//!   that takes its time holds up nothing but its own marks (`overlay_host.rs`).
+//!   that takes its time holds up nothing but its own marks (`overlay_host.rs`). What was scrolled
+//!   past while it answered is forgotten.
+//! - A program is asked about one item first, then about as many at once as it answers without
+//!   a wait to notice ([`ASK_GAP`]).
+//! - One that didn't answer in time is left alone for a while and then asked again about what is
+//!   drawn, first about what it wasn't silent on.
 //! - They are asked again when the listing changes, when a program tells the shell that an item
 //!   looks different, and when the window is come back to. What was known stays until then.
 //! - Marks for Git and Subversion are not asked for in a working copy: Arke reads those itself
@@ -23,10 +28,11 @@ use arke_core::Entry;
 use gpui::{Context, RenderImage, SharedString, Task};
 
 use super::{Explorer, spawn_thread};
-use crate::shell::MarkSource;
+use crate::shell::{MarkSource, MarksAnswer};
 use crate::theme;
 
-/// Shortest time between two rounds of questions while a folder keeps changing.
+/// Shortest time between two rounds of questions while a folder keeps changing, and about how long
+/// one question should take to answer.
 const ASK_GAP: Duration = Duration::from_millis(500);
 
 /// A program's mark on an item.
@@ -66,17 +72,88 @@ struct Following {
 /// What one program was asked.
 struct Program {
     source: MarkSource,
-    /// It hung or crashed: it is asked nothing more.
+    /// It is asked nothing more.
     off: bool,
+    /// It didn't answer in time: it is asked nothing until then.
+    rests_until: Option<Instant>,
     /// The items a question is out about, and the round it was asked in.
     out: Vec<Arc<str>>,
     out_round: u64,
-    /// The items drawn this frame it is to be asked about.
+    /// The items drawn last it is still to be asked about.
     next: Vec<(Arc<str>, u32)>,
+    /// How many of them it is asked about at once.
+    part: usize,
     /// The answers by row name, with the round they are of.
     marks: HashMap<Arc<str>, (u64, Option<Arc<RenderImage>>)>,
     /// How long the last answer took.
     took: Duration,
+}
+
+impl Program {
+    fn new(source: MarkSource) -> Self {
+        Self {
+            source,
+            off: false,
+            rests_until: None,
+            out: Vec::new(),
+            out_round: 0,
+            next: Vec::new(),
+            part: 1,
+            marks: HashMap::new(),
+            took: Duration::ZERO,
+        }
+    }
+
+    /// Whether it can be asked now: not while it answers another question or is left alone.
+    fn ready(&self) -> bool {
+        !self.off
+            && self.out.is_empty()
+            && self.rests_until.is_none_or(|until| until <= Instant::now())
+    }
+
+    /// The items to ask about now: those never answered for first, then those whose answer is the
+    /// oldest, so that a slow one gets to all of them while a folder keeps changing.
+    fn next_part(&mut self) -> Vec<(Arc<str>, u32)> {
+        let Self {
+            next, marks, part, ..
+        } = self;
+        next.sort_by_key(|(name, _)| marks.get(name).map(|(round, _)| *round));
+        let rest = next.split_off(next.len().min(*part));
+        std::mem::replace(next, rest)
+    }
+
+    /// It answered for `asked` items in `took`: how many it is asked about next.
+    fn answered(&mut self, asked: usize, took: Duration) {
+        self.took = took;
+        if took > ASK_GAP {
+            self.part = (asked / 2).max(1);
+        } else if took <= ASK_GAP / 2 {
+            self.part = self.part.max(asked * 2);
+        }
+    }
+
+    /// Takes over the marks of `names`, asked for in `round`. Whether any of them looks different.
+    fn take_marks(
+        &mut self,
+        round: u64,
+        names: Vec<Arc<str>>,
+        marks: Vec<Option<Arc<RenderImage>>>,
+    ) -> bool {
+        let mut changed = false;
+        for (name, mark) in names.into_iter().zip(marks) {
+            let before = self.marks.get(&name).and_then(|(_, mark)| mark.as_ref());
+            changed |= before.map(Arc::as_ptr) != mark.as_ref().map(Arc::as_ptr);
+            self.marks.insert(name, (round, mark));
+        }
+        changed
+    }
+}
+
+/// What a program was asked about.
+struct Question {
+    dir: PathBuf,
+    round: u64,
+    names: Vec<Arc<str>>,
 }
 
 impl ProgramMarks {
@@ -167,16 +244,8 @@ impl Explorer {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                let programs = sources.into_iter().map(|source| Program {
-                    source,
-                    off: false,
-                    out: Vec::new(),
-                    out_round: 0,
-                    next: Vec::new(),
-                    marks: HashMap::new(),
-                    took: Duration::ZERO,
-                });
-                this.program_marks.programs = Some(programs.collect());
+                let programs = sources.into_iter().map(Program::new).collect();
+                this.program_marks.programs = Some(programs);
                 cx.notify();
             });
         })
@@ -229,6 +298,7 @@ impl Explorer {
         }
         let programs = marks.programs.iter().flatten();
         let gap = programs
+            .filter(|program| !program.off)
             .map(|program| program.took)
             .fold(ASK_GAP, Duration::max);
         let left = marks
@@ -273,7 +343,12 @@ impl Explorer {
         let end = range.end.min(entries.len());
         let shown = entries.get(range.start.min(end)..end).unwrap_or_default();
         let mut any = false;
+        // The first part of this frame: what an earlier one drew may be off screen now.
+        let first = !self.program_marks.due;
         for program in self.program_marks.programs.iter_mut().flatten() {
+            if first {
+                program.next.clear();
+            }
             if program.off || (program.source.versions && in_working_copy != Some(false)) {
                 continue;
             }
@@ -297,8 +372,8 @@ impl Explorer {
         }
     }
 
-    /// Asks each program about the items it wasn't asked about yet ([`Program::next`]); one that
-    /// is still asked about others, once it answered.
+    /// Asks each program about some of the items it wasn't asked about yet ([`Program::next`]); one
+    /// that is still asked about others, once it answered.
     fn ask_mark_programs(&mut self, cx: &mut Context<Self>) {
         self.program_marks.due = false;
         let Some(dir) = self.program_marks.dir.clone() else {
@@ -308,47 +383,34 @@ impl Explorer {
         let px = crate::media::icon_source_px(f32::from(theme::icon()), self.measured.ui_scale);
         let mut asked = false;
         for (at, program) in self.program_marks.programs.iter_mut().flatten().enumerate() {
-            if program.off || !program.out.is_empty() || program.next.is_empty() {
+            if program.next.is_empty() || !program.ready() {
                 continue;
             }
-            let items = std::mem::take(&mut program.next);
+            let items = program.next_part();
             program.out = items.iter().map(|(name, _)| Arc::clone(name)).collect();
             program.out_round = round;
             asked = true;
+            let question = Question {
+                dir: dir.clone(),
+                round,
+                names: program.out.clone(),
+            };
             let shell = Arc::clone(&self.services.shell);
             let (tx, rx) = flume::bounded(1);
             let folder = dir.clone();
-            let names: Vec<Arc<str>> = items.iter().map(|(name, _)| Arc::clone(name)).collect();
             spawn_thread("program-marks", move || {
                 let started = Instant::now();
-                let marks = shell.marks_from(at, &folder, &items, px);
-                let _ = tx.send((marks, started.elapsed()));
+                let answer = shell.marks_from(at, &folder, &items, px);
+                let _ = tx.send((answer, started.elapsed()));
             });
-            let dir = dir.clone();
             cx.spawn(async move |this, cx| {
-                let Ok((marks, took)) = rx.recv_async().await else {
-                    return;
-                };
+                // Without an answer the thread failed, which says nothing about the program.
+                let (answer, took) = rx
+                    .recv_async()
+                    .await
+                    .unwrap_or((MarksAnswer::Waiting(ASK_GAP), Duration::ZERO));
                 let _ = this.update(cx, |this, cx| {
-                    let here = this.program_marks.dir.as_deref() == Some(dir.as_path());
-                    let programs = this.program_marks.programs.as_mut();
-                    let Some(program) = programs.and_then(|programs| programs.get_mut(at)) else {
-                        return;
-                    };
-                    program.out.clear();
-                    program.took = took;
-                    match marks {
-                        Some(marks) if here => {
-                            let known = names.into_iter().zip(marks);
-                            program
-                                .marks
-                                .extend(known.map(|(name, mark)| (name, (round, mark))));
-                        }
-                        Some(_) => {}
-                        None => program.off = true,
-                    }
-                    this.ask_mark_programs(cx);
-                    cx.notify();
+                    this.marks_answered(at, question, answer, took, cx);
                 });
             })
             .detach();
@@ -356,5 +418,54 @@ impl Explorer {
         if asked {
             self.program_marks.began = Some(Instant::now());
         }
+    }
+
+    /// The program at `at` was asked `question`: takes over its `answer`, which took `took`, and
+    /// asks on.
+    fn marks_answered(
+        &mut self,
+        at: usize,
+        question: Question,
+        answer: MarksAnswer,
+        took: Duration,
+        cx: &mut Context<Self>,
+    ) {
+        let Question { dir, round, names } = question;
+        let here = self.program_marks.dir.as_deref() == Some(dir.as_path());
+        let programs = self.program_marks.programs.as_mut();
+        let Some(program) = programs.and_then(|programs| programs.get_mut(at)) else {
+            return;
+        };
+        program.out.clear();
+        let changed = match answer {
+            MarksAnswer::Marks(marks) => {
+                program.answered(names.len(), took);
+                here && program.take_marks(round, names, marks)
+            }
+            MarksAnswer::Silent(wait) => {
+                program.part = 1;
+                program.rests_until = Some(Instant::now() + wait);
+                if here {
+                    // Not again in this round, so that the others on screen have their turn. Their
+                    // marks stay as they were.
+                    for name in names {
+                        program.marks.entry(name).or_default().0 = round;
+                    }
+                }
+                false
+            }
+            MarksAnswer::Waiting(wait) => {
+                program.rests_until = Some(Instant::now() + wait);
+                false
+            }
+            MarksAnswer::Off => {
+                program.off = true;
+                true
+            }
+        };
+        if changed {
+            cx.notify();
+        }
+        self.ask_mark_programs(cx);
     }
 }

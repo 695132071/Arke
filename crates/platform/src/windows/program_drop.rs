@@ -26,7 +26,7 @@ use arke_core::wide;
 pub fn run_with_files(program: &Path, files: &[PathBuf]) -> Result<(), PlatformError> {
     start(
         program.as_os_str(),
-        &arguments(files),
+        &crate::terminal::argument(program, arguments(files)),
         program.parent(),
         false,
     )

@@ -72,9 +72,14 @@ impl Explorer {
         self.with_copies(
             vec![path],
             false,
-            move |_, copies| match std::process::Command::new(&app).args(copies).spawn() {
-                Ok(_) => Ok(()),
-                Err(error) => Err(error.into()),
+            move |_, copies| {
+                let args = copies
+                    .iter()
+                    .map(|copy| arke_platform::terminal::argument(&app, copy.clone().into()));
+                match std::process::Command::new(&app).args(args).spawn() {
+                    Ok(_) => Ok(()),
+                    Err(error) => Err(error.into()),
+                }
             },
             cx,
         );

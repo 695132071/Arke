@@ -85,6 +85,7 @@ ignored.
   (`ext:`, `size:`, `dm:today`...) are guaranteed to stay as they are. Date words of other
   languages are a convenience for people typing in their own language, and a tool should not
   rely on them.
+- `tag:` is the one filter only the search box takes: a query with it is a `bad_request`.
 - `limit` is the most hits returned. A larger value than `1000` is cut to `1000`; `0`, a negative
   or a non-integer value is a `bad_request`.
 - `path` is the full path of a folder on this computer or on a network share (`\\server\share`).
@@ -127,6 +128,9 @@ ignored.
 - It is the same as typing: Ctrl+Z takes it back in one step, a character no name can have is
   told under the box, and nothing is renamed until the user presses Enter. Other panes and
   windows aren't changed.
+- Only Enter applies such a name, also when the user has changed it since. A name typed by hand is
+  applied when the box closes in another way too (Tab, a click elsewhere, a `run`); with a text of
+  `rename_text` in it the box then closes and the item keeps its name.
 - With no rename box open there the reply is the error `not_renaming`. Clicking into another
   program closes the box, so send it from a hotkey over `WM_COPYDATA`, which keeps the focus in
   Arke, rather than from a console.
@@ -258,7 +262,7 @@ name in it (`docs\report`).
 
 | `code` | When |
 | --- | --- |
-| `bad_request` | Not valid JSON, not an object, a field missing or of the wrong type, an `open` path that isn't a full path, a `search` with an empty `query`, a `limit` below 1, an unknown `scope` or `kind` or a `path` that isn't a folder, or a `rename_text` no name can hold |
+| `bad_request` | Not valid JSON, not an object, a field missing or of the wrong type, an `open` path that isn't a full path, a `search` with an empty `query` or a `tag:` in it, a `limit` below 1, an unknown `scope` or `kind` or a `path` that isn't a folder, or a `rename_text` no name can hold |
 | `unknown_command` | An unknown `cmd`, or a `run` id no command has |
 | `unsupported_version` | `v` is not `1` |
 | `not_allowed` | `run` of a command that changes files |

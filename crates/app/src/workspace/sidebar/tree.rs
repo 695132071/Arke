@@ -81,7 +81,8 @@ pub(super) struct DriveSpace {
     /// Free and total bytes, for the row's tooltip.
     bytes: (u64, u64),
 }
-/// Max subfolders listed per folder; past that a tree is not useful.
+/// Max subfolders listed per folder, the first in the tree's order; past that a tree is not useful.
+/// Needed as long as every row of an open folder is drawn, on screen or not.
 const TREE_MAX_CHILDREN: usize = 500;
 
 /// Subfolders of a tree node; `None` while listing.
@@ -337,16 +338,19 @@ impl Tree {
     fn appeared(&mut self, dir: &Path, path: PathBuf) -> bool {
         let mut changed = self.leaf.remove(dir);
         if let Some(Some(list)) = self.children.get_mut(dir)
-            && list.len() < TREE_MAX_CHILDREN
             && !list.contains(&path)
         {
             let name = child_name(&path);
             let at =
                 list.partition_point(|d| arke_core::sort::text_cmp(&child_name(d), &name).is_le());
-            let mut next: Vec<PathBuf> = list.to_vec();
-            next.insert(at, path);
-            *list = next.into();
-            changed = true;
+            // Past the last one listed of a folder with too many, it isn't listed either.
+            if at < TREE_MAX_CHILDREN {
+                let mut next: Vec<PathBuf> = list.to_vec();
+                next.insert(at, path);
+                next.truncate(TREE_MAX_CHILDREN);
+                *list = next.into();
+                changed = true;
+            }
         }
         changed
     }
@@ -1184,10 +1188,10 @@ fn list_subfolders(
     let mut folders: Vec<arke_core::Entry> = entries
         .into_iter()
         .filter(|e| e.is_dir_like() && !hiding.conceals(e))
-        .take(TREE_MAX_CHILDREN)
         .collect();
-    // The file list's order (#2479).
+    // The file list's order (#2479), and only then cut: a disk or a share may list in any order.
     folders.sort_by(arke_core::sort::name_cmp);
+    folders.truncate(TREE_MAX_CHILDREN);
     let dirs: Vec<PathBuf> = folders
         .iter()
         .map(|e| arke_core::site::canonical(dir.join(&*e.name)))
@@ -2044,6 +2048,32 @@ mod tests {
         assert!(tree.appeared(w, w.join("été")));
         let listed = tree.children(w).cloned().flatten().expect("listed");
         assert_eq!(listed[..], named(&["b2", "b10", "École", "été", "zoo"]));
+    }
+
+    /// A folder with more subfolders than the tree lists shows the first ones by name, whatever
+    /// order the disk gives them in; so it stays as folders appear.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "Windows drive letters")]
+    fn a_folder_with_too_many_subfolders_shows_the_first_by_name() {
+        use arke_core::{Entry, EntryKind};
+        let fs = arke_core::fake::FakeFs::new();
+        let name = |n: usize| format!("f{n:04}");
+        let folders = (0..TREE_MAX_CHILDREN + 20)
+            .rev()
+            .map(|n| Entry::new(name(n), EntryKind::Dir, 0, None, 0));
+        let w = Path::new(r"C:\w");
+        fs.insert_dir(w, folders.collect());
+        let (dirs, _) = list_subfolders(fs.as_ref(), None, w, false, Hiding::default()).unwrap();
+        let first: Vec<PathBuf> = (0..TREE_MAX_CHILDREN).map(|n| w.join(name(n))).collect();
+        assert_eq!(dirs, first);
+
+        let mut tree = Tree::default();
+        tree.listed(w.to_path_buf(), dirs, Vec::new());
+        assert!(!tree.appeared(w, w.join("z")), "after the last one listed");
+        assert!(tree.appeared(w, w.join("a")));
+        let listed = tree.children(w).cloned().flatten().expect("listed");
+        assert_eq!(listed.len(), TREE_MAX_CHILDREN);
+        assert_eq!(listed[0], w.join("a"));
     }
 
     #[test]

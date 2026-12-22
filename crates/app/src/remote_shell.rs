@@ -2185,9 +2185,9 @@ impl Shell for RemoteShell {
         dir: &Path,
         items: &[(Arc<str>, u32)],
         px: u32,
-    ) -> Option<Vec<Option<Arc<gpui::RenderImage>>>> {
+    ) -> crate::shell::MarksAnswer {
         if off_disk(dir) {
-            return Some(vec![None; items.len()]);
+            return crate::shell::MarksAnswer::Marks(vec![None; items.len()]);
         }
         self.inner.marks_from(source, dir, items, px)
     }

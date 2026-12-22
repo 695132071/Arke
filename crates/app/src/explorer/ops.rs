@@ -506,6 +506,10 @@ pub(crate) struct Renaming {
     /// dot), put back on the typed name when it is checked and committed. Empty when the box
     /// holds the whole name (extensions shown, folders, items without an extension).
     pub(crate) hidden_ext: String,
+    /// Another program put a text in the box ([`Explorer::set_rename_text`]): what the box held
+    /// before. Only Enter applies the name then; leaving the box in any other way keeps the old
+    /// one. `None` again once the text is back to that (Undo).
+    filled_over: Option<String>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -2962,7 +2966,7 @@ impl Explorer {
                 }),
                 // Clicking elsewhere commits, like Explorer.
                 cx.on_blur(&focus, window, |this, window, cx| {
-                    this.commit_rename(window, cx);
+                    this.leave_rename(false, window, cx);
                 }),
             ];
         // Make this row the only selection and scroll it into view.
@@ -2989,6 +2993,7 @@ impl Explorer {
             problem: None,
             fresh,
             hidden_ext,
+            filled_over: None,
             _subscriptions: subscriptions,
         });
         self.error = None;
@@ -3019,11 +3024,11 @@ impl Explorer {
         let Some(renaming) = self.renaming.as_mut() else {
             return;
         };
-        let problem = typing_problem(&format!(
-            "{}{}",
-            renaming.input.read(cx).text(),
-            renaming.hidden_ext
-        ));
+        let text = renaming.input.read(cx).text();
+        if renaming.filled_over.as_deref() == Some(text) {
+            renaming.filled_over = None;
+        }
+        let problem = typing_problem(&format!("{text}{}", renaming.hidden_ext));
         if renaming.problem != problem {
             renaming.problem = problem;
             cx.notify();
@@ -3031,11 +3036,15 @@ impl Explorer {
     }
 
     /// Puts `text` in the open rename box with the caret at byte `caret`, as if it had been typed
-    /// (one Undo takes it back); Enter still renames. For another program's request (`api.rs`).
+    /// (one Undo takes it back), but only Enter applies it ([`Renaming::filled_over`]). For another
+    /// program's request (`api.rs`).
     pub(crate) fn set_rename_text(&mut self, text: String, caret: usize, cx: &mut Context<Self>) {
-        let Some(renaming) = self.renaming.as_ref() else {
+        let Some(renaming) = self.renaming.as_mut() else {
             return;
         };
+        if renaming.filled_over.is_none() {
+            renaming.filled_over = Some(renaming.input.read(cx).text().to_owned());
+        }
         renaming.input.update(cx, |input, cx| {
             input.replace_text(text, cx);
             input.select_range(caret..caret, cx);
@@ -3082,7 +3091,7 @@ impl Explorer {
         } else {
             self.neighbor_in_view(&name, forward)
         };
-        let committed = self.commit_rename_inner(next.is_some(), window, cx);
+        let committed = self.leave_rename(next.is_some(), window, cx);
         if committed && let Some(next) = next {
             self.start_rename(next, window, cx);
         }
@@ -3098,6 +3107,31 @@ impl Explorer {
 
     fn commit_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commit_rename_inner(false, window, cx);
+    }
+
+    /// The rename box is left without Enter (a click elsewhere, Tab, anything that takes the
+    /// focus): commits what the user typed, as [`Self::commit_rename_inner`] says, but not a name
+    /// another program put there. That one may have moved the focus itself.
+    fn leave_rename(
+        &mut self,
+        moving_on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self
+            .renaming
+            .as_ref()
+            .is_none_or(|renaming| renaming.filled_over.is_none())
+        {
+            return self.commit_rename_inner(moving_on, window, cx);
+        }
+        self.renaming = None;
+        // As when a name is committed (#565).
+        if !self.confirm_dialog.is_open() {
+            window.focus(&self.list_focus, cx);
+        }
+        cx.notify();
+        true
     }
 
     /// Commits the rename in progress. `moving_on`: another item is renamed next, so the renamed

@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use crate::external::{Command, TemplateError, Use};
 use crate::settings::Settings;
-use crate::shell::Shell;
+use crate::shell::{Shell, ShellError};
 
 /// Before a command's id, in the menus' layout, the hidden entries and the shortcuts.
 const KEY: &str = "cmd:";
@@ -279,9 +279,30 @@ pub(crate) fn problem(error: &TemplateError) -> String {
     .into_owned()
 }
 
+/// Why a command didn't start, in the user's words.
+pub(crate) fn not_started(error: &ShellError) -> String {
+    match error {
+        ShellError::Io(err) if err.kind() == std::io::ErrorKind::ArgumentListTooLong => {
+            t!("owncmd.too_many").into_owned()
+        }
+        other => other.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// More items than a command line holds: said in words that help, not the system's.
+    #[test]
+    fn too_many_items_are_told_apart() {
+        let long = std::io::Error::from(std::io::ErrorKind::ArgumentListTooLong);
+        let said = not_started(&long.into());
+        assert_eq!(said, t!("owncmd.too_many"));
+        assert!(said.contains("{list}"), "names what helps: {said}");
+        let gone = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert_eq!(not_started(&gone.into()), "entity not found");
+    }
 
     fn command(run: &str) -> CustomCommand {
         CustomCommand {

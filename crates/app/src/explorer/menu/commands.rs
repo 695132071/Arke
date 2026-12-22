@@ -267,7 +267,8 @@ impl Explorer {
                     }
                     (Some((path, _)), Some(app)) => {
                         crate::explorer::spawn_thread("open-with", move || {
-                            if let Err(err) = std::process::Command::new(&app).arg(&path).spawn() {
+                            let arg = arke_platform::terminal::argument(&app, path.clone().into());
+                            if let Err(err) = std::process::Command::new(&app).arg(arg).spawn() {
                                 log::warn!(
                                     "failed to use {} to open {}: {err}",
                                     app.display(),

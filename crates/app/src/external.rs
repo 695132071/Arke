@@ -37,7 +37,9 @@
 //! programs that follow the C runtime's rules; folders lose a trailing backslash. A Windows path
 //! can't contain `"`, so nothing inside the quotes needs escaping (a path that has one is
 //! refused). The program is started directly with this command line (`CreateProcess`), never
-//! through `cmd` or another shell, so `&`, `|`, `%` and `^` in names mean nothing.
+//! through `cmd` or another shell, so `&`, `|`, `%` and `^` in names mean nothing. Windows Terminal
+//! takes a `;` for the end of a command, so for it one in a path is escaped
+//! (`arke_platform::terminal`).
 //!
 //! # Named pipe form (preview only)
 //!
@@ -68,6 +70,8 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use arke_platform::terminal::argument;
 
 use crate::shell::{FileOp, Shell, ShellError};
 
@@ -276,16 +280,29 @@ impl Command {
                         if ix > 0 {
                             out.push(" ");
                         }
-                        out.push(quote(source)?);
+                        out.push(self.quoted(source)?);
                     }
                 }
-                Piece::List => push_quoted(&mut out, paths.list)?,
-                Piece::Dest => push_quoted(&mut out, paths.dest)?,
-                Piece::File => push_quoted(&mut out, paths.file)?,
+                Piece::List => self.push_quoted(&mut out, paths.list)?,
+                Piece::Dest => self.push_quoted(&mut out, paths.dest)?,
+                Piece::File => self.push_quoted(&mut out, paths.file)?,
                 Piece::Sid => out.push(paths.sid.ok_or(TemplateError::NoSid)?),
             }
         }
         Ok(out)
+    }
+
+    /// `path` as an argument of the program: [`quote`]d, and as Windows Terminal takes it when
+    /// that is the program.
+    fn quoted(&self, path: &Path) -> Result<OsString, TemplateError> {
+        Ok(argument(&self.program, quote(path)?))
+    }
+
+    fn push_quoted(&self, out: &mut OsString, path: Option<&Path>) -> Result<(), TemplateError> {
+        if let Some(path) = path {
+            out.push(self.quoted(path)?);
+        }
+        Ok(())
     }
 
     /// Starts the program for a copy or move: writes the list file first if the template has
@@ -344,14 +361,14 @@ impl Command {
             if open {
                 let next = self.pieces.get(ix + 1);
                 let closed = matches!(next, Some(Piece::Text(text)) if text.starts_with('"'));
-                out.push(within_quotes(&paths, closed)?);
+                out.push(argument(&self.program, within_quotes(&paths, closed)?));
                 continue;
             }
             for (ix, path) in paths.into_iter().enumerate() {
                 if ix > 0 {
                     out.push(" ");
                 }
-                out.push(quote(path)?);
+                out.push(self.quoted(path)?);
             }
         }
         Ok(out)
@@ -727,13 +744,6 @@ fn placeholder(name: &str, usage: Use) -> Option<Piece> {
     })
 }
 
-fn push_quoted(out: &mut OsString, path: Option<&Path>) -> Result<(), TemplateError> {
-    if let Some(path) = path {
-        out.push(quote(path)?);
-    }
-    Ok(())
-}
-
 /// One path as an argument (see the module notes): quoted, a drive root bare, no trailing
 /// backslash. Works on the UTF-16 name, so any name Windows allows comes through unchanged.
 fn quote(path: &Path) -> Result<OsString, TemplateError> {
@@ -894,6 +904,29 @@ mod tests {
         assert_eq!(
             items(r#"x "{sources}""#, &[r"C:\a b", r"D:\"]),
             r#""C:\a b" "D:\\""#
+        );
+    }
+
+    /// Windows Terminal would take a `;` in a folder's name for the end of its command and run the
+    /// rest as another; one the user wrote still is that.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "Windows' terminal")]
+    fn a_semicolon_in_a_path_doesnt_end_windows_terminals_command() {
+        let one = [r"C:\x;calc"];
+        assert_eq!(items("wt -d {file}", &one), r#"-d "C:\x\;calc""#);
+        assert_eq!(
+            items(
+                r#""C:\Apps\WindowsTerminal.exe" -d "{file}" ; nt -d {dir}"#,
+                &one
+            ),
+            r#"-d "C:\x\;calc" ; nt -d "C:\here""#
+        );
+        assert_eq!(items("code {file}", &one), r#""C:\x;calc""#);
+        assert_eq!(
+            preview("wt.exe -d {file}")
+                .preview_args(Path::new(r"C:\x;calc"))
+                .unwrap(),
+            OsString::from(r#"-d "C:\x\;calc""#)
         );
     }
 

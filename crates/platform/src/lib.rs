@@ -6,9 +6,10 @@
 //!
 //! The neutral part, built for every system: the data the app and this layer hand each other
 //! ([`types`], [`menu_handler`]), what calls fail with ([`error`], [`http`]), where Arke keeps
-//! its files ([`paths`]), and the requests the system sends ([`takeover`], [`tray`]). The user-facing
-//! text for all of it is the app's. Each system's own part sits in a module of its own: `windows`, and
-//! `linux` (what is ported so far).
+//! its files ([`paths`]), the requests the system sends ([`takeover`], [`tray`]), and how Windows
+//! Terminal reads its arguments ([`terminal`]). The user-facing text for all of it is the app's.
+//! Each system's own part sits in a module of its own: `windows`, and `linux` (what is ported so
+//! far).
 //!
 //! This crate never depends on the app (arke-app) or on GPUI: what it needs of them (settings,
 //! translated words, the version, GPUI's drag and drop hooks) is passed in.
@@ -39,6 +40,7 @@ pub mod paths;
 pub mod shell_new;
 pub mod tag_mark;
 pub mod takeover;
+pub mod terminal;
 pub mod tray;
 pub mod types;
 #[cfg(windows)]
