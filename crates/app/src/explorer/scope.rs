@@ -17,7 +17,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -468,12 +468,17 @@ impl Explorer {
     /// The folder "Search in this folder" searches, as its path below the folder shown
     /// (`src\ui`), or its name when it isn't below it.
     pub(crate) fn search_in_name(&self) -> Option<String> {
-        let dir = self.search.within.as_ref()?;
+        let dir = self.search.within.as_deref()?;
+        Some(self.name_from_here(dir))
+    }
+
+    /// `dir` as its path below the folder shown, or its name when it isn't below it.
+    fn name_from_here(&self, dir: &Path) -> String {
         let below = self
-            .current_path()
+            .display_path()
             .and_then(|here| dir.strip_prefix(here).ok())
             .filter(|rel| !rel.as_os_str().is_empty());
-        Some(below.map_or_else(
+        below.map_or_else(
             || {
                 if let Some(name) = self.place_name(dir) {
                     return name;
@@ -481,7 +486,7 @@ impl Explorer {
                 arke_core::path::shown_name(dir)
             },
             |rel| rel.display().to_string(),
-        ))
+        )
     }
 
     /// Keep focus in the box after a scope change (without selecting all, so typing doesn't
@@ -1157,16 +1162,25 @@ impl Explorer {
 
     /// While search results show in place of the folder (subfolders or this PC, with something
     /// typed): where they come from, which the tab and the path bar name (#562). The folder
-    /// searched is named as its tab would be.
+    /// searched is named as its tab would be. A tab in the background is named for the search it
+    /// was given back too, before it runs; one whose folder couldn't be opened is named for that.
     pub(crate) fn search_place(&self) -> Option<String> {
-        if !self.search.mode || self.shows_shelf() || self.query.trim().is_empty() {
+        let (scope, within) = if let Some(kept) = &self.search.kept {
+            if kept.scope == Scope::Here || self.failed.is_some() {
+                return None;
+            }
+            (kept.scope, kept.within.as_deref())
+        } else if !self.search.mode || self.shows_shelf() || self.query.trim().is_empty() {
             return None;
-        }
-        Some(match self.scope() {
+        } else {
+            (self.scope(), self.search.within.as_deref())
+        };
+        Some(match scope {
             Scope::Computer => Scope::Computer.label().into_owned(),
-            Scope::Here | Scope::Subfolders => self
-                .search_in_name()
-                .unwrap_or_else(|| self.folder_title().to_string()),
+            Scope::Here | Scope::Subfolders => within.map_or_else(
+                || self.folder_title().to_string(),
+                |dir| self.name_from_here(dir),
+            ),
         })
     }
 

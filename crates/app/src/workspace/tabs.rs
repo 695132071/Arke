@@ -10,7 +10,7 @@ use gpui::{App, Context, Entity, Focusable, KeyDownEvent, Window};
 use super::sides::{Pair, Slot};
 use super::{CloseTab, NewTab, NewWindow, NextTab, PrevTab, ReopenClosedTab, Tab, Workspace, home};
 use crate::explorer::Explorer;
-use crate::settings::SettingsStore;
+use crate::settings::{SessionSearch, SettingsStore};
 
 /// Closed tabs remembered for Ctrl+Shift+T. Tabs closed together count as one.
 const CLOSED_TABS_MAX: usize = 20;
@@ -24,6 +24,8 @@ pub(super) struct KeptPane {
     page: Option<NavPage>,
     /// It listed the shelf in place of `path`.
     shelf: bool,
+    /// What it was searched for, which runs again once it is shown (#1174).
+    search: Option<SessionSearch>,
 }
 
 impl KeptPane {
@@ -34,6 +36,7 @@ impl KeptPane {
             history: view.history.clone(),
             page: view.page(),
             shelf: view.shows_shelf(),
+            search: view.stored_search(),
         })
     }
 }
@@ -599,6 +602,8 @@ impl Workspace {
                 e.set_page(kept.page);
                 if kept.shelf {
                     e.show_shelf_items(cx);
+                } else if let Some(search) = kept.search {
+                    e.keep_search(search, cx);
                 }
                 cx.notify();
             });

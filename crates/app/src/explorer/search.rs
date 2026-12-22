@@ -32,6 +32,9 @@ pub(crate) struct Search {
     /// "Search in this folder": the subfolder search walks this folder (below the one shown)
     /// instead of the folder shown. Cleared when search mode ends.
     pub(super) within: Option<PathBuf>,
+    /// The search a restored tab was left with, until the pane is shown and runs it
+    /// (`kept_search.rs`). Typing, or going to another folder, drops it.
+    pub(super) kept: Option<crate::settings::SessionSearch>,
     /// What the search found, in the order shown.
     pub(crate) results: Option<SearchResults>,
     /// The order a header click chose for the results (#55); `None` keeps the relevance order.
@@ -69,6 +72,7 @@ impl Search {
             global: false,
             root: None,
             within: None,
+            kept: None,
             results: None,
             sort: None,
             relevance: None,

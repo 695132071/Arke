@@ -655,6 +655,7 @@ impl Workspace {
                 Left::Kept(None)
             }
         }
+
     }
 
     /// The window has nothing to keep: one tab, not pinned, on Home or the user's folder.

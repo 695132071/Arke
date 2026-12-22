@@ -194,7 +194,10 @@ impl Workspaces {
         // On the left of two sides, as every tab without a side of its own.
         let mut at = (kept.split.as_ref()).map_or(kept.tabs.len(), |split| split.right_from);
         for tab in &session.tabs {
-            if kept.tabs.iter().any(|t| same_folders(t, tab)) {
+            let there = |t: &SessionTab| {
+                same_folders(t, tab) && (tab.searches.is_empty() || t.searches == tab.searches)
+            };
+            if kept.tabs.iter().any(there) {
                 continue;
             }
             kept.tabs.insert(at, tab.clone());
@@ -692,6 +695,7 @@ mod tests {
             home: false,
             page: None,
             expanded: Vec::new(),
+            searches: Vec::new(),
             other: serde_json::Map::new(),
         }
     }

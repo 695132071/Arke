@@ -78,6 +78,7 @@ impl Render for Workspace {
         self.welcome_follow_navigation(cx);
         // Once the pages followed the navigation: what the tab shows now is settled.
         self.keys_follow_content(window, cx);
+        self.run_kept_searches(cx);
         let questions = self.render_covered_questions(window, cx);
         Self::whats_new_on_startup(window, cx);
         Self::welcome_on_startup(window, cx);

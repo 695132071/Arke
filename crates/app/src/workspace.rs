@@ -36,6 +36,7 @@ mod fresh;
 mod grain;
 mod home_page;
 mod icon_picker;
+mod kept_search;
 mod look;
 mod menu_editor;
 pub(crate) mod menuprefs;

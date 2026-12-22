@@ -487,6 +487,8 @@ impl Explorer {
     }
 
     pub(super) fn on_query_changed(&mut self, cx: &mut Context<Self>) {
+        // Typed over a search that waited for its folder: this is the one now.
+        self.search.kept = None;
         // The first character: the scope chosen with the box empty starts searching (#795).
         if let Some(scope) = self.search.waiting
             && !self.nothing_to_search()
@@ -516,6 +518,7 @@ impl Explorer {
         }
         self.query.clear();
         self.filter_terms.clear();
+        self.search.kept = None;
         // A scope still waiting for the first character goes too, with its "Search in this
         // folder" root.
         if self.search.waiting.take().is_some() {

@@ -61,6 +61,7 @@ pub(crate) mod groups;
 mod held_up;
 mod hover_info;
 mod icons;
+mod kept_search;
 mod late_files;
 mod layout;
 mod length;
