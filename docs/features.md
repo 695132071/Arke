@@ -20,9 +20,7 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   grouped by the sort column or another one ("Group by" under Sort). By name or a date, folders go
   into the same groups as files, or form a group of their own if you like (the same choices in Settings › Browsing set the default for every
   folder that has none of its own); a click on a group's header collapses it, and its
-  right-click menu collapses or expands them all. The Sort button's panel is one column: the
-  columns, Ascending and Descending side by side, then "Group by" and "Folders", each showing its
-  current choice and opening the rest beside it.
+  right-click menu collapses or expands them all.
 - Shortcuts (`.lnk`, `.url`) are shown by their name alone, even with file extensions shown, as in
   File Explorer.
 - File icons of Arke's own that tell about 40 kinds of file apart by shape; source code, PDF and
@@ -47,9 +45,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   shows the defaults in Settings. "Also apply to subfolders" at the bottom of the Sort panel passes
   all of them on to every folder inside, new ones too, except the ones you set themselves. Folders
   that are mostly pictures and videos open in Icons unless you picked another view there.
-- The Sort panel has the columns to sort by, the direction, what to group by and where folders go,
-  each one click away; "Other" under "Group by" lists the columns to group by instead of the
-  sort's.
+- The Sort panel has the columns to sort by, two in a row, an arrow up and one down for the
+  direction, what to group by and where folders go, each one click away; "Other" under "Group by"
+  lists the columns to group by instead of the sort's.
 - The Recycle Bin says how many of its items it couldn't read, when there are any.
 - The Recycle Bin shows Details or icons at any size, with thumbnails of what was deleted, and
   remembers which. An open Recycle Bin follows deletes and restores made anywhere (Arke, File

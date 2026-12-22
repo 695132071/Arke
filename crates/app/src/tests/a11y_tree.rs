@@ -1898,8 +1898,8 @@ fn choice(cx: &mut VisualTestContext) -> (String, String, String) {
 }
 
 /// The Sort flyout from the keyboard: Enter on Sort opens it with the focus on the column sorted
-/// by, read as a checked radio button; Down moves to the next column, Enter sorts by it, and Esc
-/// closes the flyout and goes back to the Sort button (#322).
+/// by, read as a checked radio button; the arrows go to the columns below and beside it, Enter
+/// sorts by the one they are on, and Esc closes the flyout and goes back to the Sort button (#322).
 #[gpui::test]
 fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
@@ -1923,6 +1923,10 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         "the focus is on the column sorted by"
     );
     cx.simulate_keystrokes("down");
+    assert_eq!(choice(cx).1, t!("col.type"), "Down: the one below");
+    cx.simulate_keystrokes("right");
+    assert_eq!(choice(cx).1, t!("col.size"), "Right: the one beside it");
+    cx.simulate_keystrokes("up");
     assert_eq!(
         choice(cx),
         (
@@ -1930,7 +1934,7 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
             modified.clone(),
             "False".to_owned()
         ),
-        "Down moves to the next one"
+        "Up: straight above"
     );
     press(cx, "enter");
     assert_eq!(
@@ -1985,10 +1989,10 @@ fn read_focused(cx: &mut VisualTestContext) -> (String, String, String) {
     )
 }
 
-/// The Sort flyout's rows from the keyboard (#322): Ascending and Descending are one row, Down
-/// comes to the one in use and Left and Right go between them; so are the groupings and where
-/// folders go. "Other" is read as opening something; Right (or Enter) opens its submenu, a pick
-/// there leaves it open, and Esc or Left go back to it, read as the column picked by then. Space
+/// The Sort flyout's rows from the keyboard (#322): Ascending and Descending are one row above the
+/// columns, Up comes to the one in use and Left and Right go between them; so are the groupings
+/// and where folders go. "Other" is read as opening something; Right (or Enter) opens its submenu,
+/// a pick there leaves it open, and Esc or Left go back to it, read as the column picked by then. Space
 /// checks the box for subfolders. Esc again closes the flyout and goes back to the Sort button.
 #[gpui::test]
 fn the_sort_flyouts_rows_and_submenu_work_from_the_keyboard(cx: &mut TestAppContext) {
@@ -1998,16 +2002,13 @@ fn the_sort_flyouts_rows_and_submenu_work_from_the_keyboard(cx: &mut TestAppCont
     press(cx, "enter");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     let columns = view.update(cx, |v, _| v.sort_columns().len());
-    for _ in 1..columns {
-        cx.simulate_keystrokes("down");
-    }
     let radio = |name: &str, on: bool| {
         let on = if on { "True" } else { "False" };
         ("RadioButton".to_owned(), name.to_owned(), on.to_owned())
     };
     let ascending = t!("settings.ascending").into_owned();
     let descending = t!("settings.descending").into_owned();
-    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("up");
     assert_eq!(read_focused(cx), radio(&ascending, true), "the one in use");
     cx.simulate_keystrokes("right");
     assert_eq!(
@@ -2019,6 +2020,10 @@ fn the_sort_flyouts_rows_and_submenu_work_from_the_keyboard(cx: &mut TestAppCont
     assert!(!view.update(cx, |v, _| v.sort.ascending), "Space picks it");
 
     let none = t!("menu.group_none").into_owned();
+    for _ in 0..columns.div_ceil(2) {
+        cx.simulate_keystrokes("down");
+    }
+    assert_eq!(read_focused(cx).1, t!("preview.duration"), "the last row");
     cx.simulate_keystrokes("down");
     assert_eq!(read_focused(cx), radio(&none, true), "Down: the next row");
     cx.simulate_keystrokes("right right");
@@ -2033,7 +2038,7 @@ fn the_sort_flyouts_rows_and_submenu_work_from_the_keyboard(cx: &mut TestAppCont
         Value::Bool(true),
         "read as open"
     );
-    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("right");
     let modified = t!("col.modified").into_owned();
     press(cx, "enter");
     let grouping = view.update(cx, |v, _| v.group_choice());
@@ -2059,10 +2064,12 @@ fn the_sort_flyouts_rows_and_submenu_work_from_the_keyboard(cx: &mut TestAppCont
         "Enter opens it too, on the column in use"
     );
     cx.simulate_keystrokes("left");
+    assert_eq!(read_focused(cx).1, name, "Left: the column beside it");
+    cx.simulate_keystrokes("left");
     assert_eq!(
         focused_node(cx)["aria"]["expanded"],
         Value::Bool(false),
-        "Left: back"
+        "Left again: back"
     );
 
     cx.simulate_keystrokes("down");

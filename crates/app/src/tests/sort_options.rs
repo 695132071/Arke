@@ -64,9 +64,9 @@ fn submenu_checks(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Vec<St
     })
 }
 
-/// The flyout lists the columns with the current one checked, then the directions. Picking a
-/// column sorts as its header would (sizes start largest first), the flyout stays open for a
-/// direction, the choice is remembered for the folder, and Esc closes it.
+/// The flyout has the columns and the directions. Picking a column sorts as its header would
+/// (sizes start largest first), the flyout stays open for a direction, the choice is remembered
+/// for the folder, and Esc closes it.
 #[gpui::test]
 fn the_sort_flyout_sorts_the_list(cx: &mut TestAppContext) {
     let (view, cx) = sized_folder(cx);
@@ -663,27 +663,18 @@ fn wait(cx: &mut VisualTestContext, ms: u64) {
 }
 
 /// What starts at the flyout's left edge, the heading's.
-const ON_THE_EDGE: [&str; 9] = [
-    "sort-by-name-text",
-    "sort-by-type-text",
-    "sort-by-length-text",
-    "sort-direction",
+const ON_THE_EDGE: [&str; 6] = [
+    "sort-columns",
     "group-heading",
     "group-by",
     "folders-heading",
     "folder-order",
-    "for-subfolders-text",
+    "for-subfolders-check",
 ];
 
-/// The marks left of it.
-const MARKS: [&str; 2] = ["sort-by-name-check", "for-subfolders-check"];
-
-/// The choices side by side: their track, and each one's text.
+/// The choices side by side in one row: their track, and each one's text, or itself for an arrow.
 const SIDE_BY_SIDE: [(&str, &[&str]); 3] = [
-    (
-        "sort-direction",
-        &["sort-ascending-text", "sort-descending-text"],
-    ),
+    ("sort-direction", &["sort-ascending", "sort-descending"]),
     (
         "group-by",
         &["group-off-text", "group-by-sort-text", "group-other-text"],
@@ -698,12 +689,42 @@ const SIDE_BY_SIDE: [(&str, &[&str]); 3] = [
     ),
 ];
 
-/// Names in the submenu, which start as far into it as the flyout's into it.
-const IN_SUBMENU: [&str; 3] = [
-    "group-by-name-text",
-    "group-by-length-text",
-    "folders-own-group-text",
+/// The columns in the flyout and its submenu, in rows of two: the first and the last of them.
+const COLUMN_ROWS: [[&str; 2]; 2] = [
+    ["sort-by-name-text", "sort-by-modified-text"],
+    ["sort-by-length-text", "sort-by-bitrate-text"],
 ];
+const SUBMENU_ROWS: [[&str; 2]; 2] = [
+    ["group-by-name-text", "group-by-modified-text"],
+    ["group-by-length-text", "group-by-bitrate-text"],
+];
+
+/// What starts as far into the submenu as the flyout's edge into it.
+const IN_SUBMENU: [&str; 2] = ["group-columns", "folders-own-group-check"];
+
+/// What isn't where it should be in a track of columns: each row on one line inside it, and the
+/// rows under one another.
+fn columns_misaligned(
+    cx: &mut VisualTestContext,
+    track: &'static str,
+    rows: [[&'static str; 2]; 2],
+) -> Vec<String> {
+    let near = |a: Pixels, b: Pixels| (a - b).abs() <= px(0.5);
+    let at = bounds(cx, track);
+    let [top, bottom] = rows.map(|row| row.map(|id| bounds(cx, id)));
+    let mut wrong = Vec::new();
+    for [left, right] in [top, bottom] {
+        let one_line = near(left.center().y, right.center().y)
+            && left.size.height < crate::theme::h_ctl_sm() * 1.5;
+        if !one_line || left.right() > right.left() || right.right() > at.right() {
+            wrong.push(format!("{left:?} and {right:?} aren't a row in {at:?}"));
+        }
+    }
+    if !near(top[0].left(), bottom[0].left()) || !near(top[1].left(), bottom[1].left()) {
+        wrong.push(format!("{top:?} and {bottom:?} aren't under one another"));
+    }
+    wrong
+}
 
 /// What isn't where it should be in the open flyout ([`the_sort_flyout_lines_up`]).
 fn flyout_misaligned(cx: &mut VisualTestContext) -> Vec<String> {
@@ -717,13 +738,8 @@ fn flyout_misaligned(cx: &mut VisualTestContext) -> Vec<String> {
             wrong.push(format!("{id} starts at {at:?}, the heading at {edge:?}"));
         }
     }
-    for id in MARKS {
-        let mark = bounds(cx, id);
-        if mark.right() > edge {
-            wrong.push(format!("{id} {mark:?} reaches the edge {edge:?}"));
-        }
-    }
-    let end = bounds(cx, "sort-direction").right();
+    wrong.extend(columns_misaligned(cx, "sort-columns", COLUMN_ROWS));
+    let end = bounds(cx, "sort-columns").right();
     // Less than two lines of a button's height.
     let row_h = crate::theme::h_ctl_md() * 1.5;
     for (track, texts) in SIDE_BY_SIDE {
@@ -770,7 +786,8 @@ fn flyout_misaligned(cx: &mut VisualTestContext) -> Vec<String> {
             "the submenu {sub:?} isn't beside the flyout {flyout:?} in {window:?}"
         ));
     }
-    let first = bounds(cx, IN_SUBMENU[0]);
+    wrong.extend(columns_misaligned(cx, "group-columns", SUBMENU_ROWS));
+    let first = bounds(cx, SUBMENU_ROWS[0][0]);
     let opener = bounds(cx, "group-other");
     if !near(first.center().y, opener.center().y) {
         wrong.push(format!(
@@ -780,10 +797,10 @@ fn flyout_misaligned(cx: &mut VisualTestContext) -> Vec<String> {
     wrong
 }
 
-/// The flyout in one column: the headings, the column names, the choices side by side and the
-/// subfolders' text start at one left edge, the check marks and the box left of it; the choices
-/// side by side end at one right edge, their texts clear of one another; no text takes two
-/// lines; the submenu's names start as far into it. In every language, at 80%, 100% and 150%.
+/// The headings, the tracks and the subfolders' box start at one left edge; the tracks end at one
+/// right edge, their texts clear of one another; the columns are in rows of two under one another;
+/// no text takes two lines; the submenu's parts start as far into it. In every language, at 80%,
+/// 100% and 150%.
 #[gpui::test]
 fn the_sort_flyout_lines_up(cx: &mut TestAppContext) {
     let (view, cx) = sized_folder(cx);

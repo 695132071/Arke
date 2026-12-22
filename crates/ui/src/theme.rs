@@ -2302,6 +2302,15 @@ pub fn segment_track() -> Rgba {
 pub fn segment_thumb() -> Rgba {
     p().overlay
 }
+/// The selected segment in a panel: in the dark theme [`segment_thumb`] is the panel's own color
+/// and looks like a gap in the track, so this is a step lighter.
+pub fn segment_thumb_on_overlay() -> Rgba {
+    if is_dark() {
+        blend(overlay(), text(), 0.08)
+    } else {
+        segment_thumb()
+    }
+}
 /// The selected segment's lift: a hairline and a 1 px soft shadow.
 pub fn elev_thumb() -> Vec<BoxShadow> {
     vec![
