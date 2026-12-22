@@ -19,6 +19,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let ids = self.restore_tabs(session, true, window, cx);
+        self.restore_pages(session, &ids, window, cx);
         self.restore_shown_workspace(session.workspace.as_ref(), &ids, None);
         self.active = session.active.min(self.tabs.len() - 1);
         self.restore_sides(session.split.as_ref(), &ids, cx);
@@ -74,6 +75,7 @@ impl Workspace {
             }
         }
         let mut ids = self.restore_tabs(&session, false, window, cx);
+        self.restore_pages(&session, &ids, window, cx);
         self.restore_shown_workspace(session.workspace.as_ref(), &ids, kept_in_workspace);
         // Back in the session's order for its sides, which go by the tabs' places in it.
         if let Some(ix) = stands_for {
@@ -98,7 +100,7 @@ impl Workspace {
     /// The workspace name the last session showed comes back with the tabs that came from it
     /// (#269). `ids` are the restored tabs, by session index; `kept` a tab open before that
     /// stands for one of them.
-    fn restore_shown_workspace(
+    pub(super) fn restore_shown_workspace(
         &mut self,
         shown: Option<&crate::settings::SessionWorkspace>,
         ids: &[Option<u64>],
@@ -122,7 +124,7 @@ impl Workspace {
     /// Opens `session`'s tabs: from the first tab on when `reuse_first` (it is open already on
     /// the session's first folder), else as new tabs before the ones open now. Returns the id of
     /// the tab made for each of the session's tabs.
-    fn restore_tabs(
+    pub(super) fn restore_tabs(
         &mut self,
         session: &crate::settings::Session,
         reuse_first: bool,
@@ -154,9 +156,42 @@ impl Workspace {
                 tab.pinned = saved.pinned;
                 tab.name = saved.name.clone().filter(|_| saved.pinned);
                 tab.pair.synced = saved.synced && tab.is_split();
+                // The folders that were expanded in each side's list open again once it is
+                // listed (#760); only a saved workspace has them.
+                for (pane, (path, names)) in tab
+                    .panes
+                    .iter()
+                    .zip(saved.panes.iter().zip(&saved.expanded))
+                {
+                    if !names.is_empty() {
+                        pane.view
+                            .update(cx, |e, _| e.restore_expanded(path.clone(), names));
+                    }
+                }
             }
             ids.push(self.tabs.get(tab_ix).map(|t| t.id));
-            if saved.home {
+        }
+        ids
+    }
+
+    /// The pages `session`'s tabs were on come back over them, once they are open: `ids` are the
+    /// tabs made for them ([`Self::restore_tabs`]).
+    pub(super) fn restore_pages(
+        &mut self,
+        session: &crate::settings::Session,
+        ids: &[Option<u64>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for (saved, id) in session.tabs.iter().zip(ids) {
+            if !saved.home && saved.page.is_none() {
+                continue;
+            }
+            let Some(tab_ix) = id.and_then(|id| self.tabs.iter().position(|t| t.id == id)) else {
+                continue;
+            };
+            // Drawn over it already, with the folders Back goes to (`switch_tabs`).
+            if saved.home && !self.tab_has_home(tab_ix) {
                 // Home over its folder, as it was left; back shows the folder.
                 self.active = tab_ix;
                 self.open_home_fresh(false, false, window, cx);
@@ -181,7 +216,6 @@ impl Workspace {
                 None => {}
             }
         }
-        ids
     }
 
     /// Settings loaded: if no path was given and the start location is the last session, switch once.
@@ -262,6 +296,7 @@ impl Workspace {
         let mut pinned = None;
         if start != crate::settings::StartLocation::LastSession && !other_explorer_windows(cx) {
             pinned = Some(last.last_pinned_tabs()).filter(|s| !s.tabs.is_empty());
+            pinned = self.go_to_start_workspace(&[], pinned, cx);
         }
         match start {
             crate::settings::StartLocation::Home => {}
@@ -285,6 +320,7 @@ impl Workspace {
                 // This window takes the first in the taskbar; the others open beside it (#1730).
                 let others = last.last_windows();
                 let took = crate::settings::SessionWindow::first_in_taskbar(&others);
+                self.go_to_start_workspace(&others, None, cx);
                 let Some(first) = others.get(took).and_then(|w| w.first_folder()).cloned() else {
                     return false;
                 };

@@ -142,17 +142,28 @@ pub(super) struct NavRow {
     pub(super) section: Option<crate::layout::Item>,
 }
 
+/// The parts of the sidebar, in the order the keyboard goes through them. Each scrolls on its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Part {
+    /// The places above the tabs, and the tabs' heading.
+    #[default]
+    Above,
+    /// The sections arranged below the tabs.
+    Below,
+    /// The bottom row (`sidebar/foot.rs`): its buttons are side by side.
+    Foot,
+}
+
 /// The sidebar's keyboard state (in `sidebar::Sidebar`).
 #[derive(Default)]
 pub(super) struct SidebarKeys {
     /// The keyboard is in the sidebar (as of this frame).
     pub(super) focused: Cell<bool>,
     /// Rows drawn this frame, by key, with where they were drawn (set while painting) and
-    /// whether they are in the places below the tabs.
-    rows: RefCell<HashMap<SharedString, (NavRow, DrawnAt, bool)>>,
-    /// The rows being drawn are in the places below the tabs (sections moved after them), which
-    /// scroll on their own.
-    pub(super) below: Cell<bool>,
+    /// which part of the sidebar they are in.
+    rows: RefCell<HashMap<SharedString, (NavRow, DrawnAt, Part)>>,
+    /// The part the rows being drawn are in.
+    pub(super) part: Cell<Part>,
     /// The row under the cursor.
     pub(super) cursor: RefCell<Option<SharedString>>,
     /// A sidebar row was clicked last (#1045): the keyboard stays in the list, but F2 there with
@@ -173,17 +184,17 @@ pub(super) struct SidebarKeys {
 impl SidebarKeys {
     /// A new frame of the sidebar: forgets the rows (they are recorded again as they are drawn).
     /// Returns where the cursor's row was drawn last frame, when it is to be scrolled into view,
-    /// and whether it is in the places below the tabs.
-    pub(super) fn start_frame(&self) -> Option<(Bounds<Pixels>, bool)> {
-        self.below.set(false);
+    /// and the part it is in.
+    pub(super) fn start_frame(&self) -> Option<(Bounds<Pixels>, Part)> {
+        self.part.set(Part::Above);
         let reveal = self
             .reveal
             .get()
             .then(|| {
                 let cursor = self.cursor.borrow().clone()?;
                 let rows = self.rows.borrow();
-                let (_, at, below) = rows.get(&cursor)?;
-                Some((at.get()?, *below))
+                let (_, at, part) = rows.get(&cursor)?;
+                Some((at.get()?, *part))
             })
             .flatten();
         // The rows note where they are only once the keyboard is in the sidebar: a cursor that
@@ -203,9 +214,9 @@ impl SidebarKeys {
         let rows = self.rows.borrow();
         let mut out: Vec<_> = rows
             .iter()
-            .map(|(key, (row, at, below))| (key.clone(), row.clone(), at.get(), *below))
+            .map(|(key, (row, at, part))| (key.clone(), row.clone(), at.get(), *part))
             .collect();
-        // The places above the tabs before the ones below them, whatever either is scrolled to.
+        // Part by part, whatever each is scrolled to.
         out.sort_by(|a, b| {
             let key = |b: Option<Bounds<Pixels>>| {
                 b.map_or((f32::MAX, f32::MAX), |b| {
@@ -260,6 +271,11 @@ impl SidebarKeys {
     /// the cursor moves.
     pub(super) fn tell(&self, text: String) {
         *self.said.borrow_mut() = Some(text);
+    }
+
+    /// The part of the sidebar the row with `key` is in.
+    fn part_of(&self, key: &SharedString) -> Option<Part> {
+        self.rows.borrow().get(key).map(|(_, _, part)| *part)
     }
 
     /// Where the row with `key` was last drawn.
@@ -684,7 +700,21 @@ impl Workspace {
         self.move_sidebar_cursor(|rows, _| rows.len().checked_sub(1), cx);
     }
 
+    /// The cursor is on a button of the bottom row, where Left and Right go to the one beside it.
+    fn cursor_in_foot(&self, cx: &gpui::App) -> bool {
+        let keys = &self.sidebar.read(cx).keys;
+        let cursor = keys.cursor.borrow().clone();
+        cursor.is_some_and(|key| keys.part_of(&key) == Some(Part::Foot))
+    }
+
     pub(super) fn sidebar_in(&mut self, _: &SidebarIn, _: &mut Window, cx: &mut Context<Self>) {
+        if self.cursor_in_foot(cx) {
+            self.move_sidebar_cursor(
+                |rows, at| Some(at.map_or(0, |ix| (ix + 1).min(rows.len().saturating_sub(1)))),
+                cx,
+            );
+            return;
+        }
         let Some(row) = self.sidebar.read(cx).cursor_row() else {
             return;
         };
@@ -708,6 +738,19 @@ impl Workspace {
     }
 
     pub(super) fn sidebar_out(&mut self, _: &SidebarOut, _: &mut Window, cx: &mut Context<Self>) {
+        if self.cursor_in_foot(cx) {
+            // Not past the first one: the rows above are up, not left.
+            let first = |rows: &[(SharedString, NavRow)], keys: &SidebarKeys| {
+                rows.iter()
+                    .position(|(key, _)| keys.part_of(key) == Some(Part::Foot))
+            };
+            let start = {
+                let keys = &self.sidebar.read(cx).keys;
+                first(&keys.ordered(), keys)
+            };
+            self.move_sidebar_cursor(|_, at| Some(at?.saturating_sub(1).max(start?)), cx);
+            return;
+        }
         let Some(row) = self.sidebar.read(cx).cursor_row() else {
             return;
         };
@@ -780,6 +823,7 @@ impl Workspace {
                 action,
                 super::sidebar::SidebarAction::RenameFavorite(_)
                     | super::sidebar::SidebarAction::RenamePlace(_)
+                    | super::sidebar::SidebarAction::RenameWorkspace(_)
             )
             .then_some(action)
         });
@@ -965,7 +1009,7 @@ impl super::sidebar::Sidebar {
         let at = Rc::new(Cell::new(None));
         keys.rows
             .borrow_mut()
-            .insert(key.clone(), (row, Rc::clone(&at), keys.below.get()));
+            .insert(key.clone(), (row, Rc::clone(&at), keys.part.get()));
         if !focused {
             return el;
         }

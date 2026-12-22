@@ -925,12 +925,12 @@ fn the_recycle_bin_comes_back_from_the_sidebars_menu(cx: &mut TestAppContext) {
     let recycle = t!("recycle.title").into_owned();
     change(cx, |st| st.set_hidden(SidebarSection::Favorites, true));
     refresh(cx);
-    assert!(drawn(cx, "recycle-drop"), "it stays without the favorites");
+    assert!(drawn(cx, "open-recycle"), "it stays without the favorites");
 
-    side_menus::right_click(cx, "recycle-drop");
+    side_menus::right_click(cx, "open-recycle");
     pick(&ws, cx, &hide_label("recycle.title"));
     assert!(!current(cx).recycle_pinned);
-    assert!(!drawn(cx, "recycle-drop"));
+    assert!(!drawn(cx, "open-recycle"));
     show_again(&ws, cx, "tab-list-end", &recycle);
     let settings = current(cx);
     assert!(settings.recycle_pinned);
@@ -938,15 +938,17 @@ fn the_recycle_bin_comes_back_from_the_sidebars_menu(cx: &mut TestAppContext) {
         settings.is_hidden(SidebarSection::Favorites),
         "the favorites stay as they were"
     );
-    assert!(drawn(cx, "recycle-drop"));
+    assert!(drawn(cx, "open-recycle"));
 }
 
-/// The Recycle Bin and the Shelf, as sections of their own, have their icon where the headings'
-/// are; under the favorites' list they line up with the folders' (#1028).
+/// The Recycle Bin and the Shelf, moved up into the list, have their icon where the headings' are; under the favorites' list they line up with the folders' (#1028).
 #[gpui::test]
 fn the_recycle_bin_and_the_shelf_line_up_with_the_other_rows(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    change(cx, |st| st.set_hidden(SidebarSection::Favorites, true));
+    change(cx, |st| {
+        st.sidebar_foot = Some(Vec::new());
+        st.set_hidden(SidebarSection::Favorites, true);
+    });
     for density in [Density::Compact, Density::Standard, Density::Comfortable] {
         change(cx, move |st| st.density = density);
         refresh(cx);
@@ -998,6 +1000,7 @@ fn a_shelf_moved_to_the_top_leaves_the_recycle_bin_aligned(cx: &mut TestAppConte
 
     // Right under the favorites' list they still line up with its folders.
     change(cx, |st| {
+        st.sidebar_foot = Some(Vec::new());
         st.sidebar_order = [
             "home",
             "favorites",
@@ -1224,9 +1227,9 @@ fn the_shelf_hides_and_comes_back(cx: &mut TestAppContext) {
     right_click(cx, at);
     let rows = labels(cx).expect("the Shelf row has a menu");
     assert!(rows.contains(&hide), "{rows:?}");
-    // A section of its own (#1028): it moves among the others.
+    // In the bottom row, from which it can go up among the sections (#1028).
     assert!(
-        rows.contains(&t!("layout.move_up").into_owned()),
+        rows.contains(&t!("layout.to_list").into_owned()),
         "{rows:?}"
     );
     pick(&ws, cx, &hide);

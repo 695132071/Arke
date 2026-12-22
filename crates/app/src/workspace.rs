@@ -35,6 +35,7 @@ mod follow_rename;
 mod fresh;
 mod grain;
 mod home_page;
+mod icon_picker;
 mod look;
 mod menu_editor;
 pub(crate) mod menuprefs;
@@ -154,6 +155,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
     #[cfg(windows)]
     uninstall_page::bind_keys(cx);
     crate::net_dialog::bind_keys(cx);
+    icon_picker::bind_keys(cx);
     crate::archive_password::bind_keys(cx);
     crate::recycle_bin::bind_keys(cx);
     crate::home::bind_keys(cx);

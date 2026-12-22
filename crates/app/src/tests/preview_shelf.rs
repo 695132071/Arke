@@ -642,7 +642,8 @@ fn the_shelf_works_from_the_keyboard(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         cx.dispatch_action(ShowShelf);
-        assert_eq!(focused(cx), Some(t!("shelf.title").into_owned()));
+        let button = crate::a11y::item_label(&t!("shelf.title"), &["2".to_owned()]);
+        assert_eq!(focused(cx), Some(button));
         cx.simulate_keystrokes("down");
         let item = focused(cx).expect("an item");
         assert!(item.starts_with("a.txt"), "{item}");

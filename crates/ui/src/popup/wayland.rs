@@ -121,7 +121,7 @@ impl Placement {
         let at = window.bounds().origin;
         let parent = match &popup.anchor {
             Anchor::Beside { parent, .. } => parent.upgrade(),
-            Anchor::At(..) | Anchor::Below { .. } => None,
+            Anchor::At(..) | Anchor::Below { .. } | Anchor::Above { .. } => None,
         };
         let (left, top) = match &parent {
             Some(parent) => {
@@ -207,6 +207,21 @@ impl Placement {
                     rect,
                     anchor,
                     gravity,
+                    Adjust::FLIP_Y | Adjust::SLIDE_X | Adjust::SLIDE_Y,
+                )
+            }
+            // Over a control, the gap kept on either side.
+            Anchor::Above { control } => {
+                let gap = px(DROP_GAP);
+                let top_left = in_owner(control.left, control.top);
+                let bottom_right = in_owner(control.right, control.bottom);
+                (
+                    Bounds::from_corners(
+                        point(top_left.x, top_left.y - gap),
+                        point(bottom_right.x, bottom_right.y + gap),
+                    ),
+                    PopupAnchor::TopLeft,
+                    PopupGravity::TopRight,
                     Adjust::FLIP_Y | Adjust::SLIDE_X | Adjust::SLIDE_Y,
                 )
             }

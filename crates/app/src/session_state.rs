@@ -542,13 +542,15 @@ impl Shared {
 }
 
 /// Arke may not be used for a while, or may end without warning (no Arke window in front any
-/// more, a window closed, the system going to sleep): what changed of the last session and of the
-/// search history goes into their files, in the background, and the jump list gets the recent
-/// folders. The one place that saves them all; nothing is written when nothing changed.
+/// more, a window closed, the system going to sleep): what changed of the last session, of the
+/// workspaces that keep up with their windows and of the search history goes into their files, in
+/// the background, and the jump list gets the recent folders. The one place that saves them all;
+/// nothing is written when nothing changed.
 pub(crate) fn save_soon(cx: &mut App) {
     if let Some(store) = SettingsStore::try_global(cx) {
         store.read(cx).state.save_in_background();
     }
+    crate::saved_workspaces::WorkspaceStore::save_changes(cx);
     crate::search_history::SearchHistory::save_changes(cx);
     crate::follow_settings::update_jump_list(cx);
 }

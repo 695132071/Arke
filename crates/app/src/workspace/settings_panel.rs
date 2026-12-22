@@ -24,9 +24,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle,
-    Focusable as _, KeyBinding, Pixels, ScrollHandle, SharedString, Subscription,
-    UniformListScrollHandle, WeakEntity, Window, actions, div, point, prelude::*, px, svg,
+    AnimationExt as _, AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable as _,
+    KeyBinding, Pixels, ScrollHandle, SharedString, Subscription, UniformListScrollHandle,
+    WeakEntity, Window, actions, div, point, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
@@ -503,73 +503,6 @@ pub(super) const GENERAL: usize = 0;
 /// A category's name in the UI language.
 fn page_title(def: &PageDef) -> SharedString {
     SharedString::from(t!(def.title).into_owned())
-}
-
-/// The Settings row at the bottom of the sidebar.
-impl super::sidebar::Sidebar {
-    /// Sidebar Settings button at the bottom; clicking it again closes Settings. While open its
-    /// text darkens but it gets no accent bar: the category list on the page is the one place
-    /// that shows where you are, and the tab already says Settings.
-    pub(super) fn render_settings_button(&self, cx: &App) -> gpui::Stateful<gpui::Div> {
-        let open = self.props.settings_open;
-        div()
-            .id("open-settings")
-            .debug_selector(|| "open-settings".to_owned())
-            .a11y(gpui::Role::Link, t!("settings.title"))
-            .relative()
-            .flex_none()
-            .h(theme::h_row_side())
-            // The places and tabs' left edge, so its icon and text line up with theirs (#686).
-            .ml(theme::s_12())
-            .mr(theme::s_8())
-            // Its bottom lines up with the paper's.
-            .mb(theme::paper_gap())
-            .pl(theme::s_8())
-            .flex()
-            .items_center()
-            .gap(theme::s_8())
-            .rounded(theme::r_8())
-            .cursor_pointer()
-            .when(open, |d| {
-                d.text_color(theme::text())
-                    .hover(|s| s.bg(theme::wash()))
-            })
-            .when(!open, |d| {
-                d.text_color(theme::text_muted())
-                    .hover(|s| s.bg(theme::wash()).text_color(theme::text()))
-            })
-            .child(
-                svg()
-                    .path(Icon::Settings.path())
-                    .size(theme::icon())
-                    .text_color(if open {
-                        theme::text()
-                    } else {
-                        theme::text_subtle()
-                    }),
-            )
-            .child(t!("settings.title").into_owned())
-            // Update badge when a new version is available.
-            .children(super::update_page::sidebar_badge(cx))
-            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                // Ctrl: a new tab behind, as for a folder (#591), and never closes it.
-                if this.ctrl_clicked_page(super::pages::PageKind::Settings, e.modifiers(), window, cx) {
-                    return;
-                }
-                if open {
-                    this.close_settings(&CloseSettings, window, cx);
-                } else {
-                    this.open_settings(&OpenSettings, window, cx);
-                }
-            }))
-            // Middle click opens it in a new tab behind (#599).
-            .on_mouse_down(
-                gpui::MouseButton::Middle,
-                self.on_window(|this, e: &gpui::MouseDownEvent, window, cx| {
-                    this.open_page_in_background(super::pages::PageKind::Settings, e.modifiers.control, window, cx);
-                }),
-            )
-    }
 }
 
 impl Workspace {

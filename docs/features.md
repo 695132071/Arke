@@ -53,7 +53,15 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Explorer, other programs) on every drive, and Refresh lists it again.
 - Dates follow Windows' regional format, and the Size column can show every size in KB, like
   File Explorer.
-- Tabs you can pin, name or save as workspaces, in the sidebar, on top or in the title bar. A tab
+- Workspaces: the open tabs under a name and an icon, both panes and the pinned tabs with them. Each
+  is an icon in the sidebar's bottom row: a click goes to it, and what was open stays where it was
+  left, for the way back. Tabs that are in no workspace are kept too, under an icon of their own,
+  without a question. A workspace remembers its tabs as you work; turned off in its menu, it opens
+  each time as it was saved (as the ones saved before 0.15 do) until "Update with current tabs". The
+  menu also opens one in a new window, has Arke start with it, renames or deletes it, and picks its
+  icon: the first letter of its name, one of Arke's, or any picture, icon file, program or shortcut,
+  which can be let go right on it. A click on the one you are in lists them all.
+- Tabs you can pin or name, in the sidebar, on top or in the title bar. A tab
   shows its folder's own icon, as the favorites do. Desktop, Downloads and the other user folders
   keep their names and icons in the list, path bar and tabs wherever they were moved to. A folder
   renamed through its desktop.ini (read-only or system folders only, as in File Explorer) has that
@@ -149,11 +157,13 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   or its edge dragged most of the way in; the column's edge drags it open again), which can open
   over the content when you rest the pointer at the window's left edge (off by default); the
   column has the same places (drives, Linux distributions, phones, cloud folders), and a favorite's
-  button, the Recycle Bin's and the Shelf's have their right-click menus. The Recycle Bin's icon
-  shows whether something is in it. Its
+  button, the Recycle Bin's and the Shelf's have their right-click menus. Settings, the workspaces,
+  the Shelf and the Recycle Bin are icons in one row at its foot, wherever the tabs are; the last two
+  can be moved up into the list with "Edit layout" or from their menus. The Shelf's shows how many
+  items it holds, the Recycle Bin's whether something is in it. The sidebar's
   sections collapse with a click on their heading, and the folder tree follows the folder you're
   in (also when it is a favorite, which stays the marked row, or on a mapped drive under
-  Network); what it opens on the way stays open until you close it. The Recycle Bin and the Shelf are sections of their own, and network drives show how full
+  Network); what it opens on the way stays open until you close it. Network drives show how full
   they are like local ones. Any drive, the user folder, a cloud folder or a WSL distribution can be
   hidden on its own from its menu, and "Edit layout" puts them in the order you like, which Home
   and the path bar follow. A favorite removed by mistake comes back with Undo, and the

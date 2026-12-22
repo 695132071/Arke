@@ -318,6 +318,7 @@ impl PendingDragOut {
                 count: self.paths.len(),
                 folders: Folders::NotAll,
                 in_temp: false,
+                gives_icon: false,
                 volume: None,
             },
             allowed: Allowed::ALL,
@@ -838,6 +839,7 @@ const fn op_icon(op: Op) -> Icon {
         Op::Recycle | Op::DeletePermanently => Icon::Trash,
         Op::AddToShelf => Icon::Shelf,
         Op::AddTag => Icon::Tag,
+        Op::SetIcon => Icon::Image,
         Op::OpenBeside => Icon::Split,
         Op::OpenWith => Icon::OpenWith,
         Op::AddFavorite | Op::MoveFavorite => Icon::Pin,
@@ -890,6 +892,15 @@ pub(crate) fn hovered_at(at: Point<Pixels>, cx: &App) -> Option<&HoveredPlace> {
     cx.try_global::<DropHover>()
         .filter(|h| near(h.at, at))
         .and_then(|h| h.place.as_ref())
+}
+
+/// Whether a drag that the place named `key` ([`DropPlace::key`]) takes is over it.
+pub(crate) fn drop_over(key: &str, cx: &App) -> bool {
+    cx.has_active_drag()
+        && cx
+            .try_global::<DropHover>()
+            .and_then(|hover| hover.place.as_ref())
+            .is_some_and(|place| place.key.as_ref() == key && place.decision.accepts)
 }
 
 fn near(a: Point<Pixels>, b: Point<Pixels>) -> bool {
@@ -1337,12 +1348,15 @@ impl FileDrag {
                 here,
             }
         });
+        let gives_icon = target == Target::Workspace
+            && matches!(&**self.paths, [one] if crate::workspace_icon::may_give_icon(one));
         policy::decide(&DropInput {
             source: self.source,
             payload: Payload {
                 count: self.paths.len(),
                 folders: self.folders,
                 in_temp: self.in_temp,
+                gives_icon,
                 volume: self.volume.as_deref(),
             },
             allowed: self.allowed,
@@ -1364,6 +1378,7 @@ impl FileDrag {
                 count: self.paths.len(),
                 folders: self.folders,
                 in_temp: self.in_temp,
+                gives_icon: false,
                 volume: self.volume.as_deref(),
             },
             allowed: self.allowed,
@@ -1411,6 +1426,7 @@ pub(crate) fn decide_other(source: Source, target: Target, zone: Zone) -> DropDe
             folders: Folders::NotAll,
             in_temp: false,
             volume: None,
+            gives_icon: false,
         },
         allowed: Allowed::ALL,
         target,
@@ -1450,6 +1466,8 @@ const EDGE_BAND: f32 = 6.;
 pub(crate) enum Added {
     /// The items to tag.
     Tagged(Vec<PathBuf>),
+    /// The file to make an icon of.
+    Icon(PathBuf),
     /// The folders, in the order of the list they came from.
     Beside(Vec<PathBuf>),
     /// The paths, each with whether it is a folder (when known).
@@ -1602,6 +1620,11 @@ impl DropPlace {
     pub(crate) fn key(mut self, key: impl Into<SharedString>) -> Self {
         self.key = key.into();
         self
+    }
+
+    /// Its [`Self::key`].
+    pub(crate) const fn name(&self) -> &SharedString {
+        &self.key
     }
 
     /// It is item `ix` of its owner's list `list` (for the owner's insertion marks).
@@ -1789,7 +1812,10 @@ pub(crate) trait TakesDrops: InteractiveElement + Sized {
         let d = self.can_drop(move |value, window, cx| {
             let decision = FileDrag::of(value, cx).map(|drag| asked.decide(&drag, window, cx));
             if let Look::Told(told) = &asked.look {
-                told.set(decision.is_some_and(|d| d.highlight == Highlight::Into));
+                told.set(
+                    decision
+                        .is_some_and(|d| matches!(d.highlight, Highlight::Into | Highlight::AddTo)),
+                );
             }
             decision.is_none_or(|d| d.accepts)
         });
@@ -2109,6 +2135,20 @@ fn dropped(
             let items = Arc::unwrap_or_clone(drag.paths);
             add.as_ref()(Added::Tagged(items), window, cx);
         }
+        (Op::SetIcon, Some(add)) => {
+            finish_drop(cx);
+            let items = Arc::unwrap_or_clone(drag.paths);
+            // Files a program extracted to the temp folder for this drop are gone once it returns:
+            // Arke holds them.
+            let items = if drag.source == Source::External {
+                hold_temp_drop(items).0
+            } else {
+                items
+            };
+            if let Some(item) = items.into_iter().next() {
+                add.as_ref()(Added::Icon(item), window, cx);
+            }
+        }
         (Op::OpenBeside, Some(add)) => {
             finish_drop(cx);
             let folders = Arc::unwrap_or_clone(drag.paths);
@@ -2130,7 +2170,7 @@ fn dropped(
                 .collect();
             add.as_ref()(Added::Favorites { items, at }, window, cx);
         }
-        (Op::AddToShelf | Op::AddTag | Op::AddFavorite | Op::OpenBeside, None) => {}
+        (Op::AddToShelf | Op::AddTag | Op::SetIcon | Op::AddFavorite | Op::OpenBeside, None) => {}
         _ => {
             if let Some(runner) = runner {
                 let dest = dest.as_deref().map(Path::to_path_buf);
@@ -2587,6 +2627,7 @@ pub(crate) fn apply(
         | Op::WaitForShortcut
         | Op::AddToShelf
         | Op::AddTag
+        | Op::SetIcon
         | Op::OpenBeside
         | Op::AddFavorite
         | Op::MoveFavorite

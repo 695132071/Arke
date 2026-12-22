@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    AnyElement, App, ClickEvent, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
     ScrollHandle, SharedString, Stateful, div, prelude::*, px,
 };
 use rust_i18n::t;
@@ -23,7 +23,7 @@ use crate::settings::{SettingsStore, SidebarSection};
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
 use crate::workspace::Workspace;
-use crate::workspace::sidebar_keys::NavRow;
+use crate::workspace::sidebar_keys::{NavRow, Part};
 use crate::workspace::tabdrag::PlaceRow;
 
 /// How much more readily the tab list shrinks than the places above it when the sidebar runs out
@@ -146,14 +146,21 @@ impl SectionRuns {
         let Some(store) = SettingsStore::try_global(cx) else {
             return Self {
                 sticky_home: true,
-                above: crate::layout::Region::Sidebar.items().to_vec(),
+                above: crate::layout::Region::Sidebar
+                    .items()
+                    .iter()
+                    .copied()
+                    .filter(|i| !crate::layout::fits_foot(*i))
+                    .collect(),
                 below: Vec::new(),
                 above_drawn: true,
                 below_drawn: false,
             };
         };
         let s = &store.read(cx).settings;
-        let order = crate::layout::order(crate::layout::Region::Sidebar, s);
+        // The Shelf and the Recycle Bin have the bottom row (`foot.rs`), unless they were moved
+        // among the sections.
+        let order = crate::layout::sections(s);
         let shown = |item: &Item| !crate::layout::is_hidden(*item, s);
         let tabs_at = if horizontal {
             None
@@ -432,12 +439,26 @@ impl Sidebar {
     /// after the title while they are stacked.
     fn tabs_heading(&self, count: Option<usize>, cx: &gpui::App) -> AnyElement {
         let layout = &self.props.tabs.layout;
+        let lists = crate::saved_workspaces::WorkspaceStore::try_global(cx)
+            .is_some_and(|store| !store.read(cx).workspaces().list().is_empty());
         // The tabs don't collapse: they are what's open (hiding the whole sidebar makes room).
         // New tab is a button in the heading, so the row it took goes to the tabs (#301).
         let header = div()
             .id("tabs-header")
             .debug_selector(|| "tabs-header".to_owned())
-            .a11y(gpui::Role::Heading, t!("sidebar.tabs"))
+            .a11y(
+                gpui::Role::Heading,
+                super::super::saved::tabs_label_of(self.props.workspace_name.clone()),
+            )
+            // With workspaces saved, a click lists them, as on the current one's icon at the foot.
+            .when(lists, |d| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(theme::wash()))
+                    .child(self.heading_at.noted())
+                    .on_click(self.on_window(|this, _: &ClickEvent, _, cx| {
+                        this.open_workspace_list(super::foot::ListAt::Heading, cx);
+                    }))
+            })
             // Where the layout editor finds the tabs' section (`layout/marks.rs`).
             .map(|d| {
                 use crate::layout::marks::{Mark, mark};
@@ -458,7 +479,7 @@ impl Sidebar {
             .on_mouse_down(
                 MouseButton::Right,
                 self.on_window(|this, e: &MouseDownEvent, _, cx| {
-                    let items = Workspace::tabs_heading_menu(cx);
+                    let items = this.tabs_heading_menu(cx);
                     this.open_sidebar_menu(e.position, items, cx);
                 }),
             )
@@ -466,19 +487,18 @@ impl Sidebar {
                 // Dragging an unpinned tab: the heading turns into the pin zone.
                 Some(zone) => d.child(zone.flex_1().min_w_0()),
                 None => d
-                    // The saved workspace this window shows, muted after the heading (#269). The
-                    // line above is the split between the places and the tabs, so no rule here.
+                    // The saved workspace this window shows is what the tabs are (#269). The line
+                    // above is the split between the places and the tabs, so no rule here.
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .items_center()
-                            .child(section_label(
-                                "tabs-header",
-                                Icon::TabsSide,
-                                t!("sidebar.tabs"),
-                            ))
+                            .child(self.heading_workspace(cx).unwrap_or_else(|| {
+                                section_label("tabs-header", Icon::TabsSide, t!("sidebar.tabs"))
+                                    .into_any_element()
+                            }))
                             .children(count.map(|n| {
                                 div()
                                     .debug_selector(|| "tabs-count".to_owned())
@@ -489,16 +509,9 @@ impl Sidebar {
                                     .text_size(theme::fs_12())
                                     .text_color(theme::text_subtle())
                                     .child(n.to_string())
-                            }))
-                            .children(
-                                super::super::saved::workspace_label_of(
-                                    self.props.workspace_name.clone(),
-                                )
-                                .map(|label| label.pr(theme::s_8())),
-                            ),
+                            })),
                     )
                     .child(self.new_tab_button(cx))
-                    .child(Workspace::workspaces_button(self.workspace.clone()))
                     .child(tab_layout_button(false)),
             });
         self.nav_row(
@@ -508,11 +521,15 @@ impl Sidebar {
             || NavRow {
                 depth: 0,
                 expanded: None,
-                // Nothing to open: the tabs are the rows under it, reached with the mouse or
-                // Ctrl+Tab.
-                open: Rc::new(|_, _, _| {}),
+                // The saved workspaces; without any, nothing: the tabs are the rows under it,
+                // reached with the mouse or Ctrl+Tab.
+                open: Rc::new(move |this, _, cx| {
+                    if lists {
+                        this.open_workspace_list(super::foot::ListAt::Heading, cx);
+                    }
+                }),
                 expand: None,
-                menu: Some(Rc::new(|_, cx| Workspace::tabs_heading_menu(cx))),
+                menu: Some(Rc::new(|this, cx| this.tabs_heading_menu(cx))),
                 pin: None,
                 section: Some(Item::Tabs),
             },
@@ -535,8 +552,8 @@ impl Sidebar {
             return div().id("sidebar");
         };
         self.snap_tile_rows();
-        if let Some((row, below)) = self.keys.start_frame() {
-            self.reveal_row(row, below);
+        if let Some((row, part)) = self.keys.start_frame() {
+            self.reveal_row(row, part);
         }
         let current = self.here(cx);
         let places = Arc::clone(&view.read(cx).places);
@@ -572,10 +589,12 @@ impl Sidebar {
         // The tabs come first: the line is under them and sets their height, not the places'. It
         // sets the sections apart from them, so the first has no rule of its own (#2267).
         let lead = Self::tabs_lead(cx);
-        self.keys.below.set(true);
+        self.keys.part.set(Part::Below);
         let below_items =
             self.place_rows(&runs.below, (!lead, false), current.as_deref(), &places, cx);
-        self.keys.below.set(false);
+        self.keys.part.set(Part::Foot);
+        let foot = self.render_foot(cx);
+        self.keys.part.set(Part::Above);
         // After the favorites are drawn: whether the current folder is one of them is known.
         let this_pc_open = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
@@ -663,7 +682,6 @@ impl Sidebar {
             .min_h_0()
             .pl(theme::s_12())
             .pr(theme::s_8())
-            .pb(theme::s_8())
             .gap(theme::s_2())
             // A right click that no row, tab or heading takes (the space below the tabs, between
             // rows): brings hidden sections back and resets them (#323, R-12), and opens the
@@ -678,7 +696,7 @@ impl Sidebar {
             )
             .when(runs.above_drawn, |d| d.child(places_area));
         if horizontal {
-            return sidebar;
+            return sidebar.child(foot);
         }
         // Too little room for two tabs: one card for them all (#318), with their count by the
         // heading.
@@ -786,7 +804,7 @@ impl Sidebar {
                 .on_drop(self.on_window(Workspace::drop_tab_at_end)),
         );
         if !runs.below_drawn {
-            return sidebar;
+            return sidebar.child(foot);
         }
         // With the tabs first, the line that sets their height is under them (#1866).
         let sidebar = sidebar.when(lead, |d| d.child(self.render_places_split(cx)));
@@ -822,7 +840,9 @@ impl Sidebar {
                 .right(px(2.) - theme::s_8()),
             ),
         );
-        sidebar.child(div().debug_selector(|| "sidebar-space".to_owned()).flex_1())
+        sidebar
+            .child(div().debug_selector(|| "sidebar-space".to_owned()).flex_1())
+            .child(foot)
     }
 
     /// The tabs are the first thing in the sidebar (vertical tabs with nothing drawn above them):

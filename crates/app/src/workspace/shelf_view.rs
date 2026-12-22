@@ -30,11 +30,11 @@ use crate::shelf::{ShelfItem, ShelfStore};
 use crate::theme;
 
 /// The Shelf row's key among the sidebar's rows (`sidebar_keys.rs`).
-const SHELF_ROW: &str = "shelf";
+pub(super) const SHELF_ROW: &str = "shelf";
 
 /// The empty shelf's tooltip: what it is for, and the key that adds the selection to it when it
 /// has one (it can be changed or cleared in Settings).
-fn shelf_tip(cx: &gpui::App) -> String {
+pub(super) fn shelf_tip(cx: &gpui::App) -> String {
     let gap = t!("fail.sentence_gap");
     let tip = t!("shelf.tip");
     match crate::commands::key_now("add_to_shelf", cx) {
@@ -188,6 +188,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The Shelf's button in the collapsed sidebar: its items need the full one's width, which
+    /// opens over the content with them.
+    pub(super) fn show_shelf_over(&mut self, cx: &mut Context<Self>) {
+        if !self.sidebar.read(cx).shelf_open {
+            self.toggle_shelf(cx);
+        }
+        self.sidebar.update(cx, |s, _| {
+            s.peek.open_now();
+        });
+        cx.notify();
+    }
+
     /// Opens the menu of the shelf's row, or of its button in the collapsed sidebar (#2018), at
     /// `position`: its own actions, then Hide and the sections to show again (#323).
     pub(super) fn open_shelf_menu(
@@ -199,7 +211,7 @@ impl Workspace {
         self.open_sidebar_menu(position, items, cx);
     }
 
-    fn shelf_menu(&self, cx: &gpui::App) -> Vec<(SharedString, SidebarAction)> {
+    pub(super) fn shelf_menu(&self, cx: &gpui::App) -> Vec<(SharedString, SidebarAction)> {
         let mut items = self.shelf_own_menu(cx);
         items.extend(section_menu(SidebarSection::Shelf, cx));
         items

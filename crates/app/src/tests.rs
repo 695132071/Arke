@@ -154,6 +154,7 @@ mod views;
 mod virtual_drop;
 mod whats_new;
 mod windows;
+mod workspace_foot;
 mod workspaces_more;
 
 // The tests that were in this file, by topic; the helpers above them stay here.

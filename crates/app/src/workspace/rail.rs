@@ -19,7 +19,7 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::sidebar::{Sidebar, SidebarAction, favorite_label, place_icon};
+use super::sidebar::{Shape, Sidebar, SidebarAction, favorite_label, place_icon};
 use super::{OpenPalette, ToggleSidebar, TooltipBelowExt as _, Workspace};
 use crate::layout::marks::{self, Mark};
 
@@ -82,6 +82,12 @@ impl Peek {
         self.hover
     }
 
+    /// Opens at once, whatever the pointer was about to do.
+    pub(super) const fn open_now(&mut self) {
+        self.bump();
+        self.open = true;
+    }
+
     /// No hover change came after the one that gave `ticket`.
     const fn is_current(&self, ticket: u64) -> bool {
         self.hover == ticket
@@ -90,7 +96,7 @@ impl Peek {
 
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::explorer::drop_policy::{Role, Target as DropTarget};
+use crate::explorer::drop_policy::Role;
 use crate::explorer::enter::into_zip;
 use crate::explorer::{DropPlace, Explorer, TakesDrops, file_icon, path_icon};
 use crate::settings::{SettingsStore, SidebarSection};
@@ -98,7 +104,7 @@ use crate::shell::PlaceKind;
 use crate::theme;
 
 /// Side of a rail button.
-const BUTTON: f32 = 36.;
+pub(super) const BUTTON: f32 = 36.;
 
 /// Height of `n` buttons stacked with their gaps.
 fn buttons_h(n: f32) -> gpui::Pixels {
@@ -718,7 +724,6 @@ impl Sidebar {
     pub(super) fn render_rail(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let horizontal = Workspace::horizontal_tabs(cx);
         let home_open = self.props.home_open;
-        let settings_open = self.props.settings_open;
         let peek = SettingsStore::global(cx).read(cx).settings.sidebar_peek;
         let toggle_hidden = Workspace::sidebar_toggle_hidden(cx);
         // The sections in the order arranged, as in the full sidebar (R-10): the tabs part them
@@ -823,7 +828,46 @@ impl Sidebar {
                 ))
             })
             .child(div().flex_1().min_h(theme::s_8()))
-            .child(self.rail_settings(settings_open, cx))
+            .children(self.rail_foot(cx))
+    }
+
+    /// What the full sidebar has in its bottom row, one above the other: the workspaces (which
+    /// scroll on their own when the window is short) with "+", the Shelf and the Recycle Bin, and
+    /// Settings last.
+    fn rail_foot(&self, cx: &App) -> Vec<AnyElement> {
+        let workspaces = self.foot_workspaces(Shape::Rail, cx);
+        let mut foot = Vec::new();
+        if !workspaces.is_empty() {
+            let keep = workspaces.len().clamp(1, 2) as f32;
+            foot.push(
+                super::sidebar::scrolling(
+                    div()
+                        .id("rail-workspaces")
+                        .a11y(gpui::Role::Group, t!("workspaces.title"))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(theme::s_2()),
+                    workspaces,
+                    &self.rail_foot_scroll,
+                    div().w_full().flex_initial().min_h(buttons_h(keep)),
+                )
+                .into_any_element(),
+            );
+        }
+        foot.extend(self.foot_save(Shape::Rail, cx));
+        foot.extend(Self::foot_items(cx).into_iter().map(|(item, hidden)| {
+            let button = match item {
+                crate::layout::Item::Shelf => self.foot_shelf(Shape::Rail, cx),
+                _ => self.foot_recycle(Shape::Rail, cx),
+            };
+            div()
+                .when(hidden, |d| d.opacity(0.4))
+                .child(button)
+                .into_any_element()
+        }));
+        foot.push(self.foot_settings(Shape::Rail, cx));
+        foot
     }
 
     /// The buttons of `sections`, in their order: Home where it was moved among them, the
@@ -859,10 +903,10 @@ impl Sidebar {
                 Item::RecycleBin
                     if !super::sidebar::section_hidden(SidebarSection::RecycleBin, cx) =>
                 {
-                    places.push(self.rail_recycle(cx));
+                    places.push(self.foot_recycle(Shape::Rail, cx));
                 }
                 Item::Shelf if !super::sidebar::section_hidden(SidebarSection::Shelf, cx) => {
-                    places.push(self.rail_shelf(cx));
+                    places.push(self.foot_shelf(Shape::Rail, cx));
                 }
                 Item::ThisPc if !super::sidebar::section_hidden(SidebarSection::ThisPc, cx) => {
                     let drives = self.rail_drives(cx);
@@ -895,39 +939,6 @@ impl Sidebar {
             self.on_window(|this, e: &MouseDownEvent, window, cx| {
                 this.open_page_in_background(
                     super::pages::PageKind::Home,
-                    e.modifiers.control,
-                    window,
-                    cx,
-                );
-            }),
-        )
-        .into_any_element()
-    }
-
-    /// Settings, with a dot for a new version where the full sidebar shows "Update available".
-    fn rail_settings(&self, settings_open: bool, cx: &App) -> AnyElement {
-        rail_button(
-            "rail-settings",
-            icon(Icon::Settings, settings_open),
-            &t!("settings.title"),
-            settings_open,
-        )
-        .children(update_dot(cx))
-        .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-            if this.ctrl_clicked_page(super::pages::PageKind::Settings, e.modifiers(), window, cx) {
-                return;
-            }
-            if settings_open {
-                this.close_settings(&super::settings_panel::CloseSettings, window, cx);
-            } else {
-                this.open_settings(&super::settings_panel::OpenSettings, window, cx);
-            }
-        }))
-        .on_mouse_down(
-            MouseButton::Middle,
-            self.on_window(|this, e: &MouseDownEvent, window, cx| {
-                this.open_page_in_background(
-                    super::pages::PageKind::Settings,
                     e.modifiers.control,
                     window,
                     cx,
@@ -1175,100 +1186,6 @@ impl Sidebar {
             out.push(self.rail_folder(("rail-pin", ix), glyph, &label, path, (here, true), cx));
         }
         out
-    }
-
-    /// The Recycle Bin: opens it (Ctrl or middle click: a new tab); files dropped on it are
-    /// recycled (Shift: deleted permanently). Its menu is its row's (#2018).
-    fn rail_recycle(&self, cx: &App) -> AnyElement {
-        let open = self.props.recycle_open;
-        let bin_icon = crate::recycle_bin::bin_icon(cx);
-        rail_button(
-            "rail-recycle",
-            div()
-                .debug_selector(move || format!("rail-bin {bin_icon:?}"))
-                .child(icon(bin_icon, open))
-                .into_any_element(),
-            &t!("recycle.title"),
-            open,
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            self.on_window(|this, e: &MouseDownEvent, _, cx| {
-                this.open_sidebar_menu(e.position, super::sidebar::recycle_menu(cx), cx);
-            }),
-        )
-        .drop_target(DropPlace::new(
-            DropTarget::RecycleBin,
-            Workspace::tab_target(&self.workspace),
-        ))
-        .on_click(self.on_window(|this, e: &ClickEvent, window, cx| {
-            if !this.ctrl_clicked_page(super::pages::PageKind::Recycle, e.modifiers(), window, cx) {
-                this.open_recycle(false, window, cx);
-            }
-        }))
-        .on_mouse_down(
-            MouseButton::Middle,
-            self.on_window(|this, e: &MouseDownEvent, window, cx| {
-                this.open_page_in_background(
-                    super::pages::PageKind::Recycle,
-                    e.modifiers.control,
-                    window,
-                    cx,
-                );
-            }),
-        )
-        .into_any_element()
-    }
-
-    /// The Shelf: files dropped on it join the shelf; a click opens the full sidebar with the
-    /// shelf's items, which need its width.
-    fn rail_shelf(&self, cx: &mut App) -> AnyElement {
-        let held = crate::shelf::ShelfStore::global(cx).read(cx).shelf().len();
-        rail_button(
-            "rail-shelf",
-            icon(Icon::Shelf, false),
-            &t!("shelf.title"),
-            false,
-        )
-        .when(held > 0, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .top(px(2.))
-                    .right(px(1.))
-                    .min_w(crate::theme::scaled_px(14.))
-                    .h(crate::theme::scaled_px(14.))
-                    .px(crate::theme::scaled_px(3.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(theme::R_FULL)
-                    .bg(theme::wash_strong())
-                    .text_size(theme::fs_11())
-                    .text_color(theme::text_muted())
-                    .child(arke_core::format::format_count(held)),
-            )
-        })
-        .on_mouse_down(
-            MouseButton::Right,
-            self.on_window(|this, e: &MouseDownEvent, _, cx| {
-                this.open_shelf_menu(e.position, cx);
-            }),
-        )
-        // Files dropped on it join the shelf.
-        .drop_target(Workspace::shelf_drop_place(
-            "rail-shelf",
-            self.workspace.clone(),
-        ))
-        .on_click(self.on_window(|this, _: &ClickEvent, _, cx| {
-            if !this.sidebar.read(cx).shelf_open {
-                this.toggle_shelf(cx);
-            }
-            this.sidebar.update(cx, |s, _| s.peek.bump());
-            this.sidebar.update(cx, |s, _| s.peek.open = true);
-            cx.notify();
-        }))
-        .into_any_element()
     }
 
     /// The places under This PC: the drives, local and network, as their letters, and the Linux
@@ -1531,12 +1448,11 @@ impl Sidebar {
                     .flatten(),
             )
             .child(self.render_places_and_tabs(cx))
-            .child(self.render_sidebar_footer(cx))
     }
 }
 
 /// The new-version dot on the Settings button.
-fn update_dot(cx: &App) -> Option<AnyElement> {
+pub(super) fn update_dot(cx: &App) -> Option<AnyElement> {
     crate::update::UpdateState::has_news(cx).then(|| {
         div()
             .absolute()

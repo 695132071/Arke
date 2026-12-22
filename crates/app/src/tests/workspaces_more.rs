@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use super::tabs::{click_row_button, save_workspace_as, workspaces_panel_shown};
+use super::tabs::{click_row_button, keep_as_saved, save_workspace_as, workspaces_panel_shown};
 use super::*;
 use crate::saved_workspaces::{SavedWorkspace, WorkspaceStore};
 use crate::settings::SettingsStore;
@@ -92,6 +92,7 @@ fn a_saved_workspace_is_updated_with_the_open_tabs(cx: &mut TestAppContext) {
         cx.dispatch_action(OpenWorkspaces);
         cx.run_until_parked();
         save_workspace_as(cx, name);
+        keep_as_saved(cx, name);
     }
     open_tabs(&ws, cx, &[r"C:\x", r"C:\y"]);
 
@@ -179,6 +180,7 @@ fn a_workspace_brings_back_the_expanded_folders(cx: &mut TestAppContext) {
             .all(|t| t.expanded.is_empty())),
         "the last session keeps none"
     );
+    keep_as_saved(cx, "Tree");
 
     // Elsewhere, then the workspace again: a new tab, with the same folders expanded.
     open_tabs(&ws, cx, &[r"C:\x"]);
@@ -256,9 +258,9 @@ fn expanded_folders_that_cannot_come_back_are_dropped(cx: &mut TestAppContext) {
     );
 }
 
-/// Opening a workspace replaces the open tabs: one Ctrl+Shift+T brings all of them back, however
-/// many they were, in their places, with the one that was shown in front again. The tab closed
-/// before that comes back with the next.
+/// Leaving a workspace that keeps the tabs it was saved with closes the open ones: one
+/// Ctrl+Shift+T brings all of them back, however many they were, in their places, with the one
+/// that was shown in front again. The tab closed before that comes back with the next.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_tabs_a_workspace_replaced_come_back_together(cx: &mut TestAppContext) {
@@ -273,6 +275,10 @@ fn the_tabs_a_workspace_replaced_come_back_together(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
     };
+    cx.dispatch_action(OpenWorkspaces);
+    cx.run_until_parked();
+    save_workspace_as(cx, "Start");
+    keep_as_saved(cx, "Start");
     for path in &names[1..] {
         open(cx, path);
     }
@@ -335,6 +341,7 @@ fn the_tab_menu_saves_and_opens_workspaces(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(saved_names(cx), ["Downloads + 2"]);
+    keep_as_saved(cx, "Downloads + 2");
 
     // Its tabs closed but the pinned one: the menu lists it with its tab count, and one pick
     // brings it back.

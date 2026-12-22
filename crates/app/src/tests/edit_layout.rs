@@ -230,12 +230,25 @@ fn the_shelf_goes_where_it_is_let_go(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     settle(cx);
     click(cx, "layout-done");
-    let order = current(cx).sidebar_order;
-    let place = |key: &str| order.iter().position(|k| k == key);
-    let (shelf, this_pc) = (place("shelf"), place("this_pc"));
+    let order = crate::layout::sections(&current(cx));
+    let place = |item: Item| order.iter().position(|i| *i == item);
+    let (shelf, this_pc) = (place(Item::Shelf), place(Item::ThisPc));
     assert!(
         shelf.zip(this_pc).is_some_and(|(s, p)| s.abs_diff(p) == 1),
         "it went next to This PC: {order:?}"
+    );
+    assert_eq!(crate::layout::foot(&current(cx)), [Item::RecycleBin]);
+
+    // Let go on the bottom row, it is back in it.
+    edit(cx);
+    hold(cx, "layout-piece-shelf", "layout-piece-recycle_bin");
+    let at = bounds(cx, "layout-piece-recycle_bin").center();
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    click(cx, "layout-done");
+    assert_eq!(
+        crate::layout::foot(&current(cx)),
+        [Item::Shelf, Item::RecycleBin]
     );
 }
 

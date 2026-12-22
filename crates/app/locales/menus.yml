@@ -2820,6 +2820,24 @@ dnd.items_other:
   uk: "Елементи: %{count}"
   sk: "Položky: %{count}"
   cs: "Položky: %{count}"
+dnd.set_icon:
+  en: "Use as its icon"
+  zh-TW: "用作它的圖示"
+  zh-CN: "用作它的图标"
+  de: "Als Symbol verwenden"
+  es: "Usar como icono"
+  pt-BR: "Usar como ícone"
+  ja: "アイコンとして使う"
+  ru: "Сделать значком"
+  fr: "Utiliser comme icône"
+  ko: "아이콘으로 사용"
+  th: "ใช้เป็นไอคอน"
+  vi: "Dùng làm biểu tượng"
+  it: "Usa come icona"
+  pl: "Użyj jako ikony"
+  uk: "Зробити піктограмою"
+  sk: "Použiť ako ikonu"
+  cs: "Použít jako ikonu"
 dnd.menu_move:
   en: Move to %{dest}
   zh-TW: 移動到「%{dest}」

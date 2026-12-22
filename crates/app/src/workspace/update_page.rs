@@ -688,16 +688,14 @@ pub(super) fn button(
         .into_any_element()
 }
 
-/// "Update available" badge next to the sidebar Settings entry. For an update downloaded in the
-/// background it is the one place that says so: "Restart to update", which restarts on click.
-pub(super) fn sidebar_badge(cx: &App) -> Option<AnyElement> {
-    if !UpdateState::has_news(cx) {
+/// "Restart to update" over the sidebar's bottom row, for an update downloaded in the background:
+/// the one place that says so, and restarts on click. (Any other news is a dot on Settings.)
+pub(super) fn restart_badge(cx: &App) -> Option<AnyElement> {
+    if !UpdateState::has_news(cx) || !crate::update_quiet::ready_quietly(cx) {
         return None;
     }
     let badge = div()
-        .ml_auto()
-        .mr(theme::s_8())
-        .px(theme::s_6())
+        .px(theme::s_8())
         .h(theme::s_20())
         .flex()
         .items_center()
@@ -705,13 +703,6 @@ pub(super) fn sidebar_badge(cx: &App) -> Option<AnyElement> {
         .bg(theme::signal_wash())
         .text_size(theme::fs_12())
         .text_color(theme::text());
-    if !crate::update_quiet::ready_quietly(cx) {
-        return Some(
-            badge
-                .child(t!("update.badge").to_string())
-                .into_any_element(),
-        );
-    }
     let label = if crate::update_quiet::restart_waiting(cx) {
         t!("update.restart_after_ops")
     } else if needs_admin(&UpdateState::get(cx), cx) {

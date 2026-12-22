@@ -128,14 +128,18 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::MoveToList(_) => Icon::ViewList,
         A::MoveToTiles(_) => Icon::ViewGrid,
         A::HidePlace(_) | A::HideHomePart(_) => Icon::EyeOff,
-        A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameTab(_) => Icon::Rename,
-        A::ChooseIcon(_) => Icon::Image,
+        A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameTab(_) | A::RenameWorkspace(_) => {
+            Icon::Rename
+        }
+        A::ChooseIcon(_) | A::WorkspaceIcon(_) => Icon::Image,
         A::ResetIcon(_) => Icon::Undo,
         A::ShelfToHere { is_move: false } => Icon::Copy,
         A::ShelfReveal(_) | A::HistoryJump { .. } | A::TimelineStep { .. } => Icon::Folder,
         A::EjectDrive(_) => Icon::ArrowUp,
         A::FormatDrive(_) => Icon::Drive,
-        A::DiskCleanup(_) | A::EmptyRecycleBin => Icon::Trash,
+        A::DiskCleanup(_) | A::EmptyRecycleBin | A::DeleteWorkspace(_) | A::DeleteUnsavedTabs => {
+            Icon::Trash
+        }
         A::DisconnectDrive(_) => Icon::Power,
         A::MapDrive => Icon::NetDrive,
         A::RequireSecure(_) => Icon::Globe,
@@ -147,8 +151,9 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::CloseTab(_)
         | A::CloseSide(_) => Icon::Close,
         A::DuplicateTab(_) => Icon::TabNew,
-        A::NewTab => Icon::Plus,
-        A::OpenWorkspaces | A::SaveWorkspace => Icon::Workspaces,
+        A::NewTab | A::SaveWorkspace => Icon::Plus,
+        A::WorkspaceWindow(_) => Icon::External,
+        A::UpdateWorkspace(_) => Icon::Refresh,
         A::OpenCommandPalette => Icon::Bolt,
         A::TabsToSide => Icon::TabsSide,
         A::ReopenClosedTab | A::RestoreAllRecycled => Icon::Restore,
@@ -159,10 +164,13 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::WindowClose => Icon::WinClose,
         A::OpenSettings | A::HomeSettings => Icon::Settings,
         A::SetSidebarPeek(_) => Icon::Sidebar,
-        A::ToggleFollow(true) | A::FavoritesAsList(true) => Icon::Check,
+        A::ToggleFollow(true)
+        | A::FavoritesAsList(true)
+        | A::WorkspaceAuto { on: true, .. }
+        | A::WorkspaceFirst { on: true, .. } => Icon::Check,
         A::Layout(action) => return action.glyph(),
-        // The file list's commands have theirs above. The saved workspaces under "Save tabs as
-        // workspace…" are a list of names, set in under its icon.
+        // The file list's commands have theirs above. The saved workspaces have their own
+        // pictures (`sidebar_menu_panel`).
         A::OpenInNewTab(_)
         | A::OpenInNewWindow(_)
         | A::OpenInSplit(_)
@@ -189,8 +197,39 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::CloseTabsAfter(_)
         | A::CloseDuplicateTabs
         | A::OpenWorkspace { .. }
+        | A::OpenUnsavedTabs { .. }
+        | A::WorkspaceAuto { on: false, .. }
+        | A::WorkspaceFirst { on: false, .. }
         | A::MoreWorkspaces => return None,
     })
+}
+
+/// The picture of the workspace a row opens.
+fn workspace_picture(action: &SidebarAction, cx: &App) -> Option<AnyElement> {
+    match action {
+        SidebarAction::OpenWorkspace { name, .. } => {
+            let store = crate::saved_workspaces::WorkspaceStore::try_global(cx)?;
+            let saved = store.read(cx).workspaces().get(name)?;
+            Some(crate::workspace_icon::draw(
+                name,
+                saved.icon.as_ref(),
+                theme::icon(),
+            ))
+        }
+        SidebarAction::OpenUnsavedTabs { .. } => {
+            Some(crate::workspace_icon::draw_unsaved(theme::icon()))
+        }
+        _ => None,
+    }
+}
+
+/// The control a menu opens at, where the window draws it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::workspace) enum MenuAt {
+    /// Over it (a button at the sidebar's foot).
+    Above(gpui::Bounds<Pixels>),
+    /// Under it.
+    Below(gpui::Bounds<Pixels>),
 }
 
 /// The `access.*` name of the letter that picks a row, the same as the file list's menu has for
@@ -209,7 +248,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::RestoreAllRecycled => "restore_all",
         A::MoveToList(_) => "move_list",
         A::MoveToTiles(_) => "move_tiles",
-        A::RenamePlace(_) | A::RenameFavorite(_) => "rename",
+        A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameWorkspace(_) => "rename",
         A::DisconnectDrive(_) => "disconnect",
         A::EjectDrive(_) => "eject",
         A::FormatDrive(_) => "format",
@@ -244,11 +283,11 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::WindowRestore => "win_restore",
         A::WindowClose => "win_close",
         A::OpenSettings => "settings",
-        A::OpenInNewWindow(_) => "new_window",
+        A::OpenInNewWindow(_) | A::WorkspaceWindow(_) => "new_window",
         A::OpenInSplit(_) => "open_split",
         A::MoreOptions(_) => "more",
         A::HidePlace(_) => "hide_place",
-        A::ChooseIcon(_) => "change_icon",
+        A::ChooseIcon(_) | A::WorkspaceIcon(_) => "change_icon",
         A::ResetIcon(_) => "reset_icon",
         // The icon buttons have the list's own letters (`explorer/menu/side.rs`), and Paste has
         // none, as in the menu of a folder in the list. Nor has "Open as a folder".
@@ -270,8 +309,13 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::TimelineStep { .. }
         | A::SwitchToTab(_)
         | A::NewTab
-        | A::OpenWorkspaces
         | A::OpenWorkspace { .. }
+        | A::OpenUnsavedTabs { .. }
+        | A::WorkspaceAuto { .. }
+        | A::WorkspaceFirst { .. }
+        | A::UpdateWorkspace(_)
+        | A::DeleteWorkspace(_)
+        | A::DeleteUnsavedTabs
         | A::MoreWorkspaces
         | A::OpenCommandPalette
         | A::TabsToSide
@@ -290,12 +334,18 @@ pub(super) fn menu_access(items: &[SidebarRow]) -> Vec<Option<Access>> {
     assign_access(&rows)
 }
 
-/// A line goes above row `ix`: it starts another group than the row above.
+/// A line goes above row `ix`: it starts another group than the row above. "Save tabs as
+/// workspace…" heads the saved ones in a tab's menu (#829); below them, in the list over the
+/// sidebar's bottom row, it is parted from them.
 pub(super) fn line_before(items: &[SidebarRow], ix: usize) -> bool {
     ix.checked_sub(1)
         .and_then(|above| items.get(above))
         .zip(items.get(ix))
-        .is_some_and(|((_, a), (_, b))| menu_group(a) != menu_group(b))
+        .is_some_and(|((_, a), (_, b))| {
+            let heads = matches!(a, SidebarAction::SaveWorkspace)
+                && matches!(b, SidebarAction::OpenWorkspace { .. });
+            menu_group(a) != menu_group(b) && !heads
+        })
 }
 
 /// Rows of one group stay together and a line parts the groups, as in the file list's menu: a
@@ -365,11 +415,19 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::FavoritesAsList(_) => 15,
         // The "All tabs" list: the tabs, then what the title row had no room for.
         A::SwitchToTab(_) => 16,
-        A::NewTab | A::OpenWorkspaces => 17,
+        A::NewTab => 17,
         // A tab's menu with the tabs in the title bar: what the strip's own row has buttons for.
         A::OpenCommandPalette | A::TabsToSide => 18,
         // Saving the tabs as a workspace, and the saved ones to open.
-        A::SaveWorkspace | A::OpenWorkspace { .. } | A::MoreWorkspaces => 19,
+        A::SaveWorkspace => 29,
+        A::OpenWorkspace { .. } | A::OpenUnsavedTabs { .. } | A::MoreWorkspaces => 19,
+        // A workspace's own menu.
+        A::WorkspaceWindow(_) => 30,
+        A::WorkspaceAuto { .. } | A::UpdateWorkspace(_) | A::WorkspaceFirst { .. } => 31,
+        A::RenameWorkspace(_)
+        | A::WorkspaceIcon(_)
+        | A::DeleteWorkspace(_)
+        | A::DeleteUnsavedTabs => 32,
         A::Layout(action) => 20 + action.group(),
     }
 }
@@ -378,7 +436,20 @@ const fn menu_group(action: &SidebarAction) -> u8 {
 pub(super) const fn menu_checked(action: &SidebarAction) -> bool {
     matches!(
         action,
-        SidebarAction::ToggleFollow(true) | SidebarAction::FavoritesAsList(true)
+        SidebarAction::ToggleFollow(true)
+            | SidebarAction::FavoritesAsList(true)
+            | SidebarAction::WorkspaceAuto { on: true, .. }
+            | SidebarAction::WorkspaceFirst { on: true, .. }
+            | SidebarAction::OpenWorkspace { now: true, .. }
+            | SidebarAction::OpenUnsavedTabs { now: true, .. }
+    )
+}
+
+/// The rows that delete something, drawn in the danger color.
+const fn deletes(action: &SidebarAction) -> bool {
+    matches!(
+        action,
+        SidebarAction::DeleteWorkspace(_) | SidebarAction::DeleteUnsavedTabs
     )
 }
 
@@ -558,6 +629,8 @@ pub(in crate::workspace) fn file_menu(
 pub(in crate::workspace) struct SidebarMenu {
     /// Where it was opened.
     pub(super) position: Point<Pixels>,
+    /// The control it belongs to, if it isn't a right click's.
+    from: Option<MenuAt>,
     pub(super) items: Vec<(SharedString, SidebarAction)>,
     /// The tabs when it opened: rows name tabs by index, so a tab opened or closed meanwhile
     /// would make them act on the wrong one; the menu closes instead.
@@ -597,7 +670,7 @@ fn menu_detail(action: &SidebarAction) -> Option<SharedString> {
             .and_then(arke_core::path::parent)
             .map(|p| arke_core::path::shown_text(&p).into()),
         // How many tabs a saved workspace opens, as its row in the Workspaces panel says.
-        SidebarAction::OpenWorkspace { tabs, .. } => {
+        SidebarAction::OpenWorkspace { tabs, .. } | SidebarAction::OpenUnsavedTabs { tabs, .. } => {
             Some(tn!("workspaces.tabs", *tabs).into_owned().into())
         }
         _ => None,
@@ -906,6 +979,7 @@ impl Workspace {
         }
         self.menu = Some(SidebarMenu {
             position,
+            from: None,
             access: menu_access(&items),
             cues,
             items,
@@ -921,6 +995,20 @@ impl Workspace {
         });
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// Opens the menu `items` of a control, over or under it.
+    pub(in crate::workspace) fn open_sidebar_menu_at(
+        &mut self,
+        from: MenuAt,
+        items: Vec<(SharedString, SidebarAction)>,
+        cx: &mut Context<Self>,
+    ) {
+        let (MenuAt::Above(control) | MenuAt::Below(control)) = from;
+        self.open_sidebar_menu(control.origin, items, cx);
+        if let Some(menu) = self.menu.as_mut() {
+            menu.from = Some(from);
+        }
     }
 
     /// The pointer moved over row `ix` of the open menu: its submenu opens after a short wait
@@ -1209,8 +1297,18 @@ impl Workspace {
         let focus = menu.focus.clone();
         let at = crate::popup::to_screen(window, menu.position);
         menu.at = at;
+        let anchor = match menu.from {
+            None => crate::popup::Anchor::At(at.0, at.1),
+            Some(MenuAt::Above(control)) => crate::popup::Anchor::Above {
+                control: crate::popup::rect_to_screen(window, control),
+            },
+            Some(MenuAt::Below(control)) => crate::popup::Anchor::Below {
+                control: crate::popup::rect_to_screen(window, control),
+                align_right: false,
+            },
+        };
         menu.popup.ensure(
-            || crate::popup::Anchor::At(at.0, at.1),
+            || anchor,
             |this: &mut Self| this.menu.as_mut().map(|m| &mut m.popup),
             Self::sidebar_menu_panel,
             |this, _, cx| {
@@ -1382,16 +1480,25 @@ impl Workspace {
                 .items_center()
                 .justify_center()
                 .children(history.as_ref().map(|root| folder_or_root(root.as_ref())))
+                .children(workspace_picture(&action, cx))
                 .children(glyph.map(|glyph| {
                     svg()
                         .path(glyph.path())
                         .size(theme::icon())
-                        .text_color(if enabled {
+                        .text_color(if deletes(&action) {
+                            theme::danger()
+                        } else if enabled {
                             theme::text_muted()
                         } else {
                             theme::text_disabled()
                         })
                 }));
+            // The workspace shown now has its check at the right: its picture is on the left.
+            let shown_now = matches!(
+                action,
+                SidebarAction::OpenWorkspace { now: true, .. }
+                    | SidebarAction::OpenUnsavedTabs { now: true, .. }
+            );
             let submenu = opens_submenu(&action);
             let opens_left = open.is_some_and(|(_, left)| left);
             let highlighted =
@@ -1425,6 +1532,7 @@ impl Workspace {
                     // The row the arrow keys are on, as the file list's menu shows it.
                     .when(highlighted, |d| d.bg(theme::wash()))
                     .when(!enabled, |d| d.text_color(theme::text_disabled()))
+                    .when(deletes(&action), |d| d.text_color(theme::danger()))
                     .child(mark)
                     .child(
                         div()
@@ -1451,6 +1559,19 @@ impl Workspace {
                                 .text_size(theme::fs_12())
                                 .text_color(theme::text_subtle())
                                 .child(s),
+                        )
+                    })
+                    .when(matches!(menu_group(&action), 19), |d| {
+                        d.child(
+                            div()
+                                .size(theme::icon_sm())
+                                .flex_none()
+                                .children(shown_now.then(|| {
+                                    svg()
+                                        .path(Icon::Check.path())
+                                        .size(theme::icon_sm())
+                                        .text_color(theme::text())
+                                })),
                         )
                     })
                     .when(submenu, |d| d.child(submenu_chevron(opens_left)).relative())
@@ -1583,15 +1704,15 @@ impl Workspace {
 
     /// The Tabs heading's menu in the sidebar: saving the tabs as a workspace and the saved ones
     /// to open, then where the heading goes and the sidebar's own rows.
-    pub(super) fn tabs_heading_menu(cx: &App) -> Vec<SidebarRow> {
-        let mut items = Self::workspace_menu_rows(cx);
+    pub(super) fn tabs_heading_menu(&self, cx: &App) -> Vec<SidebarRow> {
+        let mut items = self.workspace_menu_rows(cx);
         items.extend(super::sections::item_menu(crate::layout::Item::Tabs, cx));
         items
     }
 
     /// "Save tabs as workspace…", then the saved workspaces by name, each opened with one click
     /// (#829): the first [`MENU_WORKSPACES`] of them, and "More workspaces…" for the rest.
-    fn workspace_menu_rows(cx: &App) -> Vec<SidebarRow> {
+    fn workspace_menu_rows(&self, cx: &App) -> Vec<SidebarRow> {
         let mut items = vec![row(
             t!("workspaces.save_tabs"),
             SidebarAction::SaveWorkspace,
@@ -1599,17 +1720,12 @@ impl Workspace {
         let Some(store) = crate::saved_workspaces::WorkspaceStore::try_global(cx) else {
             return items;
         };
-        let list = store.read(cx).workspaces().list();
-        items.extend(list.iter().take(MENU_WORKSPACES).map(|saved| {
-            (
-                SharedString::from(saved.name.clone()),
-                SidebarAction::OpenWorkspace {
-                    name: saved.name.clone(),
-                    tabs: saved.tabs.len(),
-                },
-            )
-        }));
-        if list.len() > MENU_WORKSPACES {
+        items.extend(
+            self.saved_workspace_rows(MENU_WORKSPACES, cx)
+                .into_iter()
+                .filter(|(_, action)| matches!(action, SidebarAction::OpenWorkspace { .. })),
+        );
+        if store.read(cx).workspaces().list().len() > MENU_WORKSPACES {
             items.push(row(t!("workspaces.more"), SidebarAction::MoreWorkspaces));
         }
         items
@@ -1756,7 +1872,7 @@ impl Workspace {
             ));
         }
         // Saving the tabs as a workspace, then the saved ones, each opened in one step.
-        items.extend(Self::workspace_menu_rows(cx));
+        items.extend(self.workspace_menu_rows(cx));
         // Tabs in the title bar: what the strip's own row has buttons for (U-2-2).
         if crate::explorer::tabs_in_title_bar(cx) {
             items.push((

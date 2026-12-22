@@ -313,6 +313,45 @@ impl Cue {
     }
 }
 
+/// Icons that grow while something they take is dragged over them, and spring back once it leaves
+/// or is let go. Kept by the view that draws them; an icon nothing was dragged over costs a lookup.
+#[derive(Default)]
+pub struct Swell {
+    /// The icons grown or still going back, by key: whether a drag is over it, and since when.
+    icons: std::cell::RefCell<std::collections::HashMap<gpui::SharedString, (bool, Cue)>>,
+}
+
+impl Swell {
+    /// How much larger an icon is under a drag.
+    const GROWN: f32 = 1.25;
+
+    /// How large the icon `key` is drawn now, `over`: a drag it takes is over it. While the second
+    /// is true it is on its way, and the view has to ask for the next frame.
+    pub fn scale(&self, key: &gpui::SharedString, over: bool) -> (f32, bool) {
+        let mut icons = self.icons.borrow_mut();
+        if !over && !icons.contains_key(key) {
+            return (1., false);
+        }
+        let (was, cue) = icons.entry(key.clone()).or_default();
+        if *was != over {
+            *was = over;
+            cue.fire();
+        }
+        let (from, to) = if over {
+            (1., Self::GROWN)
+        } else {
+            (Self::GROWN, 1.)
+        };
+        if let Some(t) = cue.progress() {
+            return ((to - from).mul_add(spring(t), from), true);
+        }
+        if !over {
+            icons.remove(key);
+        }
+        (to, false)
+    }
+}
+
 /// Rows just revealed under their heading (a tree node, a sidebar section, the Shelf) at linear
 /// progress `t` of a cue: each fades in as it drops from [`NUDGE`] above, eased out. The box each
 /// row is put in has no id, so nothing inside it is mounted anew when the rows are drawn without
@@ -920,6 +959,27 @@ mod tests {
             "passes the target a little: {peak}"
         );
         assert!((spring(0.9) - 1.).abs() < 0.02, "settled near the end");
+    }
+
+    /// An icon under a drag grows and goes back once it left; one nothing was dragged over keeps
+    /// its size and is kept no note of.
+    #[test]
+    fn an_icon_swells_under_a_drag() {
+        let swell = Swell::default();
+        let (shelf, bin) = ("shelf".into(), "bin".into());
+        let size = |key, over| swell.scale(key, over).0;
+        assert!((size(&shelf, false) - 1.).abs() < 1e-6);
+        assert!((size(&shelf, true) - Swell::GROWN).abs() < 1e-6);
+        assert!((size(&bin, false) - 1.).abs() < 1e-6);
+        assert_eq!(swell.icons.borrow().len(), 1);
+        assert!((size(&shelf, false) - 1.).abs() < 1e-6);
+        assert!(swell.icons.borrow().is_empty());
+
+        // Animated, it is on its way first, both times.
+        force_for_test(true);
+        assert!(swell.scale(&shelf, true).1);
+        assert!(swell.scale(&shelf, false).1);
+        force_for_test(false);
     }
 
     #[test]

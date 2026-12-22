@@ -435,6 +435,16 @@ pub(super) fn save_workspace_as(cx: &mut VisualTestContext, name: &str) {
 /// Clicks a saved workspace's Update, Rename or Delete button (`ws-update-0`, `ws-rename-0`,
 /// `ws-delete-1`), which shows only while the pointer is over its row: the pointer goes there
 /// first.
+/// The saved workspace `name` keeps the tabs it was saved with, whatever is open.
+pub(super) fn keep_as_saved(cx: &mut VisualTestContext, name: &str) {
+    cx.update(|_, cx| {
+        WorkspaceStore::global(cx).update(cx, |s, cx| {
+            s.update(|w| w.change(name, |saved| saved.auto = false), cx);
+        });
+    });
+    cx.run_until_parked();
+}
+
 pub(super) fn click_row_button(cx: &mut VisualTestContext, selector: &'static str) {
     use gpui::Modifiers;
     cx.run_until_parked();
@@ -544,6 +554,7 @@ fn saved_workspaces_save_open_and_show_in_ctrl_t(cx: &mut TestAppContext) {
     assert_eq!(saved.tabs.len(), 2);
     assert!(saved.tabs[0].pinned);
     assert_eq!(saved.tabs[1].panes, [p(r"C:\t\one"), p(r"C:\t\two")]);
+    keep_as_saved(cx, "Work");
 
     // Somewhere else entirely, then open it again: the pinned tab isn't doubled.
     ws.update_in(cx, |ws, window, cx| {
@@ -617,7 +628,8 @@ fn the_tabs_show_the_workspace_name(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
 
-    // Its tab closed: the window no longer shows it.
+    // One that doesn't remember its tabs, its tab closed: the window no longer shows it.
+    keep_as_saved(cx, "Office");
     ws.update_in(cx, |ws, window, cx| {
         ws.open_tab(p(r"C:\x"), 1, true, window, cx);
         ws.close_tab(0, window, cx);
@@ -711,6 +723,8 @@ fn the_workspace_name_comes_back_with_the_session(cx: &mut TestAppContext) {
             s.update(
                 |w| {
                     let _ = w.save("Work", vec![tab(r"C:\p"), tab(r"C:\r")], 0);
+                    // One that keeps up has every tab of the window.
+                    w.change("Work", |saved| saved.auto = false);
                 },
                 cx,
             );
@@ -4090,13 +4104,13 @@ fn a_folder_already_open_flashes_its_tab(cx: &mut TestAppContext) {
     assert_ne!(ws.update(cx, |ws, _| ws.tab_flash_for_test(1)), flash);
 }
 
-/// A saved workspace's pinned tab in another spelling of an open pinned tab's folder isn't
-/// opened a second time.
+/// A saved workspace opens with its own pinned tabs; the one pinned before is kept with the tabs
+/// it was among (#1530).
 #[gpui::test]
-#[cfg_attr(not(windows), ignore = "Windows folder names ignore case")]
-fn saved_workspaces_match_pinned_tabs_in_any_spelling(cx: &mut TestAppContext) {
+fn a_saved_workspace_has_its_own_pinned_tabs(cx: &mut TestAppContext) {
     use crate::settings::SessionTab;
-    let (ws, cx) = setup_workspace(cx, folders(&[r"C:\Work", r"C:\x"]), r"C:\Work");
+    let fs = folders(&[r"C:\Work", r"C:\p", r"C:\x"]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\Work");
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "work", loaded(r"C:\Work"));
     ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
@@ -4112,22 +4126,25 @@ fn saved_workspaces_match_pinned_tabs_in_any_spelling(cx: &mut TestAppContext) {
         expanded: Vec::new(),
         other: serde_json::Map::new(),
     };
-    let tabs = vec![tab(r"c:\work\", true), tab(r"C:\x", false)];
+    let tabs = vec![tab(r"C:\p", true), tab(r"C:\x", false)];
     cx.update(|_, cx| {
         WorkspaceStore::global(cx).update(cx, |s, cx| {
-            s.update(|w| w.save("Spelled", tabs, 1), cx).expect("saved");
+            s.update(|w| w.save("Own", tabs, 1), cx).expect("saved");
         });
     });
     ws.update_in(cx, |ws, window, cx| {
-        ws.open_saved_workspace("Spelled", window, cx);
+        ws.open_saved_workspace("Own", window, cx);
     });
     cx.run_until_parked();
     ws.update(cx, |ws, cx| {
-        assert_eq!(
-            all_pane_paths(ws, cx),
-            [vec![p(r"C:\Work")], vec![p(r"C:\x")]]
-        );
+        assert_eq!(all_pane_paths(ws, cx), [vec![p(r"C:\p")], vec![p(r"C:\x")]]);
         assert_eq!(pinned_tabs(ws, cx), [true, false]);
+    });
+    ws.update_in(cx, Workspace::open_unsaved_tabs);
+    cx.run_until_parked();
+    ws.update(cx, |ws, cx| {
+        assert_eq!(all_pane_paths(ws, cx), [vec![p(r"C:\Work")]]);
+        assert_eq!(pinned_tabs(ws, cx), [true], "still pinned");
     });
 }
 

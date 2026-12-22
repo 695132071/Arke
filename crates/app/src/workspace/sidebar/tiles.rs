@@ -190,13 +190,18 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let large = layout.large();
+        let folder = (path, Role::Favorite);
+        let drops = Workspace::favorite_drop_place(folder, true, ix, self.workspace.clone());
+        // Under a drag it takes the icon grows, in the room it always has.
+        let room = tile_icon_size(large);
+        let size = self.swollen(drops.name(), room, cx);
         // The folder's own icon from its desktop.ini (#274) in its own colors, else the place's.
         let glyph = match custom {
-            Some(image) => crate::explorer::file_icon(image, tile_icon_size(large)),
+            Some(image) => crate::explorer::file_icon(image, size),
             None => crate::assets::place_visual(
                 path,
                 icon,
-                tile_icon_size(large),
+                size,
                 if here {
                     theme::signal()
                 } else {
@@ -235,8 +240,6 @@ impl Sidebar {
                 .into_any_element(),
         };
         let workspace = self.workspace.clone();
-        let folder = (path, Role::Favorite);
-        let drops = Workspace::favorite_drop_place(folder, true, ix, workspace.clone());
         let dragged = DraggedPin {
             path: path.to_path_buf(),
             label: label.clone().into(),
@@ -276,7 +279,15 @@ impl Sidebar {
                 d.text_color(theme::text_muted())
                     .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
             })
-            .child(glyph)
+            .child(
+                div()
+                    .size(room)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(glyph),
+            )
             .child(name)
             .with_file_drop(drops, cx)
             // Drag to reorder (live, see `tile_drag_shell`) or onto the list below.

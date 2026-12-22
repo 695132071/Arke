@@ -289,6 +289,7 @@ pub(in crate::workspace) fn item_menu(item: Item, cx: &App) -> Vec<SidebarRow> {
         }
     }
     items.extend(arrange::item_rows(item, &shown));
+    items.extend(arrange::foot_row(item, cx));
     items.extend(Workspace::sidebar_space_menu(cx));
     items
 }

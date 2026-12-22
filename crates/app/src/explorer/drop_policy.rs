@@ -75,6 +75,8 @@
 //!
 //! # Tags
 //!
+//! - A picture, an icon, a program or a shortcut let go on a saved workspace's icon becomes that
+//!   icon ([`Op::SetIcon`]) and stays where it is.
 //! - Files let go on a tag in the list of tags get it ([`Op::AddTag`]) and stay where they are, so
 //!   the keys don't matter there either. Only what is on the disk to stay can have one.
 //!
@@ -283,6 +285,8 @@ pub(crate) struct Payload<'a> {
     /// Files another program extracted to the temp folder for this drop, which Arke holds: they
     /// are gone from where they were once the drop returns.
     pub(crate) in_temp: bool,
+    /// It is one file, of a kind an icon can be made from.
+    pub(crate) gives_icon: bool,
     /// The volume every dragged item is on (a drive or share root, lowercased; a server's or a
     /// phone's origin). `None` when they are on several or it isn't known.
     pub(crate) volume: Option<&'a str>,
@@ -358,6 +362,9 @@ pub(crate) enum Target {
     Shelf,
     /// A tag in the list of tags: files let go there get it.
     Tag,
+    /// A saved workspace's icon: a picture, an icon, a program or a shortcut let go there becomes
+    /// it.
+    Workspace,
     /// A pane's split button.
     Split,
     /// Where folders are added to the favorites and nothing else: a gap between favorites, the
@@ -590,6 +597,8 @@ pub(crate) enum Op {
     AddToShelf,
     /// The items get the tag; they stay where they are.
     AddTag,
+    /// The item's picture becomes the workspace's icon; it stays where it is.
+    SetIcon,
     /// The dragged folders open side by side, or the one beside the folder shown.
     OpenBeside,
     /// The program dropped on starts with the files.
@@ -642,6 +651,7 @@ pub(crate) enum Label {
     Choose,
     AddToShelf,
     AddTag,
+    SetIcon,
     AddFavorite,
     Recycle,
     DeletePermanently,
@@ -669,6 +679,7 @@ impl Label {
             Self::Choose => "dnd.will_ask",
             Self::AddToShelf => "menu.add_to_shelf",
             Self::AddTag => "tag.add",
+            Self::SetIcon => "dnd.set_icon",
             Self::AddFavorite => "sidebar.add_favorite",
             Self::Recycle => "op.recycle",
             Self::DeletePermanently => "recycle.purge",
@@ -749,6 +760,7 @@ impl DropDecision {
             | Op::Shell(_)
             | Op::AddToShelf
             | Op::AddTag
+            | Op::SetIcon
             | Op::OpenBeside
             | Op::OpenWith
             | Op::WaitForShortcut
@@ -818,6 +830,7 @@ fn files(input: &DropInput<'_>) -> DropDecision {
         Target::RecycleBin => recycle(input),
         Target::Shelf => shelf(input),
         Target::Tag => add_tag(input),
+        Target::Workspace => set_icon(input),
         Target::Split => open_beside(input),
         Target::Back => refused(Some(Label::NoTarget), Some(spring(SpringAction::Back))),
         Target::MoreLevels => refused(Some(Label::NoTarget), Some(spring(SpringAction::Levels))),
@@ -1131,6 +1144,27 @@ fn add_tag(input: &DropInput<'_>) -> DropDecision {
     }
 }
 
+/// A file let go on a workspace's icon: its picture is the icon from now on, and the file goes
+/// nowhere. One a program made only for the drag does too: it is held until it was read.
+fn set_icon(input: &DropInput<'_>) -> DropDecision {
+    let takes = matches!(
+        input.source,
+        Source::Files | Source::Shelf | Source::External
+    ) && input.payload.gives_icon;
+    let Some(shown) = input.allowed.pick(Transfer::Link).filter(|_| takes) else {
+        return refused(Some(Label::NoTarget), None);
+    };
+    DropDecision {
+        op: Op::SetIcon,
+        accepts: true,
+        ole_effect: Some(shown.effect()),
+        highlight: Highlight::AddTo,
+        label: Some(Label::SetIcon),
+        keys_matter: false,
+        spring: None,
+    }
+}
+
 /// Folders let go on a pane's split button: as many as there are sides.
 fn open_beside(input: &DropInput<'_>) -> DropDecision {
     let opens = can_pin(input)
@@ -1217,6 +1251,7 @@ fn favorite(target: Target) -> DropDecision {
         | Target::BrokenShortcut
         | Target::Shelf
         | Target::Tag
+        | Target::Workspace
         | Target::Split
         | Target::Back
         | Target::MoreLevels
@@ -1317,6 +1352,7 @@ mod tests {
                 count: 1,
                 folders: Folders::NotAll,
                 in_temp: false,
+                gives_icon: true,
                 volume: Some("c:"),
             },
             allowed: Allowed::ALL,
@@ -2095,6 +2131,22 @@ mod tests {
             (
                 "bin items can't have a tag",
                 drag(Recycled, Target::Tag),
+                refuses(Some(NO_TARGET)),
+            ),
+            // A workspace's icon.
+            (
+                "a picture becomes a workspace's icon, whatever the keys",
+                drag(Files, Target::Workspace).ctrl(),
+                takes(Op::SetIcon, Highlight::AddTo, "dnd.set_icon"),
+            ),
+            (
+                "so does another program's",
+                drag(External, Target::Workspace),
+                takes(Op::SetIcon, Highlight::AddTo, "dnd.set_icon"),
+            ),
+            (
+                "bin items can't be an icon",
+                drag(Recycled, Target::Workspace),
                 refuses(Some(NO_TARGET)),
             ),
             // The split button.

@@ -54,8 +54,18 @@ pub(super) struct ClosedTab {
     shown: bool,
 }
 
+impl ClosedTab {
+    /// What its panes kept, taken out of `tabs`, when one of them was on `folders`.
+    pub(super) fn take_panes(tabs: &mut Vec<Self>, folders: &[PathBuf]) -> Option<Vec<KeptPane>> {
+        let ix = tabs
+            .iter()
+            .position(|t| t.panes.iter().map(|p| &p.path).eq(folders))?;
+        Some(tabs.swap_remove(ix).panes)
+    }
+}
+
 /// Whether a closed tab comes back on its own. Opening a saved workspace replaces all tabs, which
-/// come back at once.
+/// come back at once when nothing else keeps them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Together {
     /// On its own, or the last of those closed with it to come back.
@@ -511,6 +521,19 @@ impl Workspace {
             }
             self.take_tab(ix, cx);
         }
+    }
+
+    /// Closes the tabs `ids`, which their workspace keeps: they come back with it, not with
+    /// Ctrl+Shift+T. Returns them, for where Back and Forward went in each.
+    pub(super) fn put_away(&mut self, ids: &[u64], cx: &mut Context<Self>) -> Vec<ClosedTab> {
+        let mut away = Vec::with_capacity(ids.len());
+        for ix in (0..self.tabs.len()).rev() {
+            if ids.contains(&self.tabs[ix].id) {
+                away.extend(self.closed_tab(ix, cx));
+                self.take_tab(ix, cx);
+            }
+        }
+        away
     }
 
     /// Ctrl+Shift+T: reopens the most recently closed tab, or the ones closed together with it,

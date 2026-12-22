@@ -1,0 +1,545 @@
+//! GPUI tests for the sidebar's bottom row (`workspace/sidebar/foot.rs`) and going from one saved
+//! workspace to another with it: nothing open is lost on the way, a workspace saved before 0.15
+//! stays as it was saved, tabs in no workspace are kept, the list and the menu, an icon from a
+//! file, and all of it from the keyboard (#1064, #1459, #1530, #1759, #1731).
+
+use std::sync::Arc;
+
+use gpui::{Bounds, ExternalPaths, FileDropEvent, Modifiers, Pixels, point, px, size};
+
+use super::tabs::{save_workspace_as, workspaces_panel_shown};
+use super::*;
+use crate::saved_workspaces::{SavedWorkspace, WorkspaceStore};
+use crate::settings::{Settings, SettingsStore, SidebarSection, TabLayout};
+use crate::workspace_icon::WorkspaceIcon;
+
+fn p(path: &str) -> PathBuf {
+    PathBuf::from(path)
+}
+
+fn folders() -> Arc<FakeFs> {
+    let fs = FakeFs::new();
+    for path in [r"C:\w", r"C:\x", r"C:\y", r"C:\z"] {
+        fs.insert_many(path, 1);
+    }
+    fs
+}
+
+fn refresh(cx: &mut VisualTestContext) {
+    for _ in 0..4 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+/// A window on `C:\w`, listed, with the tabs `layout`.
+fn window(
+    cx: &mut TestAppContext,
+    layout: TabLayout,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    window_on(cx, folders(), layout)
+}
+
+fn window_on(
+    cx: &mut TestAppContext,
+    fs: Arc<FakeFs>,
+    layout: TabLayout,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\w");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\w"));
+    cx.simulate_resize(size(px(1300.), px(800.)));
+    change(cx, move |st| st.tab_layout = layout);
+    (ws, cx)
+}
+
+fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut Settings) + 'static) {
+    cx.update(|_, cx| SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx)));
+    refresh(cx);
+}
+
+/// Opens a tab on `path` after the others.
+fn open(ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: &str) {
+    ws.update_in(cx, |ws, window, cx| {
+        let at = ws.tab_views().count();
+        ws.open_tab(p(path), at, true, window, cx);
+    });
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, path, loaded(path));
+}
+
+fn close(ws: &Entity<Workspace>, cx: &mut VisualTestContext, ix: usize) {
+    ws.update_in(cx, |ws, window, cx| ws.close_tab(ix, window, cx));
+    refresh(cx);
+}
+
+fn tabs(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<PathBuf> {
+    ws.update(cx, |ws, cx| {
+        tab_paths(ws, cx).into_iter().flatten().collect()
+    })
+}
+
+fn paths(of: &[&str]) -> Vec<PathBuf> {
+    of.iter().map(|path| p(path)).collect()
+}
+
+fn drawn(cx: &mut VisualTestContext, selector: &str) -> bool {
+    let id: &'static str = selector.to_owned().leak();
+    cx.debug_bounds(id).is_some()
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+    let id: &'static str = selector.to_owned().leak();
+    cx.debug_bounds(id)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+fn click(cx: &mut VisualTestContext, selector: &str) {
+    refresh(cx);
+    let at = bounds(cx, selector).center();
+    cx.simulate_click(at, Modifiers::none());
+    refresh(cx);
+}
+
+fn icon(name: &str) -> String {
+    format!("foot-workspace {name}")
+}
+
+/// Saves the open tabs as `name` with the row's "+".
+fn save_as(cx: &mut VisualTestContext, name: &str) {
+    click(cx, "foot-save-workspace");
+    assert!(workspaces_panel_shown(cx), "+ asks for a name");
+    save_workspace_as(cx, name);
+    refresh(cx);
+}
+
+fn saved(cx: &mut VisualTestContext, name: &str) -> Option<SavedWorkspace> {
+    cx.update(|_, cx| {
+        let store = WorkspaceStore::global(cx).read(cx);
+        store.workspaces().get(name).cloned()
+    })
+}
+
+fn saved_folders(cx: &mut VisualTestContext, name: &str) -> Vec<PathBuf> {
+    let saved = saved(cx, name).expect("saved");
+    saved.tabs.iter().map(|t| t.panes[0].clone()).collect()
+}
+
+/// The workspace `name` no longer keeps up with its tabs, as the ones saved before 0.15.
+fn stop_following(cx: &mut VisualTestContext, name: &'static str) {
+    cx.update(|_, cx| {
+        WorkspaceStore::global(cx).update(cx, |s, cx| {
+            s.update(|w| w.change(name, |saved| saved.auto = false), cx);
+        });
+    });
+    refresh(cx);
+}
+
+fn undo(cx: &mut VisualTestContext) {
+    click(cx, "toast-notice-action-0");
+}
+
+/// Someone who never saved a workspace sees only a "+" between Settings and the Shelf, in every
+/// layout of the tabs, and the row stays at the sidebar's foot.
+#[gpui::test]
+fn without_workspaces_the_row_has_a_plus_in_the_middle(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Vertical);
+    for layout in [TabLayout::Vertical, TabLayout::Horizontal] {
+        change(cx, move |st| st.tab_layout = layout);
+        assert!(!drawn(cx, "foot-workspaces") && !drawn(cx, "foot-unsaved"));
+        let [settings, plus, shelf, bin] = [
+            "open-settings",
+            "foot-save-workspace",
+            "shelf-row",
+            "open-recycle",
+        ]
+        .map(|id| bounds(cx, id));
+        let before = plus.left() - settings.right();
+        let after = shelf.left() - plus.right();
+        assert!((before - after).abs() < px(2.), "{before:?} and {after:?}");
+        assert!(bin.left() >= shelf.right());
+        assert_eq!(settings.center().y, bin.center().y, "one row");
+        let row = bounds(cx, "sidebar-foot");
+        let column = bounds(cx, "sidebar-column");
+        assert!(column.bottom() - row.bottom() < crate::theme::s_32());
+    }
+}
+
+/// A click on another workspace's icon goes to it; what was open is there again on the way back,
+/// with the tab that was in front, and the tabs opened since are in it (#1064).
+#[gpui::test]
+fn a_click_goes_from_one_workspace_to_the_other(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Vertical);
+    open(&ws, cx, r"C:\x");
+    save_as(cx, "Work");
+    save_as(cx, "Home");
+    close(&ws, cx, 1);
+    open(&ws, cx, r"C:\y");
+    open(&ws, cx, r"C:\z");
+    ws.update_in(cx, |ws, window, cx| ws.activate(1, window, cx));
+
+    click(cx, &icon("Work"));
+    assert_eq!(tabs(&ws, cx), paths(&[r"C:\w", r"C:\x"]));
+    assert_eq!(ws.update(cx, |ws, _| ws.active), 1);
+    assert_eq!(
+        saved_folders(cx, "Home"),
+        paths(&[r"C:\w", r"C:\y", r"C:\z"]),
+        "it remembers what was open when it was left"
+    );
+
+    click(cx, &icon("Home"));
+    assert_eq!(tabs(&ws, cx), paths(&[r"C:\w", r"C:\y", r"C:\z"]));
+    assert_eq!(ws.update(cx, |ws, _| ws.active), 1, "the tab in front");
+    assert_eq!(saved_folders(cx, "Work"), paths(&[r"C:\w", r"C:\x"]));
+    assert!(!drawn(cx, "foot-unsaved"), "every tab was in a workspace");
+}
+
+/// One that doesn't remember its tabs opens with the tabs it was saved with each time; the ones
+/// opened since come back with Ctrl+Shift+T. "Update with current tabs" is in its menu.
+#[gpui::test]
+fn an_older_workspace_stays_as_it_was_saved(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Vertical);
+    save_as(cx, "Old");
+    stop_following(cx, "Old");
+    save_as(cx, "New");
+    click(cx, &icon("Old"));
+    open(&ws, cx, r"C:\y");
+    click(cx, &icon("New"));
+    assert_eq!(saved_folders(cx, "Old"), paths(&[r"C:\w"]), "as saved");
+    cx.simulate_keystrokes("ctrl-shift-t");
+    refresh(cx);
+    assert!(tabs(&ws, cx).contains(&p(r"C:\y")), "not lost");
+
+    side_menus::right_click(cx, &icon("Old"));
+    let labels = side_menus::labels(cx).expect("its menu");
+    let update = t!("workspaces.update").into_owned();
+    assert!(labels.contains(&update), "{labels:?}");
+    side_menus::pick(cx, &t!("workspaces.auto"));
+    assert!(saved(cx, "Old").expect("saved").auto);
+    side_menus::right_click(cx, &icon("Old"));
+    let labels = side_menus::labels(cx).expect("its menu");
+    assert!(!labels.contains(&update), "it keeps up itself: {labels:?}");
+}
+
+/// Tabs that are in no workspace are kept on the way to one, without a question, under an icon of
+/// their own; a click on it brings them back with the tab that was in front.
+#[gpui::test]
+fn tabs_in_no_workspace_are_kept(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Horizontal);
+    save_as(cx, "Work");
+    save_as(cx, "Home");
+    // The one shown deleted: its tabs stay open, in no workspace.
+    side_menus::right_click(cx, &icon("Home"));
+    side_menus::pick(cx, &t!("workspaces.delete_this"));
+    open(&ws, cx, r"C:\x");
+    open(&ws, cx, r"C:\y");
+    close(&ws, cx, 0);
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    refresh(cx);
+    assert!(drawn(cx, "foot-unsaved"), "the tabs open now");
+
+    click(cx, &icon("Work"));
+    assert_eq!(tabs(&ws, cx), paths(&[r"C:\w"]));
+    assert!(drawn(cx, "foot-unsaved"), "kept");
+    click(cx, "foot-unsaved");
+    assert_eq!(tabs(&ws, cx), paths(&[r"C:\x", r"C:\y"]));
+    assert_eq!(ws.update(cx, |ws, _| ws.active), 0);
+
+    // Kept again, deleted from its menu, and back with Undo.
+    click(cx, &icon("Work"));
+    side_menus::right_click(cx, "foot-unsaved");
+    side_menus::pick(cx, &t!("workspaces.delete_unsaved"));
+    refresh(cx);
+    assert!(!drawn(cx, "foot-unsaved"));
+    undo(cx);
+    click(cx, "foot-unsaved");
+    assert_eq!(tabs(&ws, cx), paths(&[r"C:\x", r"C:\y"]));
+}
+
+/// The current workspace's icon, and with the tabs in the sidebar their heading, open the list of
+/// all of them: each with its number of tabs, the one shown checked, and saving at the end.
+#[gpui::test]
+fn the_current_icon_and_the_heading_open_the_list(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Vertical);
+    save_as(cx, "Home");
+    open(&ws, cx, r"C:\x");
+    save_as(cx, "Work");
+    assert!(drawn(cx, "tabs-workspace"), "the heading names it");
+    for opener in [icon("Work"), "tabs-workspace".to_owned()] {
+        click(cx, &opener);
+        let labels = side_menus::labels(cx).unwrap_or_else(|| panic!("{opener} opens the list"));
+        assert_eq!(labels.len(), 3, "{labels:?}");
+        assert!(labels[0].starts_with("Home"), "{labels:?}");
+        assert!(labels[1].starts_with("Work"), "{labels:?}");
+        assert_eq!(labels[2], t!("workspaces.save_tabs"));
+        cx.simulate_keystrokes("escape");
+        refresh(cx);
+    }
+    click(cx, &icon("Work"));
+    side_menus::pick_row(cx, 0);
+    refresh(cx);
+    let shown = ws.update(cx, |ws, cx| ws.shown_workspace_name(cx));
+    assert_eq!(shown.as_deref(), Some("Home"));
+}
+
+/// Renaming, "Open first when Arke starts" and deleting are in a workspace's menu, and deleting
+/// can be undone with the start workspace it was.
+#[gpui::test]
+fn a_workspaces_menu_changes_it(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Horizontal);
+    save_as(cx, "Work");
+    save_as(cx, "Home");
+    let first = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let store = SettingsStore::global(cx).read(cx);
+            store.settings.start_workspace.clone()
+        })
+    };
+    side_menus::right_click(cx, &icon("Work"));
+    side_menus::pick(cx, &t!("workspaces.open_first"));
+    assert_eq!(first(cx).as_deref(), Some("Work"));
+
+    side_menus::right_click(cx, &icon("Work"));
+    side_menus::pick(cx, &t!("workspaces.rename"));
+    refresh(cx);
+    assert!(workspaces_panel_shown(cx), "renamed in the panel");
+    save_workspace_as(cx, "Office");
+    cx.simulate_keystrokes("escape");
+    refresh(cx);
+    assert!(drawn(cx, &icon("Office")) && !drawn(cx, &icon("Work")));
+    assert_eq!(first(cx).as_deref(), Some("Office"), "still the first");
+
+    side_menus::right_click(cx, &icon("Office"));
+    side_menus::pick(cx, &t!("workspaces.delete_this"));
+    refresh(cx);
+    assert!(!drawn(cx, &icon("Office")));
+    assert_eq!(first(cx), None);
+    assert!(!tabs(&ws, cx).is_empty(), "the open tabs stay");
+    undo(cx);
+    assert!(drawn(cx, &icon("Office")), "back");
+    assert_eq!(first(cx).as_deref(), Some("Office"));
+}
+
+/// A picture let go on a workspace's icon becomes it: the file stays where it is, and Undo brings
+/// the letter back. A folder isn't taken.
+#[gpui::test]
+fn a_picture_dropped_on_a_workspace_becomes_its_icon(cx: &mut TestAppContext) {
+    let fs = folders();
+    let logo = r"C:\w\logo.svg";
+    fs.set_content(
+        logo,
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="red"/></svg>"#
+            .to_vec(),
+    );
+    let (_ws, cx) = window_on(cx, Arc::clone(&fs), TabLayout::Horizontal);
+    save_as(cx, "Work");
+    let drop_on = |cx: &mut VisualTestContext, path: &str| {
+        let at = bounds(cx, &icon("Work")).center();
+        cx.simulate_event(FileDropEvent::Entered {
+            position: at,
+            paths: ExternalPaths(vec![p(path)].into()),
+        });
+        let over = at + point(px(1.), px(0.));
+        cx.simulate_event(FileDropEvent::Pending { position: over });
+        cx.run_until_parked();
+        cx.simulate_event(FileDropEvent::Submit { position: over });
+        cx.run_until_parked();
+    };
+    drop_on(cx, r"C:\w\notes");
+    refresh(cx);
+    assert!(saved(cx, "Work").expect("saved").icon.is_none());
+
+    drop_on(cx, logo);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while saved(cx, "Work").expect("saved").icon.is_none() {
+        assert!(Instant::now() < deadline, "the picture was never read");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    let kept = saved(cx, "Work").expect("saved").icon;
+    assert!(matches!(kept, Some(WorkspaceIcon::Picture(_))));
+    refresh(cx);
+    undo(cx);
+    assert!(saved(cx, "Work").expect("saved").icon.is_none());
+}
+
+/// Everything in the row is reached with the arrows: down from the tabs to the row, then left and
+/// right along it; Enter goes to a workspace, and the menu key opens its menu.
+#[gpui::test]
+fn the_row_is_walked_with_the_keyboard(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Vertical);
+    save_as(cx, "Work");
+    open(&ws, cx, r"C:\x");
+    save_as(cx, "Home");
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        refresh(cx);
+    };
+    let at = |cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, cx| ws.sidebar().read(cx).cursor())
+            .unwrap_or_default()
+    };
+    press(cx, "f6");
+    press(cx, "end");
+    assert_eq!(at(cx), "recycle", "the last stop");
+    let mut seen = vec![at(cx)];
+    for _ in 0..5 {
+        press(cx, "left");
+        seen.push(at(cx));
+    }
+    assert_eq!(
+        seen,
+        [
+            "recycle",
+            "shelf",
+            "workspace-save",
+            "workspace:Home",
+            "workspace:Work",
+            "settings"
+        ]
+    );
+    press(cx, "right");
+    press(cx, "enter");
+    let shown = ws.update(cx, |ws, cx| ws.shown_workspace_name(cx));
+    assert_eq!(shown.as_deref(), Some("Work"));
+    assert_eq!(tabs(&ws, cx), paths(&[r"C:\w"]));
+}
+
+/// The icons' names and which one is shown are read by a screen reader.
+#[gpui::test]
+fn a_screen_reader_reads_the_row(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Horizontal);
+    save_as(cx, "Work");
+    save_as(cx, "Home");
+    let held = vec![(p(r"C:\w\f0"), false), (p(r"C:\w\f1"), false)];
+    cx.update(|_, cx| {
+        crate::shelf::ShelfStore::global(cx).update(cx, |s, cx| s.add(held, cx));
+    });
+    refresh(cx);
+    screen::connect(cx);
+    let screen = screen::Screen::read(cx);
+    let selected = |name: &str| {
+        let button = screen
+            .with_role("Button")
+            .find(|n| n.label() == name)
+            .unwrap_or_else(|| panic!("no button {name}"));
+        button.json()["aria"]["selected"].as_bool() == Some(true)
+    };
+    assert!(selected("Home") && !selected("Work"));
+    for name in [
+        t!("settings.title").into_owned(),
+        t!("workspaces.save_these").into_owned(),
+        crate::a11y::item_label(&t!("shelf.title"), &["2".to_owned()]),
+        t!("recycle.title").into_owned(),
+    ] {
+        assert!(!selected(&name));
+    }
+}
+
+/// More workspaces than fit scroll between Settings and the Shelf, which stay where they are; the
+/// one shown comes into view.
+#[gpui::test]
+fn many_workspaces_scroll_in_the_row(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Horizontal);
+    let before = (bounds(cx, "open-settings"), bounds(cx, "shelf-row"));
+    for ix in 0..16 {
+        save_as(cx, &format!("W{ix}"));
+    }
+    let after = (bounds(cx, "open-settings"), bounds(cx, "shelf-row"));
+    assert_eq!(before, after);
+    let room = bounds(cx, "foot-workspaces");
+    assert!(room.right() <= after.1.left(), "{room:?}");
+    let shown = bounds(cx, &icon("W15"));
+    assert!(
+        shown.left() >= room.left() - px(1.) && shown.right() <= room.right() + px(1.),
+        "{shown:?} in {room:?}"
+    );
+}
+
+/// Collapsed to icons, the same buttons are one above the other at the sidebar's foot, under the
+/// places.
+#[gpui::test]
+fn the_collapsed_sidebar_stacks_the_row(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Vertical);
+    save_as(cx, "Work");
+    open(&ws, cx, r"C:\x");
+    save_as(cx, "Home");
+    cx.dispatch_action(crate::workspace::ToggleSidebar);
+    refresh(cx);
+    let names = [
+        "Work".to_owned(),
+        "Home".to_owned(),
+        t!("shelf.title").into_owned(),
+        t!("recycle.title").into_owned(),
+    ];
+    let rows: Vec<Bounds<Pixels>> = names
+        .iter()
+        .map(|name| bounds(cx, &format!("rail {name}")))
+        .collect();
+    for pair in rows.windows(2) {
+        assert_eq!(pair[0].left(), pair[1].left(), "one column");
+        assert!(pair[0].bottom() <= pair[1].top(), "in the row's order");
+    }
+    click(cx, "rail Work");
+    let shown = ws.update(cx, |ws, cx| ws.shown_workspace_name(cx));
+    assert_eq!(shown.as_deref(), Some("Work"));
+}
+
+/// The Shelf opens over the row and the list above gives way: the row stays, and so does the list
+/// of files. Hidden, its button goes.
+#[gpui::test]
+fn the_shelf_opens_over_the_row(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Vertical);
+    let row = bounds(cx, "sidebar-foot");
+    click(cx, "shelf-row");
+    let panel = bounds(cx, "shelf-panel");
+    assert_eq!(bounds(cx, "sidebar-foot"), row);
+    assert!(panel.bottom() <= row.top());
+    assert!(panel.right() <= bounds(cx, "sidebar-column").right());
+    click(cx, "shelf-row");
+    assert!(!drawn(cx, "shelf-panel"));
+    change(cx, |st| st.set_hidden(SidebarSection::Shelf, true));
+    assert!(!drawn(cx, "shelf-row") && drawn(cx, "open-recycle"));
+}
+
+/// The icons to pick from are walked with the arrows, starting on the one the workspace has, and
+/// Enter gives it.
+#[gpui::test]
+fn an_icon_is_picked_with_the_keyboard(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Horizontal);
+    save_as(cx, "Work");
+    let open_picker = |cx: &mut VisualTestContext| {
+        side_menus::right_click(cx, &icon("Work"));
+        side_menus::pick(cx, &t!("sidebar.change_icon"));
+        refresh(cx);
+        assert!(drawn(cx, "icon-choice-0"), "the icons to pick from");
+    };
+    let enter = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("enter");
+        super::dialog_keys::release(cx, "enter");
+        refresh(cx);
+    };
+    super::screen::connect(cx);
+    open_picker(cx);
+    cx.simulate_keystrokes("right right");
+    refresh(cx);
+    let on = super::screen::Screen::read(cx)
+        .focused()
+        .map(|n| n.label().to_owned());
+    assert_eq!(on, Some(t!("net.folder").into_owned()), "read by its name");
+    enter(cx);
+    let second = saved(cx, "Work").expect("saved").icon;
+    assert!(matches!(second, Some(WorkspaceIcon::Glyph(_))));
+    assert!(!drawn(cx, "icon-choice-0"), "picking closes it");
+    // Opened again it is on that one: one to the left is the one before.
+    open_picker(cx);
+    cx.simulate_keystrokes("left");
+    enter(cx);
+    let first = saved(cx, "Work").expect("saved").icon;
+    assert!(first.is_some() && first != second);
+    open_picker(cx);
+    cx.simulate_keystrokes("escape");
+    refresh(cx);
+    assert!(!drawn(cx, "icon-choice-0"));
+    assert_eq!(saved(cx, "Work").expect("saved").icon, first);
+}

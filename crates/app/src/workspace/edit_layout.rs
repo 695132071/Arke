@@ -58,6 +58,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::Workspace;
+use super::sidebar_keys::Part;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::key_reorder::KeyMove;
@@ -219,6 +220,8 @@ enum Target {
     Region(Region),
     /// On a place of the navigation group.
     Nav(NavPlace),
+    /// On the sidebar's bottom row.
+    Foot,
     /// On the bin.
     Tray,
 }
@@ -360,8 +363,10 @@ struct Arrangement {
     nav_pane: Vec<Item>,
     /// Where the tabs are.
     tabs: TabsAt,
-    /// The sidebar's sections, hidden ones too, the Shelf after the favorites.
+    /// The sidebar's sections, hidden ones too, but for the ones in its bottom row.
     sections: Vec<Item>,
+    /// The ones in its bottom row.
+    foot: Vec<Item>,
     /// The pane bar's actions and view tools in their order, hidden ones too, as `scene` shows
     /// them.
     actions: Vec<Item>,
@@ -374,14 +379,22 @@ struct Arrangement {
 
 /// The items `item` moves among where it is drawn (hidden ones too): the navigation group's
 /// at its place, the pane bar's in `scene`, the sidebar's sections (the tabs only while they
-/// are in the sidebar).
+/// are in the sidebar). One in the sidebar's bottom row keeps its place there.
 fn drawn_among(item: Item, s: &Settings, scene: Scene) -> Vec<Item> {
     let region = item.region();
     if region == Region::Nav {
         return layout::nav_order(layout::nav_item_place(item, s), s);
     }
+    if layout::foot(s).contains(&item) {
+        return vec![item];
+    }
     let vertical = s.tab_layout == TabLayout::Vertical;
-    layout::order(region, s)
+    let order = if region == Region::Sidebar {
+        layout::sections(s)
+    } else {
+        layout::order(region, s)
+    };
+    order
         .into_iter()
         .filter(|i| scene.shows(*i) && (*i != Item::Tabs || vertical))
         .collect()
@@ -391,7 +404,7 @@ impl Arrangement {
     fn of(s: &Settings, scene: Scene) -> Self {
         let horizontal = s.tab_layout == TabLayout::Horizontal;
         let mut sections = Vec::new();
-        for item in layout::order(Region::Sidebar, s) {
+        for item in layout::sections(s) {
             if item == Item::Tabs && horizontal {
                 continue;
             }
@@ -408,6 +421,7 @@ impl Arrangement {
             nav_pane: layout::nav_order(NavPlace::PaneBar, s),
             tabs: TabsAt::of(s),
             sections,
+            foot: layout::foot(s),
             actions: bar(Region::PaneActions),
             tools: bar(Region::PaneTools),
             hidden: Item::ALL
@@ -427,6 +441,7 @@ impl Arrangement {
     fn stops(&self) -> Vec<Stop> {
         let mut stops: Vec<Stop> = self.nav_top.iter().map(|i| Stop::Piece(*i)).collect();
         stops.extend(places::with_places(&self.sections, &self.places));
+        stops.extend(self.foot.iter().map(|i| Stop::Piece(*i)));
         // The sidebar's button (#948), which only hides: after the sections, so they keep
         // their places after the navigation group's.
         stops.push(Stop::Piece(Item::SidebarToggle));
@@ -466,6 +481,7 @@ impl Arrangement {
         self.nav_top
             .iter()
             .chain(&self.sections)
+            .chain(&self.foot)
             .copied()
             .chain(std::iter::once(Item::SidebarToggle))
     }
@@ -504,6 +520,12 @@ fn place_nav(
         .then(|| placed_text(&item.name(), t!(nav_place_name(place))))
 }
 
+/// `item` goes to the sidebar's bottom row (`to_foot`) or back into its list. What screen readers
+/// are told, or `None` when it is there already.
+fn place_foot(s: &mut Settings, item: Item, to_foot: bool) -> Option<String> {
+    layout::move_foot(s, item, to_foot).then(|| layout::foot_text(item, to_foot))
+}
+
 /// The tabs go to `at`: the sidebar, or on top with their strip in the title bar or a row of its
 /// own (from the sidebar too, in one step). What screen readers are told, or `None` when they
 /// are there already.
@@ -527,11 +549,16 @@ fn place_tabs(s: &mut Settings, at: TabsAt) -> Option<String> {
 
 /// Shift+Alt with an arrow, Home or End on `item`: it moves among the items drawn beside it; a
 /// button of the navigation group past an end goes on to the other place (the sidebar's top row
-/// is before the panes' bars). What screen readers are told.
+/// is before the panes' bars), and so does a section the sidebar's bottom row has room for, past
+/// the last one of the list. What screen readers are told.
 fn shift(s: &mut Settings, item: Item, to: KeyMove, scene: Scene) -> Option<String> {
     let shown = drawn_among(item, s, scene);
     if let Some((place, count)) = layout::move_among(s, item, &shown, to) {
         return Some(layout::moved_text(item, place, count));
+    }
+    if layout::fits_foot(item) {
+        let down = !matches!(to, KeyMove::Earlier | KeyMove::Above | KeyMove::First);
+        return place_foot(s, item, down);
     }
     if item.region() != Region::Nav {
         return None;
@@ -563,7 +590,7 @@ const fn target_region(target: Target) -> Option<Region> {
     match target {
         Target::Item(item) => Some(item.region()),
         Target::Region(region) => Some(region),
-        Target::Nav(_) | Target::Tray => None,
+        Target::Nav(_) | Target::Foot | Target::Tray => None,
     }
 }
 
@@ -586,6 +613,7 @@ fn takes(target: Target, item: Item) -> bool {
     match target {
         Target::Tray => hideable(item),
         Target::Nav(_) => nav,
+        Target::Foot => layout::fits_foot(item),
         Target::Region(region) => item.region() == region,
         Target::Item(other) => item.region() == other.region(),
     }
@@ -609,6 +637,12 @@ fn land(s: &mut Settings, target: Target, item: Item, scene: Scene) -> Option<St
             Some(layout::hidden_text(item, true))
         }
         Target::Nav(place) if nav => place_nav(s, item, place, None),
+        Target::Foot => place_foot(s, item, true),
+        // Over the bottom row's own buttons, or from there onto the list.
+        Target::Item(other) if layout::foot(s).contains(&other) => place_foot(s, item, true),
+        Target::Item(_) | Target::Region(Region::Sidebar) if layout::foot(s).contains(&item) => {
+            place_foot(s, item, false)
+        }
         Target::Item(other)
             if nav
                 && other.region() == Region::Nav
@@ -1537,6 +1571,12 @@ impl Paint {
                         None => headings,
                     }),
             ),
+            (
+                "layout-region-foot",
+                t!("layout.region_foot"),
+                Target::Foot,
+                self.drawn.get(&Mark::SidebarFoot).copied(),
+            ),
         ]
         .into_iter()
         .filter_map(|(id, label, target, bounds)| {
@@ -2157,9 +2197,13 @@ impl Workspace {
         };
         if let Some((row, item)) = row {
             let runs = super::sidebar::SectionRuns::of(Self::horizontal_tabs(cx), cx);
-            let below = runs.below.contains(&item);
-            if below || runs.above.contains(&item) {
-                self.sidebar.read(cx).reveal_row(*row, below);
+            let part = if runs.below.contains(&item) {
+                Some(Part::Below)
+            } else {
+                runs.above.contains(&item).then_some(Part::Above)
+            };
+            if let Some(part) = part {
+                self.sidebar.read(cx).reveal_row(*row, part);
             }
         }
         cx.notify();

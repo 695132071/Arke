@@ -25,7 +25,7 @@ use gpui::{
 };
 
 use super::pindrop;
-use super::sidebar_keys::NavRow;
+use super::sidebar_keys::{NavRow, Part};
 use super::{Tab, Workspace};
 use crate::assets::{Icon, archive_type};
 use crate::explorer::drop_policy::Target as DropTarget;
@@ -45,6 +45,7 @@ use gpui::px;
 
 mod actions;
 mod favorites;
+mod foot;
 mod layout;
 mod menu;
 mod pin_drag;
@@ -55,6 +56,7 @@ mod tiles;
 mod tree;
 
 pub(super) use favorites::{favorite_label, home_favorites, recycle_menu};
+pub(super) use foot::Shape;
 pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};
 pub(super) use sections::{section_hidden, section_menu};
@@ -124,9 +126,7 @@ pub(super) enum SidebarAction {
     SwitchToTab(usize),
     /// A new tab, from the "All tabs" list when the title row had no room for "+".
     NewTab,
-    /// The Workspaces panel, from the "All tabs" list when the title row had no room for its
-    /// button.
-    OpenWorkspaces,
+
     /// "Save tabs as workspace…" in a tab's menu and the Tabs heading's: the Workspaces panel,
     /// its name box offering a name made from the tabs.
     SaveWorkspace,
@@ -135,7 +135,32 @@ pub(super) enum SidebarAction {
     OpenWorkspace {
         name: String,
         tabs: usize,
+        /// The window shows it now.
+        now: bool,
     },
+    /// The kept tabs that are in no workspace, among the saved ones; `now`: the window's own tabs
+    /// are in none, and this is them.
+    OpenUnsavedTabs {
+        tabs: usize,
+        now: bool,
+    },
+    /// The rows of a workspace's own menu, by its name.
+    WorkspaceWindow(String),
+    /// "Remember tabs automatically", checked while it does (`on`): picked, the other way.
+    WorkspaceAuto {
+        name: String,
+        on: bool,
+    },
+    UpdateWorkspace(String),
+    /// "Open first when Arke starts", checked the same way.
+    WorkspaceFirst {
+        name: String,
+        on: bool,
+    },
+    RenameWorkspace(String),
+    WorkspaceIcon(String),
+    DeleteWorkspace(String),
+    DeleteUnsavedTabs,
     /// "More workspaces…" after the saved workspaces a tab's menu lists, when there are more:
     /// the Workspaces panel.
     MoreWorkspaces,
@@ -502,6 +527,8 @@ pub(crate) struct Sidebar {
     pub(super) tab_turn: std::cell::Cell<(u64, bool)>,
     /// What the wheel has moved over the stack short of a whole card (smooth scrolling).
     pub(super) tab_wheel: std::cell::Cell<gpui::Pixels>,
+    /// The column of icons' workspaces.
+    pub(super) rail_foot_scroll: gpui::ScrollHandle,
     pub(super) rail_places_scroll: gpui::ScrollHandle,
     pub(super) rail_tabs_scroll: gpui::ScrollHandle,
     /// The column of icons' buttons for the sections arranged below the tabs.
@@ -544,6 +571,15 @@ pub(crate) struct Sidebar {
     pub(super) section_cue: (Option<crate::settings::SidebarSection>, crate::motion::Cue),
     /// The Shelf row was just clicked: the same for its items.
     pub(super) shelf_cue: crate::motion::Cue,
+    /// The icons a drag is over, which grow while it would be let go on them.
+    pub(super) swell: crate::motion::Swell,
+    /// The workspaces' icons in the bottom row, and the one it last scrolled to: the current one,
+    /// once each time it changes.
+    pub(super) foot_scroll: gpui::ScrollHandle,
+    foot_revealed: std::cell::RefCell<Option<String>>,
+    /// Where the current workspace's icon and the tabs' heading are: their list opens there.
+    foot_here: foot::Place,
+    heading_at: foot::Place,
     /// A cue drawn in the sidebar is still playing: the sidebar's `render` asks for the next
     /// frame once it is drawn (the functions that draw its rows have no `Window`; see
     /// `Sidebar::cue_progress`).
@@ -602,6 +638,7 @@ impl Sidebar {
             tab_peek: std::cell::Cell::new(None),
             tab_turn: std::cell::Cell::new((0, true)),
             tab_wheel: std::cell::Cell::new(gpui::px(0.)),
+            rail_foot_scroll: ScrollHandle::new(),
             rail_places_scroll: ScrollHandle::new(),
             rail_tabs_scroll: ScrollHandle::new(),
             rail_below_scroll: ScrollHandle::new(),
@@ -621,6 +658,11 @@ impl Sidebar {
             grid_height: std::cell::Cell::new(None),
             section_cue: (None, crate::motion::Cue::default()),
             shelf_cue: crate::motion::Cue::default(),
+            swell: crate::motion::Swell::default(),
+            foot_scroll: ScrollHandle::new(),
+            foot_revealed: std::cell::RefCell::default(),
+            foot_here: foot::Place::default(),
+            heading_at: foot::Place::default(),
             frame_wanted: std::cell::Cell::new(false),
             keys: super::sidebar_keys::SidebarKeys::default(),
             places_glide: crate::motion::Glide::default(),
@@ -665,13 +707,16 @@ impl Sidebar {
         }
     }
 
-    /// Scrolls the places so the cursor's row (drawn at `row` last frame, in the places below the
-    /// tabs when `below`) is in view.
-    pub(super) fn reveal_row(&self, row: Bounds<Pixels>, below: bool) {
-        let scroll = if below {
-            &self.places_below_scroll
-        } else {
-            &self.places_scroll
+    /// Scrolls the `part` of the sidebar the cursor's row is in, so the row (drawn at `row` last
+    /// frame) is in view.
+    pub(super) fn reveal_row(&self, row: Bounds<Pixels>, part: Part) {
+        let scroll = match part {
+            Part::Above => &self.places_scroll,
+            Part::Below => &self.places_below_scroll,
+            Part::Foot => {
+                self.reveal_in_foot(row);
+                return;
+            }
         };
         let view = scroll.bounds();
         let offset = scroll.offset();
@@ -1169,17 +1214,6 @@ impl Sidebar {
             .map(Path::to_path_buf)
     }
 
-    /// The sidebar's bottom row, Settings.
-    pub(super) fn render_sidebar_footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .relative()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .child(self.render_settings_button(cx))
-            .into_any_element()
-    }
-
     /// The full sidebar in its column. Just expanded, it slides out from behind where the column of
     /// icons was (its right edge starting at the column's) while it fades in; it is in place and
     /// takes clicks from the first frame.
@@ -1197,8 +1231,7 @@ impl Sidebar {
                     .then(|| self.render_home_button(false, cx))
                     .flatten(),
             )
-            .child(self.render_places_and_tabs(cx))
-            .child(self.render_sidebar_footer(cx));
+            .child(self.render_places_and_tabs(cx));
         self.expand_cue.slide(
             body,
             window,

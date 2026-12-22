@@ -419,6 +419,21 @@ const SURFACES: &[Surface] = &[
         sources: &["dialog:workspaces-panel"],
     },
     Surface {
+        name: "a workspace's icon",
+        kind: Kind::Dialog,
+        open: |_, cx| {
+            cx.dispatch_action(crate::workspace::OpenWorkspaces);
+            cx.run_until_parked();
+            super::tabs::save_workspace_as(cx, "Work");
+            let button = ["foot-workspace Work", "rail Work"]
+                .into_iter()
+                .find(|button| cx.debug_bounds(button).is_some());
+            super::side_menus::right_click(cx, button.expect("its icon"));
+            super::side_menus::pick(cx, &t!("sidebar.change_icon"));
+        },
+        sources: &["dialog:icon-picker"],
+    },
+    Surface {
         name: "remove Arke",
         kind: Kind::Dialog,
         open: |_, cx| {
@@ -1362,6 +1377,7 @@ keyboard_reach_tests! {
     archive_password_by_keyboard => "archive password",
     empty_bin_by_keyboard => "empty the Recycle Bin",
     workspaces_by_keyboard => "workspaces",
+    workspace_icon_by_keyboard => "a workspace's icon",
     #[cfg_attr(not(windows), ignore = "the uninstaller is Windows only")]
     remove_arke_by_keyboard => "remove Arke",
     reset_settings_by_keyboard => "reset settings",

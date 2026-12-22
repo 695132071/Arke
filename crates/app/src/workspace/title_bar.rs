@@ -127,24 +127,25 @@ impl Workspace {
     }
 
     /// Which of the title row's buttons stay on the part of it `part` has, from where the row was
-    /// laid out last. With two sides the Workspaces button is at the start of the left one's.
+    /// laid out last.
     fn title_fold(&self, part: &tabstrip::StripPart) -> tabstrip::TitleFold {
         let (row, tail) = self.title_part(part);
-        let fold = tabstrip::title_fold(
+        tabstrip::title_fold(
             row,
-            tail + tabstrip::title_chrome(),
-            if part.is_right() {
-                gpui::Pixels::ZERO
-            } else {
-                theme::h_ctl_xs()
-            },
+            tail + tabstrip::title_chrome() + Self::lead_workspaces_w(part),
             theme::h_ctl(),
             theme::h_ctl(),
             tabstrip::drag_min(),
-        );
-        tabstrip::TitleFold {
-            workspaces: fold.workspaces || part.is_right(),
-            ..fold
+        )
+    }
+
+    /// The room of the Workspaces button at the start of `part`, which only stands there while
+    /// the sidebar's column isn't drawn ([`Self::window_lead`]).
+    fn lead_workspaces_w(part: &tabstrip::StripPart) -> gpui::Pixels {
+        if theme::sidebar_gone() && !part.is_right() {
+            theme::h_ctl_xs() + theme::s_4()
+        } else {
+            gpui::Pixels::ZERO
         }
     }
 
@@ -183,10 +184,11 @@ impl Workspace {
         let fold = self.title_fold(part);
         let gap = theme::s_4();
         // The row's other parts, as `title_fold` counts them: the list button is always counted.
-        let mut other = tail + tabstrip::title_chrome() + theme::h_ctl() + tabstrip::drag_min();
-        if fold.workspaces && !part.is_right() {
-            other += theme::h_ctl_xs();
-        }
+        let mut other = tail
+            + tabstrip::title_chrome()
+            + Self::lead_workspaces_w(part)
+            + theme::h_ctl()
+            + tabstrip::drag_min();
         if fold.new_tab {
             other += theme::h_ctl();
         }
@@ -262,7 +264,7 @@ impl Workspace {
         let fold = self.title_fold(part);
         let edges = tabstrip::StripEdges::of(&self.strips[part.side].scroll);
         // The list shows the tabs that don't fit, and what the row had no room for.
-        let list = edges.overflow || !fold.workspaces || !fold.new_tab;
+        let list = edges.overflow || !fold.new_tab;
         let first = !part.is_right();
         let side = part.two.then_some(part.is_right());
         div()
@@ -282,15 +284,12 @@ impl Workspace {
             .on_drop(cx.listener(move |this, dragged: &DraggedTab, window, cx| {
                 this.drop_tab_on_strip(side, true, dragged, window, cx);
             }))
-            // Without the sidebar's column, what its top row had first: the mark and Settings.
+            // Without the sidebar's column, what it had: the mark, Settings and the workspaces.
             .when(first && theme::sidebar_gone(), |d| {
                 d.child(Self::window_lead(cx))
             })
             .child(drag_area("title-start", cx).flex_none().w(theme::s_8()).h_full())
-            .when(first && fold.workspaces, |d| {
-                d.child(Self::workspaces_button(cx.entity().downgrade()))
-                    .child(drag_area("title-ws-end", cx).flex_none().w(theme::s_4()).h_full())
-            })
+
             .child(self.render_tab_strip(part, true, window, cx))
             .when(list, |d| d.child(Self::all_tabs_list(part, fold, cx)))
             .when(fold.new_tab, |d| d.child(Self::title_new_tab(part, cx)))
@@ -337,6 +336,7 @@ impl Workspace {
 
     /// [`Self::window_lead`] for a view of the window other than the workspace (Settings).
     pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>, cx: &gpui::App) -> AnyElement {
+        let workspaces = Self::workspaces_button(ws.clone());
         div()
             .debug_selector(|| "window-lead".to_owned())
             .flex()
@@ -363,6 +363,7 @@ impl Workspace {
                     });
                 }),
             )
+            .child(workspaces)
             .into_any_element()
     }
 
@@ -431,12 +432,7 @@ impl Workspace {
             let name = super::palette_overlay::new_tab_button_hint(cx).0;
             items.push((name, SidebarAction::NewTab));
         }
-        if !fold.workspaces {
-            items.push((
-                t!("workspaces.title").into_owned().into(),
-                SidebarAction::OpenWorkspaces,
-            ));
-        }
+
         items
     }
 }

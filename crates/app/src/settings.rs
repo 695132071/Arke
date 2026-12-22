@@ -1166,6 +1166,10 @@ pub(crate) struct Settings {
     /// `this_pc`, `network`, `tabs`), empty for the built-in order. Unknown keys are skipped and a
     /// section it doesn't name keeps its built-in place, as in [`Settings::menu_order`].
     pub(crate) sidebar_order: Vec<String>,
+    /// The sections drawn in the sidebar's bottom row instead of its list (`layout.rs` keys:
+    /// `shelf`, `recycle_bin`), once one was moved. `None` until then: those that were not
+    /// arranged elsewhere (`layout::foot`).
+    pub(crate) sidebar_foot: Option<Vec<String>>,
     /// The pane bar's buttons in the order arranged, the actions' and the view tools' together
     /// (`layout.rs` keys), empty for the built-in order.
     pub(crate) pane_bar_order: Vec<String>,
@@ -1210,6 +1214,9 @@ pub(crate) struct Settings {
     pub(crate) start_location: StartLocation,
     /// The folder of [`StartLocation::Folder`]; kept while another place is chosen.
     pub(crate) start_folder: Option<PathBuf>,
+    /// The saved workspace the first window goes to when Arke starts, whatever the start location
+    /// is (#1759); chosen in the workspace's menu.
+    pub(crate) start_workspace: Option<String>,
     /// Show file extensions. When off the list shows only the stem; rename still edits the full name.
     pub(crate) show_extensions: bool,
     /// Thumbnails for images in grid view; type icons when off.
@@ -1522,6 +1529,7 @@ impl Default for Settings {
             hidden_places: Vec::new(),
             place_order: Vec::new(),
             sidebar_order: Vec::new(),
+            sidebar_foot: None,
             pane_bar_order: Vec::new(),
             pane_bar_hidden: Vec::new(),
             nav_hidden: Vec::new(),
@@ -1539,6 +1547,7 @@ impl Default for Settings {
             show_hidden: false,
             start_location: StartLocation::default(),
             start_folder: None,
+            start_workspace: None,
             show_extensions: true,
             show_thumbnails: true,
             network_thumbnails: true,

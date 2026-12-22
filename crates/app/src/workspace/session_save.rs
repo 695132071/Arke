@@ -229,7 +229,15 @@ impl Workspace {
         let id = window.window_handle().window_id();
         let number = self.session.number;
         // Do not update other entities during paint; defer to the end of this cycle.
-        cx.defer(move |cx| crate::session::save_tabs(id, number, snapshot, place, cx));
+        // The workspace that keeps up with this window gets the same tabs (#1064).
+        let followed = self.followed(cx);
+        cx.defer(move |cx| {
+            crate::session::save_tabs(id, number, snapshot, place, cx);
+            if let Some((name, tabs)) = followed {
+                crate::saved_workspaces::WorkspaceStore::global(cx)
+                    .update(cx, |store, _| store.follow(&name, &tabs));
+            }
+        });
     }
 
     /// Keeps the window's position and size as it moves or is resized: in memory only, written

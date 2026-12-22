@@ -854,7 +854,7 @@ fn escape_keeps_the_favorites_name(cx: &mut TestAppContext) {
 fn unpinning_the_recycle_bin_says_it_is_on_home(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     assert!(current(cx).recycle_pinned);
-    side_menus::right_click(cx, "recycle-drop");
+    side_menus::right_click(cx, "open-recycle");
     // A section of its own (#1026): hidden as the others are.
     side_menus::pick(cx, &t!("layout.hide_item", name = t!("recycle.title")));
     assert!(!current(cx).recycle_pinned);

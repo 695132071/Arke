@@ -944,8 +944,8 @@ fn files_dropped_on_the_recycle_bin_are_recycled(cx: &mut TestAppContext) {
     // x.txt onto the middle of the row: recycled.
     start_row_drag(cx, &view, 1);
     let bin = cx
-        .debug_bounds("recycle-drop")
-        .expect("the Recycle Bin row is drawn");
+        .debug_bounds("open-recycle")
+        .expect("the Recycle Bin is drawn");
     move_to(cx, bin.center());
     release_at(cx, bin.center() + point(px(1.), px(0.)), Modifiers::none());
     wait_shell("recycle", || !shell.ops().is_empty());

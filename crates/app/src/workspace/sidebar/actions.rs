@@ -365,12 +365,35 @@ impl Workspace {
             SidebarAction::NewTab => {
                 self.open_palette(&super::super::OpenPalette, window, cx);
             }
-            SidebarAction::OpenWorkspaces
-            | SidebarAction::SaveWorkspace
-            | SidebarAction::MoreWorkspaces => self.open_workspaces(window, cx),
-            SidebarAction::OpenWorkspace { name, .. } => {
-                self.open_saved_workspace(&name, window, cx);
+            SidebarAction::SaveWorkspace | SidebarAction::MoreWorkspaces => {
+                self.open_workspaces(window, cx);
             }
+            SidebarAction::OpenWorkspace { name, now, .. } => {
+                if !now {
+                    self.open_saved_workspace(&name, window, cx);
+                }
+            }
+            SidebarAction::OpenUnsavedTabs { now, .. } => {
+                if !now {
+                    self.open_unsaved_tabs(window, cx);
+                }
+            }
+            SidebarAction::WorkspaceWindow(name) => self.open_workspace_window(&name, cx),
+            SidebarAction::WorkspaceAuto { name, on } => {
+                self.set_workspace_auto(&name, !on, cx);
+            }
+            SidebarAction::UpdateWorkspace(name) => self.update_workspace(&name, cx),
+            SidebarAction::WorkspaceFirst { name, on } => {
+                Self::set_start_workspace((!on).then_some(name), cx);
+            }
+            SidebarAction::RenameWorkspace(name) => {
+                self.rename_workspace(name, window, cx);
+            }
+            SidebarAction::WorkspaceIcon(name) => {
+                self.pick_workspace_icon(name, window, cx);
+            }
+            SidebarAction::DeleteWorkspace(name) => self.delete_workspace(&name, cx),
+            SidebarAction::DeleteUnsavedTabs => self.delete_unsaved_tabs(cx),
             SidebarAction::OpenCommandPalette => {
                 self.open_command_palette(&super::super::OpenCommandPalette, window, cx);
             }

@@ -399,7 +399,19 @@ pub(crate) fn open_explorer_window(
         focus: true,
         asked: AskedFolder::None,
     };
+    // Or the workspace chosen to open first; a start on Home goes there as it switches
+    // (`restore.rs`).
+    let to_first = first_window && loaded && !start_default && bench.is_none() && as_tab.is_none();
     let handle = open_workspace_window(cx, services, start, bench, started_at, received)?;
+    let pinned = if to_first {
+        handle
+            .update(cx, |workspace, _, cx| {
+                workspace.go_to_start_workspace(&sessions, pinned, cx)
+            })
+            .ok()?
+    } else {
+        pinned
+    };
     // The pinned tabs in front of the last folder (#1107); a start on Home gets them as it
     // switches there (`restore.rs`).
     if let Some(pinned) = pinned.filter(|_| !start_default) {
@@ -430,6 +442,29 @@ fn last_window_split(cx: &mut App) -> bool {
     }
     let store = settings::SettingsStore::global(cx).read(cx);
     store.loaded && store.state.get().last_window_split()
+}
+
+/// A window of its own for a saved workspace, beside the one in use.
+pub(crate) fn open_saved_window(
+    cx: &mut App,
+    services: &Services,
+    session: settings::Session,
+) -> Option<gpui::WindowHandle<Workspace>> {
+    let path = session.tabs.first()?.panes.first()?.clone();
+    let remembered = (settings::SettingsStore::global(cx).read(cx).state.get())
+        .window
+        .clone();
+    let restored = later_window_bounds(false, remembered, cx);
+    let start = WindowStart {
+        path,
+        default: false,
+        session: Some(session),
+        bounds: restored.map(|r| r.bounds),
+        display: restored.and_then(|r| r.display),
+        focus: true,
+        asked: AskedFolder::None,
+    };
+    open_workspace_window(cx, services, start, None, Instant::now(), None)
 }
 
 /// A window for a tab dragged out of another one, at `bounds` (screen coordinates), whatever

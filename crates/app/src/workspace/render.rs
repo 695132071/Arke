@@ -81,6 +81,7 @@ impl Render for Workspace {
         let questions = self.render_covered_questions(window, cx);
         Self::whats_new_on_startup(window, cx);
         Self::welcome_on_startup(window, cx);
+        self.sync_shown_workspace(window, cx);
         self.save_session_if_changed(window, cx);
         self.refresh_compare(cx);
         let horizontal = Self::horizontal_tabs(cx);
@@ -88,7 +89,12 @@ impl Render for Workspace {
         // column goes (the layout editor brings it back while open, the hidden ones faded).
         let gone = horizontal && self.edit.is_none() && !theme::sidebar_collapsed() && {
             let runs = super::sidebar::SectionRuns::of(true, cx);
-            !runs.sticky_home && !runs.above_drawn && !runs.below_drawn
+            // Its bottom row stays for the Shelf and the Recycle Bin. With neither, Settings and
+            // the workspaces go to the title row (`window_lead`).
+            !runs.sticky_home
+                && !runs.above_drawn
+                && !runs.below_drawn
+                && super::sidebar::Sidebar::foot_items(cx).is_empty()
         };
         if theme::set_sidebar_gone(gone) {
             for spot in self.drawn().spots() {
@@ -336,6 +342,7 @@ impl Render for Workspace {
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())
             .children(self.saved.panel())
+            .children(self.saved.icon_picker())
             .children(self.palette.open.as_ref().map(|(palette, _)| {
                 // Ctrl+T: clicking the backdrop closes it.
                 let veil = div()
@@ -834,13 +841,6 @@ impl Workspace {
                 .into_any_element(),
         ];
         if part.ends_row() {
-            // The saved workspace this window shows, muted before its button (#269).
-            end.extend(self.workspace_label(cx).map(|label| {
-                label
-                    .max_w(crate::theme::scaled_px(160.))
-                    .into_any_element()
-            }));
-            end.push(Self::workspaces_button(cx.entity().downgrade()).into_any_element());
             end.push(sidebar::tab_layout_button(true).into_any_element());
         }
         // After the tabs, so it reads their layout of this frame.

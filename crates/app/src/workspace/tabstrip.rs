@@ -67,50 +67,29 @@ pub(super) struct TitleCells {
 /// into the "All tabs" list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct TitleFold {
-    /// The Workspaces button, left of the tabs.
-    pub(super) workspaces: bool,
     /// "+", right after the tabs.
     pub(super) new_tab: bool,
 }
 
 impl TitleFold {
-    /// Both buttons keep their place: the "All tabs" list has the tabs alone (the strip on a
-    /// row of its own, the stack in the sidebar).
-    pub(super) const KEPT: Self = Self {
-        workspaces: true,
-        new_tab: true,
-    };
+    /// It keeps its place: the "All tabs" list has the tabs alone (the strip on a row of its own,
+    /// the stack in the sidebar).
+    pub(super) const KEPT: Self = Self { new_tab: true };
 }
 
 /// What the title row keeps (`row` wide; `fixed`: its controls that always stay, the navigation
 /// group and the operations and window buttons, with the spaces between). The tabs give way
-/// first, down to nothing beside the "All tabs" button (`list`); then the Workspaces button
-/// (`workspaces`) and then "+" (`new_tab`) go into that list, so the drag area keeps `drag`.
-/// Before the row was laid out (`row` zero) everything stays.
+/// first, down to nothing beside the "All tabs" button (`list`); then "+" (`new_tab`) goes into
+/// that list, so the drag area keeps `drag`. Before the row was laid out (`row` zero) it stays.
 pub(super) fn title_fold(
     row: Pixels,
     fixed: Pixels,
-    workspaces: Pixels,
     new_tab: Pixels,
     list: Pixels,
     drag: Pixels,
 ) -> TitleFold {
-    let fits = |extra: Pixels| row <= Pixels::ZERO || fixed + list + drag + extra <= row;
-    if fits(workspaces + new_tab) {
-        TitleFold {
-            workspaces: true,
-            new_tab: true,
-        }
-    } else if fits(new_tab) {
-        TitleFold {
-            workspaces: false,
-            new_tab: true,
-        }
-    } else {
-        TitleFold {
-            workspaces: false,
-            new_tab: false,
-        }
+    TitleFold {
+        new_tab: row <= Pixels::ZERO || fixed + list + drag + new_tab <= row,
     }
 }
 
@@ -618,31 +597,15 @@ mod tests {
     /// the space around them (132), the list button (32) and the drag area (160).
     #[test]
     fn the_title_row_keeps_its_drag_area() {
-        let fold = |row: f32, nav: f32| {
-            title_fold(px(row), px(132. + nav), px(24.), px(32.), px(32.), px(160.))
-        };
-        let all = TitleFold {
-            workspaces: true,
-            new_tab: true,
-        };
+        let fold =
+            |row: f32, nav: f32| title_fold(px(row), px(132. + nav), px(32.), px(32.), px(160.));
+        let all = TitleFold::KEPT;
         // Navigation in the sidebar: room for everything (the tabs shrink beside them).
         assert_eq!(fold(472., 0.), all);
-        // The navigation group in the title bar too (three buttons, 100 px): the Workspaces
-        // button goes into the list first, then "+".
-        assert_eq!(
-            fold(472., 100.),
-            TitleFold {
-                workspaces: false,
-                new_tab: true,
-            }
-        );
-        assert_eq!(
-            fold(472., 134.),
-            TitleFold {
-                workspaces: false,
-                new_tab: false,
-            }
-        );
+        // The navigation group in the title bar too (three buttons, 100 px) still leaves "+" its
+        // place; with a fourth button it goes into the list.
+        assert_eq!(fold(472., 100.), all);
+        assert_eq!(fold(472., 134.), TitleFold { new_tab: false });
         // A wide window keeps them; one not laid out yet too.
         assert_eq!(fold(1252., 134.), all);
         assert_eq!(fold(0., 134.), all);

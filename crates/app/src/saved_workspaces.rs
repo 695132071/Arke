@@ -1,23 +1,31 @@
 //! Saved workspaces: a named set of tabs (with their split panes and folders) to come back to,
-//! like "Work" or "Photos". Opening one replaces the open tabs except the pinned ones.
+//! like "Work" or "Photos". Opening one replaces the open tabs. A window's pinned tabs belong to
+//! its workspace, like the others; what should be there in every workspace is a favorite.
+//!
+//! A workspace may keep up with the window that shows it (`auto`, on for those saved since 0.15),
+//! or stay as it was saved until it is updated. Tabs in no workspace are kept too when a window
+//! leaves them for one ([`Workspaces::unsaved`]).
 //!
 //! Stored in its own file, `%APPDATA%\Arke\workspaces.json`, next to `settings.json` (like
 //! `folder_views.json`): the entries are this computer's paths, so they stay out of settings
 //! export and import, and a damaged file only loses the saved workspaces. The file is read and
-//! written on background threads only.
+//! written on background threads only: soon after a change the user made, and what a workspace
+//! picked up by itself with the last session ([`WorkspaceStore::save_changes`]).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui::{App, AppContext, Context, Entity, Global, Task};
-use serde::{Deserialize, Serialize};
+use gpui::{App, AppContext, Context, Entity, Global, Subscription, Task};
+use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::settings::{Session, SessionSplit, SessionTab};
+use crate::settings::{Session, SessionSplit, SessionTab, SettingsStore};
+use crate::workspace_icon::WorkspaceIcon;
 
 /// A burst of changes (renaming twice, deleting a few) becomes one write.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
-/// Written into the file so a later format can tell old files apart.
-const FILE_VERSION: u32 = 1;
+/// Written into the file so a later format can tell old files apart. Files before 2 are from when
+/// pinned tabs stayed open in every workspace ([`Workspaces::add_pinned`]).
+const FILE_VERSION: u32 = 2;
 /// Longest name kept; the list is a menu, not a document.
 pub(crate) const NAME_MAX: usize = 60;
 
@@ -32,6 +40,78 @@ pub(crate) struct SavedWorkspace {
     /// Tabs on top: the window's two sides, when it had them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) split: Option<SessionSplit>,
+    /// It takes the tabs of the window that shows it as they change (#1064). Off for those saved
+    /// before 0.15, which people open to get back to where they started.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) auto: bool,
+    /// Shown instead of the first letter of its name.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_icon"
+    )]
+    pub(crate) icon: Option<WorkspaceIcon>,
+}
+
+/// An icon a later version knows and this one doesn't is none, not a workspace lost.
+fn known_icon<'de, D: Deserializer<'de>>(from: D) -> Result<Option<WorkspaceIcon>, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+impl SavedWorkspace {
+    /// Its tabs as a window restores them, shown as this workspace.
+    pub(crate) fn session(&self) -> Session {
+        Session {
+            tabs: self.tabs.clone(),
+            active: self.active,
+            workspace: Some(crate::settings::SessionWorkspace {
+                name: self.name.clone(),
+                tabs: (0..self.tabs.len()).collect(),
+                other: serde_json::Map::new(),
+            }),
+            split: self.split.clone(),
+            other: serde_json::Map::new(),
+        }
+    }
+
+    /// Whether it has `tab`'s folders in a pinned tab.
+    pub(crate) fn has_pinned(&self, tab: &SessionTab) -> bool {
+        self.tabs.iter().any(|t| t.pinned && same_folders(t, tab))
+    }
+
+    /// Takes the tabs of a window. Returns whether that changed anything.
+    fn take_tabs(&mut self, session: &Session) -> bool {
+        if self.tabs == session.tabs && self.active == session.active && self.split == session.split
+        {
+            return false;
+        }
+        self.tabs.clone_from(&session.tabs);
+        self.active = session.active;
+        self.split.clone_from(&session.split);
+        true
+    }
+}
+
+/// Puts `tabs` before `into`'s own, whose active tab and sides stay the ones they were. On a
+/// window with two sides they are on the left one.
+fn put_in_front(tabs: Vec<SessionTab>, into: &mut SavedWorkspace) {
+    let by = tabs.len();
+    into.tabs.splice(0..0, tabs);
+    into.active += by;
+    if let Some(split) = into.split.as_mut() {
+        split.right_from += by;
+        split.shown = split.shown.map(|ix| ix + by);
+    }
+}
+
+/// Whether two tabs show the same folders, however they are spelled.
+fn same_folders(a: &SessionTab, b: &SessionTab) -> bool {
+    a.panes.len() == b.panes.len()
+        && a.panes
+            .iter()
+            .zip(&b.panes)
+            .all(|(a, b)| arke_core::path::same(a, b))
 }
 
 /// Why a name can't be used. Display is the localized message shown under the name field.
@@ -78,7 +158,7 @@ pub(crate) fn clean_name(name: &str) -> String {
         .to_owned()
 }
 
-fn same_name(a: &str, b: &str) -> bool {
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
@@ -86,11 +166,102 @@ fn same_name(a: &str, b: &str) -> bool {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Workspaces {
     list: Vec<SavedWorkspace>,
+    /// The tabs a window was on, in no workspace, when it went to one: kept without asking, so
+    /// switching never loses any.
+    unsaved: Option<Session>,
 }
 
 impl Workspaces {
     pub(crate) fn list(&self) -> &[SavedWorkspace] {
         &self.list
+    }
+
+    /// The tabs kept that are in no workspace.
+    pub(crate) const fn unsaved(&self) -> Option<&Session> {
+        self.unsaved.as_ref()
+    }
+
+    /// Keeps the tabs of a window that goes to a workspace from none. Those another window left
+    /// stay: the new ones go after them, but for the folders already there.
+    pub(crate) fn keep_unsaved(&mut self, session: &Session) {
+        let Some(kept) = self.unsaved.as_mut() else {
+            self.unsaved = (!session.tabs.is_empty()).then(|| Session {
+                workspace: None,
+                ..session.clone()
+            });
+            return;
+        };
+        // On the left of two sides, as every tab without a side of its own.
+        let mut at = (kept.split.as_ref()).map_or(kept.tabs.len(), |split| split.right_from);
+        for tab in &session.tabs {
+            if kept.tabs.iter().any(|t| same_folders(t, tab)) {
+                continue;
+            }
+            kept.tabs.insert(at, tab.clone());
+            let moved = |ix: usize| ix + usize::from(ix >= at);
+            kept.active += usize::from(kept.active >= at);
+            if let Some(split) = kept.split.as_mut() {
+                split.right_from += 1;
+                split.shown = split.shown.map(moved);
+            }
+            at += 1;
+        }
+    }
+
+    /// Takes the kept tabs out: a window opens them, or they are deleted.
+    pub(crate) const fn take_unsaved(&mut self) -> Option<Session> {
+        self.unsaved.take()
+    }
+
+    /// Puts the kept tabs back after they were deleted (Undo), with any kept since.
+    pub(crate) fn put_back_unsaved(&mut self, session: Session) {
+        let since = self.unsaved.replace(session);
+        if let Some(since) = since {
+            self.keep_unsaved(&since);
+        }
+    }
+
+    /// The window showing the workspace `name` has these tabs now: kept in it when it keeps up
+    /// with its window. Returns whether it changed.
+    pub(crate) fn follow(&mut self, name: &str, session: &Session) -> bool {
+        !session.tabs.is_empty()
+            && (self.list.iter_mut())
+                .find(|w| w.auto && same_name(&w.name, name))
+                .is_some_and(|w| w.take_tabs(session))
+    }
+
+    /// Changes the workspace called `name`, for its icon and whether it keeps up.
+    pub(crate) fn change(&mut self, name: &str, f: impl FnOnce(&mut SavedWorkspace)) {
+        if let Some(w) = self.list.iter_mut().find(|w| same_name(&w.name, name)) {
+            f(w);
+        }
+    }
+
+    /// The tabs pinned when Arke still kept them open in every workspace go into each one, so no
+    /// workspace is without them now that they belong to one. Once, on reading an older file.
+    fn add_pinned(&mut self, pinned: &[SessionTab]) {
+        for saved in &mut self.list {
+            let missing: Vec<SessionTab> = pinned
+                .iter()
+                .filter(|tab| !saved.has_pinned(tab))
+                .cloned()
+                .collect();
+            put_in_front(missing, saved);
+        }
+    }
+
+    /// Adds what the file holds to what was saved before it was read.
+    fn add_read(&mut self, read: Self) {
+        let new = std::mem::replace(self, read);
+        for saved in new.list {
+            match (self.list.iter_mut()).find(|w| same_name(&w.name, &saved.name)) {
+                Some(old) => *old = saved,
+                None => self.list.push(saved),
+            }
+        }
+        if let Some(unsaved) = new.unsaved {
+            self.keep_unsaved(&unsaved);
+        }
     }
 
     /// The workspace called `name` (any case).
@@ -99,7 +270,8 @@ impl Workspaces {
     }
 
     /// Saves `tabs` under `name`. An existing workspace of that name (any case) is replaced in
-    /// place, keeping its spot in the list. Tabs without a folder are not saved.
+    /// place, keeping its spot in the list, its icon and whether it keeps up with its window; a
+    /// new one does. Tabs without a folder are not saved.
     pub(crate) fn save(
         &mut self,
         name: &str,
@@ -116,9 +288,17 @@ impl Workspaces {
             name: name.clone(),
             tabs,
             split: None,
+            auto: true,
+            icon: None,
         };
         match self.list.iter_mut().find(|w| same_name(&w.name, &name)) {
-            Some(old) => *old = saved,
+            Some(old) => {
+                *old = SavedWorkspace {
+                    auto: old.auto,
+                    icon: old.icon.take(),
+                    ..saved
+                }
+            }
             None => self.list.push(saved),
         }
         Ok(name)
@@ -203,11 +383,21 @@ impl Workspaces {
 struct StoredFile<'a> {
     version: u32,
     workspaces: &'a [SavedWorkspace],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unsaved: Option<&'a Session>,
+}
+
+/// What the file held.
+#[derive(Debug, Default, PartialEq)]
+struct Read {
+    workspaces: Workspaces,
+    /// Written before pinned tabs belonged to a workspace: they are to be added to each.
+    without_pinned: bool,
 }
 
 /// Parse the file. Entries that can't be read (a mangled hand edit) are skipped one by one, and a
 /// name listed twice keeps its first entry.
-fn parse(bytes: &[u8], path: &Path) -> Result<Workspaces, WorkspacesError> {
+fn parse(bytes: &[u8], path: &Path) -> Result<Read, WorkspacesError> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     let value: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|source| WorkspacesError::Parse {
@@ -228,16 +418,28 @@ fn parse(bytes: &[u8], path: &Path) -> Result<Workspaces, WorkspacesError> {
         if name.is_empty() || out.get(&name).is_some() {
             continue;
         }
+        // Drawn from the first frame on, so decoded here.
+        if let Some(WorkspaceIcon::Picture(picture)) = &saved.icon {
+            picture.decode();
+        }
         out.list.push(SavedWorkspace { name, ..saved });
     }
-    Ok(out)
+    out.unsaved = value
+        .get("unsaved")
+        .and_then(|kept| serde_json::from_value::<Session>(kept.clone()).ok())
+        .filter(|kept| !kept.tabs.is_empty());
+    let version = value.get("version").and_then(serde_json::Value::as_u64);
+    Ok(Read {
+        without_pinned: version.is_none_or(|v| v < 2) && !out.list.is_empty(),
+        workspaces: out,
+    })
 }
 
 /// Read the file; a missing file is simply no workspaces yet.
-fn load(path: &Path) -> Result<Workspaces, WorkspacesError> {
+fn load(path: &Path) -> Result<Read, WorkspacesError> {
     match std::fs::read(path) {
         Ok(bytes) => parse(&bytes, path),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Workspaces::default()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Read::default()),
         Err(source) => Err(WorkspacesError::Read {
             path: path.to_path_buf(),
             source,
@@ -246,7 +448,7 @@ fn load(path: &Path) -> Result<Workspaces, WorkspacesError> {
 }
 
 /// Write through a temporary file and a rename, so a crash halfway never leaves a broken file.
-fn save(path: &Path, list: &[SavedWorkspace]) -> Result<(), WorkspacesError> {
+fn save(path: &Path, saved: &Workspaces) -> Result<(), WorkspacesError> {
     let write_err = |source| WorkspacesError::Write {
         path: path.to_path_buf(),
         source,
@@ -256,7 +458,8 @@ fn save(path: &Path, list: &[SavedWorkspace]) -> Result<(), WorkspacesError> {
     }
     let json = serde_json::to_vec_pretty(&StoredFile {
         version: FILE_VERSION,
-        workspaces: list,
+        workspaces: &saved.list,
+        unsaved: saved.unsaved.as_ref(),
     })
     .map_err(WorkspacesError::Encode)?;
     let tmp = path.with_extension("json.tmp");
@@ -271,11 +474,17 @@ pub(crate) fn default_path() -> Option<PathBuf> {
 /// The app-wide list. Windows read it to draw the Workspaces panel; it saves itself.
 pub(crate) struct WorkspaceStore {
     workspaces: Workspaces,
-    /// Changed before the file finished loading (kept over what was on disk).
-    dirty: bool,
+    /// The file was read, or there is none to read. Nothing is written before: that would replace
+    /// it with only what this start saved.
+    loaded: bool,
+    /// Changed since it was last given to the writer.
+    changed: bool,
     path: Option<PathBuf>,
-    writer: Option<flume::Sender<Vec<SavedWorkspace>>>,
+    writer: Option<flume::Sender<(Workspaces, Option<flume::Sender<()>>)>>,
     save_task: Option<Task<()>>,
+    /// Until the settings are read, which say what was pinned ([`Workspaces::add_pinned`]).
+    waiting: Option<Subscription>,
+    _quit: Option<Subscription>,
 }
 
 struct GlobalWorkspaces(Entity<WorkspaceStore>);
@@ -286,40 +495,77 @@ impl WorkspaceStore {
     /// Create the app-wide list and read the file in the background. `path` is `None` to keep it
     /// in memory only (tests, benchmarks).
     pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
-        let store = cx.new(|_| Self {
+        let store = cx.new(|cx| Self {
             workspaces: Workspaces::default(),
-            dirty: false,
+            loaded: path.is_none(),
+            changed: false,
             path: path.clone(),
             writer: None,
             save_task: None,
+            waiting: None,
+            _quit: path
+                .is_some()
+                .then(|| cx.on_app_quit(Self::save_before_quit)),
         });
         cx.set_global(GlobalWorkspaces(store.clone()));
         let Some(path) = path else {
             return store;
         };
-        let (tx, rx) = flume::bounded::<Workspaces>(1);
+        let (tx, rx) = flume::bounded::<Read>(1);
         crate::explorer::spawn_thread("workspaces-load", move || {
-            let list = load(&path).unwrap_or_else(|err| {
+            let read = load(&path).unwrap_or_else(|err| {
                 // Keep the broken file for the user to look at; it is replaced on the next save
                 log::warn!("{err}");
-                Workspaces::default()
+                Read::default()
             });
-            let _ = tx.send(list);
+            let _ = tx.send(read);
         });
         let weak = store.downgrade();
         cx.spawn(async move |cx| {
-            let Ok(loaded) = rx.recv_async().await else {
+            let Ok(read) = rx.recv_async().await else {
                 return;
             };
-            let _ = weak.update(cx, |store, cx| {
-                if !store.dirty {
-                    store.workspaces = loaded;
-                }
-                cx.notify();
-            });
+            let _ = weak.update(cx, |store, cx| store.was_read(read, cx));
         })
         .detach();
         store
+    }
+
+    /// The file was read. One from before pinned tabs belonged to a workspace waits for the
+    /// settings, which come with the last session's tabs.
+    fn was_read(&mut self, read: Read, cx: &mut Context<Self>) {
+        let settings = SettingsStore::global(cx);
+        if read.without_pinned && !settings.read(cx).loaded {
+            let mut waiting = Some(read);
+            self.waiting = Some(cx.observe(&settings, move |store, settings, cx| {
+                if settings.read(cx).loaded
+                    && let Some(read) = waiting.take()
+                {
+                    store.was_read(read, cx);
+                }
+            }));
+            return;
+        }
+        let Read {
+            mut workspaces,
+            without_pinned,
+        } = read;
+        if without_pinned {
+            let pinned = settings.read(cx).state.get().last_pinned_tabs();
+            workspaces.add_pinned(&pinned.tabs);
+        }
+        self.workspaces.add_read(workspaces);
+        self.loaded = true;
+        if without_pinned || self.changed {
+            self.changed = true;
+            self.schedule_save(cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether the saved workspaces are known yet.
+    pub(crate) const fn loaded(&self) -> bool {
+        self.loaded
     }
 
     /// The app-wide list; created in memory only if nothing set it up (GPUI tests).
@@ -348,46 +594,86 @@ impl WorkspaceStore {
         let before = self.workspaces.clone();
         let out = f(&mut self.workspaces);
         if self.workspaces != before {
-            self.dirty = true;
+            self.changed = true;
             self.schedule_save(cx);
             cx.notify();
         }
         out
     }
 
+    /// The window showing the workspace `name` has these tabs now ([`Workspaces::follow`]). Every
+    /// folder opened comes here, so nothing is drawn again for it and it is written with the last
+    /// session ([`Self::save_changes`]), not each time.
+    pub(crate) fn follow(&mut self, name: &str, session: &Session) {
+        if self.loaded && self.workspaces.follow(name, session) {
+            self.changed = true;
+        }
+    }
+
     fn schedule_save(&mut self, cx: &mut Context<Self>) {
-        if self.path.is_none() {
+        if self.path.is_none() || !self.loaded {
             return;
         }
         self.save_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
-            let _ = this.update(cx, |store, _| store.send_to_writer());
+            let _ = this.update(cx, |store, _| store.send_to_writer(None));
         }));
     }
 
-    fn send_to_writer(&mut self) {
+    /// Writes what changed, at the moments the last session is written
+    /// (`session_state::save_soon`).
+    pub(crate) fn save_changes(cx: &mut App) {
+        if let Some(store) = Self::try_global(cx) {
+            store.update(cx, |store, _| store.send_to_writer(None));
+        }
+    }
+
+    /// Quitting: what changed is written before the process ends.
+    fn save_before_quit(&mut self, _: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
+        let (tx, rx) = flume::bounded::<()>(1);
+        let sent = self.send_to_writer(Some(tx));
+        async move {
+            if sent {
+                let _ = rx.recv_async().await;
+            }
+        }
+    }
+
+    /// Gives the writer the workspaces if they changed since it last got them; `written` hears
+    /// once they are in the file. Returns whether anything was sent.
+    fn send_to_writer(&mut self, written: Option<flume::Sender<()>>) -> bool {
         let Some(path) = self.path.clone() else {
-            return;
+            return false;
         };
-        let list = self.workspaces.list.clone();
+        if !self.loaded || !self.changed {
+            return false;
+        }
         let writer = self.writer.get_or_insert_with(|| {
-            let (tx, rx) = flume::unbounded::<Vec<SavedWorkspace>>();
+            let (tx, rx) = flume::unbounded::<(Workspaces, Option<flume::Sender<()>>)>();
             // One thread writes in order, so an older list can never land after a newer one.
             crate::explorer::spawn_thread("workspaces-save", move || {
-                while let Ok(mut list) = rx.recv() {
+                while let Ok(mut next) = rx.recv() {
+                    let mut waiting: Vec<flume::Sender<()>> = next.1.take().into_iter().collect();
                     while let Ok(newer) = rx.try_recv() {
-                        list = newer;
+                        next = newer;
+                        waiting.extend(next.1.take());
                     }
-                    if let Err(err) = save(&path, &list) {
+                    if let Err(err) = save(&path, &next.0) {
                         log::warn!("{err}");
+                    }
+                    for tx in waiting {
+                        let _ = tx.send(());
                     }
                 }
             });
             tx
         });
-        if writer.send(list).is_err() {
+        if writer.send((self.workspaces.clone(), written)).is_err() {
             self.writer = None;
+            return false;
         }
+        self.changed = false;
+        true
     }
 }
 
@@ -408,6 +694,116 @@ mod tests {
             expanded: Vec::new(),
             other: serde_json::Map::new(),
         }
+    }
+
+    fn session(tabs: Vec<SessionTab>) -> Session {
+        Session {
+            tabs,
+            ..Session::default()
+        }
+    }
+
+    fn pinned(path: &str) -> SessionTab {
+        SessionTab {
+            pinned: true,
+            ..tab(&[path])
+        }
+    }
+
+    fn folders(tabs: &[SessionTab]) -> Vec<&Path> {
+        tabs.iter().map(|t| t.panes[0].as_path()).collect()
+    }
+
+    /// Only a workspace that keeps up with its window takes the window's tabs: one saved now does,
+    /// one saved before 0.15 stays as it was (#1064).
+    #[test]
+    fn only_a_workspace_that_keeps_up_takes_new_tabs() {
+        let old = br#"{"version": 1, "workspaces": [
+            {"name": "Old", "tabs": [{"panes": ["C:\\a"]}]}
+        ]}"#;
+        let mut w = parse(old, Path::new("w.json")).unwrap().workspaces;
+        w.save("New", vec![tab(&[r"C:\a"])], 0).unwrap();
+        let now = session(vec![tab(&[r"C:\b"]), tab(&[r"C:\c"])]);
+        assert!(!w.follow("Old", &now));
+        assert_eq!(folders(&w.get("Old").unwrap().tabs), [Path::new(r"C:\a")]);
+        assert!(w.follow("new", &now));
+        assert_eq!(w.get("New").unwrap().tabs, now.tabs);
+        assert!(!w.follow("New", &now), "nothing changed");
+        assert!(!w.follow("New", &session(Vec::new())), "never emptied");
+        // Saved over: it stays as the user set it.
+        w.save("old", now.tabs, 0).unwrap();
+        assert!(!w.get("Old").unwrap().auto);
+    }
+
+    /// The tabs kept from two windows are all there, each folder once, on the side they were on.
+    #[test]
+    fn unsaved_tabs_add_up() {
+        let mut w = Workspaces::default();
+        w.keep_unsaved(&session(Vec::new()));
+        assert!(w.unsaved().is_none());
+        let mut two = session(vec![tab(&[r"C:\left"]), tab(&[r"C:\right"])]);
+        two.active = 1;
+        two.split = Some(SessionSplit {
+            right_from: 1,
+            shown: [0, 1],
+            ratio: 0.5,
+            synced: false,
+            other: serde_json::Map::new(),
+        });
+        w.keep_unsaved(&two);
+        assert_eq!(w.unsaved(), Some(&two));
+        w.keep_unsaved(&session(vec![tab(&[r"C:\right"]), tab(&[r"C:\more"])]));
+        let kept = w.take_unsaved().unwrap();
+        assert_eq!(
+            folders(&kept.tabs),
+            [r"C:\left", r"C:\more", r"C:\right"].map(Path::new)
+        );
+        assert_eq!(kept.active, 2, "the same tab in front");
+        let split = kept.split.as_ref().unwrap();
+        assert_eq!((split.right_from, split.shown), (2, [0, 2]));
+        assert!(w.unsaved().is_none(), "taken");
+
+        // Deleted, and others kept before Undo: none is lost.
+        w.keep_unsaved(&session(vec![tab(&[r"C:\new"])]));
+        w.put_back_unsaved(kept);
+        assert_eq!(w.unsaved().unwrap().tabs.len(), 4);
+    }
+
+    /// The pinned tabs go into every workspace once, in front, but for those it has pinned; its
+    /// active tab and sides stay the same tabs (#1530).
+    #[test]
+    fn pinned_tabs_are_added_to_older_workspaces() {
+        let old = br#"{"version": 1, "workspaces": [
+            {"name": "A", "tabs": [{"panes": ["C:\\a"]}, {"panes": ["C:\\b"]}], "active": 1,
+             "split": {"right_from": 1, "shown": [0, 1]}},
+            {"name": "B", "tabs": [{"panes": ["C:\\p"], "pinned": true}]}
+        ]}"#;
+        let read = parse(old, Path::new("w.json")).unwrap();
+        assert!(read.without_pinned);
+        let mut w = read.workspaces;
+        w.add_pinned(&[pinned(r"C:\p")]);
+        let a = w.get("A").unwrap();
+        assert_eq!(folders(&a.tabs), [r"C:\p", r"C:\a", r"C:\b"].map(Path::new));
+        assert!(a.tabs[0].pinned);
+        assert_eq!(a.active, 2);
+        let split = a.split.as_ref().unwrap();
+        assert_eq!((split.right_from, split.shown), (2, [1, 2]));
+        assert_eq!(w.get("B").unwrap().tabs.len(), 1, "it has it pinned");
+    }
+
+    /// What was saved before the file was read is added to it, not written over it.
+    #[test]
+    fn the_file_is_added_to_what_was_saved_first() {
+        let mut read = Workspaces::default();
+        read.save("A", vec![tab(&[r"C:\a"])], 0).unwrap();
+        read.save("B", vec![tab(&[r"C:\b"])], 0).unwrap();
+        let mut now = Workspaces::default();
+        now.save("b", vec![tab(&[r"C:\new"])], 0).unwrap();
+        now.save("C", vec![tab(&[r"C:\c"])], 0).unwrap();
+        now.add_read(read);
+        let names: Vec<&str> = now.list().iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["A", "b", "C"]);
+        assert_eq!(folders(&now.get("B").unwrap().tabs), [Path::new(r"C:\new")]);
     }
 
     #[test]
@@ -514,8 +910,9 @@ mod tests {
         split.expanded = vec![vec!["src".into(), r"src\app".into()], Vec::new()];
         let mut w = Workspaces::default();
         w.save("Tree", vec![split.clone()], 0).unwrap();
-        save(&path, w.list()).unwrap();
-        assert_eq!(load(&path).unwrap().get("Tree").unwrap().tabs, [split]);
+        save(&path, &w).unwrap();
+        let read = load(&path).unwrap().workspaces;
+        assert_eq!(read.get("Tree").unwrap().tabs, [split]);
 
         let parsed = parse(
             br#"{"version": 1, "workspaces": [
@@ -524,7 +921,8 @@ mod tests {
             ]}"#,
             &path,
         )
-        .unwrap();
+        .unwrap()
+        .workspaces;
         assert!(parsed.get("Old").unwrap().tabs[0].expanded.is_empty());
         let odd = parsed.get("Odd").expect("the workspace still loads");
         assert!(odd.tabs[0].expanded.is_empty());
@@ -547,15 +945,21 @@ mod tests {
         let tmp_dir = tempfile::tempdir().unwrap();
         let dir = tmp_dir.path().to_path_buf();
         let path = dir.join("workspaces.json");
-        assert!(load(&path).unwrap().list().is_empty(), "no file yet");
+        assert_eq!(load(&path).unwrap(), Read::default(), "no file yet");
         let mut w = Workspaces::default();
         let mut split = tab(&[r"C:\left", r"D:\right"]);
         split.pinned = true;
         split.synced = true;
         split.active_pane = 1;
         w.save("Both", vec![split, tab(&[r"C:\x"])], 1).unwrap();
-        save(&path, w.list()).unwrap();
-        assert_eq!(load(&path).unwrap(), w);
+        w.change("Both", |w| {
+            w.icon = Some(WorkspaceIcon::Glyph("camera".into()));
+        });
+        w.keep_unsaved(&session(vec![tab(&[r"C:\loose"])]));
+        save(&path, &w).unwrap();
+        let read = load(&path).unwrap();
+        assert_eq!(read.workspaces, w);
+        assert!(!read.without_pinned, "written by this version");
 
         let mut bytes = vec![0xEF, 0xBB, 0xBF];
         bytes.extend_from_slice(
@@ -567,7 +971,7 @@ mod tests {
                 {"name": "Two", "tabs": [], "active": 3}
             ]}"#,
         );
-        let parsed = parse(&bytes, &path).unwrap();
+        let parsed = parse(&bytes, &path).unwrap().workspaces;
         let names: Vec<&str> = parsed.list().iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["One", "Two"]);
         assert!((parsed.get("one").unwrap().tabs[0].ratio - 0.5).abs() < f32::EPSILON);

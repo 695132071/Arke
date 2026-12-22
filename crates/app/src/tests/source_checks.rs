@@ -373,7 +373,8 @@ const STAYS_LOCAL: &[&str] = &[
     // Navigation rows at the sidebar's foot (Home, Settings): a sidebar row's look, with the
     // current place's selection.
     "workspace/home_page.rs render_home_button",
-    "workspace/settings_panel.rs render_settings_button",
+    // The sidebar's bottom row: square buttons, raised while what they stand for is shown.
+    "workspace/sidebar/foot.rs foot_button",
     // The collapsed sidebar's rail: square buttons the rail's width, named on hover.
     "workspace/rail.rs rail_button",
     "workspace/rail.rs sidebar_toggle",
@@ -865,8 +866,8 @@ const DROPS: &[(&str, usize, usize, &str)] = &[
     (
         "workspace/rail.rs",
         0,
-        3,
-        "the collapsed sidebar's folders, the zips among its favorites and its Recycle Bin",
+        2,
+        "the collapsed sidebar's folders and the zips among its favorites",
     ),
     ("workspace/render.rs", 1, 0, "a tab after the last one"),
     (
@@ -881,6 +882,12 @@ const DROPS: &[(&str, usize, usize, &str)] = &[
         3,
         3,
         "a favorite's folder, the gaps between favorites, the Recycle Bin; favorites reordered",
+    ),
+    (
+        "workspace/sidebar/foot.rs",
+        0,
+        2,
+        "the bottom row's Recycle Bin, and a workspace, which takes an icon",
     ),
     (
         "workspace/sidebar/layout.rs",
