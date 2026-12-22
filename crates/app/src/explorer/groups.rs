@@ -435,9 +435,10 @@ fn group_of(entry: &Entry, column: SortColumn, folders_apart: bool, today: Today
     match column {
         SortColumn::Name => name_group(entry),
         SortColumn::Modified => date_group(entry.modified, today),
-        // By Dimensions and Length too: those arrive in the background, so sections can't be made
-        // from them without regrouping as they come; the sections are the files' types instead.
-        SortColumn::Type | SortColumn::Dimensions | SortColumn::Length => {
+        // By Dimensions, Length and Bitrate too: those arrive in the background, so sections can't
+        // be made from them without regrouping as they come; the sections are the files' types
+        // instead.
+        SortColumn::Type | SortColumn::Dimensions | SortColumn::Length | SortColumn::Bitrate => {
             arke_core::format::type_label(entry)
         }
         SortColumn::Size => size_group(entry),

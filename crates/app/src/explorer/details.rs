@@ -509,7 +509,7 @@ impl Explorer {
             return cell.flex_1().min_w_0().into_any_element();
         }
         let cell = cell.w(self.col_width(col)).flex_none();
-        let cell = if matches!(col, Col::Size | Col::Packed | Col::Ratio) {
+        let cell = if matches!(col, Col::Size | Col::Bitrate | Col::Packed | Col::Ratio) {
             cell.justify_end()
         } else {
             cell
@@ -728,6 +728,7 @@ impl Explorer {
             },
             Col::Dimensions => text_w(&self.dimensions_text(entry), theme::fs_12()),
             Col::Length => text_w(&self.length_text(entry), theme::fs_12()),
+            Col::Bitrate => text_w(&self.bitrate_text(entry), theme::fs_12()),
             Col::Packed => text_w(&self.packed_text(entry), theme::fs_14()),
             Col::Ratio => text_w(&self.ratio_text(entry), theme::fs_14()),
             // Only search results have it.
@@ -820,6 +821,9 @@ impl Explorer {
                     Col::LinkTarget => self.link_target_cell(entry, width),
                     Col::Dimensions => text_cell(col, width, self.dimensions_text(entry)),
                     Col::Length => text_cell(col, width, self.length_text(entry)),
+                    Col::Bitrate => text_div(col, width, self.bitrate_text(entry))
+                        .text_right()
+                        .into_any_element(),
                     Col::Packed => number_cell(col, width, self.packed_text(entry)),
                     Col::Ratio => number_cell(col, width, self.ratio_text(entry)),
                     // Never listed after Name (Location only exists in search results).

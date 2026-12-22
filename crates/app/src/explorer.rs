@@ -29,6 +29,7 @@ pub(crate) mod ahead;
 mod asked_sizes;
 mod bar_layout;
 mod bin_ask;
+mod bitrate;
 pub(crate) mod checks;
 mod cloud;
 mod columns;
@@ -714,8 +715,8 @@ pub(crate) enum AppEvent {
         job: u64,
         batch: Vec<photos::Found>,
     },
-    /// The sizes and lengths the Dimensions and Length columns' reader found for the folder it
-    /// was started for (`token`, `explorer/reads.rs`).
+    /// The sizes, lengths and bitrates the Dimensions, Length and Bitrate columns' reader found
+    /// for the folder it was started for (`token`, `explorer/reads.rs`).
     MediaReads {
         token: u64,
         found: Vec<reads::Found>,
@@ -1040,7 +1041,7 @@ pub(crate) fn claim_cold_start(started_at: Instant) -> bool {
 }
 
 /// A sort running in the background: (folder, content version, sort, folder size version, system
-/// type name version, picture size version, length version) it was started with.
+/// type name version, picture size version, media details version) it was started with.
 type SortJob = (
     Gen,
     u64,
@@ -1067,8 +1068,8 @@ struct Resort {
     /// Picture size version the current order was sorted with (dir, content version, size
     /// version). `None` if the Dimensions column wasn't used.
     pixels: Option<(Gen, u64, u64)>,
-    /// The same for the lengths of the Length column.
-    lengths: Option<(Gen, u64, u64)>,
+    /// The same for what the Length and Bitrate columns read from the media files.
+    media: Option<(Gen, u64, u64)>,
 }
 
 /// What the pane row decided on this frame that others act on (#474).
@@ -1123,7 +1124,8 @@ pub(crate) struct Explorer {
     pub(crate) localized: localized_names::LocalizedNames,
     /// The Details view's divider drag and link targets (`details.rs` keeps them).
     details: details::DetailsView,
-    /// Sizes and lengths of the Dimensions and Length columns and of a sort by them
+    /// Sizes, lengths and bitrates of the Dimensions, Length and Bitrate columns and of a sort by
+    /// them
     /// (`reads.rs` keeps them).
     reads: reads::Reads,
     /// What an archive says of the items shown (packed sizes, what needs the password).

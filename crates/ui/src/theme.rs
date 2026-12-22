@@ -608,6 +608,7 @@ text_width!(col_permissions, 90.);
 text_width!(col_link_target, 240.);
 text_width!(col_dimensions, 110.);
 text_width!(col_length, 84.);
+text_width!(col_bitrate, 96.);
 text_width!(col_packed, 112.);
 text_width!(col_ratio, 64.);
 text_width!(col_location, 260.);

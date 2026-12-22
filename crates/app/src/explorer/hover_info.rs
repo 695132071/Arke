@@ -197,7 +197,7 @@ fn has_more(entry: &Entry) -> bool {
 }
 
 /// What the file says of itself: a program's description and version, a picture's or video's size
-/// in pixels, a video's or song's length.
+/// in pixels, a video's or song's length and bitrate.
 fn read_more(
     fs: &dyn arke_core::Fs,
     shell: &dyn Shell,
