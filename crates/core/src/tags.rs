@@ -13,14 +13,16 @@
 //!
 //! The file is a journal, one JSON object a line, each saying what one item has from then on (or
 //! that something moved). A change appends a line or a few however many items are tagged, and a
-//! line cut off by a power cut loses only itself. It is written afresh once most of it is old. It
-//! also says up to when each folder's files were read for tags from elsewhere ([`CaughtUp`]).
+//! line cut off by a power cut loses only itself, as the next one starts on a line of its own. It is
+//! written afresh once most of it is old, or some of it can't be read. It also says up to when each
+//! folder's files were read for tags from elsewhere ([`CaughtUp`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::SystemTime;
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use crate::path::{child_key, key};
@@ -809,7 +811,11 @@ impl TagItems {
     #[must_use]
     pub fn read(text: &str) -> Read {
         let mut read = Read::default();
-        for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let mut lines = text
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .peekable();
+        while let Some(line) = lines.next() {
             read.lines += 1;
             match serde_json::from_str::<Line>(line) {
                 Ok(Line::Has {
@@ -841,6 +847,14 @@ impl TagItems {
                 Ok(Line::Begun { begun }) => read.caught_up.begun = Some(begun),
                 Ok(Line::CaughtUp { folder, to }) => {
                     read.caught_up.folders.insert(folder, to);
+                }
+                // Whole, and of a kind this version doesn't know.
+                Err(_) if serde_json::from_str::<IgnoredAny>(line).is_ok() => {
+                    read.unknown.push(line.to_owned());
+                }
+                Err(_) if lines.peek().is_none() && !text.ends_with('\n') => {
+                    read.torn = true;
+                    log::info!("the last line of the tags was cut off");
                 }
                 Err(err) => {
                     read.unread += 1;
@@ -906,8 +920,12 @@ pub struct Read {
     pub caught_up: CaughtUp,
     /// How many lines it has.
     pub lines: usize,
-    /// How many of them couldn't be read.
+    /// How many of them couldn't be read, those below aside.
     pub unread: usize,
+    /// Its last line was cut off as it was written: that change is lost, and nothing before it.
+    pub torn: bool,
+    /// Lines a later version wrote, as they are: written afresh, the journal keeps them.
+    pub unknown: Vec<String>,
 }
 
 impl Read {
@@ -915,7 +933,8 @@ impl Read {
     #[must_use]
     pub fn mostly_old(&self) -> bool {
         let times = self.caught_up.lines().count();
-        self.lines > 2 * (self.items.items.len() + self.tags.len() + times)
+        let new = self.items.items.len() + self.tags.len() + times + self.unknown.len();
+        self.lines > 2 * new
     }
 }
 

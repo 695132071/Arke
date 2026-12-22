@@ -217,6 +217,11 @@ impl FakeFs {
         self.state.lock().contents.insert(path.into(), bytes);
     }
 
+    /// Makes `read` of `path` fail until it has content again; it stays listed.
+    pub fn clear_content(&self, path: impl AsRef<Path>) {
+        self.state.lock().contents.remove(path.as_ref());
+    }
+
     /// Makes every read of `path` sleep for `delay` first.
     pub fn set_delay(&self, path: impl Into<PathBuf>, delay: Duration) {
         self.state.lock().delays.insert(path.into(), delay);

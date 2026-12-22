@@ -316,10 +316,32 @@ fn a_damaged_journal_keeps_the_rest() {
     let text = lines_text(tags.take_lines());
     let cut = &text[..text.len() - 6];
     let read = TagItems::read(cut);
-    assert_eq!(read.unread, 1);
+    assert!(read.torn);
+    assert_eq!(read.unread, 0, "the last line only, which says nothing");
     assert_eq!(read.items.of(&k("a.txt")), [WORK]);
     let odd = format!("\0\0\0\n{text}");
-    assert_eq!(TagItems::read(&odd).items.items.len(), 2);
+    let read = TagItems::read(&odd);
+    assert_eq!(read.items.items.len(), 2);
+    assert_eq!((read.unread, read.torn), (1, false));
+    // The same line with others after it isn't one cut off now.
+    let read = TagItems::read(&format!("{cut}\n{text}"));
+    assert_eq!((read.unread, read.torn), (1, false));
+    // Only the line break is missing: nothing is lost.
+    let read = TagItems::read(text.trim_end());
+    assert_eq!((read.unread, read.torn), (0, false));
+    assert_eq!(read.items.items.len(), 2);
+}
+
+/// What a later version notes is no damage, and is kept as it is.
+#[test]
+fn a_line_of_a_later_version_is_no_damage() {
+    let mut tags = tagged(&[("a.txt", &[WORK])]);
+    let later = r#"{"starred":["a.txt"]}"#;
+    let text = format!("{later}\n{}", lines_text(tags.take_lines()));
+    let read = TagItems::read(&text);
+    assert_eq!((read.unread, read.torn), (0, false));
+    assert_eq!(read.unknown, [later]);
+    assert_eq!(read.items.of(&k("a.txt")), [WORK]);
 }
 
 #[test]

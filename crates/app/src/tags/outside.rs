@@ -31,7 +31,7 @@ use arke_core::{Entry, Fs};
 use gpui::Context;
 use parking_lot::Mutex;
 
-use super::{TagStore, Write, can_tag, tags};
+use super::{TagStore, can_tag, tags};
 use crate::shell::{Shell, Whereabouts};
 
 /// How many times as long as looking at a drive's items took passes before they are looked at
@@ -39,7 +39,7 @@ use crate::shell::{Shell, Whereabouts};
 const WORTH: u32 = 100;
 
 /// An item to look for: where the list has it, and its number.
-type Sought = (PathBuf, Option<FileId>);
+pub(super) type Sought = (PathBuf, Option<FileId>);
 
 /// A drive's items, looked at.
 pub(super) enum Looked {
@@ -227,6 +227,8 @@ pub(crate) enum Look {
 pub(crate) fn look(fs: &dyn Fs, shell: &dyn Shell, path: &Path, file: Option<FileId>) -> Look {
     if fs.stat(path).is_ok() {
         return match (file, shell.file_id(path)) {
+            // Another drive has the letter now: this is that one's, and says nothing of the item.
+            (Some(was), Some(is)) if was.volume != is.volume => Look::Unknown,
             (Some(was), Some(is)) if was != is => match shell.locate(was, path) {
                 // Beside it is the backup a program made as it saved.
                 Whereabouts::At(to) if to.parent() != path.parent() => Look::Moved(to),
@@ -415,7 +417,7 @@ impl TagStore {
                 self.adopt(found, make, cx);
                 if let Some((folder, to)) = caught_up {
                     let line = Line::CaughtUp { folder, to };
-                    self.send(Write::Append(lines_text([line])));
+                    self.append(lines_text([line]));
                 }
                 if let (Some(looked), Some(folder)) = (&mut self.looking, every) {
                     looked.insert(folder);
@@ -554,7 +556,7 @@ impl TagStore {
             }
         }
         if !again.is_empty() {
-            self.keep(again, &[], cx);
+            self.keep(again, cx);
         }
         if self.items.revision() != revision {
             self.changed(cx);
