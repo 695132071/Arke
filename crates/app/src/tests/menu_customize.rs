@@ -197,6 +197,27 @@ fn the_menu_order_page_opens_and_goes_back(cx: &mut TestAppContext) {
     );
 }
 
+/// Which menu the page shows is picked from its list with the keyboard. Enter used to end Arke:
+/// the choice changes the page, which was still handling the key.
+#[gpui::test]
+fn the_kind_of_menu_is_picked_with_the_keyboard(cx: &mut TestAppContext) {
+    use crate::explorer::MenuKind;
+    let cx = menu_order_page(cx);
+    let shown = |cx: &mut VisualTestContext| {
+        super::screen::Screen::read(cx)
+            .with_role("ComboBox")
+            .map(|n| n.value().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let [file, folder] = [MenuKind::File, MenuKind::Folder].map(|k| k.sentence().into_owned());
+    assert!(shown(cx).contains(&file), "{:?}", shown(cx));
+    press_as(cx, "ComboBox", &t!("menuorder.kind"));
+    refresh(cx);
+    cx.simulate_keystrokes("down enter");
+    refresh(cx);
+    assert!(shown(cx).contains(&folder), "{:?}", shown(cx));
+}
+
 /// A row let go on the upper half of another goes right before it in the one order; one let go
 /// on the box is turned off, and dragged back it shows again where it was put; what can't be
 /// turned off isn't taken (#1431).

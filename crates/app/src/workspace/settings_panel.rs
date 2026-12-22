@@ -1111,7 +1111,9 @@ impl SettingsPanel {
             return;
         };
         if let Some(apply) = dropdown.options.get(dropdown.cursor).cloned() {
-            apply(cx);
+            // Once this panel isn't being updated any more: an option may update it itself (which
+            // menu the order page shows), as it can when it is clicked.
+            cx.defer(move |cx| apply(cx));
         }
         cx.notify();
     }
