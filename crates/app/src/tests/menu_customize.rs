@@ -801,6 +801,11 @@ fn the_new_folder_button_takes_the_keyboard_and_stays(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("space");
     assert!(settings(cx).menu_hidden.is_empty());
     assert!(told(cx, &t!("menuorder.always_shown")));
+    // The keys that put a row into a group and take it out aren't Back and Forward here either.
+    for keys in ["alt-right", "alt-left"] {
+        cx.simulate_keystrokes(keys);
+        assert!(told(cx, &stays), "{keys}");
+    }
     assert_eq!(reads(cx), Some(new_folder.clone()), "still on it");
 
     // The arrows go on to the next button and back.

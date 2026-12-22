@@ -1677,8 +1677,9 @@ fn stays(
         let weak = weak.clone();
         move |cx: &mut App| edit(&weak, cx, |_, _| Some(t!(text).into_owned()))
     };
-    let (shown, earlier, later, first, last, into) = (
+    let (shown, earlier, later, first, last, into, out) = (
         say("menuorder.always_shown"),
+        say("menuorder.stays"),
         say("menuorder.stays"),
         say("menuorder.stays"),
         say("menuorder.stays"),
@@ -1697,6 +1698,7 @@ fn stays(
         .on_action(move |_: &MoveFirst, _, cx| first(cx))
         .on_action(move |_: &MoveLast, _, cx| last(cx))
         .on_action(move |_: &IntoGroup, _, cx| into(cx))
+        .on_action(move |_: &OutOfGroup, _, cx| out(cx))
 }
 
 /// Which list a row is in, for its keys.
