@@ -1701,6 +1701,8 @@ fn a_selection_keeps_the_new_folder_button(cx: &mut TestAppContext) {
     }
     let at = bounds(cx, "new-folder").center();
     press(cx, at);
+    // Made on a thread of its own.
+    wait_shell_in(cx, "the folder is made", || !shell.ops().is_empty());
     assert!(
         matches!(
             shell.ops().as_slice(),

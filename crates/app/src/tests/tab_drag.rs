@@ -278,16 +278,21 @@ fn dropping_a_tab_on_another_windows_tabs_moves_it_there(cx: &mut TestAppContext
         .update(cx, |_, window, _| window.bounds().origin)
         .unwrap();
     let mut there = VisualTestContext::from_window(other.into(), &cx.cx);
-    there.update(|window, _| window.refresh());
-    there.run_until_parked();
-    let slot = there
-        .debug_bounds("tab-0")
-        .expect("the other window's tab should be drawn");
+    let arrived = other
+        .update(cx, |ws, _, _| ws.active_view().clone())
+        .unwrap();
+    wait_until(&mut there, &arrived, "c over there", loaded(r"C:\c"));
     assert!(origin.x > px(800.), "beside the first window: {origin:?}");
 
     // b dropped on the left half of c over there: before it. A quarter in, not the middle, where
     // the side is decided and a fraction of a pixel between the windows' coordinates tips it.
     start_tab_drag(cx, "tab-1");
+    // Where the tab is now: what is above it in the sidebar comes as it is read.
+    there.update(|window, _| window.refresh());
+    there.run_until_parked();
+    let slot = there
+        .debug_bounds("tab-0")
+        .expect("the other window's tab should be drawn");
     // The release is in this window's coordinates, read from its place on the screen now.
     let here = source
         .update(cx, |_, window, _| window.bounds().origin)

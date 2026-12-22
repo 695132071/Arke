@@ -476,8 +476,9 @@ mod tests {
         // SAFETY: plain query.
         let no_shell =
             unsafe { windows::Win32::UI::WindowsAndMessaging::GetShellWindow() }.is_invalid();
-        if following.is_none() && no_shell {
-            // A session without a desktop (a service's, SSH) has nobody to send notices.
+        if no_shell {
+            // A session without File Explorer's desktop (a service's, SSH, a CI machine) has
+            // nobody to pass notices on, even where asking for them works.
             return;
         }
         let following = following.expect("Windows tells of a folder on the disk");
