@@ -46,9 +46,13 @@ pub mod windows;
 
 /// Starts a named thread for `f`; a thread that can't be started is logged, and `f` dropped.
 pub fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) {
-    if let Err(err) = std::thread::Builder::new().name(name.into()).spawn(f) {
-        log::error!("failed to spawn thread {name}: {err}");
+    // One copy of what starts a thread, not one for each of the callers.
+    fn start(name: &str, f: Box<dyn FnOnce() + Send>) {
+        if let Err(err) = std::thread::Builder::new().name(name.into()).spawn(f) {
+            log::error!("failed to spawn thread {name}: {err}");
+        }
     }
+    start(name, Box::new(f));
 }
 
 /// The system's error code of `err` for a log line, as the Win32 number ("5"), or "none" when
