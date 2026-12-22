@@ -234,8 +234,10 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   "List all" finds them.
 - Tags go along with what Arke renames, moves, copies, deletes and brings back. They are also kept
   with the file itself on NTFS drives and Linux file systems that can, without changing its date, so
-  a file moved by another program is found again. Not in files of sync folders or online-only files:
-  there they are kept in Arke's own list alone.
+  a file moved by another program is found again. Files that came with tags while Arke was closed,
+  copied from another drive or PC, show them when you open their folder: only what changed since is
+  looked at, in the background, on drives of this PC. Not in files of sync folders or online-only
+  files: there they are kept in Arke's own list alone.
 - Not in archives or on phones. Turn the feature off by right-clicking the status row or in Settings
   › Browsing: nothing is lost.
 

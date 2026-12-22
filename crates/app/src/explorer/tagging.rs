@@ -22,6 +22,7 @@ pub(super) use sticking::carried;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use arke_core::tags::{Tag, TagColor, TagId, TagItems, row_key};
@@ -48,6 +49,9 @@ pub(crate) struct Tagging {
     places: places::LitPlaces,
     /// The listing whose changes the list of tags was told of.
     seen: Option<(Gen, u64)>,
+    /// Held while the folder shown is being filled in with the tags of what came to it
+    /// ([`TagStore::fill`]): letting go of it stops that.
+    filling: Option<Arc<()>>,
     list: list::TagList,
     /// The press that is sticking the tag carried on what it is drawn over.
     stroke: Option<sticking::Stroke>,
@@ -237,7 +241,16 @@ impl Explorer {
         self.tagging.seen = Some(of);
         if seen.is_none_or(|(generation, _)| generation != of.0) {
             self.look_for_tagged(cx);
+            self.tagging.filling = self.model.as_ref().and_then(|model| {
+                store.update(cx, |store, cx| store.fill(&model.path, &model.entries, cx))
+            });
         }
+    }
+
+    /// The folder shown was left, or tags were turned off: what is asked about it is no use.
+    pub(super) fn stop_filling_tags(&mut self) {
+        self.tagging.filling = None;
+        self.tagging.seen = None;
     }
 
     /// Looks at the tagged items of the drive shown: some may be elsewhere by now.

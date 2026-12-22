@@ -22,9 +22,18 @@ pub(super) struct OnItems {
     kept: HashMap<PathBuf, Vec<Mark>>,
     numbers: HashMap<PathBuf, FileId>,
     whereabouts: HashMap<FileId, Whereabouts>,
+    /// The items asked for what is kept with them, in order.
+    asked: Vec<PathBuf>,
+    /// Each answer to that waits for a word on it, until it is closed.
+    gate: Option<flume::Receiver<()>>,
 }
 
 impl OnItems {
+    pub(super) fn ask(&mut self, path: &Path) -> (Vec<Mark>, Option<flume::Receiver<()>>) {
+        self.asked.push(path.to_path_buf());
+        (self.kept(path), self.gate.clone())
+    }
+
     pub(super) fn kept(&self, path: &Path) -> Vec<Mark> {
         self.kept.get(path).cloned().unwrap_or_default()
     }
@@ -988,6 +997,193 @@ fn the_list_of_tags_is_kept_and_found_again(cx: &mut TestAppContext) {
     wait_screen(cx, "a.txt found again from what it keeps", |cx| {
         tags_of(cx, &at("a.txt")) == ["Work"]
     });
+}
+
+/// A file whose dates are all old, as a copy or a program that keeps them leaves it, and which
+/// came at `changed`.
+fn came(name: &str, changed: SystemTime) -> Entry {
+    let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    Entry::new(name, EntryKind::File, 1, Some(old), 0)
+        .with_created(Some(old))
+        .with_changed(Some(changed))
+}
+
+/// The folder `path`, which has the number `item`, with `entries` that all say they are tagged
+/// with "Work".
+fn put_in(fs: &FakeFs, shell: &FakeShell, path: &Path, item: u128, entries: Vec<Entry>) {
+    let mut on_items = shell.on_items.lock();
+    on_items.numbers.insert(path.to_path_buf(), number(item));
+    for entry in entries {
+        let kept = vec![mark("Work")];
+        on_items.kept.insert(path.join(&*entry.name), kept);
+        fs.add_entry(path, entry);
+    }
+}
+
+fn go(cx: &mut VisualTestContext, view: &Entity<Explorer>, path: &Path) {
+    view.update(cx, |v, cx| v.navigate(path.to_path_buf(), NavKind::New, cx));
+    wait_until(cx, view, "load", |v| {
+        v.current_path() == Some(path) && v.model.as_ref().is_some_and(|m| m.complete)
+    });
+    cx.run_until_parked();
+}
+
+fn times_asked(shell: &FakeShell, path: &Path) -> usize {
+    let asked = shell.on_items.lock().asked.clone();
+    asked.iter().filter(|asked| *asked == path).count()
+}
+
+/// Asks two items, one after the other, once whatever was asked before went first.
+fn ask_last(cx: &mut VisualTestContext, shell: &FakeShell) {
+    for name in ["a.txt", "b.txt"] {
+        cx.update(|_, cx| crate::tags::ask_of(&at(name), cx));
+        wait_shell_in(cx, name, || times_asked(shell, &at(name)) > 0);
+    }
+}
+
+/// A tagged file copied in while nobody looked, its dates as old as the original's, has its tags
+/// as the folder is opened. What didn't change isn't asked, nor is anything asked twice, even
+/// after a restart.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn what_came_while_nobody_looked_is_filled_in(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("tags.jsonl");
+    let fs = shelf();
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    cx.update(|_, cx| {
+        let settings = crate::settings::SettingsStore::global(cx);
+        settings.update(cx, crate::settings::SettingsStore::mark_loaded);
+    });
+    let start = |cx: &mut VisualTestContext| {
+        let disk = on_disk(&fs, &shell);
+        cx.update(|_, cx| TagStore::init(Some(path.clone()), Some(disk), cx))
+    };
+    let written = |text: &str| {
+        let kept = std::fs::read_to_string(&path).unwrap_or_default();
+        kept.contains(text)
+    };
+    let store = start(cx);
+    let before = SystemTime::now();
+    // The first tag there is: what came before it has none of this user's.
+    store.update(cx, |store, cx| {
+        store.when_loaded(cx, |store, cx| {
+            store.make_tag("Work", None, cx);
+        });
+    });
+    wait_shell_in(cx, "tags began", || written("begun"));
+
+    let empty = at("empty");
+    let files = vec![came("old.txt", before), came("copy.txt", SystemTime::now())];
+    put_in(&fs, &shell, &empty, 7, files);
+    go(cx, &view, &empty);
+    wait_tags(cx, &empty.join("copy.txt"), &["Work"]);
+    assert!(tags_of(cx, &empty.join("old.txt")).is_empty());
+    wait_shell_in(cx, "how far it came", || written("folder"));
+
+    start(cx);
+    wait_tags(cx, &empty.join("copy.txt"), &["Work"]);
+    go(cx, &view, &at("box"));
+    let files = vec![came("later.txt", SystemTime::now())];
+    put_in(&fs, &shell, &empty, 7, files);
+    go(cx, &view, &empty);
+    wait_tags(cx, &empty.join("later.txt"), &["Work"]);
+    ask_last(cx, &shell);
+    let asked = shell.on_items.lock().asked.clone();
+    let names = ["copy.txt", "later.txt"].map(|name| empty.join(name));
+    assert_eq!(asked, [&names[..], &[at("a.txt"), at("b.txt")]].concat());
+}
+
+/// Leaving the folder stops it. The next time it goes on.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn leaving_a_folder_stops_filling_it_in(cx: &mut TestAppContext) {
+    let fs = shelf();
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = open_on_disk(cx, Arc::clone(&fs), Arc::clone(&shell));
+    make(cx, "Work");
+    let now = SystemTime::now();
+    let empty = at("empty");
+    let after = |millis| now + Duration::from_millis(millis);
+    // The one that came first is asked first, wherever it is in the list.
+    let files = vec![
+        came("3.txt", after(3)),
+        came("1.txt", after(1)),
+        came("2.txt", after(2)),
+    ];
+    std::thread::sleep(Duration::from_millis(5));
+    put_in(&fs, &shell, &empty, 7, files);
+    let (gate, waits) = flume::unbounded();
+    shell.on_items.lock().gate = Some(waits);
+    let [first, second, third] = ["1.txt", "2.txt", "3.txt"].map(|name| empty.join(name));
+
+    go(cx, &view, &empty);
+    wait_shell_in(cx, "the first", || times_asked(&shell, &first) == 1);
+    go(cx, &view, &at("box"));
+    drop(gate);
+    wait_tags(cx, &first, &["Work"]);
+    ask_last(cx, &shell);
+    assert_eq!(times_asked(&shell, &second), 0);
+    assert_eq!(times_asked(&shell, &third), 0);
+
+    go(cx, &view, &empty);
+    wait_tags(cx, &second, &["Work"]);
+    wait_tags(cx, &third, &["Work"]);
+}
+
+/// Nothing is asked on a server, in a folder that is synced and of a file that isn't here, which
+/// asking could bring.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn servers_and_the_cloud_are_not_filled_in(cx: &mut TestAppContext) {
+    /// `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`
+    const ONLINE_ONLY: u32 = 0x40_0000;
+    let fs = shelf();
+    let shell = Arc::new(FakeShell::default());
+    let share = PathBuf::from(r"\\nas\team");
+    fs.insert_dir(&share, vec![]);
+    let (view, cx) = open_on_disk(cx, Arc::clone(&fs), Arc::clone(&shell));
+    make(cx, "Work");
+    let new = |name: &str| came(name, SystemTime::now());
+
+    put_in(&fs, &shell, &share, 7, vec![new("shared.txt")]);
+    go(cx, &view, &share);
+    let mut online = new("online.txt");
+    online.attributes = ONLINE_ONLY;
+    let empty = at("empty");
+    put_in(&fs, &shell, &empty, 8, vec![online, new("here.txt")]);
+    go(cx, &view, &empty);
+    wait_tags(cx, &empty.join("here.txt"), &["Work"]);
+
+    shell.cloud.lock().sync_root = true;
+    put_in(&fs, &shell, &at("box"), 9, vec![new("synced.txt")]);
+    go(cx, &view, &at("box"));
+    ask_last(cx, &shell);
+    let asked = shell.on_items.lock().asked.clone();
+    assert_eq!(asked, [empty.join("here.txt"), at("a.txt"), at("b.txt")]);
+}
+
+/// With tags turned off nothing is asked; turned on again, the folder shown is filled in.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn nothing_is_filled_in_with_tags_off(cx: &mut TestAppContext) {
+    let fs = shelf();
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = open_on_disk(cx, Arc::clone(&fs), Arc::clone(&shell));
+    make(cx, "Work");
+    let empty = at("empty");
+    let files = vec![came("copy.txt", SystemTime::now())];
+    put_in(&fs, &shell, &empty, 7, files);
+    change_settings(cx, |s| s.tags_on = false);
+    go(cx, &view, &empty);
+    go(cx, &view, &at("box"));
+    go(cx, &view, &empty);
+    assert!(shell.on_items.lock().asked.is_empty());
+    assert!(tags_of(cx, &empty.join("copy.txt")).is_empty());
+    change_settings(cx, |s| s.tags_on = true);
+    wait_tags(cx, &empty.join("copy.txt"), &["Work"]);
 }
 
 /// The names written out in place of the bookmarks, and the corner reached with F6.

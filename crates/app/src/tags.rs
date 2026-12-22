@@ -15,13 +15,15 @@ mod outside;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use arke_core::Fs;
 use arke_core::tags::{
-    Before, FileId, Mark, Tag, TagColor, TagId, TagItems, clean_name, lines_text, named,
-    next_color, same_name,
+    Before, CaughtUp, FileId, Line, Mark, Tag, TagColor, TagId, TagItems, clean_name, lines_text,
+    named, next_color, same_name,
 };
 use gpui::{App, AppContext, Context, Entity, Global, Subscription};
+use parking_lot::Mutex;
 
 use crate::settings::SettingsStore;
 use crate::shell::{FileOp, OpOutcome, SettledOp, Shell, ShellError, Undo};
@@ -277,8 +279,11 @@ pub(crate) struct TagStore {
     loaded: bool,
     waiting: Vec<Waiting>,
     /// The file couldn't be read, or isn't there though there are tags: what is kept with the
-    /// items themselves is looked at in the folders shown, each once.
+    /// items themselves is looked at in the folders shown, each once. These were looked at.
     looking: Option<HashSet<String>>,
+    /// Up to when the files of each folder were asked for tags from elsewhere; the thread of
+    /// `outside.rs` goes on from there.
+    caught_up: Arc<Mutex<CaughtUp>>,
     path: Option<PathBuf>,
     disk: Option<Disk>,
     outside: outside::Outside,
@@ -360,6 +365,7 @@ impl TagStore {
             loaded: path.is_none(),
             waiting: Vec::new(),
             looking: None,
+            caught_up: Arc::default(),
             path: path.clone(),
             disk,
             outside: outside::Outside::default(),
@@ -464,11 +470,20 @@ impl TagStore {
         }
         let afresh = read.mostly_old();
         self.items = read.items;
-        if lost && !tags(cx).is_empty() {
-            self.looking = Some(HashSet::new());
+        *self.caught_up.lock() = read.caught_up;
+        if !tags(cx).is_empty() {
+            if lost {
+                self.looking = Some(HashSet::new());
+            }
+            // With the list lost, what it knew may be in any file, however old.
+            self.begin(if lost {
+                SystemTime::UNIX_EPOCH
+            } else {
+                SystemTime::now()
+            });
         }
         if afresh {
-            let text = self.items.write(&tags(cx));
+            let text = self.items.write(&tags(cx), &self.caught_up.lock());
             self.send(Write::Afresh(text));
         }
         self.loaded = true;
@@ -476,6 +491,18 @@ impl TagStore {
             asked(self, cx);
         }
         cx.notify();
+    }
+
+    /// Tags are kept from `from` on, unless they already were: in a folder not opened since then,
+    /// what changed before isn't asked for tags from elsewhere ([`CaughtUp::begun`]).
+    fn begin(&mut self, from: SystemTime) {
+        let mut caught_up = self.caught_up.lock();
+        if caught_up.begun.is_some() {
+            return;
+        }
+        caught_up.begun = Some(from);
+        drop(caught_up);
+        self.send(Write::Append(lines_text([Line::Begun { begun: from }])));
     }
 
     /// Runs `then` now, or once the file was read.
@@ -648,6 +675,10 @@ impl TagStore {
             name,
             color: color.unwrap_or_else(|| next_color(&known)),
         };
+        // Before the file was read nobody knows whether this is the first.
+        if self.loaded {
+            self.begin(SystemTime::now());
+        }
         self.note_tag(&tag);
         change_tags(cx, |tags| tags.push(tag));
         cx.notify();
@@ -656,7 +687,7 @@ impl TagStore {
 
     /// The list notes what `tag` is, too.
     fn note_tag(&mut self, tag: &Tag) {
-        let line = arke_core::tags::Line::Tag { tag: tag.clone() };
+        let line = Line::Tag { tag: tag.clone() };
         self.send(Write::Append(lines_text([line])));
     }
 

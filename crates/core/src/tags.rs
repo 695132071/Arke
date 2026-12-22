@@ -9,11 +9,13 @@
 //!
 //! The file is a journal, one JSON object a line, each saying what one item has from then on (or
 //! that something moved). A change appends a line or a few however many items are tagged, and a
-//! line cut off by a power cut loses only itself. It is written afresh once most of it is old.
+//! line cut off by a power cut loses only itself. It is written afresh once most of it is old. It
+//! also says up to when each folder's files were read for tags from elsewhere ([`CaughtUp`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -318,6 +320,65 @@ pub enum Line {
         /// The tag.
         tag: Tag,
     },
+    /// See [`CaughtUp::begun`].
+    Begun {
+        /// When that was.
+        begun: SystemTime,
+    },
+    /// See [`CaughtUp::folders`].
+    CaughtUp {
+        /// The folder.
+        folder: FileId,
+        /// Up to when its files were read.
+        to: SystemTime,
+    },
+}
+
+/// How far the files of each folder were read for tags that came with them from elsewhere: what
+/// changed or came after that is still to be read, however long this program was closed. A folder
+/// has its own time, so one that isn't opened for a year misses nothing of that year, and one
+/// left before all its files were read goes on where it stopped.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CaughtUp {
+    /// When tags began to be kept here: from then on, for a folder never read.
+    pub begun: Option<SystemTime>,
+    /// By the folder's number, which stays when it is renamed and is another for another stick
+    /// under the same letter.
+    pub folders: HashMap<FileId, SystemTime>,
+}
+
+impl CaughtUp {
+    /// The time after which a change in `folder` hasn't been read, as of `now`. A time later than
+    /// `now` was told by a clock since set back, and is worth nothing.
+    #[must_use]
+    pub fn since(&self, folder: FileId, now: SystemTime) -> SystemTime {
+        let to = self.folders.get(&folder).copied();
+        to.filter(|to| *to <= now)
+            .or_else(|| self.begun.filter(|begun| *begun <= now))
+            .unwrap_or(SystemTime::UNIX_EPOCH)
+    }
+
+    /// Everything in `folder` that changed up to `to` was read. Returns whether that is further
+    /// than before.
+    pub fn read_to(&mut self, folder: FileId, to: SystemTime, now: SystemTime) -> bool {
+        let further = to > self.since(folder, now);
+        if further {
+            self.folders.insert(folder, to);
+        }
+        further
+    }
+
+    /// All of it, for the journal.
+    pub fn lines(&self) -> impl Iterator<Item = Line> {
+        let begun = self.begun.map(|begun| Line::Begun { begun });
+        let folders = self.folders.iter();
+        begun
+            .into_iter()
+            .chain(folders.map(|(folder, to)| Line::CaughtUp {
+                folder: *folder,
+                to: *to,
+            }))
+    }
 }
 
 /// Which items have which tags. Every change is noted for the journal ([`Self::take_lines`]).
@@ -773,6 +834,10 @@ impl TagItems {
                     read.tags.retain(|t| t.id != tag.id);
                     read.tags.push(tag);
                 }
+                Ok(Line::Begun { begun }) => read.caught_up.begun = Some(begun),
+                Ok(Line::CaughtUp { folder, to }) => {
+                    read.caught_up.folders.insert(folder, to);
+                }
                 Err(err) => {
                     read.unread += 1;
                     log::warn!("a line of the tags can't be read: {err}");
@@ -782,11 +847,13 @@ impl TagItems {
         read
     }
 
-    /// The journal written afresh: what `tags` are and what the items have, nothing older.
+    /// The journal written afresh: what `tags` are, what the items have and how far their folders
+    /// were read, nothing older.
     #[must_use]
-    pub fn write(&self, tags: &[Tag]) -> String {
+    pub fn write(&self, tags: &[Tag], caught_up: &CaughtUp) -> String {
         let tags = tags.iter().cloned().map(|tag| Line::Tag { tag });
-        lines_text(tags.chain(self.items.values().map(line_of)))
+        let items = self.items.values().map(line_of);
+        lines_text(tags.chain(items).chain(caught_up.lines()))
     }
 }
 
@@ -831,6 +898,8 @@ pub struct Read {
     pub items: TagItems,
     /// The tags as the journal last told them.
     pub tags: Vec<Tag>,
+    /// How far each folder's files were read.
+    pub caught_up: CaughtUp,
     /// How many lines it has.
     pub lines: usize,
     /// How many of them couldn't be read.
@@ -841,7 +910,8 @@ impl Read {
     /// Whether the journal is worth writing afresh: more of it is old than not.
     #[must_use]
     pub fn mostly_old(&self) -> bool {
-        self.lines > 2 * (self.items.items.len() + self.tags.len())
+        let times = self.caught_up.lines().count();
+        self.lines > 2 * (self.items.items.len() + self.tags.len() + times)
     }
 }
 

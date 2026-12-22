@@ -821,6 +821,7 @@ impl Explorer {
         self.model = None;
         self.selection = Selection::default();
         self.cursor = None;
+        self.stop_filling_tags();
         self.tree_clear();
         self.filter.result = None;
         self.error = None;
@@ -970,6 +971,7 @@ impl Explorer {
                 self.selection.set_cursor_name(Some(first));
             }
             self.cursor = None;
+            self.stop_filling_tags();
             self.tree_clear();
         } else if !pending.select.is_empty() {
             // A "Show in folder" came while the refresh was listing: it asked to select these

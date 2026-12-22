@@ -270,10 +270,39 @@ fn the_journal_tells_it_again() {
     assert!(read.mostly_old());
 
     let names = [tag(1, "工作", TagColor::Custom(0x12_34_56))];
-    let afresh = TagItems::read(&tags.write(&names));
+    let caught_up = CaughtUp {
+        begun: Some(at(5)),
+        folders: HashMap::from([(id, at(9))]),
+    };
+    let afresh = TagItems::read(&tags.write(&names, &caught_up));
+    assert_eq!(afresh.unread, 0);
     assert_eq!(afresh.items.items, tags.items);
     assert_eq!(afresh.tags, names);
+    assert_eq!(afresh.caught_up, caught_up);
     assert!(!afresh.mostly_old());
+}
+
+/// A time with a fraction of a second, as files have.
+fn at(secs: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + std::time::Duration::new(secs, 123_456_700)
+}
+
+/// Each folder is read on from where it was read to, a new one from where tags began; times a
+/// clock told before it was set back count for nothing.
+#[test]
+fn a_folder_is_read_on_from_where_it_was_read_to() {
+    let folder = |item| FileId { volume: 1, item };
+    let mut caught_up = CaughtUp::default();
+    assert_eq!(caught_up.since(folder(1), at(50)), SystemTime::UNIX_EPOCH);
+    caught_up.begun = Some(at(10));
+    assert!(caught_up.read_to(folder(1), at(30), at(50)));
+    assert!(!caught_up.read_to(folder(1), at(20), at(50)), "read before");
+    assert_eq!(caught_up.since(folder(1), at(50)), at(30));
+    assert_eq!(caught_up.since(folder(2), at(50)), at(10));
+    assert_eq!(caught_up.since(folder(1), at(20)), at(10));
+    assert_eq!(caught_up.since(folder(1), at(5)), SystemTime::UNIX_EPOCH);
+    assert!(caught_up.read_to(folder(1), at(15), at(20)));
+    assert_eq!(caught_up.since(folder(1), at(50)), at(15));
 }
 
 /// A line cut off, or damaged, loses only itself.

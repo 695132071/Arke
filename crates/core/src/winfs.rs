@@ -1069,6 +1069,7 @@ fn entry_of(data: &WIN32_FIND_DATAW, text: &mut Vec<u8>) -> Option<Entry> {
         size: (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow),
         modified: ticks(data.ftLastWriteTime),
         created: ticks(data.ftCreationTime),
+        changed: 0,
     }
     .entry(text)
 }
@@ -1084,6 +1085,8 @@ struct Listed<'a> {
     /// FILETIMEs.
     modified: u64,
     created: u64,
+    /// 0 where it isn't told: by `FindFirstFileExW`, and by file systems that don't keep it.
+    changed: u64,
 }
 
 impl Listed<'_> {
@@ -1123,7 +1126,12 @@ impl Listed<'_> {
                 time(self.modified),
                 self.attributes,
             )
-            .with_created(time(self.created)),
+            .with_created(time(self.created))
+            .with_changed(if self.changed == 0 {
+                None
+            } else {
+                time(self.changed)
+            }),
         )
     }
 }
