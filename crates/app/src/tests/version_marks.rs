@@ -173,6 +173,63 @@ fn marks_follow_the_records_the_files_and_the_window(cx: &mut TestAppContext) {
     );
 }
 
+/// Draws until a read found that the records can't be read.
+fn wait_unread(cx: &mut VisualTestContext, view: &Entity<Explorer>) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !view.read_with(cx, |v, _| v.version_marks.unread()) {
+        assert!(Instant::now() < deadline, "the records weren't read");
+        std::thread::sleep(Duration::from_millis(5));
+        // The time between two reads.
+        cx.executor().advance_clock(Duration::from_secs(1));
+        marks(cx, "version: ");
+    }
+}
+
+/// Records that another program holds for a moment take no mark away, and are heard of again.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn marks_stay_while_the_records_cant_be_read(cx: &mut TestAppContext) {
+    let fs = repository();
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::new(FakeShell::default()), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    draws(cx, &FIRST);
+    let at = r"C:\repo\.git\index";
+    fs.clear_content(at);
+    fs.emit_changed(Path::new(RECORDS), &["index"]);
+    wait_unread(cx, &view);
+    let shown = marks(cx, "version: ");
+    assert_eq!(shown.len(), FIRST.len(), "{shown:?}");
+    assert!(view.read_with(cx, |v, _| v.version_marks.in_working_copy()));
+    fs.set_content(at, index(&[("new.txt", 1)]));
+    fs.emit_changed(Path::new(RECORDS), &["index"]);
+    draws(
+        cx,
+        &[
+            ("changed.txt", "Untracked"),
+            ("new.txt", "Added"),
+            ("src", "Untracked"),
+        ],
+    );
+}
+
+/// Records that couldn't be read the first time are read when the window is come back to.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn records_unread_at_first_are_read_again(cx: &mut TestAppContext) {
+    let fs = repository();
+    let at = r"C:\repo\.git\index";
+    fs.clear_content(at);
+    let folder = r"C:\repo\src";
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::new(FakeShell::default()), folder);
+    wait_until(cx, &view, "load", loaded(folder));
+    wait_unread(cx, &view);
+    draws(cx, &[]);
+    fs.set_content(at, index(&[("src/deep.txt", 4)]));
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    draws(cx, &[("deep.txt", "Added")]);
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn marks_can_be_turned_off_and_leave_with_the_folder(cx: &mut TestAppContext) {

@@ -15,6 +15,9 @@
 //!   version control in it, and ends at the first change found.
 //! - Files not under version control only count for themselves, not for the folders above them, and
 //!   ignored ones have no mark.
+//! - The records name other places (`.git` can be a file that does), and somebody else may have
+//!   written them: one that leads to a server isn't gone to, unless the working copy is on it
+//!   itself.
 //!
 //! Everything here reads the disk: background threads only.
 
@@ -26,8 +29,8 @@ mod svn;
 mod tests;
 
 use std::collections::HashMap;
-use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::io::{ErrorKind, Read as _};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -74,6 +77,11 @@ struct Answer {
     same: bool,
 }
 
+/// The records of a working copy couldn't be read now (another program holds them, their drive is
+/// busy), or nobody waits any more: what they told before still is the best that is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unread;
+
 /// The records of a working copy found above a folder.
 enum Records {
     /// The folder `.git` is, or names.
@@ -88,46 +96,110 @@ fn is_records(name: &str) -> bool {
 }
 
 /// The working copy `dir` is in: its top folder, and its records. None inside the records.
-fn working_copy(fs: &dyn Fs, dir: &Path) -> Option<(PathBuf, Records)> {
+fn working_copy(fs: &dyn Fs, dir: &Path) -> Result<Option<(PathBuf, Records)>, Unread> {
     if dir
         .components()
         .any(|part| part.as_os_str().to_str().is_some_and(is_records))
     {
-        return None;
+        return Ok(None);
     }
-    dir.ancestors().find_map(|root| {
+    for root in dir.ancestors() {
         let git = root.join(".git");
         if let Ok(entry) = fs.stat(&git) {
             let records = git::records(fs, root, git, &entry)?;
-            return Some((root.to_path_buf(), Records::Git(records)));
+            return Ok(records.map(|records| (root.to_path_buf(), Records::Git(records))));
         }
         let svn = root.join(".svn");
-        fs.stat(&svn.join(svn::DATABASE)).ok()?;
-        Some((root.to_path_buf(), Records::Svn(svn)))
-    })
+        if fs.stat(&svn.join(svn::DATABASE)).is_ok() {
+            return Ok(Some((root.to_path_buf(), Records::Svn(svn))));
+        }
+    }
+    Ok(None)
 }
 
-/// What version control says of `entries`, the items of the folder `dir`. `None` when it is in no
-/// working copy, when the records can't be read, or once `stale` says nobody waits any more.
-pub fn scan(
-    fs: &dyn Fs,
-    dir: &Path,
-    entries: &[Entry],
-    compared: &mut Compared,
-    stale: &dyn Fn() -> bool,
-) -> Option<VcsScan> {
-    let (root, records) = working_copy(fs, dir)?;
-    let mut look = Look {
-        fs,
-        folds: fs.folds_case(&root),
-        root,
-        compared,
-        stale,
-    };
-    let below = look.key_of(dir)?;
-    match records {
-        Records::Git(records) => git::scan(&mut look, dir, &below, &records, entries),
-        Records::Svn(records) => svn::scan(&mut look, dir, &below, &records, entries),
+/// Where `named`, a path read from the records of the working copy at `root`, leads from the
+/// folder `from`. `None` when that is a server, unless `root` is on the same share: asking a
+/// server for anything tells it who asks, and whoever made the records would only have to have the
+/// folder opened for that. So is a path spelled for a device, which may be one too.
+///
+/// Judged by the name alone; nothing is asked of the disk.
+fn led(root: &Path, from: &Path, named: &str) -> Option<PathBuf> {
+    let to = crate::path::normalize(&from.join(named));
+    let volume = crate::watches::volume_key;
+    if volume(&to) == volume(root) {
+        return Some(to);
+    }
+    let drive = matches!(
+        to.components().next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    );
+    (drive && !crate::fs::is_network_path(&to)).then_some(to)
+}
+
+/// The file `path` of the records, if there is one.
+fn read_if_there(fs: &dyn Fs, path: &Path) -> Result<Option<Vec<u8>>, Unread> {
+    match fs.read(path, u64::MAX) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(Unread),
+    }
+}
+
+/// Reads the marks of folders, one after the other: those in the same repository share one reading
+/// of its records, which is most of the work in a large one.
+pub struct Scanner<'a> {
+    fs: &'a dyn Fs,
+    compared: &'a mut Compared,
+    /// Says once nobody waits any more.
+    stale: &'a dyn Fn() -> bool,
+    /// The repository of the folder last read.
+    git: Option<git::Repository<'a>>,
+}
+
+impl<'a> Scanner<'a> {
+    /// `stale` ends what is being read once it says that nobody waits any more.
+    pub fn new(fs: &'a dyn Fs, compared: &'a mut Compared, stale: &'a dyn Fn() -> bool) -> Self {
+        Self {
+            fs,
+            compared,
+            stale,
+            git: None,
+        }
+    }
+
+    /// What version control says of `entries`, the items of the folder `dir`. `None` when it is in
+    /// no working copy, or in one whose records make no sense.
+    pub fn scan(&mut self, dir: &Path, entries: &[Entry]) -> Result<Option<VcsScan>, Unread> {
+        let Some((root, records)) = working_copy(self.fs, dir)? else {
+            return Ok(None);
+        };
+        let mut look = Look {
+            fs: self.fs,
+            folds: self.fs.folds_case(&root),
+            root,
+            compared: &mut *self.compared,
+            stale: self.stale,
+        };
+        let Some(below) = look.key_of(dir) else {
+            return Ok(None);
+        };
+        match records {
+            Records::Git(records) => {
+                self.git = match self.git.take() {
+                    Some(git) if git.is(&look.root, &records) => Some(git),
+                    _ => git::Repository::open(self.fs, &look.root, records)?,
+                };
+                let Some(git) = &mut self.git else {
+                    return Ok(None);
+                };
+                git.scan(&mut look, dir, &below, entries)
+            }
+            // Whatever goes wrong there, the database couldn't be asked.
+            Records::Svn(records) => svn::scan(&mut look, dir, &below, &records, entries)
+                .map(Some)
+                .ok_or(Unread),
+        }
     }
 }
 

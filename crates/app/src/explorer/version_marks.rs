@@ -9,8 +9,10 @@
 //!   writes its records (a commit, a file added), and when the window is come back to: something
 //!   deeper may have changed, which the folder's own watch doesn't tell.
 //! - A folder in no working copy is looked at once and left alone.
+//! - Records that can't be read for a moment (another program holds them) take nothing away: what
+//!   was shown stays until the next read, for one of the reasons above.
 //! - The next read waits as long as the last one took, so a huge repository keeps no more than
-//!   half a processor busy while it is built in.
+//!   half a processor busy while it is built in; and the thread that reads lets others go first.
 //! - Only places on this PC's file system, and on a network only where thumbnails are read too.
 
 use std::collections::HashMap;
@@ -21,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use arke_core::Entry;
 use arke_core::fs::{Fs, WatchEvent};
-use arke_core::vcs::{self, Compared, VcsStatus};
+use arke_core::vcs::{Compared, Scanner, Unread, VcsStatus};
 use gpui::{Context, Task};
 use parking_lot::Mutex;
 
@@ -50,8 +52,14 @@ pub(crate) struct VersionMarks {
     wait: Option<Task<()>>,
     /// When the last read ended, and how long it took.
     last: Option<(Instant, Duration)>,
+    /// Long enough ago for the next one.
+    rested: bool,
     /// Version control's records of the folder shown, while it is in a working copy.
     records: Option<Records>,
+    /// [`Self::records`] are of the folder shown, not of the one shown before.
+    records_known: bool,
+    /// The last read couldn't read some of the records.
+    unread: bool,
     compared: Arc<Mutex<Compared>>,
 }
 
@@ -77,7 +85,9 @@ impl Drop for Records {
 struct Found {
     statuses: HashMap<Arc<str>, VcsStatus>,
     /// The records of the folder shown; `None` when it is in no working copy.
-    records: Option<PathBuf>,
+    records: Result<Option<PathBuf>, Unread>,
+    /// Some folder's records couldn't be read: it has the marks it had.
+    unread: bool,
     /// The watch of [`Self::records`], when it wasn't watched yet.
     watch: Option<Watched>,
     took: Duration,
@@ -122,6 +132,12 @@ impl VersionMarks {
         self.records.is_some()
     }
 
+    /// Whether the last read couldn't read some of the records.
+    #[cfg(test)]
+    pub(crate) const fn unread(&self) -> bool {
+        self.unread
+    }
+
     /// Whether the folder shown is in a Git or Subversion working copy; `None` until it was
     /// looked at.
     pub(super) const fn is_working_copy(&self) -> Option<bool> {
@@ -162,11 +178,12 @@ fn tells(event: &WatchEvent) -> bool {
     }
 }
 
-/// Reads the marks of `listings`; the first is the folder shown. `watched`: the records watched
-/// already.
+/// Reads the marks of `listings`; the first is the folder shown. `before`: the marks they have.
+/// `watched`: the records watched already.
 fn read(
     fs: &dyn Fs,
     listings: &[Listing],
+    before: &HashMap<Arc<str>, VcsStatus>,
     watched: Option<&PathBuf>,
     compared: &Mutex<Compared>,
     given_up: &AtomicBool,
@@ -174,20 +191,31 @@ fn read(
     let started = Instant::now();
     let stale = || given_up.load(Ordering::Relaxed);
     let mut statuses = HashMap::new();
-    let mut records = None;
+    let mut records = Ok(None);
+    let mut unread = false;
     let mut compared = compared.lock();
+    let mut scanner = Scanner::new(fs, &mut compared, &stale);
     for listing in listings {
-        let scan = vcs::scan(fs, &listing.dir, &listing.entries, &mut compared, &stale);
-        let Some(scan) = scan else {
+        let scan = match scanner.scan(&listing.dir, &listing.entries) {
+            Ok(Some(scan)) => scan,
             // In no working copy: neither is what is below it, or it has records of its own that
             // are read when it is opened.
-            if listing.row.is_none() {
-                break;
+            Ok(None) if listing.row.is_none() => break,
+            Ok(None) => continue,
+            Err(err) => {
+                unread = true;
+                if listing.row.is_none() {
+                    records = Err(err);
+                }
+                let of_these = before
+                    .iter()
+                    .filter(|(row, _)| arke_core::tree::parent(row) == listing.row.as_deref());
+                statuses.extend(of_these.map(|(row, status)| (Arc::clone(row), *status)));
+                continue;
             }
-            continue;
         };
         if listing.row.is_none() {
-            records = Some(scan.records);
+            records = Ok(Some(scan.records));
         }
         statuses.extend(scan.items.into_iter().map(|(name, status)| {
             let row = match &listing.row {
@@ -197,9 +225,12 @@ fn read(
             (row, status)
         }));
     }
+    drop(scanner);
     drop(compared);
     let watch = records
         .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
         .filter(|folder| watched != Some(*folder))
         .map(|folder| {
             let (changed_tx, changed_rx) = flume::bounded(1);
@@ -223,6 +254,7 @@ fn read(
     Found {
         statuses,
         records,
+        unread,
         watch,
         took: started.elapsed(),
     }
@@ -248,6 +280,8 @@ impl Explorer {
             marks.version = None;
             marks.last = None;
             marks.wait = None;
+            marks.records_known = false;
+            marks.unread = false;
             marks.dir = Some(model.path.clone());
         }
         let version = (model.version, self.tree_revision());
@@ -258,6 +292,7 @@ impl Explorer {
         // In no working copy the last time: only one made in the folder itself changes that here.
         if marks.version.is_some()
             && marks.records.is_none()
+            && !marks.unread
             && !model
                 .entries
                 .iter()
@@ -269,7 +304,7 @@ impl Explorer {
         if !self.media.update(cx, |m, _| m.media_allowed(&model.path)) {
             return;
         }
-        if let Some((ended, took)) = marks.last {
+        if let Some((ended, took)) = marks.last.filter(|_| !marks.rested) {
             let left = REREAD_GAP.max(took).saturating_sub(ended.elapsed());
             if !left.is_zero() {
                 if marks.wait.is_none() {
@@ -277,7 +312,7 @@ impl Explorer {
                         cx.background_executor().timer(left).await;
                         let _ = this.update(cx, |this, cx| {
                             this.version_marks.wait = None;
-                            this.version_marks.last = None;
+                            this.version_marks.rested = true;
                             cx.notify();
                         });
                     }));
@@ -304,12 +339,17 @@ impl Explorer {
         marks.reading = Some(Arc::clone(&given_up));
         marks.version = Some(version);
         let watched = marks.records.as_ref().map(|records| records.folder.clone());
+        let before = Arc::clone(&marks.statuses);
         let compared = Arc::clone(&marks.compared);
         let fs = Arc::clone(&self.services.fs);
         let (tx, rx) = flume::bounded(1);
         let ended = Arc::clone(&given_up);
         spawn_thread("version-marks", move || {
-            let found = read(&*fs, &listings, watched.as_ref(), &compared, &given_up);
+            // Not in tests, which wait for the marks.
+            #[cfg(not(test))]
+            crate::platform::sys::lower_io_priority();
+            let watched = watched.as_ref();
+            let found = read(&*fs, &listings, &before, watched, &compared, &given_up);
             let _ = tx.send(found);
         });
         cx.spawn(async move |this, cx| {
@@ -327,15 +367,26 @@ impl Explorer {
     }
 
     fn version_marks_read(&mut self, found: Found, cx: &mut Context<Self>) {
+        let listed = self
+            .model
+            .as_ref()
+            .map(|model| (model.version, self.tree_revision()));
         let marks = &mut self.version_marks;
+        let was_working_copy = marks.is_working_copy();
         marks.reading = None;
         marks.last = Some((Instant::now(), found.took));
-        if *marks.statuses != found.statuses {
+        marks.rested = false;
+        marks.unread = found.unread;
+        let changed = *marks.statuses != found.statuses;
+        if changed {
             marks.statuses = Arc::new(found.statuses);
         }
+        let known = found.records.is_ok();
         match (found.records, found.watch) {
-            (None, _) => marks.records = None,
-            (Some(folder), Some(Watched { watch, changed })) => {
+            // What is known of the folder still holds; of another one it says nothing here.
+            (Err(Unread), _) if marks.records_known => {}
+            (Err(Unread) | Ok(None), _) => marks.records = None,
+            (Ok(Some(folder)), Some(Watched { watch, changed })) => {
                 let heard = cx.spawn(async move |this, cx| {
                     while changed.recv_async().await.is_ok() {
                         let read = this.update(cx, Self::reread_version_marks);
@@ -350,16 +401,19 @@ impl Explorer {
                     _heard: heard,
                 });
             }
-            (Some(_), None) => {}
+            (Ok(Some(_)), None) => {}
         }
-        // Either way: the listing may have changed again while reading.
-        cx.notify();
+        marks.records_known |= known;
+        // The listing, or the records, may have changed again while reading.
+        if changed || marks.is_working_copy() != was_working_copy || marks.version != listed {
+            cx.notify();
+        }
     }
 
     /// Something in the working copy may have changed that no listing tells: the marks are read
-    /// again, if the folder is in one.
+    /// again, if the folder is in one, or that couldn't be told.
     pub(super) fn reread_version_marks(&mut self, cx: &mut Context<Self>) {
-        if self.version_marks.records.is_some() {
+        if self.version_marks.records.is_some() || self.version_marks.unread {
             self.version_marks.version = None;
             cx.notify();
         }

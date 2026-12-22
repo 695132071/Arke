@@ -6,6 +6,7 @@
 //! the next commit will have), the last commit's folders, and the ignore files.
 
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,8 +17,8 @@ use sha2::Sha256;
 
 use super::objects::{Objects, backwards};
 use super::{
-    Folder, Look, Recorded, Stamp, Tracked, Tree, VcsScan, VcsStatus, folder_in, is_below,
-    is_records, join, nanos_of, split,
+    Folder, Look, Recorded, Stamp, Tracked, Tree, Unread, VcsScan, VcsStatus, folder_in, is_below,
+    is_records, join, led, nanos_of, read_if_there, split,
 };
 use crate::entry::{Entry, EntryKind};
 use crate::fs::Fs;
@@ -112,14 +113,20 @@ pub(super) fn lfs_pointer(hash: &[u8], size: u64) -> String {
 
 /// The folder with the records of the working copy at `root`, whose `.git` is `entry`: the folder
 /// itself, or the one the file names (a further working copy of a repository, or a submodule).
-pub(super) fn records(fs: &dyn Fs, root: &Path, git: PathBuf, entry: &Entry) -> Option<PathBuf> {
+pub(super) fn records(
+    fs: &dyn Fs,
+    root: &Path,
+    git: PathBuf,
+    entry: &Entry,
+) -> Result<Option<PathBuf>, Unread> {
     if entry.kind != EntryKind::File {
-        return Some(git);
+        return Ok(Some(git));
     }
-    let text = fs.read_head(&git, 64 * 1024).ok()?;
-    let text = String::from_utf8(text).ok()?;
-    let named = text.lines().next()?.strip_prefix("gitdir:")?.trim();
-    Some(crate::path::normalize(&root.join(named)))
+    let text = fs.read_head(&git, 64 * 1024).map_err(|_| Unread)?;
+    let named = std::str::from_utf8(&text)
+        .ok()
+        .and_then(|text| text.lines().next()?.strip_prefix("gitdir:"));
+    Ok(named.and_then(|named| led(root, root, named.trim())))
 }
 
 /// A value of the repository's own settings: `key` under `[section]`, both in lowercase.
@@ -142,68 +149,128 @@ fn setting(config: &str, section: &str, key: &str) -> Option<String> {
     found
 }
 
-pub(super) fn scan(
-    look: &mut Look<'_>,
-    dir: &Path,
-    below: &str,
-    records: &Path,
-    entries: &[Entry],
-) -> Option<VcsScan> {
-    let fs = look.fs;
-    // A further working copy shares the repository's objects, branches and settings.
-    let shared = fs
-        .read(&records.join("commondir"), u64::MAX)
-        .ok()
-        .and_then(|text| String::from_utf8(text).ok())
-        .map_or_else(
-            || records.to_path_buf(),
-            |to| crate::path::normalize(&records.join(to.trim())),
-        );
-    let config = fs
-        .read(&shared.join("config"), u64::MAX)
-        .map_or_default(|text| String::from_utf8_lossy(&text).into_owned());
-    let long = setting(&config, "extensions", "objectformat").is_some_and(|kind| kind == "sha256");
-    let runs_known =
-        cfg!(unix) && setting(&config, "core", "filemode").is_none_or(|value| value != "false");
-    let mut index = Index {
-        tree: Tree::new(),
-        known: HashMap::new(),
-    };
-    let at = records.join("index");
-    // A repository with nothing added yet has no index.
-    if let Ok(entry) = fs.stat(&at) {
-        let bytes = fs.read(&at, u64::MAX).ok()?;
-        let reading = Reading {
-            look,
-            below,
-            width: if long { SHA256 } else { SHA1 },
-            written: entry.modified.map(nanos_of),
+/// What was read of a repository, for all folders looked at in it.
+pub(super) struct Repository<'a> {
+    /// The top of the working copy.
+    root: PathBuf,
+    records: PathBuf,
+    /// Where its objects, branches and settings are: a further working copy shares them.
+    shared: PathBuf,
+    /// How many bytes an id has.
+    width: usize,
+    /// See [`Tracked::runs`].
+    runs_known: bool,
+    /// The index as it is in the file, and when that was written; `None` with nothing added yet.
+    index: Option<(Vec<u8>, Option<i128>)>,
+    /// The last commit and the objects to read it with, unless it can't be told.
+    last: Option<(Last, Objects<'a>)>,
+}
+
+impl<'a> Repository<'a> {
+    /// Reads the `records` of the working copy at `root`. `None` when they lead to another server
+    /// ([`led`]).
+    pub(super) fn open(
+        fs: &'a dyn Fs,
+        root: &Path,
+        records: PathBuf,
+    ) -> Result<Option<Self>, Unread> {
+        let shared = match read_if_there(fs, &records.join("commondir"))? {
+            Some(to) => std::str::from_utf8(&to)
+                .ok()
+                .and_then(|to| led(root, &records, to.trim())),
+            None => Some(records.clone()),
+        };
+        let Some(shared) = shared else {
+            return Ok(None);
+        };
+        let config = read_if_there(fs, &shared.join("config"))?
+            .map_or_default(|text| String::from_utf8_lossy(&text).into_owned());
+        let long =
+            setting(&config, "extensions", "objectformat").is_some_and(|kind| kind == "sha256");
+        let width = if long { SHA256 } else { SHA1 };
+        let runs_known =
+            cfg!(unix) && setting(&config, "core", "filemode").is_none_or(|value| value != "false");
+        let at = records.join("index");
+        let index = match fs.stat(&at) {
+            Ok(entry) => {
+                let bytes = fs.read(&at, u64::MAX).map_err(|_| Unread)?;
+                Some((bytes, entry.modified.map(nanos_of)))
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => None,
+            Err(_) => return Err(Unread),
+        };
+        let last = match last_commit(fs, root, &records, &shared, &config) {
+            Some(last) => {
+                let Some(objects) = Objects::open(fs, root, shared.join("objects"), width) else {
+                    return Ok(None);
+                };
+                Some((last, objects))
+            }
+            None => None,
+        };
+        Ok(Some(Self {
+            root: root.to_path_buf(),
+            records,
+            shared,
+            width,
             runs_known,
+            index,
+            last,
+        }))
+    }
+
+    /// Whether these are the `records` of the working copy at `root`.
+    pub(super) fn is(&self, root: &Path, records: &Path) -> bool {
+        self.root == root && self.records == records
+    }
+
+    pub(super) fn scan(
+        &mut self,
+        look: &mut Look<'_>,
+        dir: &Path,
+        below: &str,
+        entries: &[Entry],
+    ) -> Result<Option<VcsScan>, Unread> {
+        let mut index = Index {
+            tree: Tree::new(),
+            known: HashMap::new(),
         };
-        index = reading.index(&bytes)?;
+        if let Some((bytes, written)) = &self.index {
+            let reading = Reading {
+                look,
+                below,
+                width: self.width,
+                written: *written,
+                runs_known: self.runs_known,
+            };
+            let Some(read) = reading.index(bytes) else {
+                return Ok(None);
+            };
+            index = read;
+        }
+        if (look.stale)() {
+            return Err(Unread);
+        }
+        if let Some((last, objects)) = &mut self.last {
+            let mut commit = Commit {
+                look,
+                objects,
+                known: &index.known,
+            };
+            // What can't be read tells nothing: only what isn't committed yet goes unmarked.
+            let _ = commit.compare(&mut index.tree, below, *last);
+        }
+        let ignored = Ignored::new(look, dir, &self.shared);
+        let (fs, stale) = (look.fs, look.stale);
+        let items = look.marks(&index.tree, dir, below, entries, &mut |path, entry| {
+            !ignored.is(path, entry.kind == EntryKind::Dir)
+                && (entry.kind != EntryKind::Dir || ignored.holds_more(fs, path, stale))
+        });
+        Ok(Some(VcsScan {
+            records: self.records.clone(),
+            items: items.ok_or(Unread)?,
+        }))
     }
-    if (look.stale)() {
-        return None;
-    }
-    if let Some(last) = last_commit(fs, records, &shared, &config) {
-        let mut commit = Commit {
-            look,
-            objects: Objects::open(fs, shared.join("objects"), if long { SHA256 } else { SHA1 }),
-            known: &index.known,
-        };
-        // What can't be read tells nothing: only what isn't committed yet goes unmarked.
-        let _ = commit.compare(&mut index.tree, below, last);
-    }
-    let ignored = Ignored::new(look, dir, &shared);
-    let (fs, stale) = (look.fs, look.stale);
-    let items = look.marks(&index.tree, dir, below, entries, &mut |path, entry| {
-        !ignored.is(path, entry.kind == EntryKind::Dir)
-            && (entry.kind != EntryKind::Dir || ignored.holds_more(fs, path, stale))
-    })?;
-    Some(VcsScan {
-        records: records.to_path_buf(),
-        items,
-    })
 }
 
 /// What the index has of the part of the working copy looked at.
@@ -233,9 +300,19 @@ impl Reading<'_, '_> {
     fn within(&self, path: &[u8]) -> Option<String> {
         // Most of a big index is elsewhere: told by its bytes, before a name is made of it.
         let below = self.below.as_bytes();
-        let here = || path.starts_with(below) && path.get(below.len()) == Some(&b'/');
-        if !(self.look.folds || below.is_empty() || here()) {
-            return None;
+        let folds = self.look.folds;
+        let start = &path[..path.len().min(below.len() + 1)];
+        // In another case, letters beyond ASCII may be longer or shorter: only the name tells.
+        if !below.is_empty() && (!folds || start.is_ascii()) {
+            let (end, folder) = start.split_last()?;
+            let same = if folds {
+                folder.eq_ignore_ascii_case(below)
+            } else {
+                folder == below
+            };
+            if *end != b'/' || !same {
+                return None;
+            }
         }
         let key = self.look.fold(&String::from_utf8_lossy(path));
         is_below(&key, self.below).then_some(key)
@@ -411,8 +488,14 @@ enum Last {
     Commit(Oid),
 }
 
-/// The last commit of the branch the working copy is on, unless it can't be told.
-fn last_commit(fs: &dyn Fs, records: &Path, shared: &Path, config: &str) -> Option<Last> {
+/// The last commit of the branch the working copy at `root` is on, unless it can't be told.
+fn last_commit(
+    fs: &dyn Fs,
+    root: &Path,
+    records: &Path,
+    shared: &Path,
+    config: &str,
+) -> Option<Last> {
     let text = |path: &Path| {
         let bytes = fs.read(path, u64::MAX).ok()?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
@@ -430,7 +513,8 @@ fn last_commit(fs: &dyn Fs, records: &Path, shared: &Path, config: &str) -> Opti
         {
             return None;
         }
-        if let Some(found) = text(&records.join(&name)).or_else(|| text(&shared.join(&name))) {
+        let (own, common) = (led(root, records, &name)?, led(root, shared, &name)?);
+        if let Some(found) = text(&own).or_else(|| text(&common)) {
             at = found;
             continue;
         }
@@ -448,8 +532,8 @@ fn last_commit(fs: &dyn Fs, records: &Path, shared: &Path, config: &str) -> Opti
 
 /// Tells what the index has that the last commit doesn't.
 struct Commit<'l, 'a> {
-    look: &'l Look<'a>,
-    objects: Objects<'a>,
+    look: &'l Look<'l>,
+    objects: &'l mut Objects<'a>,
     known: &'l HashMap<String, Oid>,
 }
 

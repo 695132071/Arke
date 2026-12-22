@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use flate2::read::ZlibDecoder;
 
 use super::git::Oid;
+use super::led;
 use crate::fs::{Fs, ReadSeek};
 
 /// Longest object read. Only commits and folders are, which are far smaller; it keeps a broken
@@ -67,18 +68,25 @@ pub(super) struct Objects<'a> {
 }
 
 impl<'a> Objects<'a> {
-    pub(super) fn open(fs: &'a dyn Fs, objects: PathBuf, width: usize) -> Self {
+    /// Those in the folder `objects`, for the working copy at `root`. `None` when they are borrowed
+    /// from another server ([`led`]).
+    pub(super) fn open(
+        fs: &'a dyn Fs,
+        root: &Path,
+        objects: PathBuf,
+        width: usize,
+    ) -> Option<Self> {
         let mut folders = vec![objects];
         let mut at = 0;
         while let Some(folder) = folders.get(at) {
             let borrowed = folder.join("info").join("alternates");
             if let Ok(text) = fs.read(&borrowed, u64::MAX) {
-                let more: Vec<PathBuf> = String::from_utf8_lossy(&text)
+                let more: Option<Vec<PathBuf>> = String::from_utf8_lossy(&text)
                     .lines()
                     .filter(|line| !line.is_empty() && !line.starts_with('#'))
-                    .map(|line| crate::path::normalize(&folder.join(line)))
+                    .map(|line| led(root, folder, line))
                     .collect();
-                for folder in more {
+                for folder in more? {
                     if !folders.contains(&folder) {
                         folders.push(folder);
                     }
@@ -102,12 +110,12 @@ impl<'a> Objects<'a> {
             })
             .filter_map(|index| Pack::open(fs, &index))
             .collect();
-        Self {
+        Some(Self {
             fs,
             folders,
             packs,
             width,
-        }
+        })
     }
 
     /// The object `oid`, whole.
