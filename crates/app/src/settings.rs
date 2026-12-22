@@ -478,7 +478,8 @@ pub(crate) struct SessionTab {
     /// Home was shown over this tab's folder, so it comes back on Home (#98).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) home: bool,
-    /// Settings or the Recycle Bin was this tab's page, so the tab comes back as that page (#598).
+    /// Settings or the Recycle Bin was this tab's page, or it listed the shelf, so the tab comes
+    /// back as that (#598).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -506,6 +507,8 @@ pub(crate) struct SessionTab {
 pub(crate) enum SessionPage {
     Settings,
     Recycle,
+    /// The list of what is on the shelf.
+    Shelf,
 }
 
 const fn half() -> f32 {

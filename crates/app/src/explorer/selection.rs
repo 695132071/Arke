@@ -23,18 +23,19 @@ use crate::theme;
 
 /// What letting go of a press on a selected item does to the selection, unless it was dragged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum OnRelease {
+pub(crate) enum OnRelease {
     /// Only the item stays selected (a plain click inside a multi-selection).
     Narrow,
     /// The item leaves the selection (Ctrl+click).
     Unselect,
 }
 
-/// What a left press on item `ix` of `list` does to `selection`, the same in a folder's list
-/// and in search results: Shift selects a range (keeping the rest with Ctrl), Ctrl toggles,
-/// a plain press selects only the item. A press on a selected item keeps the selection, as in
-/// File Explorer, since it may be dragged (copied, with Ctrl): returns what the release does.
-pub(super) fn press_selection(
+/// What a left press on item `ix` of `list` does to `selection`, the same in a folder's list, in
+/// search results and on the Shelf's card: Shift selects a range (keeping the rest with Ctrl),
+/// Ctrl toggles, a plain press selects only the item. A press on a selected item keeps the
+/// selection, as in File Explorer, since it may be dragged (copied, with Ctrl): returns what the
+/// release does.
+pub(crate) fn press_selection(
     selection: &mut Selection,
     list: &[Entry],
     ix: usize,
@@ -655,7 +656,9 @@ impl Explorer {
             self.toggle_quick_look(cx);
             return;
         }
-        if !self.query.is_empty() || self.search.mode {
+        if self.query.is_empty() && self.shows_shelf() {
+            self.search_check_all(false);
+        } else if !self.query.is_empty() || self.search.mode {
             self.reset_filter(cx);
             self.resolve_cursor();
         } else {

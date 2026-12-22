@@ -41,6 +41,9 @@ pub(crate) const OLD_KEYS: [&str; 6] = [
     "properties_window",
 ];
 
+/// How many times a drag is told of the shelf ([`SessionState::shelf_hints`]).
+pub(crate) const SHELF_HINTS_MAX: u8 = 3;
+
 /// What is kept of how Arke was last used.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct SessionState {
@@ -58,6 +61,9 @@ pub(crate) struct SessionState {
     pub(crate) window: Option<WindowPlace>,
     /// Where the last Properties window was, and its size.
     pub(crate) properties_window: Option<PropertiesPlace>,
+    /// How often a drag was told of the shelf (`workspace/shelf_hint.rs`); at
+    /// [`SHELF_HINTS_MAX`] it is told no more, which using the shelf makes it at once.
+    pub(crate) shelf_hints: u8,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were.
     #[serde(flatten)]
@@ -90,6 +96,7 @@ impl SessionState {
         take(&mut keys, "session_windows", &mut state.session_windows);
         take(&mut keys, "window", &mut state.window);
         take(&mut keys, "properties_window", &mut state.properties_window);
+        take(&mut keys, "shelf_hints", &mut state.shelf_hints);
         state.other = keys;
         state.drop_empty_places();
         state
@@ -181,6 +188,12 @@ impl SessionState {
         self.recent.insert(0, path.to_path_buf());
         self.recent.truncate(RECENT_MAX);
         true
+    }
+
+    /// Something was put on the shelf: whoever did it needs no telling of it. Returns whether that
+    /// changed anything.
+    pub(crate) fn shelf_used(&mut self) -> bool {
+        std::mem::replace(&mut self.shelf_hints, SHELF_HINTS_MAX) != SHELF_HINTS_MAX
     }
 
     /// Puts the share root of a network location that was opened first in the network list,

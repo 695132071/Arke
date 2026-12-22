@@ -85,11 +85,22 @@ pub(in crate::explorer) fn find(
     })
 }
 
-/// The search for what has the tags asked for, on screen. Dropping it stops it.
+/// Items from a list kept in Arke (the tags', the shelf's), to look at where they are.
+pub(in crate::explorer) struct Listed {
+    pub(in crate::explorer) paths: Vec<PathBuf>,
+    /// Below this folder; empty for anywhere.
+    pub(in crate::explorer) root: PathBuf,
+    /// Shown in the order of `paths`; otherwise the latest changed first.
+    pub(in crate::explorer) in_order: bool,
+    /// Of this state of the list of tags; `None` when no tag was asked for.
+    pub(in crate::explorer) revision: Option<u64>,
+}
+
+/// The search among [`Listed`] items on screen. Dropping it stops it.
 pub(in crate::explorer) struct TagSearch {
     cancel: Arc<AtomicBool>,
-    /// Of this state of the list.
-    revision: u64,
+    /// [`Listed::revision`].
+    revision: Option<u64>,
     _task: Task<()>,
 }
 
@@ -102,10 +113,7 @@ impl Drop for TagSearch {
 /// What the thread that looks at the items is given.
 struct Looking {
     fs: Arc<dyn Fs>,
-    /// Where they are, as the list has it.
-    paths: Vec<PathBuf>,
-    /// Below this folder; empty for anywhere.
-    root: PathBuf,
+    listed: Listed,
     query: Query,
     similar: bool,
     generation: Gen,
@@ -117,6 +125,7 @@ impl Looking {
     /// them up. A server that didn't answer isn't asked for its other items.
     fn run(self, tx: &flume::Sender<SearchResults>) {
         let (net, local): (Vec<_>, Vec<_>) = self
+            .listed
             .paths
             .iter()
             .partition(|path| arke_core::fs::is_network_path(path));
@@ -163,7 +172,7 @@ impl Looking {
         let _ = tx.send(self.results(&found, false));
     }
 
-    /// The items of `found` that the rest of the query leaves, the latest changed first.
+    /// The items of `found` that the rest of the query leaves, in the order [`Listed`] says.
     fn results(
         &self,
         found: &[(&Path, Entry, Option<Arc<str>>)],
@@ -180,10 +189,24 @@ impl Looking {
         let mut names = find(&entries, &self.query, None, self.similar);
         let exact = names.entries.len() - names.similar;
         let (as_typed, others) = names.entries.split_at_mut(exact);
+        let listed = self.listed.paths.iter().enumerate();
+        let order: HashMap<&Path, usize> = if self.listed.in_order {
+            listed.map(|(ix, path)| (path.as_path(), ix)).collect()
+        } else {
+            HashMap::new()
+        };
+        let listed_at = |entry: &Entry| {
+            let (path, ..) = found.get(*of.get(&place(entry))?)?;
+            order.get(path).copied()
+        };
         for part in [as_typed, others] {
-            part.sort_by_key(|entry| std::cmp::Reverse(entry.modified));
+            if self.listed.in_order {
+                part.sort_by_key(listed_at);
+            } else {
+                part.sort_by_key(|entry| std::cmp::Reverse(entry.modified));
+            }
         }
-        let depth = self.root.components().count();
+        let depth = self.listed.root.components().count();
         let hits: Vec<Arc<SearchHit>> = names
             .entries
             .iter()
@@ -201,7 +224,7 @@ impl Looking {
             .collect();
         SearchResults {
             generation: self.generation,
-            root: self.root.clone(),
+            root: self.listed.root.clone(),
             matched: u32::try_from(names.entries.len()).unwrap_or(u32::MAX),
             similar: names.similar.min(hits.len()),
             hits: Arc::new(hits),
@@ -249,7 +272,8 @@ impl Explorer {
         Some(Self::tagged_items(cx, TagItems::revision).unwrap_or_default())
     }
 
-    /// Whether what the search lists comes from the list of tags.
+    /// Whether what the search lists comes from a list Arke keeps (the tags', the shelf's): no
+    /// folder is walked and no index asked.
     pub(in crate::explorer) const fn searches_tags(&self) -> bool {
         self.search.tagged.is_some()
     }
@@ -261,6 +285,10 @@ impl Explorer {
         why: Fresh,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.shows_shelf() {
+            self.list_shelf(why, cx);
+            return true;
+        }
         let mut query = self.search_query();
         let terms = std::mem::take(&mut query.tags);
         if terms.is_empty() {
@@ -289,11 +317,46 @@ impl Explorer {
             (items.revision(), items.having(&wanted, folder.as_deref()))
         })
         .unwrap_or_default();
+        let listed = Listed {
+            paths,
+            root,
+            in_order: false,
+            revision: Some(revision),
+        };
+        self.look_at(listed, query, why, cx);
+        true
+    }
+
+    /// Takes the tags asked for out of `query`, and out of `paths` what doesn't have them.
+    pub(in crate::explorer) fn keep_tagged(query: &mut Query, paths: &mut Vec<PathBuf>, cx: &App) {
+        let terms = std::mem::take(&mut query.tags);
+        if terms.is_empty() {
+            return;
+        }
+        let wanted = wanted(&terms, cx);
+        let having = Self::tagged_items(cx, |items| items.having(&wanted, None));
+        let having: HashSet<String> = having
+            .unwrap_or_default()
+            .iter()
+            .map(|path| arke_core::path::key(path))
+            .collect();
+        paths.retain(|path| having.contains(&arke_core::path::key(path)));
+    }
+
+    /// Looks at the `listed` items in the background and shows those `query` leaves as they come
+    /// in. With [`Fresh::Changed`] what is on screen stays until all of them are known.
+    pub(in crate::explorer) fn look_at(
+        &mut self,
+        listed: Listed,
+        query: Query,
+        why: Fresh,
+        cx: &mut Context<Self>,
+    ) {
+        let revision = listed.revision;
         let cancel = Arc::new(AtomicBool::new(false));
         let looking = Looking {
             fs: Arc::clone(&self.services.fs),
-            paths,
-            root,
+            listed,
             query,
             similar: self.similar_opened(),
             generation: self.search.service.current_gen(),
@@ -303,7 +366,6 @@ impl Explorer {
         spawn_thread("tag-search", move || looking.run(&tx));
         let task = cx.spawn(async move |this, cx| {
             while let Ok(results) = rx.recv_async().await {
-                // What is on screen stays until all of what changed is known.
                 if results.searching && why == Fresh::Changed {
                     continue;
                 }
@@ -327,7 +389,6 @@ impl Explorer {
             self.search.cursor = None;
             self.similar.unfocus();
         }
-        true
     }
 
     /// Searches below the folder shown for `query`, as chosen elsewhere than in the box: it says
@@ -355,7 +416,7 @@ impl Explorer {
     pub(super) fn follow_tags(&mut self, cx: &mut Context<Self>) {
         if self.search.mode {
             let of = self.search.tagged.as_ref().map(|search| search.revision);
-            if of.is_some() && of != self.tags_revision(cx) {
+            if of.is_some_and(|of| of != self.tags_revision(cx)) {
                 self.search_tagged(Fresh::Changed, cx);
             }
         } else if self.filter.result.is_some() {

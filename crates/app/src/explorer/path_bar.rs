@@ -1309,10 +1309,16 @@ impl Explorer {
                 .into_any_element();
         }
         // On Home (#479) the bar reads "Home": no folder, so no levels, no trailing › and no
-        // tag; the leading › still lists the drives and places to jump to.
+        // tag; the leading › still lists the drives and places to jump to. So it does for the
+        // shelf's list, which has a search box as a folder does.
         let on_home = self.path_bar.on_home();
+        let no_folder = on_home || self.shows_shelf();
         let (crumbs, blank) = if on_home {
-            (vec![home_crumb()], path_blank_min())
+            let home = lone_crumb("crumb-home", t!("home.title").into_owned());
+            (vec![home], path_blank_min())
+        } else if no_folder {
+            let shelf = lone_crumb("crumb-shelf", t!("shelf.title").into_owned());
+            (vec![shelf], path_blank_min())
         } else {
             self.crumb_elements(compact, window, cx)
         };
@@ -1323,7 +1329,7 @@ impl Explorer {
         let open_menu = self.path_bar.popup.as_ref().map(|p| p.menu);
         // Leading ›: Home, Documents, the drives and network shares (left out while the bar is
         // shrunk).
-        let lead = ((on_home || current_dir.is_some()) && !compact)
+        let lead = ((no_folder || current_dir.is_some()) && !compact)
             .then(|| Self::roots_chevron(open_menu == Some(Menu::Roots), cx));
         // Search results shown in place of the folder: a tag saying so takes the place of the
         // trailing › (#562), as File Explorer's address bar ends in "Search results in …".
@@ -1346,9 +1352,10 @@ impl Explorer {
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.start_edit_path(window, cx);
             }))
-            // Right click: copy address, copy path, edit address, clear history. Not on Home,
-            // which has no address to copy (and the menu is drawn with the pane's list).
-            .when(!on_home, |bar| {
+            // Right click: copy address, copy path, edit address, clear history. Not on Home or
+            // the shelf's list, which have no address to copy (and the menu is drawn with the
+            // pane's list, which Home covers).
+            .when(!no_folder, |bar| {
                 bar.on_mouse_down(
                     gpui::MouseButton::Right,
                     cx.listener(|this, e: &gpui::MouseDownEvent, window, cx| {
@@ -1896,11 +1903,11 @@ fn path_tag_element(label: String, filter: bool, cx: &mut Context<Explorer>) -> 
         .into_any_element()
 }
 
-/// Home's one breadcrumb (#479), drawn as the current folder's is. It is no link: a click on it
-/// edits the path, as on the bar's blank end.
-fn home_crumb() -> AnyElement {
+/// The one breadcrumb of what is no folder (Home, #479, and the shelf's list), drawn as the
+/// current folder's is. It is no link: a click on it edits the path, as on the bar's blank end.
+fn lone_crumb(selector: &'static str, name: String) -> AnyElement {
     div()
-        .debug_selector(|| "crumb-home".to_owned())
+        .debug_selector(move || selector.to_owned())
         .flex()
         .items_center()
         .min_w_0()
@@ -1914,7 +1921,7 @@ fn home_crumb() -> AnyElement {
                 .text_size(theme::fs_15())
                 .font_weight(theme::FW_STRONG)
                 .text_color(theme::text())
-                .child(t!("home.title").into_owned()),
+                .child(name),
         )
         .into_any_element()
 }

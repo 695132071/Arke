@@ -174,6 +174,10 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let targets = self.menu_targets();
+        // Beside its items the shelf's list has no folder to offer anything for.
+        if targets.is_empty() && self.shows_shelf() {
+            return;
+        }
         let (mut menu, early_events) = match self.context_menu.early.take() {
             Some(early)
                 if early.menu.targets == targets
@@ -975,7 +979,8 @@ impl Explorer {
         // A search result: the folder it is in, here (one hit) or in new tabs (#487, #695). It
         // stands for "Open file location" of shortcuts too, as in File Explorer's results.
         if self.search.mode {
-            if single {
+            // Every folder opens beside the shelf's list, so there one row says it.
+            if single && !self.shows_shelf() {
                 entries.push(item(
                     t!("menu.open_file_location"),
                     None,
@@ -1002,11 +1007,12 @@ impl Explorer {
             // A file can be a favorite too (#348), a row of the sidebar's list that opens it.
             entries.push(item(file_pin_label(pinned), None, C::TogglePin));
         }
-        entries.push(item(
-            lab("shelf", t!("menu.add_to_shelf")),
-            KEYED,
-            C::AddToShelf,
-        ));
+        let on_shelf = self.shows_shelf();
+        entries.push(if on_shelf {
+            item(lab("shelf", t!("shelf.remove")), KEYED, C::TakeOffShelf)
+        } else {
+            item(lab("shelf", t!("menu.add_to_shelf")), KEYED, C::AddToShelf)
+        });
         entries.push(item(
             lab("copy_path", t!("menu.copy_path")),
             None,
@@ -1048,8 +1054,11 @@ impl Explorer {
                         // Works on multiple items too: renames all selected to "name (1)",
                         // "name (2)", ...
                         action(lab("rename", t!("menu.rename")), C::Rename, true),
-                        action(lab("delete", t!("menu.delete")), C::Delete, true),
                     ])
+                    // The shelf's list deletes nothing: Delete takes items off it.
+                    .chain((!on_shelf).then(|| {
+                        action(lab("delete", t!("menu.delete")), C::Delete, true)
+                    }))
                     .collect(),
             ),
         ]);
@@ -1355,7 +1364,7 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             | C::FoldersOwnGroup
             | C::Refresh => Some("view"),
             C::KeepOnDevice | C::FreeUpSpace => Some("cloud"),
-            C::AddToShelf => Some("shelf"),
+            C::AddToShelf | C::TakeOffShelf => Some("shelf"),
             C::MoveToNewFolder => Some("move_new_folder"),
             C::Custom(key) => Some(key),
             _ => None,

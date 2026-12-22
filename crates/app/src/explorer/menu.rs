@@ -321,6 +321,8 @@ pub(crate) enum MenuCommand {
     FreeUpSpace,
     /// Put the targets on the shelf.
     AddToShelf,
+    /// The shelf's list: take the targets off the shelf, as Delete does there.
+    TakeOffShelf,
     /// "Tags": put this tag on the targets, or take it off when they all have it (#312).
     ToggleTag(arke_core::tags::TagId),
     /// "Tags": make the tag typed, on the targets.
@@ -410,6 +412,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::ToggleSearchNetwork | C::SearchInFolder => Icon::Search,
         C::FreeUpSpace => Icon::Cloud,
         C::AddToShelf => Icon::Shelf,
+        C::TakeOffShelf => Icon::Close,
         C::ToggleSync => Icon::Link,
         C::ToggleCompare => Icon::Compare,
         C::Custom(_) => Icon::Bolt,
@@ -473,7 +476,7 @@ pub(crate) const fn command_id(command: MenuCommand) -> Option<&'static str> {
         C::Cut => "cut",
         C::Copy => "copy",
         C::Rename => "rename",
-        C::Delete => "delete",
+        C::Delete | C::TakeOffShelf => "delete",
         C::Properties => "properties",
         C::Custom(key) => key,
         _ => return None,

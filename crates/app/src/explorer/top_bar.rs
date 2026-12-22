@@ -297,7 +297,7 @@ impl Explorer {
             return SearchBox::Typing;
         }
         SearchBox::Idle {
-            text: !self.query.is_empty() || self.search.mode || self.search.waiting.is_some(),
+            text: !self.query.is_empty() || self.searching() || self.search.waiting.is_some(),
         }
     }
 
@@ -766,7 +766,7 @@ impl Explorer {
     pub(super) const fn search_held(&self) -> bool {
         !self.query.is_empty()
             || !self.filter_terms.is_empty()
-            || self.search.mode
+            || self.searching()
             || self.search.waiting.is_some()
     }
 

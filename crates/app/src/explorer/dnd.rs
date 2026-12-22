@@ -355,6 +355,8 @@ pub(crate) struct ListDragStart {
     kinds: (Folders, Arc<Vec<PathBuf>>),
     /// The paths with whether each is a folder.
     items: Vec<(PathBuf, bool)>,
+    /// The list is the shelf's: the drag is one from the shelf, as from its card.
+    shelf: bool,
 }
 
 impl gpui::Global for ListDragStart {}
@@ -374,6 +376,7 @@ impl ListDragStart {
             paths: Arc::new(paths),
             kinds: folders_or_programs(&items),
             items,
+            shelf: list.read(cx).shows_shelf(),
         };
         cx.set_global(start);
     }
@@ -514,7 +517,7 @@ impl DragPreview {
         let id = DRAG_ID.fetch_add(1, Ordering::Relaxed) + 1;
         let count = paths.len();
         let first = paths.first().cloned();
-        let shelf = dragged.shelf.is_some();
+        let shelf = dragged.shelf.is_some() || dragged.start(cx).is_some_and(|start| start.shelf);
         if paths.iter().any(|p| off_disk(p)) {
             if let Some(source) = dragged.source.upgrade() {
                 Self::stage_remote(paths, id, shelf, &source.read(cx).services.clone(), cx);
@@ -1245,12 +1248,12 @@ impl FileDrag {
             )
         } else if let Some(start) = dragged.start(cx) {
             let paths = Arc::clone(&start.paths);
-            (
-                Source::Files,
-                paths,
-                start.volume.clone(),
-                start.kinds.clone(),
-            )
+            let source = if start.shelf {
+                Source::Shelf
+            } else {
+                Source::Files
+            };
+            (source, paths, start.volume.clone(), start.kinds.clone())
         } else {
             let paths = Arc::new(dragged.paths(cx));
             let volume = common_volume(&paths);

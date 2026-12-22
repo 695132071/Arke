@@ -592,9 +592,10 @@ impl Workspace {
             return format!("{page} - Arke");
         }
         let explorer = view.read(cx);
-        match explorer.display_path() {
-            Some(_) => format!("{} - Arke", explorer.tab_title()),
-            None => "Arke".into(),
+        if explorer.display_path().is_some() || explorer.shows_shelf() {
+            format!("{} - Arke", explorer.tab_title())
+        } else {
+            "Arke".into()
         }
     }
 

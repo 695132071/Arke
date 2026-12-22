@@ -178,6 +178,12 @@ impl Workspace {
                         self.note_navigation(view.entity_id(), cx);
                     }
                 }
+                Some(crate::settings::SessionPage::Shelf) => {
+                    if let Some(tab) = self.tabs.get(tab_ix) {
+                        let view = tab.view().clone();
+                        view.update(cx, |e, cx| e.show_shelf_items(cx));
+                    }
+                }
                 None => {}
             }
         }

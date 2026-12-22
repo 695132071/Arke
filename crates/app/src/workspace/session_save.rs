@@ -34,8 +34,9 @@ impl SessionSave {
 }
 
 impl Workspace {
-    /// The Settings or Recycle Bin page tab `ix` shows, which it comes back as (#598).
-    pub(super) fn tab_page(&self, ix: usize) -> Option<crate::settings::SessionPage> {
+    /// The Settings or Recycle Bin page tab `ix` shows, which it comes back as (#598), or the
+    /// shelf's list. One in a split tab isn't: that tab comes back with its folders.
+    pub(super) fn tab_page(&self, ix: usize, cx: &App) -> Option<crate::settings::SessionPage> {
         use crate::settings::SessionPage;
         let here = |owner: &super::pages::Owner| self.tab_of(owner) == Some(ix);
         if self.pages.settings.as_ref().is_some_and(|p| here(&p.owner)) {
@@ -43,7 +44,10 @@ impl Workspace {
         } else if self.pages.recycle.as_ref().is_some_and(|p| here(&p.owner)) {
             Some(SessionPage::Recycle)
         } else {
-            None
+            self.tabs
+                .get(ix)
+                .filter(|tab| !tab.is_split() && tab.view().read(cx).shows_shelf())
+                .map(|_| SessionPage::Shelf)
         }
     }
 
@@ -69,7 +73,7 @@ impl Workspace {
             let panes: Vec<PathBuf> = tab
                 .panes
                 .iter()
-                .filter_map(|p| p.view.read(cx).display_path().map(Path::to_path_buf))
+                .filter_map(|p| p.view.read(cx).kept_path().map(Path::to_path_buf))
                 .collect();
             if panes.is_empty() {
                 continue;
@@ -83,7 +87,7 @@ impl Workspace {
                 tab.panes
                     .iter()
                     .map(|p| p.view.read(cx))
-                    .filter(|e| e.display_path().is_some())
+                    .filter(|e| e.kept_path().is_some())
                     .map(crate::explorer::Explorer::expanded_folders)
                     .collect()
             } else {
@@ -102,7 +106,7 @@ impl Workspace {
                 name: tab.name.clone().filter(|_| tab.pinned),
                 synced: tab.pair.synced && panes.len() > 1,
                 home: self.tab_has_home(ix),
-                page: self.tab_page(ix),
+                page: self.tab_page(ix, cx),
                 panes,
                 other: serde_json::Map::new(),
             });
@@ -141,7 +145,7 @@ impl Workspace {
             for (n, path) in tab
                 .panes
                 .iter()
-                .filter_map(|p| p.view.read(cx).display_path())
+                .filter_map(|p| p.view.read(cx).kept_path())
                 .enumerate()
             {
                 if saved_tab.and_then(|t| t.panes.get(n)).map(PathBuf::as_path) != Some(path) {
@@ -162,7 +166,7 @@ impl Workspace {
                 tab.pinned,
                 tab.pair.synced && panes > 1,
                 self.tab_has_home(ix),
-                self.tab_page(ix),
+                self.tab_page(ix, cx),
             );
             let have = (
                 saved_tab.active_pane,

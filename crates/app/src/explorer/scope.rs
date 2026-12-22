@@ -370,8 +370,12 @@ impl Explorer {
         }
     }
 
-    /// The scope searched right now: `Here` while a chosen scope waits for something to search.
+    /// The scope searched right now: `Here` while a chosen scope waits for something to search,
+    /// and for the shelf's list, which the box narrows as it does a folder's.
     pub(crate) const fn active_scope(&self) -> Scope {
+        if self.shows_shelf() {
+            return Scope::Here;
+        }
         match (self.search.mode, self.search.global) {
             (false, _) => Scope::Here,
             (true, false) => Scope::Subfolders,
@@ -382,7 +386,11 @@ impl Explorer {
     /// Change scope: keep the typed text and rerun for the new scope. With nothing typed yet,
     /// subfolders and this PC wait for the first character and the list stays the folder's, as
     /// File Explorer's search box does: the keyboard goes on from the box to the files (#795).
+    /// The shelf's list has no other scope: what is on the shelf is all there is to search.
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if self.shows_shelf() {
+            return;
+        }
         let waited = self.search.waiting.take();
         if scope != Scope::Here && !self.search.mode && self.nothing_to_search() {
             self.search.waiting = Some(scope);
@@ -496,8 +504,11 @@ impl Explorer {
     }
 
     /// Keyboard focus into the panel, on the selected scope (Alt+Down, or Enter in the empty
-    /// box).
+    /// box). The shelf's list has no panel.
     pub(super) fn enter_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_shelf() {
+            return;
+        }
         let at = PanelItem::Scope(self.scope());
         self.focus_panel(at, window, cx);
     }
@@ -1080,6 +1091,9 @@ impl Explorer {
 
     /// No match in this folder: offer buttons to widen the scope directly.
     pub(crate) fn widen_buttons(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.shows_shelf() {
+            return None;
+        }
         let targets: &[(Scope, &'static str, Cow<'static, str>)] = match self.scope() {
             Scope::Here => &[
                 (
@@ -1145,7 +1159,7 @@ impl Explorer {
     /// typed): where they come from, which the tab and the path bar name (#562). The folder
     /// searched is named as its tab would be.
     pub(crate) fn search_place(&self) -> Option<String> {
-        if !self.search.mode || self.query.trim().is_empty() {
+        if !self.search.mode || self.shows_shelf() || self.query.trim().is_empty() {
             return None;
         }
         Some(match self.scope() {
@@ -1173,8 +1187,11 @@ impl Explorer {
     }
 
     /// The name of the folder this pane shows ([`Self::path_label`]: a drive's full path, a known
-    /// folder's own name wherever it was moved).
+    /// folder's own name wherever it was moved), or the shelf's.
     pub(super) fn folder_label(&self) -> Option<String> {
+        if self.shows_shelf() {
+            return Some(t!("shelf.title").into_owned());
+        }
         self.display_path().map(|path| self.path_label(path))
     }
 

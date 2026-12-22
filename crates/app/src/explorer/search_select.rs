@@ -389,6 +389,8 @@ impl Explorer {
             (None, _) if self.similar_focused() => None,
             // The user took the selection away: a change elsewhere doesn't bring one.
             (None, Some(_)) if self.search_pick.picked => None,
+            // Nothing is picked out of the whole shelf, as in a folder just opened.
+            (None, _) if self.shows_shelf() && self.nothing_to_search() => None,
             (None, _) => Some(0),
         };
         self.search.results = Some(results);

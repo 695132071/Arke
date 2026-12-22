@@ -51,6 +51,9 @@ pub(crate) struct Search {
     /// The results are what has the tags asked for (`tagging/search.rs`), not the walk's or the
     /// index's.
     pub(super) tagged: Option<super::tagging::TagSearch>,
+    /// The results are what is on the shelf (`shelf_ops.rs`), listed again whenever it changes
+    /// for as long as this is held. `mode` is on meanwhile, with nothing typed too.
+    pub(super) shelf: Option<gpui::Subscription>,
     /// The keyboard cursor in the results.
     pub(crate) cursor: Option<usize>,
     /// The results list's scroll position.
@@ -73,6 +76,7 @@ impl Search {
             renamed: Vec::new(),
             stale: false,
             tagged: None,
+            shelf: None,
             cursor: None,
             scroll: UniformListScrollHandle::new(),
         }
@@ -91,12 +95,19 @@ impl Search {
         self.renamed.clear();
         self.stale = false;
         self.tagged = None;
+        self.shelf = None;
         self.cursor = None;
         self.global = false;
     }
 }
 
 impl Explorer {
+    /// The list holds a search's results: `mode`, less the shelf's list, which is there without
+    /// anything searched for.
+    pub(crate) const fn searching(&self) -> bool {
+        self.search.mode && !self.shows_shelf()
+    }
+
     /// What this pane holds, for the problem report's memory line: the items its folder lists,
     /// and what its subfolder search keeps. Counts kept as they change, so this walks nothing.
     pub(crate) fn memory_held(&self) -> (usize, &arke_core::search::Footprint) {
@@ -127,6 +138,10 @@ impl Explorer {
     pub(super) fn update_search(&mut self, cx: &mut Context<Self>) {
         // A new query starts a new selection.
         self.reset_search_pick();
+        if self.shows_shelf() {
+            self.list_shelf(Fresh::Query, cx);
+            return;
+        }
         if self.search.global {
             self.run_global(cx);
             return;
