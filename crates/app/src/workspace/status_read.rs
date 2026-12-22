@@ -44,6 +44,27 @@ impl StatusSaid {
 }
 
 impl Workspace {
+    /// "Open folders in Arke" from the palette or a key (#2491): the icon's menu shows a check, so
+    /// here a notice says which it is now. A portable copy never opens folders, and says why.
+    pub(super) fn toggle_takeover(
+        &mut self,
+        _: &super::ToggleTakeover,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = if crate::paths::is_portable() {
+            t!("settings.portable").into_owned()
+        } else {
+            let state = if crate::tray::toggle_takeover(cx) {
+                t!("onboarding.on")
+            } else {
+                t!("onboarding.off")
+            };
+            t!("takeover.now", state = state).into_owned()
+        };
+        self.say(text, cx);
+    }
+
     /// The active pane's status line, as it is in the window's status bar. A page (Home, Settings,
     /// the Recycle Bin) has no list to count, and the pane under it is not what is shown, so it
     /// says there is nothing to read; so does a folder that has no status.

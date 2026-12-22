@@ -3239,6 +3239,60 @@ cmd.open_setup_guide:
   uk: Вітальна сторінка
   sk: Uvítacia stránka
   cs: Uvítací stránka
+cmd.toggle_takeover:
+  en: Turn “Open folders in Arke” on or off
+  zh-TW: 開啟或關閉「用 Arke 開啟資料夾」
+  zh-CN: 开启或关闭“用 Arke 打开文件夹”
+  de: „Ordner in Arke öffnen“ ein- oder ausschalten
+  es: Activar o desactivar «Abrir carpetas en Arke»
+  pt-BR: Ativar ou desativar “Abrir pastas no Arke”
+  ja: 「フォルダーを Arke で開く」のオン/オフを切り替え
+  ru: Включить или выключить «Открывать папки в Arke»
+  fr: Activer ou désactiver « Ouvrir les dossiers dans Arke »
+  ko: "\"Arke에서 폴더 열기\" 켜기/끄기"
+  th: เปิดหรือปิด “เปิดโฟลเดอร์ใน Arke”
+  vi: Bật hoặc tắt “Mở thư mục bằng Arke”
+  it: Attiva o disattiva «Apri le cartelle in Arke»
+  pl: Włącz lub wyłącz „Otwieraj foldery w Arke”
+  uk: Увімкнути або вимкнути «Відкривати папки в Arke»
+  sk: Zapnúť alebo vypnúť „Otvárať priečinky v Arke“
+  cs: Zapnout nebo vypnout „Otevírat složky v Arke“
+takeover.now:
+  en: "Open folders in Arke: %{state}"
+  zh-TW: "用 Arke 開啟資料夾：%{state}"
+  zh-CN: "用 Arke 打开文件夹：%{state}"
+  de: "Ordner in Arke öffnen: %{state}"
+  es: "Abrir carpetas en Arke: %{state}"
+  pt-BR: "Abrir pastas no Arke: %{state}"
+  ja: "フォルダーを Arke で開く: %{state}"
+  ru: "Открывать папки в Arke: %{state}"
+  fr: "Ouvrir les dossiers dans Arke : %{state}"
+  ko: "Arke에서 폴더 열기: %{state}"
+  th: "เปิดโฟลเดอร์ใน Arke: %{state}"
+  vi: "Mở thư mục bằng Arke: %{state}"
+  it: "Apri le cartelle in Arke: %{state}"
+  pl: "Otwieraj foldery w Arke: %{state}"
+  uk: "Відкривати папки в Arke: %{state}"
+  sk: "Otvárať priečinky v Arke: %{state}"
+  cs: "Otevírat složky v Arke: %{state}"
+cmd.quit:
+  en: Quit Arke
+  zh-TW: 結束 Arke
+  zh-CN: 退出 Arke
+  de: Arke beenden
+  es: Salir de Arke
+  pt-BR: Sair do Arke
+  ja: Arke を終了
+  ru: Выйти из Arke
+  fr: Quitter Arke
+  ko: Arke 종료
+  th: ออกจาก Arke
+  vi: Thoát Arke
+  it: Esci da Arke
+  pl: Zakończ Arke
+  uk: Вийти з Arke
+  sk: Ukončiť Arke
+  cs: Ukončit Arke
 cmd.edit_layout:
   en: Edit layout
   zh-TW: 編輯版面

@@ -201,6 +201,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenWorkspaces, window, cx| {
                 this.open_workspaces(window, cx);
             }))
+            .on_action(cx.listener(Self::toggle_takeover))
+            .on_action(|_: &super::Quit, _, cx| crate::tray::quit(cx))
             .on_action(cx.listener(|this, _: &OpenSetupGuide, window, cx| {
                 this.open_welcome(false, None, window, cx);
             }))

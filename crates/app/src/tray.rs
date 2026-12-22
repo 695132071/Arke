@@ -9,6 +9,28 @@ use crate::explorer::Services;
 use crate::open_request::note_open_by;
 use crate::{platform, settings, update, update_quiet, workspace};
 
+/// "Quit" of the icon's menu and of the palette. The icon goes as Arke quits (`install_tray`),
+/// which may wait for a copy.
+pub(crate) fn quit(cx: &mut App) {
+    update_quiet::quit(update_quiet::QuitReason::User, cx);
+}
+
+/// "Open folders in Arke" of the icon's menu and of the palette: turns it on or off, and says
+/// which it is now. On needs Arke in the background to answer.
+pub(crate) fn toggle_takeover(cx: &mut App) -> bool {
+    settings::SettingsStore::global(cx).update(cx, |store, cx| {
+        let on = !store.settings.folders_open_in_arke();
+        store.update(
+            |st| {
+                st.open_folders_in_arke = on;
+                st.keep_running |= on;
+            },
+            cx,
+        );
+        on
+    })
+}
+
 /// Resident mode: a notification area icon so Arke is reachable with all windows closed (left click
 /// opens a window, the menu can quit). `ARKE_NO_TRAY` skips it (temporary processes for automated
 /// tests and screenshots).
@@ -61,22 +83,9 @@ pub(crate) fn install_tray(
                     }
                 }
                 platform::tray::TrayCommand::ToggleTakeover => {
-                    settings::SettingsStore::global(cx).update(cx, |store, cx| {
-                        store.update(
-                            |st| {
-                                st.open_folders_in_arke = !st.open_folders_in_arke;
-                                if st.open_folders_in_arke {
-                                    st.keep_running = true;
-                                }
-                            },
-                            cx,
-                        );
-                    });
+                    toggle_takeover(cx);
                 }
-                platform::tray::TrayCommand::Quit => {
-                    // The icon goes as Arke quits (below), which may wait for a copy.
-                    update_quiet::quit(update_quiet::QuitReason::User, cx);
-                }
+                platform::tray::TrayCommand::Quit => quit(cx),
                 platform::tray::TrayCommand::Update => {
                     platform::tray::apply_activation_token(cx);
                     // The window used last (or a new one) shows the update's notes, with Download.

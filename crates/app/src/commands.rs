@@ -60,8 +60,9 @@ pub(crate) struct Command {
     keys: &'static [&'static str],
     /// Keys bound only in the list, left as they are when `keys` change.
     also: &'static [&'static str],
-    /// Changes files (paste, delete, new folder, undo...): never run through the integration API
-    /// (`api.rs`), which only lists and runs the others. Mark new commands that change files too.
+    /// Changes files (paste, delete, new folder, undo...), or ends Arke or changes what Windows
+    /// opens folders with: never run through the integration API (`api.rs`), which only lists and
+    /// runs the others. Mark new commands like these too.
     pub(crate) changes_files: bool,
     /// Works in every program, not only in Arke's windows (`global_hotkey.rs`): its keys are
     /// registered with the system instead of bound in the key map, and it has none by default.
@@ -261,6 +262,15 @@ pub(crate) static COMMANDS: &[Command] = &[
         [],
         crate::workspace::OpenSetupGuide
     ),
+    // The notification area icon's commands, for a PC that hides the icon (#2491). No keys by
+    // default: quitting by a slip closes every window.
+    command!(
+        files "toggle_takeover",
+        WORKSPACE,
+        [],
+        crate::workspace::ToggleTakeover
+    ),
+    command!(files "quit", WORKSPACE, [], crate::workspace::Quit),
     command!("edit_layout", WORKSPACE, [], crate::layout::EditLayout),
     // No key by default (#2206): there is no convention for screen reader commands, and Arke's
     // defaults stay off the keys screen readers use; it is in the palette and can be given one in

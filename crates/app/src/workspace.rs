@@ -139,6 +139,10 @@ actions!(
         ToggleSidebar,
         /// The welcome page (`workspace/welcome.rs`), again, in a tab of its own.
         OpenSetupGuide,
+        /// "Open folders in Arke", on or off, as the notification area icon's menu has it (#2491).
+        ToggleTakeover,
+        /// Quits Arke, the resident one too, as the same menu does (#2491).
+        Quit,
         /// Shows Home in this tab (#878; no key by default, as in File Explorer).
         GoHome,
         /// Reads the active pane's status line out to a screen reader (#2206; no key by default).

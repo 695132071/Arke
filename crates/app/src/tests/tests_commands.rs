@@ -1258,6 +1258,59 @@ fn open_in_terminal_and_duplicate_tab_are_commands_without_a_key(cx: &mut TestAp
     }
 }
 
+/// #2491: what the notification area icon's menu does is there without the icon too: "Open folders
+/// in Arke" on and off, said on the tab, and quitting. Neither has a key by default, and no other
+/// program can run them.
+#[gpui::test]
+fn the_icons_commands_are_in_the_palette(cx: &mut TestAppContext) {
+    let (ws, cx) = start(cx);
+    for id in ["toggle_takeover", "quit"] {
+        let command = COMMANDS.iter().find(|c| c.id == id).expect(id);
+        assert!(
+            command.default_keys().is_empty() && command.changes_files,
+            "{id}"
+        );
+    }
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.open_folders_in_arke = false;
+                    st.keep_running = false;
+                },
+                cx,
+            );
+        });
+    });
+    let toggled = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(crate::workspace::ToggleTakeover);
+        cx.run_until_parked();
+        let on = cx.update(|_, cx| {
+            SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .folders_open_in_arke()
+        });
+        let said = ws.update(cx, |ws, cx| ws.active_view().read(cx).notice.text.clone());
+        (on, said)
+    };
+    let text = |state: String| Some(t!("takeover.now", state = state).into_owned());
+    assert_eq!(
+        toggled(cx),
+        (true, text(t!("onboarding.on").into_owned())),
+        "on, with Arke kept in the background to answer"
+    );
+    assert_eq!(
+        toggled(cx),
+        (false, text(t!("onboarding.off").into_owned()))
+    );
+
+    assert!(!crate::update_quiet::quit_noted());
+    cx.dispatch_action(crate::workspace::Quit);
+    cx.run_until_parked();
+    assert!(crate::update_quiet::quit_noted());
+}
+
 /// #880: "Show or hide file name extensions" is a command with no key by default, in the palette
 /// and in Settings > Keyboard shortcuts; running it flips the setting the view options' switch
 /// flips.
