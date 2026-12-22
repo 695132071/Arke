@@ -18,6 +18,16 @@ pub(crate) fn chosen_accent(accent: crate::settings::Accent) -> Option<u32> {
     }
 }
 
+/// The theme's dark style for the setting.
+pub(super) const fn dark_style(shade: crate::settings::DarkShade) -> theme::DarkStyle {
+    use crate::settings::DarkShade;
+    match shade {
+        DarkShade::Black => theme::DarkStyle::Black,
+        DarkShade::Gray => theme::DarkStyle::Gray,
+        DarkShade::Pure => theme::DarkStyle::Pure,
+    }
+}
+
 /// Applies light/dark mode and accent. Mode priority: ARKE_THEME, then settings, then system.
 /// With Mica the window frame follows too, so Mica picks up the same color.
 pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
@@ -30,8 +40,23 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
         });
     let look = SettingsStore::global(cx).read(cx).settings.clone();
     let accent = chosen_accent(look.accent);
-    // Before the accent and tint: they are worked out against the dark palette.
-    theme::set_dark_gray(look.dark_shade == crate::settings::DarkShade::Gray);
+    let chosen = match look.theme {
+        crate::settings::ThemeMode::Light => Some(false),
+        crate::settings::ThemeMode::Dark => Some(true),
+        crate::settings::ThemeMode::System => None,
+    };
+    // Run as another account than the desktop's, "System" is the desktop's (#1118).
+    let dark = forced
+        .or(chosen)
+        .or_else(|| crate::platform::sys::desktop_user_light_theme().map(|light| !light))
+        .unwrap_or_else(|| is_dark(window.appearance()));
+    // First: whether there is a material depends on both, and the accent and tint are worked out
+    // against the dark palette.
+    if dark != theme::is_dark() {
+        theme::set_dark(dark);
+        window.refresh();
+    }
+    theme::set_dark_style(dark_style(look.dark_shade));
     theme::set_sidebar_collapsed(look.sidebar_collapsed);
     theme::set_accent(accent);
     theme::set_tint(match look.tint {
@@ -73,20 +98,6 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
     } else {
         gpui::WindowBackgroundAppearance::Opaque
     });
-    let chosen = match SettingsStore::global(cx).read(cx).settings.theme {
-        crate::settings::ThemeMode::Light => Some(false),
-        crate::settings::ThemeMode::Dark => Some(true),
-        crate::settings::ThemeMode::System => None,
-    };
-    // Run as another account than the desktop's, "System" is the desktop's (#1118).
-    let dark = forced
-        .or(chosen)
-        .or_else(|| crate::platform::sys::desktop_user_light_theme().map(|light| !light))
-        .unwrap_or_else(|| is_dark(window.appearance()));
-    if dark != theme::is_dark() {
-        theme::set_dark(dark);
-        window.refresh();
-    }
     if theme::mica()
         && let Some(hwnd) = Explorer::owner_from(window)
     {

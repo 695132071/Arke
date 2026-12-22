@@ -60,20 +60,26 @@ pub(super) fn theme(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement 
     )
 }
 
-/// The dark themes: near-black, and the gray of Arke 0.4.
-pub(super) fn dark_style_options() -> [(DarkShade, Cow<'static, str>); 2] {
+/// The dark themes: near-black, the gray of Arke 0.4, and pure black.
+pub(super) fn dark_style_options() -> [(DarkShade, Cow<'static, str>); 3] {
     [
         (DarkShade::Black, t!("settings.theme_dark")),
         (DarkShade::Gray, t!("settings.theme_gray")),
+        (DarkShade::Pure, t!("settings.theme_pure_black")),
     ]
 }
 
 /// Which dark theme Dark and System use. It can be picked with Light too (for System later), and
-/// then says when it applies.
+/// then says when it applies; pure black says what it leaves out.
 pub(super) fn dark_style(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    let note = if p.s.theme == ThemeMode::Light {
+        Some(t!("settings.dark_style_note"))
+    } else {
+        (p.s.dark_shade == DarkShade::Pure).then(|| t!("settings.pure_black_note"))
+    };
     sub_row_with(
         t!("settings.dark_style"),
-        (p.s.theme == ThemeMode::Light).then(|| t!("settings.dark_style_note")),
+        note,
         choice(
             "dark-style",
             &dark_style_options(),

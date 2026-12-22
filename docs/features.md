@@ -157,7 +157,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Favorites heading's menu adds back Desktop, Downloads and Windows' other folders, wherever they
   are kept. In a narrow window Settings' categories turn to icons too, and resting the pointer on
   them shows their names.
-- Light, dark and dark gray themes, accent colors, and a background tint or image.
+- Light, dark, dark gray and pure black themes (black for OLED screens, without the window material
+  and tint), accent colors, and a background tint or image.
 - Interface scale from 80% to 150%, on top of Windows' own scale.
 - The text alone can be larger or smaller: it follows "Text size" in Windows' accessibility settings, or a size of its own. Rows, buttons and columns grow with it.
 - Any installed font for the interface, in any of its weights up to semibold.

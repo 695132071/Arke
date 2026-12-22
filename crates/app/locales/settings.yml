@@ -401,6 +401,42 @@ settings.theme_gray:
   uk: Темно-сіра
   sk: Tmavosivý
   cs: Tmavě šedý
+settings.theme_pure_black:
+  en: Pure black
+  zh-TW: 純黑
+  zh-CN: 纯黑
+  de: Reines Schwarz
+  es: Negro puro
+  pt-BR: Preto puro
+  ja: 純黒
+  ru: "Чисто черная"
+  fr: "Noir pur"
+  ko: "순수 검정"
+  th: "ดำสนิท"
+  vi: Đen tuyền
+  it: Nero puro
+  pl: Czysta czerń
+  uk: Чисто чорна
+  sk: Čistá čierna
+  cs: Čistě černá
+settings.pure_black_note:
+  en: "Leaves out the window background and tint"
+  zh-TW: "不套用背景質感與背景色調"
+  zh-CN: "不应用背景质感与背景色调"
+  de: "Ohne Fensterhintergrund und Tönung"
+  es: "Sin fondo de ventana ni tinte"
+  pt-BR: "Sem fundo da janela nem matiz"
+  ja: "ウィンドウの背景と色合いは使われません"
+  ru: "Без фона окна и оттенка"
+  fr: "Sans arrière-plan de fenêtre ni teinte"
+  ko: "창 배경과 색조는 적용되지 않습니다"
+  th: "ไม่ใช้พื้นหลังหน้าต่างและโทนสี"
+  vi: Không dùng nền cửa sổ và sắc thái nền
+  it: Senza sfondo della finestra né tonalità
+  pl: Bez tła okna i odcienia
+  uk: Без фону вікна та відтінку
+  sk: Bez pozadia okna a odtieňa
+  cs: Bez pozadí okna a odstínu
 settings.dark_style:
   en: Dark style
   zh-TW: 深色樣式

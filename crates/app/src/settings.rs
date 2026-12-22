@@ -382,13 +382,15 @@ impl From<Tint> for String {
     }
 }
 
-/// Background of the dark theme: near-black (since 0.5) or the gray of Arke 0.4 and earlier.
+/// Background of the dark theme: near-black (since 0.5), the gray of Arke 0.4 and earlier, or pure
+/// black for OLED screens (#2402).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum DarkShade {
     #[default]
     Black,
     Gray,
+    Pure,
 }
 
 /// Whose icons files, folders and drives have (#500).
@@ -3363,9 +3365,11 @@ mod tests {
     fn dark_shade_defaults_to_black() {
         let old = parse_settings(br#"{"theme": "dark"}"#, Path::new("settings.json")).unwrap();
         assert_eq!(old.dark_shade, DarkShade::Black);
-        let gray =
-            parse_settings(br#"{"dark_shade": "gray"}"#, Path::new("settings.json")).unwrap();
-        assert_eq!(gray.dark_shade, DarkShade::Gray);
+        for (written, shade) in [("gray", DarkShade::Gray), ("pure", DarkShade::Pure)] {
+            let file = format!(r#"{{"dark_shade": "{written}"}}"#);
+            let read = parse_settings(file.as_bytes(), Path::new("settings.json")).unwrap();
+            assert_eq!(read.dark_shade, shade);
+        }
     }
 
     /// The recent folders, the last session and the window places an older version kept in the
