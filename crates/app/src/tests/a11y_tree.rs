@@ -1043,6 +1043,16 @@ fn arrows_change_a_closed_dropdown(cx: &mut TestAppContext) {
         Value::Bool(true),
         "Alt+Down opens the list"
     );
+    let chosen = combo(&tree(cx));
+    cx.simulate_keystrokes("down");
+    assert_ne!(
+        combo(&tree(cx)),
+        chosen,
+        "the option the keys are on is read, as the list is in another window"
+    );
+    assert_eq!(settings_now(cx).drag_default, first, "and not picked yet");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(combo(&tree(cx)), chosen, "Esc: the choice as it was");
 }
 
 /// The theme tiles are one stop: the arrows pick the next or previous tile, and the picked one is

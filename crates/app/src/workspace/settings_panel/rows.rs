@@ -576,7 +576,13 @@ fn choice_core<T: Copy + PartialEq + 'static>(
     let label_font = fonts.as_ref().and_then(|font| font(at));
     let view = ui.view.clone();
     let long = options.len() > LONG_LIST;
-    let button = crate::components::dropdown_button(id, label, label_font, open);
+    // A screen reader reads the option the keys are on, which is in another window.
+    let on = cursor
+        .filter(|_| crate::a11y::active())
+        .and_then(|ix| options.get(ix))
+        .map(|(_, label)| label.to_string());
+    let button = crate::components::dropdown_button(id, label, label_font, open)
+        .when_some(on, gpui::StatefulInteractiveElement::aria_value);
     // Hand the per-option actions to the keyboard handling: the open list's, and the closed
     // button's, whose arrow keys pick the neighbouring option as a Windows combo box does (#322).
     let appliers: std::rc::Rc<[Applier]> = options
