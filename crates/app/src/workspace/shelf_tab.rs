@@ -8,7 +8,7 @@ use super::{Workspace, home};
 
 impl Workspace {
     /// The tab, and the pane of it, that lists the shelf.
-    fn shelf_tab(&self, cx: &App) -> Option<(usize, usize)> {
+    pub(super) fn shelf_tab(&self, cx: &App) -> Option<(usize, usize)> {
         self.tabs.iter().enumerate().find_map(|(ix, tab)| {
             let pane = tab
                 .panes
@@ -35,7 +35,7 @@ impl Workspace {
         let at = self.insert_tab(home(), self.end_of_tabs(), true, window, cx);
         if let Some(tab) = self.tabs.get(at) {
             let view = tab.view().clone();
-            view.update(cx, |list, cx| list.show_shelf_items(cx));
+            view.update(cx, crate::explorer::Explorer::show_shelf_items);
         }
     }
 }

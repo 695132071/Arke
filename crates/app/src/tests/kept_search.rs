@@ -189,6 +189,7 @@ fn a_workspace_brings_its_searches_back(cx: &mut TestAppContext) {
         });
     });
 
+    super::tabs::keep_as_saved(cx, "Reports");
     ws.update_in(cx, |ws, window, cx| {
         ws.open_saved_workspace("Reports", window, cx);
     });
@@ -203,6 +204,62 @@ fn a_workspace_brings_its_searches_back(cx: &mut TestAppContext) {
         assert!(!v.search.mode);
         assert_eq!(v.stored_search(), Some(note));
     });
+}
+
+/// Two tabs on one folder, one of them searched, and the shelf's list, which is on a folder too:
+/// back from another workspace each is what it was.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn tabs_on_one_folder_are_told_apart(cx: &mut TestAppContext) {
+    let report = search("report", Scope::Subfolders, None);
+    let mut list = saved_tab(r"C:\a", false);
+    list.page = Some(crate::settings::SessionPage::Shelf);
+    let tabs = vec![
+        searched_tab(r"C:\a", report),
+        saved_tab(r"C:\a", false),
+        list,
+        saved_tab(r"C:\a", false),
+    ];
+    let (ws, cx) = restored(cx, fake_fs(), session(tabs, 1));
+    let kinds = |cx: &mut VisualTestContext| -> Vec<(bool, bool)> {
+        let tabs = snapshot(&ws, cx).tabs;
+        tabs.iter()
+            .map(|t| (!t.searches.is_empty(), t.page.is_some()))
+            .collect()
+    };
+    let before = [(true, false), (false, false), (false, true), (false, false)];
+    assert_eq!(kinds(cx), before);
+    cx.dispatch_action(OpenWorkspaces);
+    cx.run_until_parked();
+    save_workspace_as(cx, "One");
+    cx.update(|_, cx| {
+        WorkspaceStore::global(cx).update(cx, |s, cx| {
+            s.update(|w| w.save("Other", vec![saved_tab(r"C:\b", false)], 0), cx)
+        })
+    })
+    .expect("saved");
+    for name in ["Other", "One"] {
+        ws.update_in(cx, |ws, window, cx| {
+            ws.open_saved_workspace(name, window, cx);
+        });
+        cx.run_until_parked();
+    }
+    assert_eq!(kinds(cx), before);
+}
+
+/// The search of the folder beside the shelf's list stays on that side.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_search_beside_the_shelf_keeps_its_side(cx: &mut TestAppContext) {
+    let mut tab = saved_tab(r"C:\b", false);
+    tab.panes.push(p(r"C:\a"));
+    let report = Some(search("report", Scope::Subfolders, None));
+    tab.searches = vec![None, report.clone()];
+    let (ws, cx) = restored(cx, fake_fs(), session(vec![tab], 0));
+    let list = ws.update(cx, |ws, _| ws.active_view().clone());
+    list.update(cx, Explorer::show_shelf_items);
+    cx.run_until_parked();
+    assert_eq!(snapshot(&ws, cx).tabs[0].searches, [None, report]);
 }
 
 /// A closed tab comes back with its search, as it does with its history.

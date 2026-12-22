@@ -107,7 +107,8 @@ fn put_in_front(tabs: Vec<SessionTab>, into: &mut SavedWorkspace) {
 
 /// Whether two tabs show the same folders, however they are spelled.
 fn same_folders(a: &SessionTab, b: &SessionTab) -> bool {
-    a.panes.len() == b.panes.len()
+    a.page == b.page
+        && a.panes.len() == b.panes.len()
         && a.panes
             .iter()
             .zip(&b.panes)

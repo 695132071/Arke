@@ -25,8 +25,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::settings::{
-    NET_PLACES_MAX, PropertiesPlace, RECENT_MAX, RESTORED_WINDOWS_MAX, Session, SessionTab,
-    SessionWindow, SettingsStore, WindowPlace,
+    NET_PLACES_MAX, PropertiesPlace, RECENT_MAX, RESTORED_WINDOWS_MAX, Session, SessionPage,
+    SessionTab, SessionWindow, SettingsStore, WindowPlace,
 };
 
 /// The keys versions before 0.14.2 kept this state under in `settings.json`. Dropped from the
@@ -263,7 +263,8 @@ impl SessionState {
 
     /// The pinned tabs of the last session's windows, in order: they come back at every start,
     /// whatever the start location is, as in a browser (#298). A tab pinned in two windows on the
-    /// same folders comes back once, and none of them reopens Home over its folder.
+    /// same folders comes back once, and none of them reopens a page over its folder. The shelf's
+    /// list is no page over one.
     pub(crate) fn last_pinned_tabs(&self) -> Session {
         let mut tabs: Vec<SessionTab> = Vec::new();
         for tab in self
@@ -272,10 +273,11 @@ impl SessionState {
             .flat_map(|w| w.session.tabs.iter())
             .filter(|t| t.pinned)
         {
-            if !tabs.iter().any(|t| t.panes == tab.panes) {
+            let page = tab.page.filter(|&page| page == SessionPage::Shelf);
+            if !tabs.iter().any(|t| t.panes == tab.panes && t.page == page) {
                 tabs.push(SessionTab {
                     home: false,
-                    page: None,
+                    page,
                     ..tab.clone()
                 });
             }

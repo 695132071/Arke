@@ -99,14 +99,6 @@ impl FolderIcon {
     }
 }
 
-impl IntoElement for FolderIcon {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for FolderIcon {
     type RequestLayoutState = ();
     type PrepaintState = Option<AnyElement>;

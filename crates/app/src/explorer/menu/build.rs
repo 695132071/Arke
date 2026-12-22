@@ -1398,7 +1398,7 @@ pub(super) fn order_slot(entry: &MenuEntry) -> crate::menu_layout::Slot {
         MenuEntry::Submenu { shell: true, .. } => Slot::Entry("more_options"),
         MenuEntry::Submenu { key: Some(key), .. } => Slot::Entry(key),
         MenuEntry::Item(item) => command_entry(item.command).map_or(Slot::Follow, Slot::Entry),
-        entry => pref_key(entry).map_or(Slot::Follow, Slot::Entry),
+        MenuEntry::Submenu { key: None, .. } => Slot::Follow,
     }
 }
 

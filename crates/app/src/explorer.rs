@@ -141,7 +141,7 @@ pub(crate) use menu::{MenuCommand, PlaceMenu, SideMenu, SideRow, glyph_for, subm
 // The menus Settings › Context menu shows the order of (#1431).
 pub(crate) use menu::{
     Inside, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_name,
-    action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons,
+    action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons, pin_is_submenu,
     widest as widest_menu,
 };
 #[cfg(test)]

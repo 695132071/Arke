@@ -1011,11 +1011,14 @@ fn came(name: &str, changed: SystemTime) -> Entry {
 /// The folder `path`, which has the number `item`, with `entries` that all say they are tagged
 /// with "Work".
 fn put_in(fs: &FakeFs, shell: &FakeShell, path: &Path, item: u128, entries: Vec<Entry>) {
-    let mut on_items = shell.on_items.lock();
-    on_items.numbers.insert(path.to_path_buf(), number(item));
+    {
+        let mut on_items = shell.on_items.lock();
+        on_items.numbers.insert(path.to_path_buf(), number(item));
+        on_items
+            .kept
+            .extend((entries.iter()).map(|entry| (path.join(&*entry.name), vec![mark("Work")])));
+    }
     for entry in entries {
-        let kept = vec![mark("Work")];
-        on_items.kept.insert(path.join(&*entry.name), kept);
         fs.add_entry(path, entry);
     }
 }

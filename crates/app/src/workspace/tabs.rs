@@ -10,7 +10,7 @@ use gpui::{App, Context, Entity, Focusable, KeyDownEvent, Window};
 use super::sides::{Pair, Slot};
 use super::{CloseTab, NewTab, NewWindow, NextTab, PrevTab, ReopenClosedTab, Tab, Workspace, home};
 use crate::explorer::Explorer;
-use crate::settings::{SessionSearch, SettingsStore};
+use crate::settings::{SessionPage, SessionSearch, SessionTab, SettingsStore};
 
 /// Closed tabs remembered for Ctrl+Shift+T. Tabs closed together count as one.
 const CLOSED_TABS_MAX: usize = 20;
@@ -61,12 +61,17 @@ pub(super) struct ClosedTab {
 }
 
 impl ClosedTab {
-    /// What its panes kept, taken out of `tabs`, when one of them was on `folders`.
-    pub(super) fn take_panes(tabs: &mut Vec<Self>, folders: &[PathBuf]) -> Option<Vec<KeptPane>> {
-        let ix = tabs
-            .iter()
-            .position(|t| t.panes.iter().map(|p| &p.path).eq(folders))?;
-        Some(tabs.swap_remove(ix).panes)
+    /// What its panes kept, taken out of `tabs` (the last tab first, as they are put away), for
+    /// the one `saved` is: on the same folders, listing the shelf and searched as it was.
+    pub(super) fn take_panes(tabs: &mut Vec<Self>, saved: &SessionTab) -> Option<Vec<KeptPane>> {
+        let shelf = saved.page == Some(SessionPage::Shelf);
+        let ix = tabs.iter().rposition(|tab| {
+            let searches = (0..).map(|n| saved.searches.get(n).and_then(Option::as_ref));
+            tab.panes.iter().map(|p| &p.path).eq(&saved.panes)
+                && (tab.panes.len() > 1 || tab.panes.iter().all(|p| p.shelf == shelf))
+                && (tab.panes.iter().zip(searches)).all(|(p, search)| p.search.as_ref() == search)
+        })?;
+        Some(tabs.remove(ix).panes)
     }
 }
 
@@ -617,11 +622,29 @@ impl Workspace {
         }
     }
 
+    /// A window has one tab that lists the shelf: when one is open, it comes forward instead of a
+    /// tab with `panes` that only lists the shelf too (`true`). With a folder beside the list, that
+    /// tab opens on its folders.
+    pub(super) fn shelf_is_there(
+        &mut self,
+        panes: &mut [KeptPane],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !panes.iter().any(|pane| pane.shelf) || self.shelf_tab(cx).is_none() {
+            return false;
+        }
+        for pane in &mut *panes {
+            pane.shelf = false;
+        }
+        panes.len() == 1 && self.go_to_shelf_tab(window, cx)
+    }
+
     /// Reopens `closed` at its old index, with both panes if it was split, and shows it. Returns
     /// the tab it made, none when a page open elsewhere came forward instead.
     fn reopen(
         &mut self,
-        closed: ClosedTab,
+        mut closed: ClosedTab,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
@@ -635,8 +658,7 @@ impl Workspace {
         if self.go_to_page(existing.as_ref(), window, cx) {
             return None;
         }
-        // So does a tab that lists the shelf.
-        if closed.panes.iter().any(|pane| pane.shelf) && self.go_to_shelf_tab(window, cx) {
+        if self.shelf_is_there(&mut closed.panes, window, cx) {
             return None;
         }
         let mut paths = closed.panes.iter().map(|pane| pane.path.clone());

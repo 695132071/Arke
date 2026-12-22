@@ -1318,8 +1318,8 @@ impl Explorer {
             let home = lone_crumb("crumb-home", t!("home.title").into_owned());
             (vec![home], path_blank_min())
         } else if no_folder {
-            let shelf = lone_crumb("crumb-shelf", t!("shelf.title").into_owned());
-            (vec![shelf], path_blank_min())
+            let crumb = lone_crumb("crumb-shelf", t!("shelf.title").into_owned());
+            (vec![crumb], path_blank_min())
         } else {
             self.crumb_elements(compact, window, cx)
         };

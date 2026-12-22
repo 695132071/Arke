@@ -103,30 +103,29 @@ impl ShelfPanel {
     }
 
     /// Takes the shelf's items as they are now; ones that left it aren't selected any more.
-    fn sync(&mut self, shelf: &Shelf) {
-        self.entries = shelf
+    fn sync(&mut self, held: &Shelf) {
+        self.entries = held
             .items()
             .iter()
             .map(|item| Entry::new(item_name(&item.path), EntryKind::File, 0, None, 0))
             .collect();
         self.selection.retain_visible(&self.entries);
-        self.present = Arc::new(shelf.present());
-        self.choose(shelf);
+        self.present = Arc::new(held.present());
+        self.choose(held);
     }
 
     /// Works out which of the selected items a copy or a drag takes.
-    fn choose(&mut self, shelf: &Shelf) {
+    fn choose(&mut self, held: &Shelf) {
         self.chosen = if self.selection.is_empty() {
             Arc::default()
         } else {
-            Arc::new(self.selected(shelf, |item| !item.missing))
+            Arc::new(self.selected(held, |item| !item.missing))
         };
     }
 
     /// The paths of the selected items `which` holds for, in the shelf's order.
-    fn selected(&self, shelf: &Shelf, which: impl Fn(&ShelfItem) -> bool) -> Vec<PathBuf> {
-        shelf
-            .items()
+    fn selected(&self, held: &Shelf, which: impl Fn(&ShelfItem) -> bool) -> Vec<PathBuf> {
+        held.items()
             .iter()
             .zip(&self.entries)
             .filter(|(item, entry)| self.selection.contains(&entry.name) && which(item))
@@ -925,16 +924,6 @@ impl Workspace {
         })
     }
 
-    /// End, with the last of the rows an item drawn: on to the last item.
-    pub(in crate::workspace) fn end_of_shelf(&self, cx: &mut Context<Self>) {
-        self.sidebar.update(cx, |s, cx| {
-            if s.shelf_cursor().is_some() {
-                s.go_to_shelf_item(s.shelf.entries.len() - 1);
-                cx.notify();
-            }
-        });
-    }
-
     /// Space on an item: selects it or takes it out of the selection. `false` when the cursor is
     /// on another row.
     pub(in crate::workspace) fn toggle_shelf_item(&self, cx: &mut Context<Self>) -> bool {
@@ -969,16 +958,16 @@ impl Workspace {
         let store = ShelfStore::global(cx);
         let paths = self.sidebar.update(cx, |s, cx| {
             let at = s.shelf_cursor()?;
-            let shelf = store.read(cx).shelf();
+            let held = store.read(cx).shelf();
             let paths = if s.shelf.selection.is_empty() {
-                vec![shelf.items().get(at)?.path.clone()]
+                vec![held.items().get(at)?.path.clone()]
             } else {
-                s.shelf.selected(shelf, |_| true)
+                s.shelf.selected(held, |_| true)
             };
             let going: std::collections::HashSet<&Path> =
                 paths.iter().map(PathBuf::as_path).collect();
             let stays = |ix: &usize| {
-                let item = shelf.items().get(*ix);
+                let item = held.items().get(*ix);
                 item.is_some_and(|item| !going.contains(item.path.as_path()))
             };
             let next = (at..s.shelf.entries.len())

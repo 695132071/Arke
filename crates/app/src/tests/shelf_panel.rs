@@ -87,11 +87,6 @@ fn redraw(cx: &mut VisualTestContext) {
     }
 }
 
-fn go_to(cx: &mut VisualTestContext, view: &Entity<Explorer>, path: &str) {
-    view.update(cx, |v, cx| v.navigate(p(path), NavKind::New, cx));
-    wait_until(cx, view, path, loaded(path));
-}
-
 /// The items on the card, as a screen reader reads them, with whether each is selected.
 fn items_read(cx: &mut VisualTestContext) -> Vec<(String, bool)> {
     screen::Screen::read(cx)
@@ -478,6 +473,40 @@ fn the_tab_comes_back_with_the_session(cx: &mut TestAppContext) {
         tabs.iter().map(|t| t.page).collect::<Vec<_>>()
     });
     assert_eq!(pages, [None, Some(SessionPage::Shelf)]);
+}
+
+/// A window has one tab for the shelf: closed with a folder beside it and reopened while there is
+/// another, the tab comes back on its folders.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_reopened_shelf_tab_is_the_only_one(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = open_card(cx, folders(), shell, r"C:\dest", &FOUR);
+    // How many panes each tab has, and which of the shown tab's list the shelf.
+    let panes = |cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, cx| {
+            let tabs = ws.session_snapshot(cx).tabs;
+            let shown = ws.pane_views();
+            (
+                tabs.iter().map(|t| t.panes.len()).collect::<Vec<_>>(),
+                (shown.iter().map(|v| v.read(cx).shows_shelf())).collect::<Vec<_>>(),
+            )
+        })
+    };
+    click_drawn(cx, "shelf-open-tab");
+    assert_eq!(panes(cx), (vec![1, 1], vec![true]));
+    active(&ws, cx).update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+    redraw(cx);
+    assert_eq!(panes(cx), (vec![1, 2], vec![true, false]));
+    ws.update_in(cx, |ws, window, cx| ws.close_tab(1, window, cx));
+    redraw(cx);
+    click_drawn(cx, "shelf-open-tab");
+    assert_eq!(panes(cx), (vec![1, 1], vec![true]));
+    cx.simulate_keystrokes("ctrl-shift-t");
+    redraw(cx);
+    let (tabs, shown) = panes(cx);
+    assert_eq!(tabs.iter().sum::<usize>(), 4, "both its folders are back");
+    assert_eq!(shown, [false, false], "the list stays in its tab");
 }
 
 /// Drags `a.txt` about in its list and lets it rest there, then lets go of it where it is.

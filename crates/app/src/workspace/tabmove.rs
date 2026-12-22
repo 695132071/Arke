@@ -420,11 +420,14 @@ impl Workspace {
     /// becomes the active one.
     pub(super) fn adopt_tab(
         &mut self,
-        moved: MovedTab,
+        mut moved: MovedTab,
         slot: Slot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shelf_is_there(&mut moved.panes, window, cx) {
+            return;
+        }
         let Some(first) = moved.first_folder().map(Path::to_path_buf) else {
             return;
         };

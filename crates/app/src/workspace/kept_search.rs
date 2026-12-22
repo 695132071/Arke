@@ -8,12 +8,12 @@ use crate::explorer::Explorer;
 use crate::settings::SessionSearch;
 
 impl Tab {
-    /// The panes a saved tab keeps: those with a folder.
+    /// The panes a saved tab keeps (`Workspace::session_snapshot`).
     fn folder_panes<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Explorer> {
         self.panes
             .iter()
             .map(move |pane| pane.view.read(cx))
-            .filter(|explorer| explorer.display_path().is_some())
+            .filter(|explorer| explorer.kept_path().is_some())
     }
 
     /// What each saved pane is searched for, as `SessionTab::searches` keeps it: empty when none

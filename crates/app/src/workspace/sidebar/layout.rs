@@ -804,7 +804,7 @@ impl Sidebar {
                 .on_drop(self.on_window(Workspace::drop_tab_at_end)),
         );
         if !runs.below_drawn {
-            return sidebar.child(foot);
+            return sidebar.children(foot);
         }
         // With the tabs first, the line that sets their height is under them (#1866).
         let sidebar = sidebar.when(lead, |d| d.child(self.render_places_split(cx)));

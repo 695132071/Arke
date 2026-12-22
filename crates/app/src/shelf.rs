@@ -63,10 +63,6 @@ impl Shelf {
         self.items.iter().position(|i| folder_key(&i.path) == key)
     }
 
-    pub(crate) fn contains(&self, path: &Path) -> bool {
-        self.position(path).is_some()
-    }
-
     /// Adds items in order, skipping ones already there (same path in any case or spelling).
     /// Returns how many were new. Past [`MAX_ITEMS`] the oldest go.
     pub(crate) fn add(&mut self, paths: impl IntoIterator<Item = (PathBuf, bool)>) -> usize {

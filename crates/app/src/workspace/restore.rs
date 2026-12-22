@@ -43,17 +43,19 @@ impl Workspace {
             .display_path()
             .map(Path::to_path_buf);
         // The folder asked for is open already: no second tab of it, except for one that was left
-        // showing a search there.
+        // showing a search there, or the shelf's list.
         let mut session = session.clone();
         // The tab open now, when it stands for a tab of the session's workspace.
         let mut kept_in_workspace = None;
         // The session's tab it stands for.
         let mut stands_for = None;
         if let Some(path) = showing
-            && let Some(ix) = session
-                .tabs
-                .iter()
-                .position(|t| t.panes.len() == 1 && t.panes[0] == path && t.searches.is_empty())
+            && let Some(ix) = session.tabs.iter().position(|t| {
+                t.panes.len() == 1
+                    && t.panes[0] == path
+                    && t.searches.is_empty()
+                    && t.page != Some(crate::settings::SessionPage::Shelf)
+            })
         {
             let saved = session.tabs.remove(ix);
             stands_for = Some(ix);
@@ -218,7 +220,7 @@ impl Workspace {
                 Some(crate::settings::SessionPage::Shelf) => {
                     if let Some(tab) = self.tabs.get(tab_ix) {
                         let view = tab.view().clone();
-                        view.update(cx, |e, cx| e.show_shelf_items(cx));
+                        view.update(cx, crate::explorer::Explorer::show_shelf_items);
                     }
                 }
                 None => {}

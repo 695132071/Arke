@@ -599,7 +599,7 @@ impl Workspace {
             let Some(ix) = id.and_then(|id| self.tabs.iter().position(|t| t.id == id)) else {
                 continue;
             };
-            if let Some(panes) = ClosedTab::take_panes(&mut back, &saved.panes) {
+            if let Some(panes) = ClosedTab::take_panes(&mut back, saved) {
                 self.restore_panes(ix, panes, true, window, cx);
                 self.activate_pane(ix, saved.active_pane, window, cx);
                 with_steps.extend(*id);
@@ -655,7 +655,6 @@ impl Workspace {
                 Left::Kept(None)
             }
         }
-
     }
 
     /// The window has nothing to keep: one tab, not pinned, on Home or the user's folder.
@@ -666,7 +665,7 @@ impl Workspace {
         !tab.pinned
             && !tab.is_split()
             && (self.tab_has_home(0)
-                || self.tab_page(0).is_none()
+                || self.tab_page(0, cx).is_none()
                     && (tab.view().read(cx).display_path())
                         .is_some_and(|path| path == super::home()))
     }
@@ -706,10 +705,12 @@ impl Workspace {
         let Some(saved) = self.shown_workspace(cx).filter(|w| w.auto) else {
             return;
         };
-        for tab in &self.tabs {
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            let page = self.tab_page(ix, cx);
             let on = |saved: &&SessionTab| {
-                (tab.panes.iter().map(|p| p.view.read(cx).display_path()))
-                    .eq(saved.panes.iter().map(|path| Some(path.as_path())))
+                saved.page == page
+                    && (tab.panes.iter().map(|p| p.view.read(cx).kept_path()))
+                        .eq(saved.panes.iter().map(|path| Some(path.as_path())))
             };
             let Some(saved) = saved.tabs.iter().find(on) else {
                 continue;

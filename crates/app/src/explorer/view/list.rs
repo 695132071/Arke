@@ -1845,7 +1845,6 @@ impl Explorer {
                         Some(t!("list.search_failed_hint").into_owned()),
                         cx,
                     )
-
                 }
                 Some(r) if r.hits.is_empty() && !r.searching => {
                     self.no_match_state(t!("list.no_match").into_owned(), None, cx)

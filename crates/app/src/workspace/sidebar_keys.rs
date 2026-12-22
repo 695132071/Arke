@@ -138,7 +138,6 @@ pub(super) type RowMenu =
 /// Where a row was drawn, set while painting.
 type DrawnAt = Rc<Cell<Option<Bounds<Pixels>>>>;
 
-
 /// What a sidebar row does, for the keyboard and screen readers.
 #[derive(Clone)]
 pub(super) struct NavRow {
@@ -748,10 +747,9 @@ impl Workspace {
 
     pub(super) fn sidebar_last(&mut self, _: &SidebarLast, _: &mut Window, cx: &mut Context<Self>) {
         self.move_sidebar_cursor(|rows, _| rows.len().checked_sub(1), cx);
-        self.end_of_shelf(cx);
     }
 
-    pub(super) fn sidebar_toggle(
+    pub(super) fn sidebar_toggle_row(
         &mut self,
         _: &SidebarToggle,
         window: &mut Window,
@@ -1011,7 +1009,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.sidebar.update(cx, |s, cx| s.unselect_shelf(cx)) {
+        if self
+            .sidebar
+            .update(cx, super::sidebar::Sidebar::unselect_shelf)
+        {
             return;
         }
         self.focus_active(window, cx);
