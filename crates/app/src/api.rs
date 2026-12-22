@@ -1258,7 +1258,7 @@ static WINDOWS: Mutex<BTreeMap<u64, Published>> = Mutex::new(BTreeMap::new());
 
 /// The pane is showing search results.
 fn searching(explorer: &Explorer) -> bool {
-    explorer.search.mode && !explorer.query.trim().is_empty()
+    explorer.searching() && !explorer.query.trim().is_empty()
 }
 
 fn location_of(pane: &PaneInput<'_>) -> Location {

@@ -118,6 +118,7 @@ mod search_rename;
 mod search_select;
 mod settings_reset;
 mod settings_search;
+mod shelf_panel;
 mod shortcut_drop;
 mod side_menus;
 mod sidebar_keys;
@@ -3478,6 +3479,15 @@ fn session_state(cx: &mut VisualTestContext) -> crate::session_state::SessionSta
             .get()
             .clone()
     })
+}
+
+/// Copies or moves everything on the shelf that still exists into the folder `v` shows.
+fn whole_shelf_to_here(v: &mut Explorer, is_move: bool, cx: &mut gpui::Context<Explorer>) {
+    let present = crate::shelf::ShelfStore::global(cx)
+        .read(cx)
+        .shelf()
+        .present();
+    v.shelf_to_here(&present, is_move, cx);
 }
 
 /// Test probe: every `\\` path is on the network and the server offers these shares.

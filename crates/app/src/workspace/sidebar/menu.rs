@@ -119,7 +119,8 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         return glyph_for(command);
     }
     Some(match action {
-        A::OpenRecycleInNewTab | A::SwitchToTab(_) => Icon::TabOpen,
+        A::OpenRecycleInNewTab | A::SwitchToTab(_) | A::ShelfOpenTab => Icon::TabOpen,
+        A::ShelfOpen(_) => Icon::Open,
         A::Unsplit(_)
         | A::TabToOtherSide(_)
         | A::TabBesideCurrent(_)
@@ -261,7 +262,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::CopyPath(_) => "copy_path",
         A::CopyItem(_) => "copy_item",
         A::Properties(..) => "props",
-        A::OpenFile(_) => "open",
+        A::OpenFile(_) | A::ShelfOpen(_) => "open",
         A::RevealFile(_) => "file_location",
         A::TogglePinTab(_) => "pin_tab",
         A::DuplicateTab(_) => "dup_tab",
@@ -305,6 +306,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         | A::ShelfClear
         | A::ShelfRemove(_)
         | A::ShelfReveal(_)
+        | A::ShelfOpenTab
         | A::HistoryJump { .. }
         | A::TimelineStep { .. }
         | A::SwitchToTab(_)
@@ -360,6 +362,8 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::OpenFile(_)
         | A::OpenAsFolder(_)
         | A::RevealFile(_)
+        | A::ShelfOpen(_)
+        | A::ShelfOpenTab
         | A::ShelfReveal(_) => 0,
         A::TogglePin(_)
         | A::TogglePinFile(_)

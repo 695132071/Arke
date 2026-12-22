@@ -18,6 +18,8 @@ use gpui::{App, AppContext, Context, Entity, Global, Task};
 use serde::{Deserialize, Serialize};
 
 use crate::folder_views::folder_key;
+use crate::session_state::SessionState;
+use crate::settings::SettingsStore;
 
 /// A burst of changes becomes one write.
 const SAVE_DELAY: Duration = Duration::from_millis(400);
@@ -92,6 +94,14 @@ impl Shelf {
         };
         self.items.remove(ix);
         true
+    }
+
+    /// Removes these items, making each key once. Returns how many were there.
+    fn remove_all(&mut self, paths: &[PathBuf]) -> usize {
+        let keys: HashSet<String> = paths.iter().map(|p| folder_key(p)).collect();
+        let before = self.items.len();
+        self.items.retain(|i| !keys.contains(&folder_key(&i.path)));
+        before - self.items.len()
     }
 
     pub(crate) fn clear(&mut self) {
@@ -338,6 +348,10 @@ impl ShelfStore {
     ) -> usize {
         let added = self.shelf.add(paths);
         if added > 0 {
+            if let Some(settings) = SettingsStore::try_global(cx) {
+                let state = &settings.read(cx).state;
+                state.change_if(SessionState::shelf_used);
+            }
             self.schedule_save(cx);
             cx.notify();
         }
@@ -352,6 +366,17 @@ impl ShelfStore {
         }
     }
 
+    /// Takes these items off the shelf; returns how many were on it. Nothing on disk changes.
+    pub(crate) fn remove_all(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) -> usize {
+        let removed = self.shelf.remove_all(paths);
+        if removed > 0 {
+            self.edited = true;
+            self.schedule_save(cx);
+            cx.notify();
+        }
+        removed
+    }
+
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         if !self.shelf.is_empty() {
             self.shelf.clear();
@@ -364,12 +389,35 @@ impl ShelfStore {
     /// These items are being moved somewhere; once the move is done (and they're gone from the
     /// old place) they leave the shelf.
     pub(crate) fn note_moving(&mut self, paths: &[PathBuf]) {
-        self.moving.extend(
-            paths
-                .iter()
-                .filter(|p| self.shelf.contains(p))
-                .map(|p| folder_key(p)),
-        );
+        let held: HashSet<String> = self
+            .shelf
+            .items
+            .iter()
+            .map(|i| folder_key(&i.path))
+            .collect();
+        let moving = paths.iter().map(|p| folder_key(p));
+        self.moving.extend(moving.filter(|key| held.contains(key)));
+    }
+
+    /// Items renamed, or below a folder that was, stay on the shelf under their new path, which
+    /// `rebased` gives (`None`: not renamed).
+    pub(crate) fn follow_renames(
+        &mut self,
+        rebased: impl Fn(&Path) -> Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut followed = false;
+        for item in &mut self.shelf.items {
+            if let Some(path) = rebased(&item.path) {
+                item.path = path;
+                item.missing = false;
+                followed = true;
+            }
+        }
+        if followed {
+            self.schedule_save(cx);
+            cx.notify();
+        }
     }
 
     /// Checks on a background thread which items still exist.
@@ -488,6 +536,9 @@ mod tests {
         assert!(shelf.remove(Path::new(r"C:\A\x.txt")));
         assert!(!shelf.remove(Path::new(r"C:\a\x.txt")));
         assert_eq!(shelf.len(), 2);
+        shelf.add([(p(r"E:\d"), false)]);
+        assert_eq!(shelf.remove_all(&[p(r"d:\B"), p(r"E:\d"), p(r"E:\no")]), 2);
+        assert_eq!(shelf.items()[0].path, p(r"E:\c"));
         shelf.clear();
         assert!(shelf.is_empty());
     }

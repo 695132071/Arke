@@ -2683,7 +2683,12 @@ impl Explorer {
         self.delete(false, window, cx);
     }
 
+    /// Recycles or deletes the selection. In the shelf's list it only leaves the shelf.
     fn delete(&mut self, recycle: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_shelf() {
+            self.take_selected_off_shelf(cx);
+            return;
+        }
         let targets = self.selected_targets();
         if targets.is_empty() {
             return;

@@ -145,8 +145,8 @@ pub(super) fn tags_submenu(children: Vec<MenuEntry>, enabled: bool) -> MenuEntry
     }
 }
 
-/// Puts the submenu for `targets` into `entries`, above "Add to shelf"; what it needs to know of
-/// them is returned, for the menu to keep. Nothing with tags turned off.
+/// Puts the submenu for `targets` into `entries`, above the shelf's row ("Add to shelf"); what it
+/// needs to know of them is returned, for the menu to keep. Nothing with tags turned off.
 pub(super) fn add_tags_row(
     entries: &mut Vec<MenuEntry>,
     targets: &[(PathBuf, bool)],
@@ -158,9 +158,10 @@ pub(super) fn add_tags_row(
     };
     tags.read(targets, cx);
     let row = tags_submenu(tags.rows(cx), crate::tags::can_tag(first));
-    let shelf = entries.iter().position(
-        |entry| matches!(entry, MenuEntry::Item(item) if item.command == MenuCommand::AddToShelf),
-    );
+    let shelf = entries.iter().position(|entry| {
+        matches!(entry, MenuEntry::Item(item)
+            if matches!(item.command, MenuCommand::AddToShelf | MenuCommand::TakeOffShelf))
+    });
     entries.insert(shelf.unwrap_or(entries.len()), row);
     tags
 }

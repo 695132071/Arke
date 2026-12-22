@@ -492,12 +492,12 @@ fn the_shelf_opens_over_the_row(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx, TabLayout::Vertical);
     let row = bounds(cx, "sidebar-foot");
     click(cx, "shelf-row");
-    let panel = bounds(cx, "shelf-panel");
+    let panel = bounds(cx, "shelf-card");
     assert_eq!(bounds(cx, "sidebar-foot"), row);
     assert!(panel.bottom() <= row.top());
     assert!(panel.right() <= bounds(cx, "sidebar-column").right());
     click(cx, "shelf-row");
-    assert!(!drawn(cx, "shelf-panel"));
+    assert!(!drawn(cx, "shelf-card"));
     change(cx, |st| st.set_hidden(SidebarSection::Shelf, true));
     assert!(!drawn(cx, "shelf-row") && drawn(cx, "open-recycle"));
 }

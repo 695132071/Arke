@@ -589,12 +589,12 @@ impl Sidebar {
         // The tabs come first: the line is under them and sets their height, not the places'. It
         // sets the sections apart from them, so the first has no rule of its own (#2267).
         let lead = Self::tabs_lead(cx);
-        self.keys.part.set(Part::Below);
+        self.keys.enter(Part::Below);
         let below_items =
             self.place_rows(&runs.below, (!lead, false), current.as_deref(), &places, cx);
-        self.keys.part.set(Part::Foot);
+        self.keys.enter(Part::Foot);
         let foot = self.render_foot(cx);
-        self.keys.part.set(Part::Above);
+        self.keys.enter(Part::Above);
         // After the favorites are drawn: whether the current folder is one of them is known.
         let this_pc_open = {
             let settings = &SettingsStore::global(cx).read(cx).settings;
@@ -696,7 +696,7 @@ impl Sidebar {
             )
             .when(runs.above_drawn, |d| d.child(places_area));
         if horizontal {
-            return sidebar.child(foot);
+            return sidebar.children(foot);
         }
         // Too little room for two tabs: one card for them all (#318), with their count by the
         // heading.
@@ -842,7 +842,7 @@ impl Sidebar {
         );
         sidebar
             .child(div().debug_selector(|| "sidebar-space".to_owned()).flex_1())
-            .child(foot)
+            .children(foot)
     }
 
     /// The tabs are the first thing in the sidebar (vertical tabs with nothing drawn above them):

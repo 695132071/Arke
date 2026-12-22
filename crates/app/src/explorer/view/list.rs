@@ -308,6 +308,9 @@ impl Explorer {
 
     /// Screen reader name of the file list: the folder shown, or the search.
     fn list_a11y_label(&self) -> String {
+        if self.shows_shelf() {
+            return t!("shelf.title").into_owned();
+        }
         if self.search.mode {
             return if self.scope() == super::super::scope::Scope::Computer {
                 t!("filter.computer_placeholder").into_owned()
@@ -1344,6 +1347,24 @@ impl Explorer {
             .into_any_element()
     }
 
+    /// The shelf's list with nothing to list: what the shelf is for, unless it holds something the
+    /// box's text leaves out or that is gone from its folder.
+    fn empty_shelf_state(&self, cx: &mut Context<Self>) -> AnyElement {
+        if crate::shelf::ShelfStore::global_ref(cx).is_some_and(|s| !s.shelf().is_empty()) {
+            return self.no_match_state(t!("list.no_match").into_owned(), None, cx);
+        }
+        let icon = svg()
+            .path(Icon::Shelf.path())
+            .size(theme::icon_empty())
+            .text_color(theme::text_subtle())
+            .into_any_element();
+        Self::empty_state(
+            icon,
+            t!("shelf.title").into_owned(),
+            Some(t!("shelf.empty").into_owned()),
+        )
+    }
+
     /// A blank disc: nothing to list, and Arke doesn't burn (#470). File Explorer does.
     fn blank_disc_page(cx: &mut Context<Self>) -> AnyElement {
         Self::empty_state_with(
@@ -1799,7 +1820,12 @@ impl Explorer {
         }
         if self.search.mode {
             match &self.search.results {
-                _ if self.nothing_to_search() => message(self.search_prompt().into()),
+                Some(r) if self.shows_shelf() && r.hits.is_empty() && !r.searching => {
+                    self.empty_shelf_state(cx)
+                }
+                _ if self.nothing_to_search() && !self.shows_shelf() => {
+                    message(self.search_prompt().into())
+                }
                 Some(r) if r.hits.is_empty() && !r.searching => {
                     self.no_match_state(t!("list.no_match").into_owned(), None, cx)
                 }

@@ -22,15 +22,18 @@ pub(super) struct KeptPane {
     history: History,
     /// The page it was on, over `path`.
     page: Option<NavPage>,
+    /// It listed the shelf in place of `path`.
+    shelf: bool,
 }
 
 impl KeptPane {
-    /// `None` for a pane that shows no folder.
+    /// `None` for a pane that is on no folder.
     pub(super) fn of(view: &Explorer) -> Option<Self> {
         Some(Self {
-            path: view.display_path()?.to_path_buf(),
+            path: view.kept_path()?.to_path_buf(),
             history: view.history.clone(),
             page: view.page(),
+            shelf: view.shows_shelf(),
         })
     }
 }
@@ -464,10 +467,13 @@ impl Workspace {
         if panes.is_empty() {
             return None;
         }
-        let page = match self.tab_page(ix) {
+        let page = match self.tab_page(ix, cx) {
             Some(crate::settings::SessionPage::Settings) => Some(ClosedPage::Settings),
             Some(crate::settings::SessionPage::Recycle) => Some(ClosedPage::Recycle),
-            None => self.tab_has_home(ix).then_some(ClosedPage::Home),
+            // The shelf's list is kept by the pane that shows it.
+            Some(crate::settings::SessionPage::Shelf) | None => {
+                self.tab_has_home(ix).then_some(ClosedPage::Home)
+            }
         };
         Some(ClosedTab {
             page,
@@ -591,6 +597,9 @@ impl Workspace {
             pane.view.update(cx, |e, cx| {
                 e.history = kept.history;
                 e.set_page(kept.page);
+                if kept.shelf {
+                    e.show_shelf_items(cx);
+                }
                 cx.notify();
             });
         }
@@ -619,6 +628,10 @@ impl Workspace {
             _ => None,
         };
         if self.go_to_page(existing.as_ref(), window, cx) {
+            return None;
+        }
+        // So does a tab that lists the shelf.
+        if closed.panes.iter().any(|pane| pane.shelf) && self.go_to_shelf_tab(window, cx) {
             return None;
         }
         let mut paths = closed.panes.iter().map(|pane| pane.path.clone());
@@ -875,11 +888,13 @@ impl Workspace {
 
     /// Pinned tabs keep their folder: their panes send moves elsewhere to a new tab. Run on
     /// pinning and before every paint (sessions, workspaces and Ctrl+Shift+T bring pins back).
+    /// A pane that lists the shelf does the same: a folder opens beside it.
     pub(super) fn sync_locks(&self, cx: &mut Context<Self>) {
         for tab in &self.tabs {
             for (ix, pane) in tab.panes.iter().enumerate() {
-                let keeps = tab.keeps(ix);
-                if pane.view.read(cx).locked != keeps {
+                let view = pane.view.read(cx);
+                let keeps = tab.keeps(ix) || view.shows_shelf();
+                if view.locked != keeps {
                     pane.view.update(cx, |e, cx| {
                         e.locked = keeps;
                         cx.notify();
@@ -1079,11 +1094,14 @@ impl Workspace {
         self.page_icon(self.active_view().entity_id()).is_some()
     }
 
-    /// The active side of the active tab keeps its folder (a pinned tab): any other place,
-    /// Home too (#1558), opens in a new tab. A pinned tab that shows a page keeps the page the
-    /// same way, whether or not a folder is under it.
+    /// The active side of the active tab keeps its folder (a pinned tab) or lists the shelf: any
+    /// other place, Home too (#1558), opens in a new tab. A pinned tab that shows a page keeps the
+    /// page the same way, whether or not a folder is under it.
     pub(super) fn active_keeps_folder(&self, cx: &App) -> bool {
         let view = self.active_view().read(cx);
+        if view.shows_shelf() {
+            return true;
+        }
         let released = view.locked && !view.keeps_folder() && !self.active_shows_page();
         let tab = &self.tabs[self.active];
         tab.keeps(tab.active_pane) && !released

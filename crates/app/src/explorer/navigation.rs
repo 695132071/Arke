@@ -9,6 +9,7 @@ use std::time::Duration;
 use arke_core::{History, ListOptions, Location, NavKind, NavPage, Selection};
 use gpui::{App, Context, ScrollStrategy, SharedString, Window};
 
+use super::search_select::Fresh;
 use super::{
     AppEvent, ErrorAction, Explorer, ExplorerEvent, GoBack, GoForward, GoUp, HISTORY_MENU_MAX,
     PageClosed, PendingNav, Refresh, ToggleExtensions, ToggleHidden, same_folder, spawn_thread,
@@ -45,8 +46,15 @@ pub(crate) fn reload_places_of(targets: Vec<PlacesTarget>) {
 }
 
 impl Explorer {
-    /// Path to show right now: the target while navigating, so feedback is immediate.
+    /// Path to show right now: the target while navigating, so feedback is immediate. `None` while
+    /// the pane lists the shelf, which is in no folder.
     pub(crate) fn display_path(&self) -> Option<&Path> {
+        self.kept_path().filter(|_| !self.shows_shelf())
+    }
+
+    /// The folder the pane is on, or would be without the shelf's list over it: what its tab is
+    /// kept by (the session, a closed tab, a tab moved to another window).
+    pub(crate) fn kept_path(&self) -> Option<&Path> {
         self.pending
             .as_ref()
             .map(|p| p.path.as_path())
@@ -64,8 +72,13 @@ impl Explorer {
             .any(|(from, to)| same_folder(from, shortcut) && same_folder(to, here))
     }
 
+    /// The folder listed, which is where a paste, a new folder or a drop goes. `None` while the
+    /// pane lists the shelf.
     pub(crate) fn current_path(&self) -> Option<&Path> {
-        self.model.as_ref().map(|m| m.path.as_path())
+        self.model
+            .as_ref()
+            .filter(|_| !self.shows_shelf())
+            .map(|m| m.path.as_path())
     }
 
     /// Relists if this folder is shown (after another pane changed it on a server).
@@ -103,8 +116,11 @@ impl Explorer {
 
     /// The folder's name for its tab: the folder name (`C:\` for drive roots, the share name for
     /// `\server\share`), the name given to a mapped drive or network place, or a known folder's
-    /// own name wherever it was moved to (#1820).
+    /// own name wherever it was moved to (#1820). The shelf's list is named after the shelf.
     pub(crate) fn folder_title(&self) -> SharedString {
+        if self.shows_shelf() {
+            return t!("shelf.title").into_owned().into();
+        }
         match self.display_path() {
             Some(p) => self
                 .place_name(p)
@@ -171,12 +187,14 @@ impl Explorer {
         self.go_to(path, kind, select, cx);
     }
 
-    /// The pane keeps its folder and `path` is another one.
+    /// The pane keeps its folder and `path` is another one, or it lists the shelf, which every
+    /// folder is outside of.
     pub(super) fn locked_elsewhere(&self, path: &Path) -> bool {
-        self.keeps_folder()
-            && self
-                .display_path()
-                .is_some_and(|here| !same_folder(here, path))
+        self.shows_shelf()
+            || (self.keeps_folder()
+                && self
+                    .display_path()
+                    .is_some_and(|here| !same_folder(here, path)))
     }
 
     /// The pane is pinned and has a folder to keep. One whose folder can't be shown (renamed,
@@ -301,7 +319,9 @@ impl Explorer {
             self.notice.text = None;
             self.renaming = None;
             self.awaited.forget();
-            // Filter and search belong to the old folder, and so does a folder comparison.
+            // Filter and search belong to the old folder, and so does a folder comparison. The
+            // shelf's list gives way too, to a move the tab can't refuse.
+            self.search.shelf = None;
             self.reset_filter(cx);
             self.compare = None;
             self.reset_collapsed_groups();
@@ -907,6 +927,10 @@ impl Explorer {
         self.folder_sizes.invalidate();
         self.refresh_asked_sizes(cx);
         crate::media::MediaStore::reread_icons(cx);
+        if self.shows_shelf() {
+            self.list_shelf(Fresh::Changed, cx);
+            return;
+        }
         self.revisit_cloud_folder();
         self.reload(cx);
         // Once the listing lands, the list shows it was refreshed (#612).
@@ -960,6 +984,10 @@ impl Explorer {
     }
 
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
+        // The folder under the shelf's list isn't shown.
+        if self.shows_shelf() {
+            return;
+        }
         // Navigation in flight: resend it (e.g. when toggling hidden files) instead of refreshing
         // the old folder.
         if let Some((path, kind, select)) = self

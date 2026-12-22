@@ -549,7 +549,7 @@ fn shelf_collects_items_and_copies_or_moves_them(cx: &mut TestAppContext) {
         v.navigate(PathBuf::from(r"C:\dest"), NavKind::New, cx);
     });
     wait_until(cx, &view, "dest", loaded(r"C:\dest"));
-    view.update(cx, |v, cx| v.shelf_to_here(false, cx));
+    view.update(cx, |v, cx| whole_shelf_to_here(v, false, cx));
     wait_shell("copy", || !shell.ops().is_empty());
     assert_eq!(
         shell.ops()[0],
@@ -592,7 +592,7 @@ fn shelf_collects_items_and_copies_or_moves_them(cx: &mut TestAppContext) {
     );
 
     // "Move here" moves them; once they're gone from their folders they leave the shelf.
-    view.update(cx, |v, cx| v.shelf_to_here(true, cx));
+    view.update(cx, |v, cx| whole_shelf_to_here(v, true, cx));
     wait_shell("move", || shell.ops().len() == 3);
     assert!(matches!(shell.ops()[2], FileOp::Move { .. }));
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -604,8 +604,7 @@ fn shelf_collects_items_and_copies_or_moves_them(cx: &mut TestAppContext) {
 }
 
 /// #2203: the shelf's buttons as commands, for the keyboard: "Show shelf" opens it with the
-/// keyboard on its row (over the content while the sidebar is collapsed), its items are the rows
-/// below, and copying and clearing say what they did, on a page too.
+/// keyboard on its first item (over the content while the sidebar is collapsed), and copying and clearing say what they did, on a page too.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_shelf_works_from_the_keyboard(cx: &mut TestAppContext) {
@@ -642,14 +641,14 @@ fn the_shelf_works_from_the_keyboard(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         cx.dispatch_action(ShowShelf);
-        let button = crate::a11y::item_label(&t!("shelf.title"), &["2".to_owned()]);
-        assert_eq!(focused(cx), Some(button));
-        cx.simulate_keystrokes("down");
         let item = focused(cx).expect("an item");
         assert!(item.starts_with("a.txt"), "{item}");
-        // Enter goes to it, and the keyboard back to the list.
+        // Enter opens it, and Escape gives the keyboard back to the list.
+        shell.opened.lock().clear();
         cx.simulate_keystrokes("down enter");
-        wait_until(cx, &view, "selected", |v| v.selection.contains("b.txt"));
+        wait_shell_in(cx, "opened", || !shell.opened.lock().is_empty());
+        assert_eq!(*shell.opened.lock(), [PathBuf::from(r"C:\one\b.txt")]);
+        cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.update(|window, _| window.refresh());
@@ -720,7 +719,7 @@ fn missing_shelf_items_are_marked_and_skipped(cx: &mut TestAppContext) {
         v.navigate(PathBuf::from(r"C:\dest"), NavKind::New, cx);
     });
     wait_until(cx, &view, "dest", loaded(r"C:\dest"));
-    view.update(cx, |v, cx| v.shelf_to_here(false, cx));
+    view.update(cx, |v, cx| whole_shelf_to_here(v, false, cx));
     wait_shell("copy", || !shell.ops().is_empty());
     assert_eq!(
         shell.ops()[0],

@@ -63,7 +63,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let focused = state == layout::SearchBox::Typing;
-        let active = !self.query.is_empty() || self.search.mode || self.search.waiting.is_some();
+        let active = !self.query.is_empty() || self.searching() || self.search.waiting.is_some();
         let collapsed = !in_path && width <= theme::h_ctl();
         // Not in use but holding text: it shows from its start and ends in "…"; the tooltip has
         // all of it.
@@ -185,6 +185,7 @@ impl Explorer {
             // what was asked for.
             .when(
                 focused
+                    && !self.shows_shelf()
                     && !self.panel.dismissed
                     && (self.query.is_empty() || self.panel.strip_open)
                     && !self.filter_input.read(cx).menu_open(),
@@ -1028,6 +1029,9 @@ impl Explorer {
         }
         if self.search.mode {
             if let Some(r) = &self.search.results {
+                if self.shows_shelf() && self.nothing_to_search() {
+                    return vec![tn!("info.items", r.matched as usize).into_owned()];
+                }
                 let mut s = tn!("info.matched", r.matched as usize).into_owned();
                 if r.matched as usize > MAX_HITS {
                     s.push_str(&t!("info.showing_first", count = format_count(MAX_HITS)));

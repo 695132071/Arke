@@ -112,9 +112,15 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   isn't built or read). A click on a heading folds its part to one row that says how many items it
   has. The same card turns the page off: so does hiding the last part, or Home in the sidebar. While it is off nothing opens
   it, and what would (a new window or tab, Win+E) opens the user folder.
-- Spring-loaded folders, and a shelf for collecting files from different folders. From the keyboard
-  too: "Show shelf", "Shelf: copy items here", "Shelf: move items here" and "Clear shelf" are in the
-  command palette and can be given keys.
+- Spring-loaded folders, and a Shelf for collecting files from different folders. Its card in the
+  sidebar stays open while you change folders and shows each item with the folder it is in. Items
+  select as in the file list (Ctrl, Shift, Ctrl+A), and Copy and Move put the selected ones, or all
+  of them, into the folder you are in; a drag takes the selected ones too, and a double-click opens
+  an item. "Open as a tab" lists the items as a file list with where each one is; Delete there, as
+  on the card, takes items off the Shelf and leaves the files where they are. The tab follows the
+  Shelf and comes back with the session. A drag that rests is told of the Shelf, three times at
+  most. From the keyboard too: "Show shelf", "Shelf: copy items here", "Shelf: move items here" and
+  "Clear shelf" are in the command palette and can be given keys.
 - One window by default: folders from other apps, Win+E and starting Arke again add a tab to the
   window you used last. Turn off "Single window" in Settings for a window each. Only a window on the
   virtual desktop you are on is used: with none there, a new window opens on it. Shift+click on

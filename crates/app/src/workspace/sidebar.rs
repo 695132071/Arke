@@ -212,12 +212,17 @@ pub(super) enum SidebarAction {
     /// "Expand to open folder" in the menu of the sidebar's empty space, checked while the tree
     /// follows the current folder (`true`): picked, it is turned off or on (#416).
     ToggleFollow(bool),
-    /// Copy or move the shelf's items into the active tab's folder.
+    /// Copy or move the shelf's items, or the selected ones, into the active tab's folder.
     ShelfToHere {
         is_move: bool,
     },
     ShelfClear,
+    /// Takes an item off the shelf, with the others selected with it.
     ShelfRemove(PathBuf),
+    /// Open a shelf item: a folder in the active tab, a file with its program.
+    ShelfOpen(PathBuf),
+    /// The shelf's items in a tab of their own.
+    ShelfOpenTab,
     /// Go to a shelf item's folder and select it.
     ShelfReveal(PathBuf),
     /// A file (a recent file on Home): open it, go to it in its folder, copy its path, show its
@@ -499,6 +504,8 @@ pub(crate) struct Sidebar {
     pub(super) favorite_drag: super::tabdrag::FavoriteDrag,
     /// The shelf's items are shown in the sidebar.
     pub(super) shelf_open: bool,
+    /// The card that shows them: which are selected, and how far it is scrolled.
+    pub(super) shelf: super::shelf_view::ShelfPanel,
     /// Ctrl+B or the button just expanded the sidebar: it slides out from the column of icons
     /// (see `Sidebar::render_full_sidebar`).
     pub(super) expand_cue: crate::motion::Cue,
@@ -625,6 +632,7 @@ impl Sidebar {
             places_divider: None,
             favorite_drag: super::tabdrag::FavoriteDrag::default(),
             shelf_open: false,
+            shelf: super::shelf_view::ShelfPanel::new(cx),
             expand_cue: crate::motion::Cue::default(),
             places_scroll: ScrollHandle::new(),
             tabs_scroll: ScrollHandle::new(),
@@ -1141,7 +1149,8 @@ impl Workspace {
                 page: pages
                     .get(tab.active_pane)
                     .and_then(Option::as_ref)
-                    .map(|&(_, icon)| icon),
+                    .map(|&(_, icon)| icon)
+                    .or_else(|| (tab.view().read(cx).shows_shelf()).then_some(Icon::Shelf)),
                 tip: Self::tip_of(tab, &pages, cx),
                 archives: tab
                     .panes

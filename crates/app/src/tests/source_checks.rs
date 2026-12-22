@@ -1960,6 +1960,10 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "a drag; GPUI refreshes the window on every move, and the folder check refreshes too",
     ),
     (
+        "workspace/shelf_hint.rs DragRest",
+        "a drag; the window is refreshed as the hint comes, and as the drag ends",
+    ),
+    (
         "workspace/welcome.rs WelcomeDecided",
         "the first run's welcome page was decided on at startup; never drawn",
     ),

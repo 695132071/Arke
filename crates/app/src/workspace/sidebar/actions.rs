@@ -165,6 +165,8 @@ impl Workspace {
             SidebarAction::ShelfToHere { .. }
             | SidebarAction::ShelfClear
             | SidebarAction::ShelfRemove(_)
+            | SidebarAction::ShelfOpen(_)
+            | SidebarAction::ShelfOpenTab
             | SidebarAction::ShelfReveal(_) => self.run_shelf_action(&action, window, cx),
             SidebarAction::OpenRecycleInNewTab => self.open_recycle(true, window, cx),
             SidebarAction::EmptyRecycleBin => {

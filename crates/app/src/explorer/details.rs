@@ -264,6 +264,11 @@ impl Explorer {
             .border_color(theme::line())
             .min_w(self.measured.pane_width);
         let row = if self.search.mode {
+            let location = if self.shows_shelf() {
+                t!("recycle.col_from")
+            } else {
+                t!("col.location")
+            };
             // Search results start in relevance order; a click on a header sorts them.
             row.child(
                 self.name_header(
@@ -276,13 +281,9 @@ impl Explorer {
             )
             .child(
                 self.resizable(
-                    self.search_header_cell(
-                        SearchColumn::Location,
-                        t!("col.location").into_owned(),
-                        cx,
-                    )
-                    .w(crate::prefs::width(Col::Location))
-                    .flex_none(),
+                    self.search_header_cell(SearchColumn::Location, location.into_owned(), cx)
+                        .w(crate::prefs::width(Col::Location))
+                        .flex_none(),
                     Col::Location,
                     cx,
                 ),

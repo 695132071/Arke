@@ -5330,23 +5330,203 @@ shelf.tip_key:
   sk: Alebo stlačte %{shortcut}.
   cs: Nebo stiskněte %{shortcut}.
 shelf.empty:
-  en: "Drop files here"
-  zh-TW: "把檔案拖到這裡"
-  zh-CN: "把文件拖到这里"
-  de: Dateien hier ablegen
-  es: Suelte archivos aquí
-  pt-BR: Solte arquivos aqui
-  ja: ここにファイルをドロップ
-  ru: "Перетащите файлы сюда"
-  fr: "Déposez des fichiers ici"
-  ko: "여기에 파일을 놓으세요"
-  th: "ลากไฟล์มาวางที่นี่"
-  vi: Thả tệp vào đây
-  it: Trascina qui i file
-  pl: Upuść pliki tutaj
-  uk: Перетягніть файли сюди
-  sk: Pustite súbory sem
-  cs: Přetáhněte soubory sem
+  en: "Drag files here from different folders, then copy or move them all at once. The files themselves stay where they are."
+  zh-TW: "從不同資料夾拖檔案到這裡，之後再一起複製或移動。原檔不會動。"
+  zh-CN: "从不同文件夹拖文件到这里，之后再一起复制或移动。原文件不会动。"
+  de: "Ziehen Sie Dateien aus verschiedenen Ordnern hierher und kopieren oder verschieben Sie sie später zusammen. Die Dateien selbst bleiben, wo sie sind."
+  es: "Arrastre aquí archivos de distintas carpetas y cópielos o muévalos juntos después. Los archivos originales no se tocan."
+  pt-BR: "Arraste para cá arquivos de pastas diferentes e depois copie ou mova todos juntos. Os arquivos originais ficam onde estão."
+  ja: "別々のフォルダーからファイルをここにドラッグして、あとでまとめてコピーや移動ができます。元のファイルはそのままです。"
+  ru: "Перетаскивайте сюда файлы из разных папок, а потом копируйте или перемещайте их все вместе. Сами файлы остаются на месте."
+  fr: "Faites glisser ici des fichiers de différents dossiers, puis copiez-les ou déplacez-les ensemble. Les fichiers eux-mêmes restent où ils sont."
+  ko: "여러 폴더의 파일을 여기로 끌어다 놓고 나중에 한꺼번에 복사하거나 이동하세요. 원본 파일은 그대로 있습니다."
+  th: "ลากไฟล์จากโฟลเดอร์ต่างๆ มาที่นี่ แล้วค่อยคัดลอกหรือย้ายพร้อมกัน ไฟล์ต้นฉบับยังอยู่ที่เดิม"
+  vi: "Kéo tệp từ nhiều thư mục khác nhau vào đây, rồi sao chép hoặc di chuyển chúng cùng lúc. Các tệp gốc vẫn ở nguyên chỗ cũ."
+  it: "Trascina qui i file da cartelle diverse, poi copiali o spostali tutti insieme. I file originali restano dove sono."
+  pl: "Przeciągaj tutaj pliki z różnych folderów, a potem skopiuj je lub przenieś razem. Same pliki zostają na swoim miejscu."
+  uk: "Перетягуйте сюди файли з різних папок, а потім копіюйте чи переміщуйте їх усі разом. Самі файли залишаються на місці."
+  sk: "Presúvajte sem súbory z rôznych priečinkov a potom ich skopírujte alebo presuňte naraz. Samotné súbory zostávajú na svojom mieste."
+  cs: "Přetahujte sem soubory z různých složek a pak je zkopírujte nebo přesuňte najednou. Samotné soubory zůstávají na svém místě."
+shelf.picked_one:
+  en: "%{count} of %{total} selected"
+  zh-TW: "已選 %{count} 個，共 %{total} 個"
+  zh-CN: "已选 %{count} 个，共 %{total} 个"
+  de: "%{count} von %{total} ausgewählt"
+  es: "%{count} de %{total} seleccionado"
+  pt-BR: "%{count} de %{total} selecionado"
+  ja: "%{total} 個中 %{count} 個を選択"
+  ru: "Выбрано: %{count} из %{total}"
+  fr: "%{count} sur %{total} sélectionné"
+  ko: "%{total}개 중 %{count}개 선택됨"
+  th: "เลือก %{count} จาก %{total} รายการ"
+  vi: "Đã chọn %{count} trong %{total} mục"
+  it: "%{count} di %{total} selezionato"
+  pl: "Zaznaczono %{count} z %{total}"
+  uk: "Вибрано %{count} з %{total}"
+  sk: "Vybraté: %{count} z %{total}"
+  cs: "Vybráno %{count} z %{total}"
+shelf.picked_other:
+  en: "%{count} of %{total} selected"
+  zh-TW: "已選 %{count} 個，共 %{total} 個"
+  zh-CN: "已选 %{count} 个，共 %{total} 个"
+  de: "%{count} von %{total} ausgewählt"
+  es: "%{count} de %{total} seleccionados"
+  pt-BR: "%{count} de %{total} selecionados"
+  ja: "%{total} 個中 %{count} 個を選択"
+  ru: "Выбрано: %{count} из %{total}"
+  fr: "%{count} sur %{total} sélectionnés"
+  ko: "%{total}개 중 %{count}개 선택됨"
+  th: "เลือก %{count} จาก %{total} รายการ"
+  vi: "Đã chọn %{count} trong %{total} mục"
+  it: "%{count} di %{total} selezionati"
+  pl: "Zaznaczono %{count} z %{total}"
+  uk: "Вибрано %{count} з %{total}"
+  sk: "Vybraté: %{count} z %{total}"
+  cs: "Vybráno %{count} z %{total}"
+shelf.put_all:
+  en: "Put them all in “%{name}”"
+  zh-TW: "全部放到「%{name}」"
+  zh-CN: "全部放到“%{name}”"
+  de: "Alle in „%{name}“ ablegen"
+  es: "Llevar todo a «%{name}»"
+  pt-BR: "Levar tudo para “%{name}”"
+  ja: "すべてを「%{name}」へ"
+  ru: "Всё — в «%{name}»"
+  fr: "Tout mettre dans « %{name} »"
+  ko: "모두 ‘%{name}’(으)로"
+  th: "นำทั้งหมดไปไว้ที่ “%{name}”"
+  vi: "Đưa tất cả vào “%{name}”"
+  it: "Metti tutto in “%{name}”"
+  pl: "Wszystko do: „%{name}”"
+  uk: "Усе до: «%{name}»"
+  sk: "Všetko do: „%{name}“"
+  cs: "Vše do: „%{name}“"
+shelf.put_picked_one:
+  en: "Put the selected item in “%{name}”"
+  zh-TW: "把選取的 %{count} 個放到「%{name}」"
+  zh-CN: "把选中的 %{count} 个放到“%{name}”"
+  de: "Das ausgewählte Element in „%{name}“ ablegen"
+  es: "Llevar el elemento seleccionado a «%{name}»"
+  pt-BR: "Levar o item selecionado para “%{name}”"
+  ja: "選択した %{count} 個を「%{name}」へ"
+  ru: "Выбранный элемент — в «%{name}»"
+  fr: "Mettre l'élément sélectionné dans « %{name} »"
+  ko: "선택한 %{count}개를 ‘%{name}’(으)로"
+  th: "นำ %{count} รายการที่เลือกไปไว้ที่ “%{name}”"
+  vi: "Đưa %{count} mục đã chọn vào “%{name}”"
+  it: "Metti l'elemento selezionato in “%{name}”"
+  pl: "Zaznaczony element do: „%{name}”"
+  uk: "Вибраний елемент до: «%{name}»"
+  sk: "Vybratá položka do: „%{name}“"
+  cs: "Vybraná položka do: „%{name}“"
+shelf.put_picked_other:
+  en: "Put the %{count} selected in “%{name}”"
+  zh-TW: "把選取的 %{count} 個放到「%{name}」"
+  zh-CN: "把选中的 %{count} 个放到“%{name}”"
+  de: "Die %{count} ausgewählten in „%{name}“ ablegen"
+  es: "Llevar los %{count} seleccionados a «%{name}»"
+  pt-BR: "Levar os %{count} selecionados para “%{name}”"
+  ja: "選択した %{count} 個を「%{name}」へ"
+  ru: "Выбранные (%{count}) — в «%{name}»"
+  fr: "Mettre les %{count} sélectionnés dans « %{name} »"
+  ko: "선택한 %{count}개를 ‘%{name}’(으)로"
+  th: "นำ %{count} รายการที่เลือกไปไว้ที่ “%{name}”"
+  vi: "Đưa %{count} mục đã chọn vào “%{name}”"
+  it: "Metti i %{count} selezionati in “%{name}”"
+  pl: "Zaznaczone (%{count}) do: „%{name}”"
+  uk: "Вибрані (%{count}) до: «%{name}»"
+  sk: "Vybraté (%{count}) do: „%{name}“"
+  cs: "Vybrané (%{count}) do: „%{name}“"
+shelf.open_tab:
+  en: Open in a tab
+  zh-TW: 用分頁打開
+  zh-CN: 在标签页中打开
+  de: In einer Registerkarte öffnen
+  es: Abrir en una pestaña
+  pt-BR: Abrir em uma guia
+  ja: タブで開く
+  ru: "Открыть во вкладке"
+  fr: "Ouvrir dans un onglet"
+  ko: "탭에서 열기"
+  th: "เปิดในแท็บ"
+  vi: Mở trong thẻ
+  it: Apri in una scheda
+  pl: Otwórz w karcie
+  uk: Відкрити у вкладці
+  sk: Otvoriť na karte
+  cs: Otevřít na kartě
+shelf.close:
+  en: Close shelf
+  zh-TW: 關閉暫存架
+  zh-CN: 关闭暂存架
+  de: Ablage schließen
+  es: Cerrar bandeja
+  pt-BR: Fechar prateleira
+  ja: シェルフを閉じる
+  ru: "Закрыть полку"
+  fr: "Fermer l'étagère"
+  ko: "임시 보관함 닫기"
+  th: "ปิดชั้นวาง"
+  vi: Đóng ngăn tạm
+  it: Chiudi scaffale
+  pl: Zamknij półkę
+  uk: Закрити полицю
+  sk: Zavrieť odkladaciu policu
+  cs: Zavřít odkládací polici
+shelf.drag_hint:
+  en: "Drop it here for now, move it all together later"
+  zh-TW: "先放這裡，等等一起搬"
+  zh-CN: "先放这里，等会儿一起搬"
+  de: "Erst einmal hier ablegen, später alles zusammen verschieben"
+  es: "Suéltelo aquí por ahora y muévalo todo junto después"
+  pt-BR: "Solte aqui por enquanto e mova tudo junto depois"
+  ja: "ひとまずここに置いて、あとでまとめて移動"
+  ru: "Пока сложите сюда, а потом переместите всё разом"
+  fr: "Déposez ici pour l'instant, déplacez le tout ensemble plus tard"
+  ko: "우선 여기에 놓고 나중에 한꺼번에 옮기세요"
+  th: "วางไว้ที่นี่ก่อน แล้วค่อยย้ายพร้อมกันทีหลัง"
+  vi: "Tạm thả vào đây, lát nữa chuyển tất cả cùng lúc"
+  it: "Per ora lascialo qui, poi sposta tutto insieme"
+  pl: "Na razie upuść tutaj, potem przenieś wszystko razem"
+  uk: "Поки що покладіть сюди, а потім перемістіть усе разом"
+  sk: "Zatiaľ pustite sem, potom presuňte všetko naraz"
+  cs: "Zatím pusťte sem, potom přesuňte vše najednou"
+shelf.taken_off_one:
+  en: "Removed 1 item from the shelf. The file itself stays where it is"
+  zh-TW: "已從暫存架移除 %{count} 個項目，原檔沒有動"
+  zh-CN: "已从暂存架移除 %{count} 个项目，原文件没有动"
+  de: "1 Element von der Ablage entfernt. Die Datei selbst bleibt, wo sie ist"
+  es: "1 elemento quitado de la bandeja. El archivo original no se ha tocado"
+  pt-BR: "1 item removido da prateleira. O arquivo original continua onde está"
+  ja: "1 個の項目をシェルフから外しました。元のファイルはそのままです"
+  ru: "С полки убран 1 элемент. Сам файл остался на месте"
+  fr: "1 élément retiré de l'étagère. Le fichier lui-même reste où il est"
+  ko: "항목 1개를 임시 보관함에서 제거했습니다. 원본 파일은 그대로 있습니다"
+  th: "นำ 1 รายการออกจากชั้นวางแล้ว ไฟล์ต้นฉบับยังอยู่ที่เดิม"
+  vi: "Đã loại bỏ %{count} mục khỏi ngăn tạm. Tệp gốc vẫn ở nguyên chỗ cũ"
+  it: "1 elemento rimosso dallo scaffale. Il file originale resta dov'è"
+  pl: "Usunięto 1 element z półki. Sam plik zostaje na swoim miejscu"
+  uk: "З полиці вилучено 1 елемент. Сам файл залишився на місці"
+  sk: "Z odkladacej police odstránená 1 položka. Samotný súbor zostáva na svojom mieste"
+  cs: "Z odkládací police odebrána 1 položka. Samotný soubor zůstává na svém místě"
+shelf.taken_off_other:
+  en: "Removed %{count} items from the shelf. The files themselves stay where they are"
+  zh-TW: "已從暫存架移除 %{count} 個項目，原檔沒有動"
+  zh-CN: "已从暂存架移除 %{count} 个项目，原文件没有动"
+  de: "%{count} Elemente von der Ablage entfernt. Die Dateien selbst bleiben, wo sie sind"
+  es: "%{count} elementos quitados de la bandeja. Los archivos originales no se han tocado"
+  pt-BR: "%{count} itens removidos da prateleira. Os arquivos originais continuam onde estão"
+  ja: "%{count} 個の項目をシェルフから外しました。元のファイルはそのままです"
+  ru: "Убрано с полки элементов: %{count}. Сами файлы остались на месте"
+  fr: "%{count} éléments retirés de l'étagère. Les fichiers eux-mêmes restent où ils sont"
+  ko: "항목 %{count}개를 임시 보관함에서 제거했습니다. 원본 파일은 그대로 있습니다"
+  th: "นำ %{count} รายการออกจากชั้นวางแล้ว ไฟล์ต้นฉบับยังอยู่ที่เดิม"
+  vi: "Đã loại bỏ %{count} mục khỏi ngăn tạm. Các tệp gốc vẫn ở nguyên chỗ cũ"
+  it: "%{count} elementi rimossi dallo scaffale. I file originali restano dove sono"
+  pl: "Elementy usunięte z półki: %{count}. Same pliki zostają na swoim miejscu"
+  uk: "Вилучено з полиці елементів: %{count}. Самі файли залишилися на місці"
+  sk: "Položky odstránené z odkladacej police: %{count}. Samotné súbory zostávajú na svojom mieste"
+  cs: "Položky odebrané z odkládací police: %{count}. Samotné soubory zůstávají na svém místě"
 shelf.copy_here:
   en: Copy here
   zh-TW: 複製到這裡
@@ -5455,24 +5635,6 @@ shelf.clear:
   uk: Очистити полицю
   sk: Vyprázdniť odkladaciu políciu
   cs: Vyprázdnit odkládací polici
-shelf.clear_short:
-  en: Clear
-  zh-TW: 清空
-  zh-CN: 清空
-  de: Leeren
-  es: Vaciar
-  pt-BR: Limpar
-  ja: クリア
-  ru: "Очистить"
-  fr: "Vider"
-  ko: "비우기"
-  th: "ล้าง"
-  vi: Xóa
-  it: Cancella
-  pl: Wyczyść
-  uk: Очистити
-  sk: Vyprázdniť
-  cs: Vyprázdnit
 shelf.remove:
   en: Remove from shelf
   zh-TW: 從暫存架移除

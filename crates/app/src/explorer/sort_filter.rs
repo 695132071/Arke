@@ -507,9 +507,10 @@ impl Explorer {
         cx.notify();
     }
 
-    /// Clears the filter text and leaves search mode.
+    /// Clears the filter text and leaves search mode. The shelf's list stays, whole again.
     pub(super) fn reset_filter(&mut self, cx: &mut Context<Self>) {
-        if !self.query.is_empty() {
+        let typed = !self.query.is_empty();
+        if typed {
             self.filter_input
                 .update(cx, |input, cx| input.set_text("", cx));
         }
@@ -520,6 +521,12 @@ impl Explorer {
         if self.search.waiting.take().is_some() {
             self.search.within = None;
             self.refresh_placeholders(&rust_i18n::locale(), cx);
+        }
+        if self.shows_shelf() {
+            if typed {
+                self.update_search(cx);
+            }
+            return;
         }
         self.set_search_mode(false, cx);
         self.ensure_filtered(cx);

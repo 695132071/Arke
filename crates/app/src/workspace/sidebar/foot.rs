@@ -198,21 +198,35 @@ impl Sidebar {
         size * scale
     }
 
-    /// The bottom row of the full sidebar, over it the open Shelf's items.
-    pub(super) fn render_foot(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// What is under the lists of the full sidebar, each a child of its column: the open Shelf's
+    /// card, which the lists give way to, and the bottom row.
+    pub(super) fn render_foot(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let items = Self::foot_items(cx);
         let shelf_here = items.contains(&(Item::Shelf, false));
-        let panel = (self.shelf_open && shelf_here).then(|| self.shelf_panel(cx));
+        let mut out = Vec::with_capacity(2);
+        if self.shelf_open && shelf_here {
+            out.push(self.render_shelf_panel(cx));
+        }
+        out.push(self.render_foot_row(items, out.is_empty(), cx));
+        out
+    }
+
+    /// The bottom row, with its `items`. `alone`: no card over it.
+    fn render_foot_row(
+        &self,
+        items: Vec<(Item, bool)>,
+        alone: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let marked = |d: Div| marks::mark(d, Mark::SidebarFoot);
         div()
-            .mt_auto()
+            .when(alone, gpui::Styled::mt_auto)
             .flex()
             .flex_col()
             .flex_none()
             .gap(theme::s_4())
             // Its bottom lines up with the paper's.
             .pb(theme::paper_gap())
-            .children(panel)
             // A downloaded update waits: its restart, over the row while it does.
             .children(crate::workspace::update_page::restart_badge(cx).map(|badge| {
                 div().flex().flex_none().child(badge)
@@ -255,18 +269,24 @@ impl Sidebar {
             .collect()
     }
 
-    /// The open Shelf's items in a frame of their own, over the row: the list above gives way.
-    fn shelf_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .debug_selector(|| "shelf-panel".to_owned())
-            .flex()
-            .flex_col()
-            .rounded(theme::r_8())
-            .border_1()
-            .border_color(theme::line())
-            .p(theme::s_4())
-            .children(self.render_shelf(false, cx).into_iter().skip(1))
-            .into_any_element()
+    /// What a resting drag is told of the Shelf, beside its button.
+    fn shelf_hint(&self, shape: Shape, cx: &App) -> Option<AnyElement> {
+        let hint = self.shelf_drag_hint(cx)?;
+        let (place, anchor) = match shape {
+            Shape::Row => (div().top_0().right_0(), gpui::Anchor::BottomRight),
+            Shape::Rail => (div().top_0().left_full(), gpui::Anchor::TopLeft),
+        };
+        Some(
+            place
+                .absolute()
+                .child(gpui::deferred(
+                    gpui::anchored()
+                        .anchor(anchor)
+                        .snap_to_window_with_margin(theme::s_8())
+                        .child(div().p(theme::s_4()).child(hint)),
+                ))
+                .into_any_element(),
+        )
     }
 
     /// Settings: a dot on it says there is news of an update.
@@ -405,6 +425,7 @@ impl Sidebar {
             .map(|d| marks::mark(d, Mark::Item(Item::Shelf)))
             .aria_expanded(open)
             .when(held > 0, |d| d.child(count_badge(held)))
+            .children(self.shelf_hint(shape, cx))
             .tooltip(crate::workspace::tooltip(tip))
             .on_click(self.on_window(move |this, _: &ClickEvent, _, cx| show(this, cx)))
             .on_mouse_down(

@@ -1,5 +1,6 @@
 //! A folder was renamed: tabs and panes showing it, or something under it, follow it to the new
-//! path (#690), as File Explorer's do. Renamed in Arke, the favorites follow it too.
+//! path (#690), as File Explorer's do. Renamed in Arke, the favorites and the shelf's items follow
+//! it too.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use gpui::{App, Context, Entity};
 use super::Workspace;
 use crate::explorer::Explorer;
 use crate::settings::SettingsStore;
+use crate::shelf::ShelfStore;
 
 /// Items that were renamed together: the old path of each, by its key, and the new one.
 pub(crate) struct Renames(HashMap<String, PathBuf>);
@@ -114,7 +116,7 @@ pub(crate) fn follow_rename_everywhere(from: &Path, to: &Path, cx: &mut App) {
 }
 
 /// Arke renamed these items (old path, new path), in whichever way: every window follows, and so
-/// do the favorites. The one place every rename ends in, its undo included.
+/// do the favorites and the shelf. The one place every rename ends in, its undo included.
 pub(crate) fn follow_own_renames(pairs: &[(PathBuf, PathBuf)], cx: &mut App) {
     if pairs.is_empty() {
         return;
@@ -132,6 +134,11 @@ pub(crate) fn follow_own_renames(pairs: &[(PathBuf, PathBuf)], cx: &mut App) {
                 }
             });
         }
+    }
+    if ShelfStore::global_ref(cx).is_some_and(|s| !s.shelf().is_empty()) {
+        ShelfStore::global(cx).update(cx, |shelf, cx| {
+            shelf.follow_renames(|path| renames.rebased(path), cx);
+        });
     }
     windows_follow(&renames.without_reused_names(), pairs, cx);
 }
