@@ -219,7 +219,7 @@ fn the_shelf_copies_out_of_an_archive(cx: &mut TestAppContext) {
             );
         });
     });
-    view.update(cx, |v, cx| v.shelf_to_here(false, cx));
+    view.update(cx, |v, cx| whole_shelf_to_here(v, false, cx));
     wait_until_app(cx, &view, "copied", |_, cx| done(cx) == 1);
     assert_unpacked(&out);
 }

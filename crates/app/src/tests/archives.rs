@@ -1071,7 +1071,7 @@ fn favorites_the_shelf_and_home(cx: &mut TestAppContext) {
         go(&view, cx, r"C:\t\docs");
         view.update(cx, |v, cx| {
             v.error = None;
-            v.shelf_to_here(false, cx);
+            whole_shelf_to_here(v, false, cx);
         });
         wait_until(cx, &view, "the shelf says so", |v| {
             v.error
