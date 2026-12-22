@@ -1862,8 +1862,16 @@ fn records_that_cannot_be_read_are_said_on_the_page(cx: &mut TestAppContext) {
 
     *shell.recycled.lock() = vec![bin_item('C', "one.txt", 100)];
     cx.simulate_keystrokes("f5");
-    wait_screen(cx, "said beside the count", |cx| {
-        bin_rows(cx) == ["one.txt"] && bin_status(cx).ends_with(&said)
+    wait_screen(cx, "said over the list", |cx| {
+        bin_rows(cx) == ["one.txt"] && cx.debug_bounds("recycle-unreadable").is_some()
+    });
+    assert!(!bin_status(cx).contains(&said), "not beside the count too");
+
+    // Read again without any: gone.
+    shell.recycle_unreadable.store(0, Ordering::Relaxed);
+    cx.simulate_keystrokes("f5");
+    wait_screen(cx, "no longer said", |cx| {
+        bin_rows(cx) == ["one.txt"] && cx.debug_bounds("recycle-unreadable").is_none()
     });
 }
 

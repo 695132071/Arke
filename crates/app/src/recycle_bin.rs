@@ -2030,6 +2030,7 @@ impl RecycleBin {
             .flex()
             .flex_col()
             .child(self.render_commands(cx))
+            .children(self.render_unreadable())
             .when(!self.items.is_empty(), |d| {
                 d.child(self.render_header(wide, cx))
             })
@@ -2228,39 +2229,60 @@ impl RecycleBin {
             .filter_map(|&ix| self.items.get(ix))
             .map(|item| item.size)
             .sum();
-        // Said beside the count and the selection, for as long as it is so.
-        let with_unreadable = |text: String| -> SharedString {
-            if self.unreadable == 0 {
-                return text.into();
-            }
-            format!("{text} · {}", tn!("recycle.unreadable", self.unreadable)).into()
-        };
         match (Self::busy(cx), &self.notice) {
             (Some(Job::Restore), _) => t!("recycle.restoring").into_owned().into(),
             (Some(Job::Purge), _) => t!("recycle.purging").into_owned().into(),
             (None, Some(notice)) => notice.clone(),
             (None, None) if self.items.is_empty() => SharedString::default(),
-            (None, None) if !self.selected.is_empty() => with_unreadable(
-                t!(
-                    "recycle.selected",
-                    count = format_count(self.selected.len()),
-                    size = format_size(chosen)
-                )
-                .into_owned(),
-            ),
+            (None, None) if !self.selected.is_empty() => t!(
+                "recycle.selected",
+                count = format_count(self.selected.len()),
+                size = format_size(chosen)
+            )
+            .into_owned()
+            .into(),
             // The first items of a big bin show while the rest is read.
             (None, None) if self.listing.as_ref().is_some_and(|l| l.pending.is_none()) => {
                 tn!("recycle.listing", self.items.len()).into_owned().into()
             }
-            (None, None) => with_unreadable(
-                tn!(
-                    "recycle.summary",
-                    self.row_count(),
-                    size = format_size(total)
-                )
-                .into_owned(),
-            ),
+            (None, None) => tn!(
+                "recycle.summary",
+                self.row_count(),
+                size = format_size(total)
+            )
+            .into_owned()
+            .into(),
         }
+    }
+
+    /// How many items' records couldn't be read, on a line of its own under the command bar,
+    /// whose buttons leave no room for it beside the count. With no items at all it stands in
+    /// place of the list ([`Self::render_body`]).
+    fn render_unreadable(&self) -> Option<AnyElement> {
+        if self.unreadable == 0 || self.items.is_empty() {
+            return None;
+        }
+        let said: SharedString = tn!("recycle.unreadable", self.unreadable)
+            .into_owned()
+            .into();
+        Some(
+            div()
+                .id("recycle-unreadable")
+                .debug_selector(|| "recycle-unreadable".to_owned())
+                .a11y_text({
+                    let said = said.clone();
+                    move || said.to_string()
+                })
+                .flex_none()
+                .px(theme::s_20())
+                .py(theme::s_8())
+                .border_b_1()
+                .border_color(theme::line())
+                .text_size(theme::fs_12())
+                .text_color(theme::text_muted())
+                .child(said)
+                .into_any_element(),
+        )
     }
 
     /// Closes the error message; the keyboard on its Close goes back to the items.
