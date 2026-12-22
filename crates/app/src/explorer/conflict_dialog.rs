@@ -24,7 +24,6 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 
-use arke_core::filetype::FileKind;
 use arke_core::format::{format_count, format_size};
 use gpui::{
     App, ClickEvent, Context, FocusHandle, KeyBinding, KeyDownEvent, KeyUpEvent, ScrollStrategy,
@@ -37,6 +36,7 @@ use super::Explorer;
 use super::conflicts::{Ask, Choice, Conflict, Side};
 use crate::a11y::A11yExt as _;
 use crate::components::{Button, DialogButtons};
+use crate::folder_icon::folder_icon;
 use crate::keynav::KeyStop as _;
 use crate::scrollbar::ScrollbarDrag;
 use crate::shell::FileOp;
@@ -771,7 +771,8 @@ impl Explorer {
                         this.conflict_cursor(|_, _| ix, cx);
                     }))
                     .child(if conflict.incoming.is_dir {
-                        super::kind_icon(FileKind::Folder, theme::icon_lg())
+                        folder_icon(&self.media, conflict.source.as_path(), theme::icon_lg())
+                            .into_any_element()
                     } else {
                         super::path_icon(std::path::Path::new(&*conflict.rel), theme::icon_lg())
                     })

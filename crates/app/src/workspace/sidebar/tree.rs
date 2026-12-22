@@ -24,6 +24,7 @@ use crate::assets::Icon;
 use crate::components::{IconButton, IconButtonSize};
 use crate::explorer::drop_policy::Role;
 use crate::explorer::{DropPlace, file_icon, kind_icon, path_icon};
+use crate::folder_icon::folder_icon;
 use crate::place_names::share_label;
 use crate::settings::{SettingsStore, SidebarSection};
 use crate::shell::{KnownFolder, Place, PlaceKind};
@@ -359,6 +360,15 @@ impl Sidebar {
             .map(|_| SharedString::from(label.to_owned()))
     }
 
+    /// A folder row's icon, its own if it has one. The sidebar draws the active pane's icons, so
+    /// without a pane it has only the plain one.
+    fn tree_folder_icon(&self, path: Rc<Path>, cx: &App) -> AnyElement {
+        match &self.props.view {
+            Some(view) => folder_icon(&view.read(cx).media, path, theme::icon()).into_any_element(),
+            None => kind_icon(FileKind::Folder, theme::icon()),
+        }
+    }
+
     /// Expands or collapses a folder of the tree under the favorites (`favorite`) or under This
     /// PC. Returns whether it opened without its subfolders listed yet.
     pub(super) fn toggle_folder(&mut self, path: &Path, favorite: bool) -> bool {
@@ -565,7 +575,7 @@ impl Sidebar {
                     TreeIcon::Place(icon) => {
                         crate::assets::place_visual(path, icon, theme::icon(), theme::text_muted())
                     }
-                    TreeIcon::Folder => kind_icon(FileKind::Folder, theme::icon()),
+                    TreeIcon::Folder => self.tree_folder_icon(Rc::clone(&shared), cx),
                     TreeIcon::Custom(image) => file_icon(image, theme::icon()),
                 })
                 .child(match renaming {

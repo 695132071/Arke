@@ -1303,6 +1303,55 @@ fn customized_folders_show_their_own_icon(cx: &mut TestAppContext) {
     assert_eq!(ini, utf16(cover), "desktop.ini is left as it was");
 }
 
+/// The sidebar's tree shows a subfolder's own icon as the list does (#2481), reading only for the
+/// rows on screen: a folder of the tree can have hundreds.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "desktop.ini and Windows paths")]
+fn the_tree_shows_folders_own_icons_for_the_rows_on_screen(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let names: Vec<String> = (0..200).map(|i| format!("f{i:03}")).collect();
+    fs.insert_dir(r"C:\art2481", vec![dir("b")]);
+    fs.insert_dir(
+        r"C:\art2481\b",
+        names
+            .iter()
+            .map(|name| Entry::new(name.as_str(), EntryKind::Dir, 0, None, 0x11))
+            .collect(),
+    );
+    for name in &names {
+        fs.set_content(
+            format!(r"C:\art2481\b\{name}\desktop.ini"),
+            b"[.ShellClassInfo]\r\nIconResource=cover.ico,0\r\n".to_vec(),
+        );
+    }
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\art2481");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\art2481"));
+    wait_until(cx, &view, "sidebar", |v| !v.places.is_empty());
+    let b = PathBuf::from(r"C:\art2481\b");
+    let pin = b.clone();
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx)
+            .update(cx, |s, cx| s.update(move |st| st.pinned = vec![pin], cx));
+    });
+    let chevron: &'static str = format!("fchev-0-{}", b.display()).leak();
+    draw_until(cx, "the pinned folder's arrow", |cx| {
+        cx.debug_bounds(chevron).is_some()
+    });
+    click_drawn(cx, chevron);
+    draw_until(cx, "the first subfolder's own icon", |cx| {
+        cx.debug_bounds("folder-icon own f000").is_some()
+    });
+    draw_frames(cx, 20);
+    let asked = shell.resource_icons.lock().clone();
+    let last = PathBuf::from(r"C:\art2481\b\f199\cover.ico");
+    assert!(
+        asked.iter().all(|(file, ..)| *file != last),
+        "a row out of view reads nothing"
+    );
+}
+
 /// A folder given its icon while Arke runs shows it once the shell says icons changed, or on F5
 /// (#2364): the folder keeps its date when its `desktop.ini` or the icon file is written over, so
 /// an icon that wasn't there when first looked for was never looked for again.

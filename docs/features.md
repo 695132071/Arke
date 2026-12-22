@@ -54,7 +54,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - Dates follow Windows' regional format, and the Size column can show every size in KB, like
   File Explorer.
 - Tabs you can pin, name or save as workspaces, in the sidebar, on top or in the title bar. A tab
-  shows its folder's own icon, as the favorites do. Desktop, Downloads and the other user folders
+  shows its folder's own icon, as the favorites do, and so do the folders of the sidebar's tree, the
+  path bar's lists, the shelf and the name conflict dialog. Desktop, Downloads and the other user folders
   keep their names and icons in the list, path bar and tabs wherever they were moved to. A folder
   renamed through its desktop.ini (read-only or system folders only, as in File Explorer) has that
   name in the tab and path bar once it is open, not only in the list.

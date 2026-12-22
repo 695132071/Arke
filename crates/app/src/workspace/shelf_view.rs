@@ -25,6 +25,8 @@ use crate::assets::Icon;
 use crate::explorer::{
     DragPreview, DraggedFiles, ShelfDrag, TakesDrops as _, kind_icon, path_icon,
 };
+use crate::folder_icon::folder_icon;
+use crate::media::MediaStore;
 use crate::settings::SidebarSection;
 use crate::shelf::{ShelfItem, ShelfStore};
 use crate::theme;
@@ -456,8 +458,9 @@ impl Sidebar {
                     .into_any_element(),
             );
         } else {
+            let media = self.props.view.as_ref().map(|v| v.read(cx).media.clone());
             for (ix, item) in held.items().iter().enumerate() {
-                rows.push(self.shelf_item_row(ix, item, &source));
+                rows.push(self.shelf_item_row(ix, item, &source, media.as_ref()));
             }
             rows.push(self.shelf_actions(&held, cx));
         }
@@ -477,6 +480,7 @@ impl Sidebar {
         ix: usize,
         item: &ShelfItem,
         source: &gpui::WeakEntity<crate::explorer::Explorer>,
+        media: Option<&gpui::Entity<MediaStore>>,
     ) -> AnyElement {
         let path = item.path.clone();
         let path_shown = path.clone();
@@ -528,10 +532,13 @@ impl Sidebar {
             .cursor_pointer()
             .hover(|s| s.bg(theme::wash()))
             .when(missing, |d| d.opacity(0.5))
-            .child(if item.is_dir {
-                kind_icon(FileKind::Folder, theme::icon())
-            } else {
-                path_icon(&item.path, theme::icon())
+            .child(match media {
+                // A folder that is gone has nothing to read.
+                Some(media) if item.is_dir && !missing => {
+                    folder_icon(media, item.path.as_path(), theme::icon()).into_any_element()
+                }
+                _ if item.is_dir => kind_icon(FileKind::Folder, theme::icon()),
+                _ => path_icon(&item.path, theme::icon()),
             })
             .child(
                 div()
