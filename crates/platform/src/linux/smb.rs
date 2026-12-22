@@ -132,12 +132,13 @@ pub fn mount(
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()?;
-    if let Some(mut input) = child.stdin.take() {
-        if let Some((user, password)) = credentials {
-            // A gio that asks nothing has closed its input already.
-            let _ = input.write_all(answers(user, password).as_bytes());
-        }
-        // Closed here: a gio asking again (a wrong password) reads the end and gives up.
+    // Closed after this either way: a gio asking again (a wrong password) reads the end and gives
+    // up.
+    if let Some(mut input) = child.stdin.take()
+        && let Some((user, password)) = credentials
+    {
+        // A gio that asks nothing has closed its input already.
+        let _ = input.write_all(answers(user, password).as_bytes());
     }
     let output = child.wait_with_output()?;
     if output.status.success() {
