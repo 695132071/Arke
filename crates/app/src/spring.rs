@@ -125,6 +125,12 @@ impl SpringState {
 /// Cursor movement needed after an auto-open before a new countdown starts
 const MOVE_TO_REARM: f32 = 8.;
 
+/// Whether the pointer went on from `from` to `to`, more than a hand holding it still moves it.
+pub(crate) fn moved_on(from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) -> bool {
+    let moved = (to.x - from.x).abs().max((to.y - from.y).abs());
+    moved >= gpui::px(MOVE_TO_REARM)
+}
+
 // Not observed: a change that shows (a countdown starting or stopping, a folder opened) refreshes
 // the window here, and the rest happens during a drag, when GPUI refreshes the window on every
 // mouse move.
@@ -149,8 +155,7 @@ pub(crate) fn hover_at(
     }
     let state = cx.default_global::<SpringState>();
     if let Some(at) = state.cooldown {
-        let moved = (position.x - at.x).abs().max((position.y - at.y).abs());
-        if moved < gpui::px(MOVE_TO_REARM) {
+        if !moved_on(at, position) {
             return;
         }
         state.cooldown = None;

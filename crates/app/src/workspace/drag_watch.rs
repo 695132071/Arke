@@ -47,7 +47,9 @@ impl Workspace {
                             && e.position.y < size.height;
                         let inside =
                             in_view && !moved.covered_at_cursor(Explorer::owner_from(window));
-                        if !inside {
+                        if inside {
+                            super::shelf_hint::drag_moved(e.position, window, cx);
+                        } else {
                             if cx.has_global::<crate::explorer::PendingDragOut>() {
                                 log::info!(
                                     "drag out: handing over at {:?} ({})",
@@ -158,6 +160,7 @@ impl Workspace {
             self.close_tab_ghost(cx);
             self.sidebar.update(cx, |s, _| s.favorite_drag.end_tile());
             pindrop::clear(cx);
+            super::shelf_hint::drag_ended(cx);
             crate::explorer::forget_shortcuts(cx);
         }
     }

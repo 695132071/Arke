@@ -53,6 +53,7 @@ mod restore;
 mod saved;
 mod session_save;
 mod settings_panel;
+mod shelf_hint;
 mod shelf_tab;
 mod shelf_view;
 mod sidebar;
