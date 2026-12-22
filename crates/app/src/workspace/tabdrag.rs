@@ -71,12 +71,22 @@ pub(super) struct TabDrag {
 
 /// Where the tabs were when a tab drag started.
 pub(super) struct TabsOrigin {
-    /// Each tab's id, whether it was pinned and whether it was on the right side, in order.
-    tabs: Vec<(u64, bool, bool)>,
+    /// The tabs, in order.
+    tabs: Vec<TabOrigin>,
     /// The tab in use.
     active: Option<u64>,
     /// The tabs the window's two sides showed.
     shown: Option<[u64; 2]>,
+}
+
+/// What a drag can change of a tab, as it was when the drag started.
+struct TabOrigin {
+    id: u64,
+    pinned: bool,
+    /// The pinned tab's own name, which goes with the pin.
+    name: Option<String>,
+    /// Whether it was on the right side.
+    right: bool,
 }
 
 /// Drag state of the favorites (the tiles and the list), the sidebar's own
@@ -419,26 +429,32 @@ impl Workspace {
             tabs: self
                 .tabs
                 .iter()
-                .map(|t| (t.id, t.pinned, t.right))
+                .map(|t| TabOrigin {
+                    id: t.id,
+                    pinned: t.pinned,
+                    name: t.name.clone(),
+                    right: t.right,
+                })
                 .collect(),
             active: self.tabs.get(self.active).map(|t| t.id),
             shown: self.sides.as_ref().map(|s| s.shown),
         });
     }
 
-    /// Esc during a tab drag: the tabs go back to the order (and pinned group, and side) they had
-    /// when it started, the tab in use then back in front.
+    /// Esc during a tab drag: the tabs go back to the order (and pinned group, with their names, and
+    /// side) they had when it started, the tab in use then back in front.
     pub(super) fn restore_tabs_origin(&mut self, cx: &mut Context<Self>) {
         let Some(origin) = self.tab_drag.tabs_origin.take() else {
             return;
         };
         let mut left = std::mem::take(&mut self.tabs);
         let mut tabs = Vec::with_capacity(left.len());
-        for (id, pinned, right) in origin.tabs {
-            if let Some(ix) = left.iter().position(|t| t.id == id) {
+        for was in origin.tabs {
+            if let Some(ix) = left.iter().position(|t| t.id == was.id) {
                 let mut tab = left.remove(ix);
-                tab.pinned = pinned;
-                tab.right = right;
+                tab.pinned = was.pinned;
+                tab.name = was.name;
+                tab.right = was.right;
                 tabs.push(tab);
             }
         }

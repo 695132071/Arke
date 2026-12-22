@@ -996,6 +996,41 @@ fn esc_puts_dragged_tabs_back(cx: &mut TestAppContext) {
     assert_eq!(order(cx), before, "back as it was");
 }
 
+/// A pinned tab dragged below the pinned group is unpinned there, which takes its name; Esc brings
+/// both back.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn esc_puts_a_dragged_pinned_tabs_name_back(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    for dir in [r"C:\a", r"C:\b"] {
+        fs.insert_many(dir, 1);
+    }
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b"]);
+    ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
+    cx.run_until_parked();
+    side_menus::run_tab_menu(cx, 0, &t!("menu.rename"));
+    cx.simulate_input("Docs");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(tab_names(cx), ["Docs", "b"]);
+
+    start_tab_drag(cx, "tab-0");
+    let second = cx.debug_bounds("tab-1").unwrap();
+    let past = point(second.center().x, second.bottom() - px(4.));
+    move_to(cx, past);
+    move_to(cx, past + point(px(1.), px(0.)));
+    let pinned = |cx: &mut VisualTestContext| ws.update(cx, |ws, cx| pinned_tabs(ws, cx));
+    assert_eq!(pinned(cx), [false, false], "unpinned while dragged");
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(pinned(cx), [true, false]);
+    assert_eq!(tab_names(cx), ["Docs", "b"]);
+}
+
 /// What a program extracted to the temp folder for the drag (7-Zip and others delete it once the
 /// drop returns) is never added to the favorites (#13): nothing offers to add it, and let go on
 /// the Favorites heading it is left alone. A folder from elsewhere is still added there.
