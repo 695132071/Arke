@@ -12,6 +12,9 @@
 //! (right click the column to turn that off). Only the edge: resting on the buttons, on the way
 //! to one of them, opened it by accident (#1154). Clicking the Shelf opens it the same way, since
 //! its items need the full width.
+//!
+//! A window too narrow for the full sidebar shows the column whatever the setting says (#480), and
+//! Ctrl+B and the button open the sidebar over the content there, with the keyboard in it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,7 +26,7 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::sidebar::{Shape, Sidebar, SidebarAction, favorite_label, place_icon};
+use super::sidebar::{Shape, Sidebar, SidebarAction, TABS_GIVE_WAY, favorite_label, place_icon};
 use super::{OpenPalette, ToggleSidebar, TooltipBelowExt as _, Workspace};
 use crate::layout::marks::{self, Mark};
 
@@ -45,6 +48,8 @@ pub(super) struct Peek {
     /// The open-over-the-content sidebar just closed and fades out (serial, for the animation id).
     ghost: Option<u64>,
     ghost_task: Option<gpui::Task<()>>,
+    /// The column was there for want of room at the last render, not by the setting (#480).
+    squeezed: bool,
 }
 
 /// What holds the full sidebar open over the collapsed one, whatever the pointer does.
@@ -113,6 +118,56 @@ pub(super) const BUTTON: f32 = 36.;
 /// Height of `n` buttons stacked with their gaps.
 fn buttons_h(n: f32) -> gpui::Pixels {
     px(BUTTON) * n + theme::s_2() * (n - 1.).max(0.)
+}
+
+/// A list of buttons in the column, one above the other.
+fn stacked(id: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(theme::s_2())
+}
+
+/// What such a list scrolls in, `keep` buttons high at least. The list that gives way last has a
+/// shrink factor of 1 and the others more: once only factors below 1 are left, a column takes up
+/// no more than that share of what it lacks.
+fn list_frame(keep: f32) -> gpui::Div {
+    div().w_full().flex_initial().min_h(buttons_h(keep))
+}
+
+/// How high what doesn't scroll in the column is: the `toggle`'s row, `buttons` and `rules`, the
+/// gaps between it all and the lists, and the space above the bottom.
+fn fixed_h(toggle: bool, buttons: usize, rules: usize) -> gpui::Pixels {
+    let gap = theme::s_2();
+    let rule = px(1.) + theme::s_4() * 2.;
+    let toggle = if toggle { theme::h_bar() } else { px(0.) };
+    toggle
+        + (px(BUTTON) + gap) * buttons as f32
+        + (rule + gap) * rules as f32
+        + gap * 5.
+        + theme::s_8()
+        + theme::paper_gap()
+}
+
+/// How many buttons each list that scrolls keeps in view however short the window gets: the
+/// places above the tabs, those below, the workspaces and the tabs, `lens` long. Two, while the
+/// column has `room` for them; in the smallest window that would push the buttons at the bottom
+/// out of it, so they go down to one, and the places, which Ctrl+B also shows, to none (#480).
+fn kept_in_view(room: gpui::Pixels, lens: [usize; 4]) -> [f32; 4] {
+    let mut kept = lens.map(|len| len.min(2));
+    let steps = [(0, 1), (1, 1), (2, 1), (3, 1), (0, 0), (1, 0)];
+    for (list, least) in steps {
+        let taken = kept
+            .iter()
+            .fold(px(0.), |sum, n| sum + buttons_h(*n as f32));
+        if taken <= room {
+            break;
+        }
+        kept[list] = kept[list].min(least);
+    }
+    kept.map(|n| n as f32)
 }
 /// How long the pointer must rest, still, on the column before the full sidebar opens over the
 /// content. Moving restarts it and a click cancels it: someone heading for a drive or a tab gets
@@ -194,8 +249,64 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sidebar_is_rail() && theme::sidebar_squeezed() {
+            self.toggle_squeezed(window, cx);
+            return;
+        }
         let collapsing = !theme::sidebar_collapsed();
         self.collapse_sidebar(collapsing, true, window, cx);
+    }
+
+    /// Whether this window's sidebar is its column of icons: the setting, or no room for all of
+    /// it. The theme's answer is that of the window drawn last, so an event asks here first.
+    pub(crate) fn sidebar_is_rail(&self) -> bool {
+        theme::set_sidebar_squeezed(theme::squeezes_sidebar(self.last_viewport_width));
+        theme::sidebar_collapsed()
+    }
+
+    /// The sidebar turns to its column of icons in a window too narrow for it, and back once
+    /// there is room. Whether the keyboard was in it, and has to go to the folder.
+    pub(super) fn squeeze_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        self.last_viewport_width = window.viewport_size().width;
+        self.sidebar_is_rail();
+        let squeezed = theme::sidebar_squeezed();
+        if self.sidebar.read(cx).peek.squeezed == squeezed {
+            return false;
+        }
+        // The keyboard in the sidebar would go with it, as when it collapses.
+        let had_keys = squeezed && self.sidebar.read(cx).focus.contains_focused(window, cx);
+        self.sidebar.update(cx, |s, cx| {
+            s.peek.bump();
+            s.peek.squeezed = squeezed;
+            s.peek.open = false;
+            s.peek.held = Held::No;
+            cx.notify();
+        });
+        for spot in self.drawn().spots() {
+            self.view_at(spot).update(cx, |_, cx| cx.notify());
+        }
+        had_keys
+    }
+
+    /// Ctrl+B or the sidebar button where the window has no room for the full sidebar: it opens
+    /// over the content, with the keyboard in it until that leaves, or closes again.
+    fn toggle_squeezed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.sidebar.read(cx).peek.open {
+            self.hold_peek(Held::ForKeys, cx);
+            self.focus_region(super::sidebar_keys::Region::Sidebar, window, cx);
+            return;
+        }
+        let had_keys = self.sidebar.read(cx).focus.contains_focused(window, cx);
+        self.sidebar.update(cx, |s, _| {
+            s.peek.bump();
+            s.peek.open = false;
+            s.peek.held = Held::No;
+        });
+        self.fade_out_peek(cx);
+        cx.notify();
+        if had_keys {
+            self.focus_active(window, cx);
+        }
     }
 
     /// Collapses the sidebar to its column of icons or expands it (`collapse`), keeping the
@@ -363,7 +474,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PEEK_OPEN).await;
             let _ = this.update(cx, |this, cx| {
-                if this.sidebar.read(cx).peek.is_current(ticket) && theme::sidebar_collapsed() {
+                if this.sidebar.read(cx).peek.is_current(ticket) && this.sidebar_is_rail() {
                     this.sidebar.update(cx, |s, _| s.peek.open = true);
                     cx.notify();
                 }
@@ -725,10 +836,13 @@ impl Sidebar {
     }
 
     /// The collapsed sidebar.
-    pub(super) fn render_rail(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    pub(super) fn render_rail(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
         let horizontal = Workspace::horizontal_tabs(cx);
         let home_open = self.props.home_open;
-        let peek = SettingsStore::global(cx).read(cx).settings.sidebar_peek;
         let toggle_hidden = Workspace::sidebar_toggle_hidden(cx);
         // The sections in the order arranged, as in the full sidebar (R-10): the tabs part them
         // into the buttons above the tabs and the ones below. Hidden sections (#323) leave the
@@ -748,7 +862,86 @@ impl Sidebar {
                 .map(|ix| self.rail_tab(ix, cx))
                 .collect()
         };
-        let menu = Self::peek_menu(peek);
+        let workspaces = self.foot_workspaces(Shape::Rail, cx);
+        let foot = self.rail_foot(cx);
+        // What doesn't scroll, and the gaps between it all.
+        let toggle = marks::on() || !toggle_hidden;
+        let buttons = nav.as_ref().map_or(0, |_| 2)
+            + usize::from(sticky_home)
+            + usize::from(!horizontal)
+            + foot.len();
+        let rules = usize::from(!horizontal && above_tabs) + usize::from(!below.is_empty());
+        let fixed = fixed_h(toggle, buttons, rules);
+        let [places_kept, below_kept, workspaces_kept, tabs_kept] = kept_in_view(
+            window.viewport_size().height - fixed,
+            [places.len(), below.len(), workspaces.len(), tabs.len()],
+        );
+        self.rail_column(cx)
+            // The toggle sits where the title row is; hidden (#948), the row goes with it, and
+            // Ctrl+B or resting the pointer at the window's edge expands the sidebar.
+            .when(toggle, |d| {
+                d.child(
+                    div()
+                        .h(theme::h_bar())
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .when(toggle_hidden, |d| d.opacity(0.35))
+                        .child(Workspace::sidebar_toggle(self.workspace.clone(), cx)),
+                )
+            })
+            // Back and forward, which the full sidebar has in its title row.
+            .children(nav)
+            .when(sticky_home, |d| d.child(self.rail_home(home_open)))
+            // Places and tabs each scroll on their own when the window is short, like the full
+            // sidebar. With the tabs first there are no places above them: no empty block, so the
+            // tabs follow the buttons at the top as they do in the full sidebar (#2275).
+            .when(!places.is_empty(), |d| {
+                d.child(super::sidebar::scrolling(
+                    stacked("rail-places"),
+                    places,
+                    &self.rail_places_scroll,
+                    list_frame(places_kept).flex_shrink(TABS_GIVE_WAY),
+                ))
+            })
+            .when(!horizontal, |d| {
+                d.children(self.rail_tab_list(
+                    tabs,
+                    tabs_kept,
+                    above_tabs,
+                    &self.rail_tabs_scroll,
+                    cx,
+                ))
+            })
+            // The sections arranged below the tabs.
+            .when(!below.is_empty(), |d| {
+                d.child(divider()).child(super::sidebar::scrolling(
+                    stacked("rail-places-below"),
+                    below,
+                    &self.rail_below_scroll,
+                    list_frame(below_kept).flex_shrink(TABS_GIVE_WAY),
+                ))
+            })
+            .child(div().flex_1().min_h(theme::s_8()))
+            // What the full sidebar has in its bottom row, one above the other: the workspaces,
+            // which scroll on their own when the window is short, then the buttons.
+            .when(!workspaces.is_empty(), |d| {
+                d.child(super::sidebar::scrolling(
+                    stacked("rail-workspaces")
+                        .a11y(gpui::Role::Group, t!("workspaces.title")),
+                    workspaces,
+                    &self.rail_foot_scroll,
+                    // The tabs and then the places give way first: they are many more, and the
+                    // workspaces are switched between here.
+                    list_frame(workspaces_kept),
+                ))
+            })
+            .children(foot)
+    }
+
+    /// The column itself: its size, and what the pointer does anywhere on it.
+    fn rail_column(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let menu = Self::peek_menu(SettingsStore::global(cx).read(cx).settings.sidebar_peek);
         div()
             .id("sidebar-rail")
             .debug_selector(|| "sidebar-rail".to_owned())
@@ -782,92 +975,12 @@ impl Sidebar {
                     this.open_sidebar_menu(e.position, menu.clone(), cx);
                 }),
             )
-            // The toggle sits where the title row is; hidden (#948), the row goes with it, and
-            // Ctrl+B or resting the pointer at the window's edge expands the sidebar.
-            .when(marks::on() || !toggle_hidden, |d| {
-                d.child(
-                    div()
-                        .h(theme::h_bar())
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .when(toggle_hidden, |d| d.opacity(0.35))
-                        .child(Workspace::sidebar_toggle(self.workspace.clone(), cx)),
-                )
-            })
-            // Back and forward, which the full sidebar has in its title row.
-            .children(nav)
-            .when(sticky_home, |d| d.child(self.rail_home(home_open)))
-            // Places and tabs each scroll on their own when the window is short, like the full
-            // sidebar. With the tabs first there are no places above them: no empty block, so the
-            // tabs follow the buttons at the top as they do in the full sidebar (#2275).
-            .when(!places.is_empty(), |d| {
-                d.child(super::sidebar::scrolling(
-                    div()
-                        .id("rail-places")
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(theme::s_2()),
-                    places,
-                    &self.rail_places_scroll,
-                    div().w_full().flex_initial().min_h(buttons_h(2.)),
-                ))
-            })
-            .when(!horizontal, |d| {
-                d.children(self.rail_tab_list(tabs, above_tabs, &self.rail_tabs_scroll, cx))
-            })
-            // The sections arranged below the tabs.
-            .when(!below.is_empty(), |d| {
-                d.child(divider()).child(super::sidebar::scrolling(
-                    div()
-                        .id("rail-places-below")
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(theme::s_2()),
-                    below,
-                    &self.rail_below_scroll,
-                    div().w_full().flex_initial().min_h(buttons_h(2.)),
-                ))
-            })
-            .child(div().flex_1().min_h(theme::s_8()))
-            .children(self.rail_foot(cx))
     }
 
-    /// What the full sidebar has in its bottom row, one above the other: the workspaces (which
-    /// scroll on their own when the window is short) with "+", the Shelf and the Recycle Bin, and
+    /// The buttons at the bottom: the workspaces' "+", the Shelf and the Recycle Bin, and
     /// Settings last.
     fn rail_foot(&self, cx: &App) -> Vec<AnyElement> {
-        let workspaces = self.foot_workspaces(Shape::Rail, cx);
         let mut foot = Vec::new();
-        if !workspaces.is_empty() {
-            let keep = workspaces.len().clamp(1, 2) as f32;
-            foot.push(
-                super::sidebar::scrolling(
-                    div()
-                        .id("rail-workspaces")
-                        .a11y(gpui::Role::Group, t!("workspaces.title"))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(theme::s_2()),
-                    workspaces,
-                    &self.rail_foot_scroll,
-                    // The tabs and then the places give way first: they are many more, and the
-                    // workspaces are switched between here.
-                    div()
-                        .w_full()
-                        .flex_initial()
-                        .min_h(buttons_h(keep))
-                        .map(|mut d| {
-                            d.style().flex_shrink = Some(1. / super::sidebar::TABS_GIVE_WAY);
-                            d
-                        }),
-                )
-                .into_any_element(),
-            );
-        }
         foot.extend(self.foot_save(Shape::Rail, cx));
         foot.extend(Self::foot_items(cx).into_iter().map(|(item, hidden)| {
             let button = match item {
@@ -905,9 +1018,10 @@ impl Sidebar {
                     if !places.is_empty() && (!tiles.is_empty() || !pins.is_empty()) {
                         places.push(divider());
                     }
-                    let had_tiles = !tiles.is_empty();
+                    // Only between the two: what comes after them brings its own rule.
+                    let parted = !tiles.is_empty() && !pins.is_empty();
                     places.extend(tiles);
-                    if had_tiles {
+                    if parted {
                         places.push(divider());
                     }
                     places.extend(pins);
@@ -962,35 +1076,24 @@ impl Sidebar {
     }
 
     /// The vertical tabs (scrolling on their own) and the New tab button.
-    /// `rule`: something is drawn above the tabs, so a line parts them from it.
+    /// `keep`: how many stay in view ([`kept_in_view`]). `rule`: something is drawn above the
+    /// tabs, so a line parts them from it.
     fn rail_tab_list(
         &self,
         tabs: Vec<AnyElement>,
+        keep: f32,
         rule: bool,
         scroll: &gpui::ScrollHandle,
         cx: &App,
     ) -> Vec<AnyElement> {
-        // Up to two tabs stay in view however short the window gets; one tab keeps only its own
-        // height, leaving the rest to the places above.
-        let keep = tabs.len().clamp(1, 2) as f32;
         let rule = rule.then(divider);
         rule.into_iter()
             .chain([
                 super::sidebar::scrolling(
-                    div()
-                        .id("rail-tabs")
-                        .a11y(gpui::Role::TabList, t!("sidebar.tabs"))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(theme::s_2()),
+                    stacked("rail-tabs").a11y(gpui::Role::TabList, t!("sidebar.tabs")),
                     tabs,
                     scroll,
-                    div()
-                        .w_full()
-                        .flex_initial()
-                        .flex_shrink(super::sidebar::TABS_GIVE_WAY)
-                        .min_h(buttons_h(keep)),
+                    list_frame(keep).flex_shrink(TABS_GIVE_WAY * TABS_GIVE_WAY),
                 )
                 .into_any_element(),
                 rail_button(
@@ -1487,4 +1590,20 @@ pub(super) fn update_dot(cx: &App) -> Option<AnyElement> {
             .bg(theme::signal())
             .into_any_element()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_columns_keep_fewer_buttons() {
+        let room = |n: f32| (px(BUTTON) + theme::s_2()) * n;
+        assert_eq!(kept_in_view(room(8.), [9, 0, 5, 3]), [2., 0., 2., 2.]);
+        assert_eq!(kept_in_view(room(8.), [1, 0, 1, 1]), [1., 0., 1., 1.]);
+        assert_eq!(kept_in_view(room(5.), [9, 0, 5, 3]), [1., 0., 2., 2.]);
+        assert_eq!(kept_in_view(room(3.), [9, 0, 5, 3]), [1., 0., 1., 1.]);
+        assert_eq!(kept_in_view(room(2.), [9, 0, 5, 3]), [0., 0., 1., 1.]);
+        assert_eq!(kept_in_view(px(0.), [9, 9, 5, 3]), [0., 0., 1., 1.]);
+    }
 }

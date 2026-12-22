@@ -173,7 +173,7 @@ impl Workspace {
         if !self.sidebar.read(cx).shelf_open {
             self.toggle_shelf(cx);
         }
-        if theme::sidebar_collapsed() {
+        if self.sidebar_is_rail() {
             self.hold_peek(super::rail::Held::ForKeys, cx);
         }
         self.focus_sidebar_row(SHELF_ROW.into(), window, cx);

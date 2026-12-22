@@ -383,6 +383,7 @@ impl Workspace {
         let reserve = self
             .shared_preview
             .map_or(px(0.), crate::explorer::SharedPreview::reserve);
+        self.sidebar_is_rail();
         let width = window.viewport_size().width - theme::sidebar_width() - reserve;
         let ratio = (x - theme::sidebar_width()) / width;
         let min = (pane_min() / width).min(0.5);
@@ -608,6 +609,7 @@ impl Workspace {
 
     /// Content area width (right of the sidebar), from the last painted viewport width.
     pub(super) fn panes_width_hint(&self) -> gpui::Pixels {
+        self.sidebar_is_rail();
         self.last_viewport_width - theme::sidebar_width()
     }
 }

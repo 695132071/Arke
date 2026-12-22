@@ -54,6 +54,10 @@ impl Workspace {
     /// collapses to (#772), which is dragged open; not while the full sidebar is open over the
     /// column.
     pub(super) fn render_sidebar_edge(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        // No room for the full one: nothing to drag open.
+        if theme::sidebar_squeezed() {
+            return None;
+        }
         let collapsed = theme::sidebar_collapsed();
         if collapsed && !self.dividers.sidebar && self.sidebar.read(cx).peek.covers() {
             return None;
@@ -97,6 +101,7 @@ impl Workspace {
     /// wide as the pointer is (#772). The settings page's categories turn to icons the same way,
     /// with the window's width.
     fn drag_sidebar_edge(&mut self, x: Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar_is_rail();
         let base = f32::from(x) * 100. / theme::scale_pct() as f32;
         let collapse = base < theme::SIDEBAR_COLLAPSE_BELOW;
         if collapse != theme::sidebar_collapsed() {

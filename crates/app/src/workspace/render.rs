@@ -20,8 +20,17 @@ use super::{
     strip_drag_area, tabmove, tabstrip, update_page,
 };
 use crate::a11y::A11yExt as _;
+use crate::settings::SettingsStore;
 use crate::theme::{self, UiFont as _};
 use crate::workspace::TooltipBelowExt as _;
+
+/// The space above the Ctrl+T palette, which it takes back in a window too short for both.
+fn above_palette() -> gpui::Div {
+    div()
+        .h(crate::theme::scaled_px(96.))
+        .min_h(theme::s_8())
+        .flex_shrink(1.)
+}
 
 impl Render for Workspace {
     #[expect(
@@ -34,7 +43,10 @@ impl Render for Workspace {
         crate::a11y::sync(window);
         // Only the first frame times the start.
         let start_clock = std::mem::take(&mut self.start_clock);
-        self.last_viewport_width = window.viewport_size().width;
+        // A resize did this already; the scale and the sidebar's width change it too.
+        if self.squeeze_sidebar(window, cx) {
+            cx.defer_in(window, Self::focus_active);
+        }
         self.sync_window_title(window, cx);
         self.publish_api_state(window, cx);
         self.drop_stale_menu();
@@ -92,7 +104,11 @@ impl Render for Workspace {
         let horizontal = Self::horizontal_tabs(cx);
         // The tabs on top and every section hidden: the sidebar has nothing to show, and its
         // column goes (the layout editor brings it back while open, the hidden ones faded).
-        let gone = horizontal && self.edit.is_none() && !theme::sidebar_collapsed() && {
+        let by_hand = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .sidebar_collapsed;
+        let gone = horizontal && self.edit.is_none() && !by_hand && {
             let runs = super::sidebar::SectionRuns::of(true, cx);
             // Its bottom row stays for the Shelf and the Recycle Bin. With neither, Settings and
             // the workspaces go to the title row (`window_lead`).
@@ -364,7 +380,6 @@ impl Render for Workspace {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .pt(crate::theme::scaled_px(96.))
                     // A light scrim over the whole window (sidebar and title bar too), like
                     // Quick Look; it occludes so the list underneath shows no hover.
                     .occlude()
@@ -375,6 +390,7 @@ impl Render for Workspace {
                             this.dismiss_palette(window, cx);
                         }),
                     )
+                    .child(above_palette())
                     // Ctrl+T panel slides down and fades in (with the veil).
                     .child(crate::motion::appear(
                         div().child(palette.clone()),
@@ -397,8 +413,8 @@ impl Render for Workspace {
                                 .flex()
                                 .flex_col()
                                 .items_center()
-                                .pt(crate::theme::scaled_px(96.))
                                 .bg(theme::scrim())
+                                .child(above_palette())
                                 .child(crate::motion::inert(div().child(ghost.value.clone()))),
                             ghost.id("palette-leave"),
                             crate::motion::exit(),

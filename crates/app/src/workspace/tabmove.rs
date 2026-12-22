@@ -354,6 +354,7 @@ impl Workspace {
         let right = if one_strip {
             self.right_in_use()
         } else {
+            self.sidebar_is_rail();
             local.x >= crate::theme::sidebar_width() + self.divider_at()
         };
         let layout = self.tab_layout.borrow();

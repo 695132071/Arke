@@ -3506,6 +3506,12 @@ impl Window {
         true
     }
 
+    /// Arke: the smallest size the window can be given from here on, in place of
+    /// `WindowOptions::window_min_size`. Only Windows takes it.
+    pub fn set_min_size(&mut self, min: Size<Pixels>) {
+        self.platform_window.set_min_size(min);
+    }
+
     /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
     pub fn set_client_inset(&mut self, inset: Pixels) {
         self.client_inset = Some(inset);

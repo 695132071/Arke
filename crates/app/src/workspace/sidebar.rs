@@ -1299,7 +1299,7 @@ impl Render for Sidebar {
             .relative()
             .flex()
             .flex_col()
-            .when(collapsed, |d| d.child(self.render_rail(cx)))
+            .when(collapsed, |d| d.child(self.render_rail(window, cx)))
             .children(self.render_peek(cx))
             .when(!collapsed, |d| {
                 d.child(self.render_full_sidebar(window, cx))

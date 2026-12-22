@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arke_core::takeover::Target;
-use gpui::{App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, size};
+use gpui::{App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
 
 use crate::bench::Bench;
 use crate::explorer::Services;
@@ -579,7 +579,7 @@ fn open_workspace_window(
             focus: start.focus,
             app_id: window_app_id(),
             display_id: start.display,
-            window_min_size: Some(size(theme::scaled_px(720.), theme::scaled_px(480.))),
+            window_min_size: Some(crate::window_place::min_window_size(start.display, cx)),
             // Windows 11: Mica shows through the frame (sidebar, top bar); the list is a layer on
             // top.
             window_background: if theme::mica() {

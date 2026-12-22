@@ -87,6 +87,7 @@ mod menu_customize;
 mod menu_groups;
 mod menu_parts;
 mod motion;
+mod narrow_window;
 mod notice_timeout;
 mod op_pause;
 mod open_ahead;

@@ -180,8 +180,11 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   hidden on its own from its menu, and "Edit layout" puts them in the order you like, which Home
   and the path bar follow. A favorite removed by mistake comes back with Undo, and the
   Favorites heading's menu adds back Desktop, Downloads and Windows' other folders, wherever they
-  are kept. In a narrow window Settings' categories turn to icons too, and resting the pointer on
-  them shows their names.
+  are kept.
+- The window can be as narrow as 500 pixels, for a snap layout or a corner of the screen. The
+  sidebar is a column of icons while there is no room for it, where Ctrl+B or its button opens it
+  over the folder; it comes back by itself in a wider window. Settings' categories turn to icons
+  too, and resting the pointer on them shows their names.
 - Light, dark, dark gray and pure black themes (black for OLED screens, without the window material
   and tint), accent colors, and a background tint or image.
 - Interface scale from 80% to 150%, on top of Windows' own scale.

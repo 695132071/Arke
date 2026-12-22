@@ -9,7 +9,6 @@
 use gpui::{AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 
 use super::Workspace;
-use crate::settings::SettingsStore;
 use crate::text_input::{InputEvent, TextInput};
 
 /// The pinned tab being renamed and the box it is typed in.
@@ -38,12 +37,7 @@ impl Workspace {
             return;
         }
         // The box is drawn on the strip or in the full sidebar, so one of them has to show.
-        if !Self::horizontal_tabs(cx)
-            && SettingsStore::global(cx)
-                .read(cx)
-                .settings
-                .sidebar_collapsed
-        {
+        if !Self::horizontal_tabs(cx) && self.sidebar_is_rail() {
             return;
         }
         let id = tab.id;

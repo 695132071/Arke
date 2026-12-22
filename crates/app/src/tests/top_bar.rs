@@ -439,7 +439,7 @@ fn conditions_are_tokens_in_the_search_box(cx: &mut TestAppContext) {
 #[gpui::test]
 fn conditions_collapse_to_a_count_in_a_narrow_box(cx: &mut TestAppContext) {
     use arke_core::index_query::Facet;
-    for (width, counted) in [(1600., false), (700., true)] {
+    for (width, counted) in [(1600., false), (520., true)] {
         let (_ws, view, cx) = open_deep(cx, width);
         cx.dispatch_action(FocusFilter);
         view.update_in(cx, |v, window, cx| {

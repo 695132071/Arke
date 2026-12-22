@@ -559,9 +559,33 @@ pub fn set_sidebar_collapsed(collapsed: bool) -> bool {
     changed
 }
 
-/// Whether the sidebar is collapsed to its rail.
+/// Whether the sidebar is collapsed to its rail, by the user or for want of room in the window
+/// being drawn ([`set_sidebar_squeezed`]).
 pub fn sidebar_collapsed() -> bool {
-    SIDEBAR_COLLAPSED.load(Ordering::Relaxed)
+    SIDEBAR_COLLAPSED.load(Ordering::Relaxed) || sidebar_squeezed()
+}
+
+/// Width (at 100%) from which a window always has room for the full sidebar.
+const SIDEBAR_FITS_FROM: f32 = 720.;
+
+static SIDEBAR_SQUEEZED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a window `width` wide is too narrow for the full sidebar (#480): it would leave the
+/// folder less than the default sidebar leaves it in a window [`SIDEBAR_FITS_FROM`] wide.
+pub fn squeezes_sidebar(width: Pixels) -> bool {
+    width < scaled_px(SIDEBAR_FITS_FROM)
+        && width - sidebar_full_width() < scaled_px(SIDEBAR_FITS_FROM - SIDEBAR_W_BASE)
+}
+
+/// Shows the sidebar as its rail while the window being drawn, or handling an event, has no room
+/// for all of it. Each window says so for itself, and the setting isn't touched.
+pub fn set_sidebar_squeezed(squeezed: bool) {
+    SIDEBAR_SQUEEZED.store(squeezed, Ordering::Relaxed);
+}
+
+/// Whether the sidebar is its rail only because the window has no room for all of it.
+pub fn sidebar_squeezed() -> bool {
+    SIDEBAR_SQUEEZED.load(Ordering::Relaxed)
 }
 
 static SIDEBAR_GONE: AtomicBool = AtomicBool::new(false);

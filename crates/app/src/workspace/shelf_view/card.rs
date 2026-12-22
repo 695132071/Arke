@@ -812,7 +812,7 @@ impl Workspace {
             .update(cx, |s, cx| s.release_shelf_item(&name, clicks, cx));
         // So that Ctrl+A, Esc and Delete are the shelf's now, not the file list's. The collapsed
         // sidebar, open over the content while the pointer is on it, takes no keys.
-        if Self::sidebar_takes_keys(cx) {
+        if self.sidebar_takes_keys() {
             self.focus_sidebar_row(item_key(&name), window, cx);
         }
     }

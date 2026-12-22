@@ -341,13 +341,9 @@ impl SidebarKeys {
 
 impl Workspace {
     /// Whether the sidebar can take the keyboard (shown, not collapsed to its icons).
-    pub(super) fn sidebar_takes_keys(cx: &mut gpui::App) -> bool {
+    pub(super) fn sidebar_takes_keys(&self) -> bool {
         // Not while it is collapsed, nor while it has nothing to show and isn't drawn.
-        !crate::theme::sidebar_gone()
-            && !crate::settings::SettingsStore::global(cx)
-                .read(cx)
-                .settings
-                .sidebar_collapsed
+        !crate::theme::sidebar_gone() && !self.sidebar_is_rail()
     }
 
     /// The part of the window the keyboard is in.
@@ -456,7 +452,7 @@ impl Workspace {
             self.drawn().spots().count()
         };
         let mut ring: Vec<Stop> = (0..lists).map(Stop::List).collect();
-        if Self::sidebar_takes_keys(cx) {
+        if self.sidebar_takes_keys() {
             ring.push(Stop::Sidebar);
         }
         // A page replaces the panes, the path bar, the pane row and the search box with it: they
@@ -464,7 +460,7 @@ impl Workspace {
         // reached with Ctrl+F and F6, and isn't in the round either (see `step_stop`).
         if !page {
             ring.extend([Stop::PathBar, Stop::Toolbar, Stop::Search]);
-        } else if !Self::sidebar_takes_keys(cx) && self.shown_page_search(cx).is_some() {
+        } else if !self.sidebar_takes_keys() && self.shown_page_search(cx).is_some() {
             // With the sidebar collapsed the page would be the only stop and Tab would go
             // nowhere: its search box is in the round then (#795).
             ring.push(Stop::Search);
@@ -564,7 +560,7 @@ impl Workspace {
         let order = Region::ORDER;
         let now = self.region(window, cx);
         let at = order.iter().position(|r| *r == now).unwrap_or(0);
-        let sidebar = Self::sidebar_takes_keys(cx);
+        let sidebar = self.sidebar_takes_keys();
         // A page replaces the pane row, the search box and (but on Home, #479) the path bar
         // with it: F6 skips them, as Tab does (`stops`), or the keyboard is left on something
         // not drawn (#795). A page's own search box is an area of its own.
@@ -599,7 +595,12 @@ impl Workspace {
         self.focus_region(next, window, cx);
     }
 
-    fn focus_region(&mut self, region: Region, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_region(
+        &mut self,
+        region: Region,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let view = self.active_view().clone();
         match region {
             Region::Sidebar => {
@@ -1073,7 +1074,7 @@ enum Stop {
 
 /// The parts of the window F6 goes through, in its order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Region {
+pub(super) enum Region {
     List,
     Sidebar,
     PathBar,

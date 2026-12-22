@@ -590,6 +590,7 @@ impl Workspace {
     ) -> Self {
         // Mode priority: ARKE_THEME (for screenshots and tests), then settings, then system.
         apply_theme(window, cx);
+        crate::window_place::follow_scale(window, cx);
         let appearance =
             cx.observe_window_appearance(window, move |this: &mut Self, window, cx| {
                 this.sync_look(window, cx);
@@ -725,7 +726,11 @@ impl Workspace {
             cx,
         );
         // Remember window position and size as they change (in memory, `session_state.rs`).
-        let bounds = cx.observe_window_bounds(window, |_: &mut Self, window, cx| {
+        let bounds = cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
+            // Before the frame that has no sidebar for the keyboard any more.
+            if this.squeeze_sidebar(window, cx) {
+                this.focus_active(window, cx);
+            }
             Self::remember_bounds(window, cx);
         });
         // The sidebar's state is its own; what it asks of the window comes as events.

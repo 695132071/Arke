@@ -40,7 +40,7 @@ impl Workspace {
         let store = SettingsStore::global(cx).read(cx);
         let settings = &store.settings;
         // The box is drawn in the sidebar or on Home, so one of them has to show.
-        if settings.sidebar_collapsed && !self.home_open() {
+        if self.sidebar_is_rail() && !self.home_open() {
             return;
         }
         let places = std::sync::Arc::clone(&self.active_view().read(cx).places);
@@ -67,11 +67,7 @@ impl Workspace {
         };
         // The tree is drawn in the full sidebar, which is open over the content while it is
         // collapsed: it stays until the name is in.
-        let collapsed = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .sidebar_collapsed;
-        if collapsed {
+        if self.sidebar_is_rail() {
             self.rename_peek(cx);
         }
         self.open_place_box(path, name.clone(), name, true, window, cx);

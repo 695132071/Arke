@@ -2058,7 +2058,7 @@ impl Workspace {
         let sidebar = self.sidebar.read(cx).focus == *back;
         let row =
             self.page_focus(cx).is_none() && self.active_view().read(cx).toolbar_focus() == back;
-        (row || (sidebar && Self::sidebar_takes_keys(cx))).then(|| back.clone())
+        (row || (sidebar && self.sidebar_takes_keys())).then(|| back.clone())
     }
 
     /// Esc during a drag in the editor: the arrangement goes back to how it was when the drag
