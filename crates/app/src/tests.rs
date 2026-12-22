@@ -2326,7 +2326,12 @@ impl Shell for FakeShell {
 
     fn kept_tags(&self, path: &Path) -> Vec<crate::shell::Mark> {
         assert!(!arke_core::fs::is_ui_thread(), "tags read on the UI thread");
-        self.on_items.lock().kept(path)
+        let (kept, gate) = self.on_items.lock().ask(path);
+        if let Some(gate) = gate {
+            // An error: the gate is open for good.
+            let _ = gate.recv();
+        }
+        kept
     }
 
     fn keep_tags(&self, path: &Path, now: &[crate::shell::Mark], ours: &dyn Fn(&str) -> bool) {

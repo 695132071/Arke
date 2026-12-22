@@ -1835,6 +1835,9 @@ impl Explorer {
                 (settings.hide_dotfiles, settings.show_protected),
             )
         };
+        if !crate::tags::on(cx) {
+            self.stop_filling_tags();
+        }
         if self.display.bar != bar {
             self.display.bar = bar;
             cx.notify();
