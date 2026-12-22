@@ -34,19 +34,20 @@ use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
     CoTaskMemFree, IPersist_Impl, IServiceProvider, IServiceProvider_Impl,
 };
+use windows::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegOpenKeyExW};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     _SVGIO, BHID_SFObject, BHID_SFUIObject, CM_COLUMNINFO, CM_ENUM_FLAGS, FOLDERVIEWMODE,
     FVM_DETAILS, FVTEXTTYPE, IColumnManager, IColumnManager_Impl, IFolderView, IFolderView_Impl,
     IFolderView2, IFolderView2_Impl, ILClone, ILFindLastID, ILIsEqual, IPersistIDList,
-    IPersistIDList_Impl, IShellItem, IShellItemArray, SEE_MASK_CLASSNAME,
+    IPersistIDList_Impl, IShellItem, IShellItemArray, SEE_MASK_CLASSKEY, SEE_MASK_CLASSNAME,
     SEE_MASK_FLAG_HINST_IS_SITE, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromIDList,
     SHCreateShellItemArrayFromShellItem, SHELLEXECUTEINFOW, SHParseDisplayName, SORT_ASCENDING,
     SORT_DESCENDING, SORTCOLUMN, SVGIO_BACKGROUND, SVGIO_SELECTION, SVGIO_TYPE_MASK, SVSI_FOCUSED,
     SVSI_SELECT, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{BOOL, GUID, Interface, PCSTR, PCWSTR, implement};
+use windows::core::{BOOL, GUID, Interface, Owned, PCSTR, PCWSTR, implement};
 
 /// The shell property a column sorts by, as the neighboring files query understands it.
 /// `Extension` and `Type` both use the type text (Explorer's Type column): the query rejects
@@ -150,39 +151,72 @@ pub fn handler_wants_site(progid: Option<&str>) -> bool {
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("AppX"))
 }
 
-/// Opens `file` with the `verb` (`None`: the default one) of the file type class `class`, not with
-/// the type's default program, handing over `site` ([`site`]) when there is one. No message box on
-/// a failure. The class must have a program of its own for the verb: for one that has none, the
-/// shell runs a script itself (`open_with.rs`). A background thread with COM initialized (STA).
+/// What says how a file is opened, in place of the file's own type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Class {
+    /// A file type's class (ProgID).
+    Type(String),
+    /// What Windows keeps for a program itself, by its file name (`HKCR\Applications`). Given by
+    /// its key: by name it would be taken for a file of type `.exe`.
+    Program(String),
+}
+
+/// Opens `file` with the `verb` (`None`: the default one) of `class`, not with the type's default
+/// program, handing over `site` ([`site`]) when there is one. No message box on a failure. The
+/// class must have a program of its own for the verb: for one that has none, the shell runs a
+/// script itself (`open_with.rs`). A background thread with COM initialized (STA).
 pub(crate) fn open_as_class(
     file: &Path,
-    class: &str,
+    class: &Class,
     verb: Option<&str>,
     site: Option<&IServiceProvider>,
 ) -> windows::core::Result<()> {
+    let (class, key) = match class {
+        Class::Type(name) => (Some(wide(name)), None),
+        Class::Program(name) => {
+            let path = wide(format!(r"Applications\{name}"));
+            let mut key = HKEY::default();
+            // SAFETY: path is NUL-terminated; key receives a key owned by the Owned below.
+            unsafe {
+                RegOpenKeyExW(
+                    HKEY_CLASSES_ROOT,
+                    PCWSTR(path.as_ptr()),
+                    None,
+                    KEY_READ,
+                    &raw mut key,
+                )
+            }
+            .ok()?;
+            // SAFETY: just opened, and closed only by this.
+            (None, Some(unsafe { Owned::new(key) }))
+        }
+    };
     // Past `MAX_PATH`, by a form short enough (#645).
     let shown = crate::windows::long_path::shell_form(file);
     let name = wide(shown.as_os_str());
     let dir = shown.parent().map(|p| wide(p.as_os_str()));
-    let class = wide(class);
     let verb = verb.map(wide);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).unwrap_or_default(),
         // NOASYNC: return only once the app has been handed the file, while the site still lives.
-        // CLASSNAME: that app's class, not the type's default program.
+        // CLASSNAME, CLASSKEY: that app's class, not the type's default program.
         fMask: SEE_MASK_NOASYNC
-            | SEE_MASK_CLASSNAME
             | SEE_MASK_FLAG_NO_UI
+            | class.as_ref().map_or(0, |_| SEE_MASK_CLASSNAME)
+            | key.as_ref().map_or(0, |_| SEE_MASK_CLASSKEY)
             | site.map_or(0, |_| SEE_MASK_FLAG_HINST_IS_SITE),
         lpVerb: verb.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
-        lpClass: PCWSTR(class.as_ptr()),
+        lpClass: class
+            .as_ref()
+            .map_or(PCWSTR::null(), |c| PCWSTR(c.as_ptr())),
+        hkeyClass: key.as_ref().map_or_else(HKEY::default, |k| **k),
         lpFile: PCWSTR(name.as_ptr()),
         lpDirectory: dir.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
         nShow: SW_SHOWNORMAL.0,
         hInstApp: site.map_or_else(HINSTANCE::default, |s| HINSTANCE(s.as_raw())),
         ..Default::default()
     };
-    // SAFETY: the strings and the site outlive the call; the shell only borrows the site for it.
+    // SAFETY: the strings, the key and the site outlive the call; the shell only borrows them.
     unsafe { ShellExecuteExW(&raw mut info) }
 }
 

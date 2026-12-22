@@ -55,7 +55,7 @@ pub(crate) use arke_platform::windows::{
     app_id, bitlocker, cloud, devnotify, disk_seeks, dragimage, drive_look, e_hook, eject,
     elevation, external_pipe, fast_copy, fast_recycle, fileops, folder_visit, fonts, hotkey, http,
     icons, jumplist, long_path, menu, menu_parts, net, open_together, open_with, openinfolder,
-    optical, packaged, pdf, picker, process, program_drop, quick_access, recycle,
+    optical, packaged, pdf, photo_viewer, picker, process, program_drop, quick_access, recycle,
     redirection_guard, registry, run_command, shell_drop, shell_new, shell_notify, takeover,
     taskbar_progress, text, to_explorer, tray, viewsite, virtual_desktop, virtual_drop,
 };
@@ -1361,8 +1361,9 @@ impl Shell for WinShell {
             .filter(|_| item.is_none())
             .map(|p| wide(p.as_os_str()));
         // The folder view it is opened from, so Photos and the like can step through the folder
-        // in this order (`platform/src/windows/viewsite.rs`). Packaged apps only: handed a folder view, Windows
-        // Photo Viewer stays on "Loading..." (#412).
+        // in this order (`platform/src/windows/viewsite.rs`). Packaged apps only: handed a folder
+        // view, Windows Photo Viewer stays on "Loading..." (#412); it gets the folder's pictures
+        // instead (`photo_viewer.rs`).
         // How long each step took, for the log line below: an open slow in one folder only
         // (#1059) shows which step it waited in.
         let started = std::time::Instant::now();
@@ -1420,9 +1421,22 @@ impl Shell for WinShell {
                 .map_or_else(HINSTANCE::default, |s| HINSTANCE(s.as_raw())),
             ..Default::default()
         };
-        // SAFETY: the string pointers in info live until the end of the function, and so does
-        // the site, which the shell only borrows for the call.
-        let result = unsafe { ShellExecuteExW(&raw mut info) };
+        let in_order = sort
+            .zip(handler.as_ref().and_then(|(progid, _)| progid.as_deref()))
+            .filter(|_| item.is_none() && class.is_none())
+            .is_some_and(|(sort, progid)| {
+                photo_viewer::open_in_order(path, progid, sort.keys()).unwrap_or_else(|e| {
+                    log::info!("{} opens without its folder: {e}", path.display());
+                    false
+                })
+            });
+        let result = if in_order {
+            Ok(())
+        } else {
+            // SAFETY: the string pointers in info live until the end of the function, and so does
+            // the site, which the shell only borrows for the call.
+            unsafe { ShellExecuteExW(&raw mut info) }
+        };
         let executed = started.elapsed();
         drop(site);
         if result.is_ok() && records_as_recent(path) {

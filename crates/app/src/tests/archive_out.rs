@@ -357,7 +357,8 @@ fn moving_out_into_a_locked_folder_asks_first(cx: &mut TestAppContext) {
     let undo = cx.update(|_, cx| OpCenter::jobs(cx).last().unwrap().undo);
     assert_eq!(undo, None);
     assert_eq!(view.update(cx, |v, _| v.error.clone()), None);
-    for path in std::mem::take(&mut *copied.lock()) {
+    let staged = std::mem::take(&mut *copied.lock());
+    for path in staged {
         assert!(!path.exists(), "it is gone again: {path:?}");
     }
 }

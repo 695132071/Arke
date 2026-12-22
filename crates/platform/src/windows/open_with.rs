@@ -13,9 +13,10 @@ use arke_core::{SortKey, wide};
 use windows::Win32::Foundation::ERROR_CANCELLED;
 use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
 use windows::Win32::UI::Shell::{
-    ASSOC_FILTER_RECOMMENDED, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_DELEGATEEXECUTE,
-    ASSOCSTR_EXECUTABLE, BHID_DataObject, IAssocHandler, IObjectWithProgID, IShellItem,
-    SHAssocEnumHandlers, SHCreateItemFromParsingName,
+    ASSOC_FILTER_RECOMMENDED, ASSOCF_INIT_BYEXENAME, ASSOCF_INIT_IGNOREUNKNOWN,
+    ASSOCSTR_DELEGATEEXECUTE, ASSOCSTR_EXECUTABLE, BHID_DataObject, IAssocHandler,
+    IObjectWithProgID, IShellItem, SHARD_PATHW, SHAddToRecentDocs, SHAssocEnumHandlers,
+    SHCreateItemFromParsingName,
 };
 use windows::core::{Interface, PCWSTR, PWSTR};
 
@@ -23,7 +24,8 @@ use crate::error::PlatformError;
 use crate::types::AssocApp;
 use crate::windows::assoc::associated;
 use crate::windows::fileops::Com;
-use crate::windows::{long_path, viewsite};
+use crate::windows::viewsite::Class;
+use crate::windows::{long_path, photo_viewer, viewsite};
 
 /// At most this many apps are listed: File Explorer's submenu has a handful.
 const MOST: usize = 16;
@@ -41,7 +43,8 @@ pub fn recommended_apps(path: &Path) -> Result<Vec<AssocApp>, PlatformError> {
 /// Opens `path` with the app Windows names `id` (an [`AssocApp::id`] from
 /// [`recommended_apps`]), as File Explorer's "Open with" submenu does. `view` is the sort of the
 /// folder view it is opened from (`SortSpec::keys`), `None` outside one: a packaged app gets
-/// that view, as from File Explorer, so Photos steps through the folder in its order (#2172).
+/// that view, as from File Explorer, so Photos steps through the folder in its order (#2172), and
+/// Windows Photo Viewer the folder's pictures in that order (`photo_viewer.rs`).
 /// `Ok(false)` when Windows no longer offers that app for the file's type. Menu host only, on a
 /// background thread.
 pub fn open_with_app(
@@ -66,10 +69,32 @@ pub fn open_with_app(
     // and for a type whose default app Windows wants to ask about again (one more app for it was
     // installed), it shows "How do you want to open this file?" whichever app was picked.
     if let Some((class, verb)) = class_of(&handler, id) {
+        let file_type = match &class {
+            Class::Type(name) => Some(name.as_str()),
+            Class::Program(_) => None,
+        };
+        if let Some((keys, file_type)) = view.zip(file_type) {
+            match photo_viewer::open_in_order(path, file_type, keys.iter().copied()) {
+                Ok(true) => {
+                    let file = wide(path.as_os_str());
+                    // As the shell does for what it opens itself; it honors the user's setting.
+                    // SAFETY: a NUL-terminated wide path that lives past the call.
+                    unsafe {
+                        SHAddToRecentDocs(
+                            SHARD_PATHW.0.cast_unsigned(),
+                            Some(file.as_ptr().cast()),
+                        );
+                    }
+                    return Ok(true);
+                }
+                Ok(false) => {}
+                Err(err) => log::info!("{} opens without its folder: {err}", path.display()),
+            }
+        }
         // Classic programs never get the view: handed one, Windows Photo Viewer stays on
         // "Loading..." (#412).
         let site = view
-            .filter(|_| viewsite::handler_wants_site(Some(&class)))
+            .filter(|_| viewsite::handler_wants_site(file_type))
             .and_then(|keys| viewsite::site(path, keys.iter().copied()));
         match viewsite::open_as_class(path, &class, verb.name(), site.as_ref()) {
             Ok(()) => return Ok(true),
@@ -77,7 +102,7 @@ pub fn open_with_app(
             Err(err) if err.code() == ERROR_CANCELLED.to_hresult() => return Ok(true),
             // Not started: the shell failed before handing the app anything.
             Err(err) => log::info!(
-                "could not open {} with {id} by its class {class}: {err}",
+                "could not open {} with {id} by {class:?}: {err}",
                 path.display()
             ),
         }
@@ -113,30 +138,39 @@ impl OpeningVerb {
 }
 
 /// The class (ProgID) `handler`, named `id`, opens files by, and the verb to open them with.
-/// `None` when it has no class (a program only picked once in "Open with"), or one that isn't
-/// known to start it.
+/// `None` when none is known to start it.
 ///
 /// The handler says its class itself: its name doesn't tell a packaged app, which Windows may name
-/// by what it shows ("Photos") or by its program's path.
-fn class_of(handler: &IAssocHandler, id: &str) -> Option<(String, OpeningVerb)> {
-    let named: IObjectWithProgID = handler.cast().ok()?;
-    // SAFETY: plain COM call on this STA thread; the string is freed by `take`.
-    let class = take(unsafe { named.GetProgID() }.ok()?);
-    let verb = opening_verb(&class, id)?;
-    Some((class, verb))
+/// by what it shows ("Photos") or by its program's path. A program only picked once in "Open with"
+/// has none for the type, but Windows keeps how the program itself opens files.
+fn class_of(handler: &IAssocHandler, id: &str) -> Option<(Class, OpeningVerb)> {
+    let own = handler.cast::<IObjectWithProgID>().ok().and_then(|named| {
+        // SAFETY: plain COM call on this STA thread; the string is freed by `take`.
+        let class = take(unsafe { named.GetProgID() }.ok()?);
+        (!class.is_empty()).then_some(Class::Type(class))
+    });
+    let program = Path::new(id)
+        .file_name()
+        .filter(|_| Path::new(id).is_absolute())
+        .map(|name| Class::Program(name.to_string_lossy().into_owned()));
+    [own, program].into_iter().flatten().find_map(|class| {
+        let verb = opening_verb(&class, id)?;
+        Some((class, verb))
+    })
 }
 
 /// The verb by which `class` starts the app named `id`: `open`, or its default one (Paint's
 /// class only has that). `None` when neither is known to: the shell would run a script itself for a
-/// class without a program of its own (`Applications\mspaint.exe`, whose `open` is `"%1" %*`).
-fn opening_verb(class: &str, id: &str) -> Option<OpeningVerb> {
-    if class.is_empty() {
-        return None;
-    }
+/// class without a program of its own.
+fn opening_verb(class: &Class, id: &str) -> Option<OpeningVerb> {
+    let (name, flags) = match class {
+        Class::Type(name) => (name, ASSOCF_INIT_IGNOREUNKNOWN),
+        Class::Program(name) => (name, ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_INIT_BYEXENAME),
+    };
     [OpeningVerb::Open, OpeningVerb::Default]
         .into_iter()
         .find(|verb| {
-            let ask = |what| associated(class, ASSOCF_INIT_IGNOREUNKNOWN, what, verb.name());
+            let ask = |what| associated(name, flags, what, verb.name());
             // A packaged app is started by an object of Windows', a program by its path.
             ask(ASSOCSTR_DELEGATEEXECUTE).is_some()
                 || ask(ASSOCSTR_EXECUTABLE).is_some_and(|exe| exe.eq_ignore_ascii_case(id))
@@ -227,18 +261,20 @@ fn take(text: PWSTR) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::{dotted_extension, exe_icon, opening_verb};
+    use super::{Class, dotted_extension, exe_icon, opening_verb};
 
     /// A class is only used to open a file when it starts the app picked: for one that has no
     /// program of its own, the shell would run a script itself.
     #[test]
     fn a_class_opens_only_with_the_app_it_starts() {
         // A script's class starts the script: no app is named by that.
-        for class in ["batfile", "exefile", "NoSuchClass.arke-test", ""] {
-            assert_eq!(opening_verb(class, r"C:\Tools\edit.exe"), None, "{class}");
+        let edit = |class| opening_verb(&class, r"C:\Tools\edit.exe");
+        for class in ["batfile", "exefile", "NoSuchClass.arke-test"] {
+            assert_eq!(edit(Class::Type(class.into())), None, "{class}");
         }
-        // Another program's class isn't this one's.
-        assert_eq!(opening_verb("txtfile", r"C:\Tools\edit.exe"), None);
+        // Another program's class isn't this one's, and one Windows knows nothing of has none.
+        assert_eq!(edit(Class::Type("txtfile".into())), None);
+        assert_eq!(edit(Class::Program("arke-test-no-such.exe".into())), None);
     }
 
     #[test]

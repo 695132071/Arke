@@ -47,6 +47,7 @@ pub mod overlays;
 pub mod own_exe;
 pub mod packaged;
 pub mod pdf;
+pub mod photo_viewer;
 pub mod picker;
 pub(crate) mod power;
 pub mod process;
