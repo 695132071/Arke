@@ -1654,6 +1654,12 @@ impl Explorer {
         let cursor = self.search.cursor;
         let name = decor.name();
         let location = hit_location(base, hit);
+        let rename = self
+            .renaming
+            .as_ref()
+            .filter(|renaming| renaming.name == hit.rel)
+            .map(|renaming| (renaming.input.clone(), renaming.problem));
+        let snippet = hit.snippet.clone().filter(|_| rename.is_none());
         let is_selected = self.hit_selected(ix, hit);
         // As in a folder's rows: no ring when the cursor is the only selected item.
         let is_cursor = cursor == Some(ix) && !(is_selected && self.search_selected_count() <= 1);
@@ -1687,21 +1693,41 @@ impl Explorer {
                             .flex()
                             .items_center()
                             .gap(theme::s_12())
-                            .child(
-                                div()
-                                    .debug_selector({
-                                        let name = Arc::clone(&entry.name);
-                                        move || format!("name:{name}")
-                                    })
-                                    .when(hit.snippet.is_some(), |d| {
-                                        d.flex_none().max_w(crate::theme::width_for_text(240.))
-                                    })
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(decor.name_text()),
-                            )
-                            .children(Self::row_tags(decor, false, cx))
-                            .children(hit.snippet.clone().map(|line| {
+                            .map(|d| match rename {
+                                // Over the content match too, which comes back with the name.
+                                Some(rename) => d.child(name_cell(
+                                    entry,
+                                    Some(rename),
+                                    SharedString::default(),
+                                    RenamePlace::Row,
+                                    None,
+                                    rename_box_h(self.row_height()),
+                                    None,
+                                )),
+                                None => d
+                                    .child(
+                                        div()
+                                            .debug_selector({
+                                                let name = Arc::clone(&entry.name);
+                                                move || format!("name:{name}")
+                                            })
+                                            .when(hit.snippet.is_some(), |d| {
+                                                d.flex_none()
+                                                    .max_w(crate::theme::width_for_text(240.))
+                                            })
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(decor.name_text())
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _: &MouseDownEvent, _, _| {
+                                                    this.on_name_pressed(ix);
+                                                }),
+                                            ),
+                                    )
+                                    .children(Self::row_tags(decor, false, cx)),
+                            })
+                            .children(snippet.map(|line| {
                                 div()
                                     .flex_1()
                                     .min_w_0()

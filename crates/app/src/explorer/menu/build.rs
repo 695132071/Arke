@@ -1022,11 +1022,7 @@ impl Explorer {
                         action(lab("copy", t!("menu.copy")), C::Copy, true),
                         // Works on multiple items too: renames all selected to "name (1)",
                         // "name (2)", ...
-                        action(
-                            lab("rename", t!("menu.rename")),
-                            C::Rename,
-                            !self.search.mode,
-                        ),
+                        action(lab("rename", t!("menu.rename")), C::Rename, true),
                         action(lab("delete", t!("menu.delete")), C::Delete, true),
                     ])
                     .collect(),

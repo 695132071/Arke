@@ -524,9 +524,10 @@ fn click_to_rename_in_icons_and_column_views(cx: &mut TestAppContext) {
     }
 }
 
-/// #89: search results can't be renamed, so clicking a result's name again doesn't either.
+/// #89 #2295: clicking a selected search result's name again renames it, as in a folder. The first
+/// result, which only counts as selected until one is chosen, is selected by the first click.
 #[gpui::test]
-fn click_to_rename_not_in_search_results(cx: &mut TestAppContext) {
+fn click_to_rename_in_search_results(cx: &mut TestAppContext) {
     use gpui::Modifiers;
     let (view, cx) = click_rename_setup(cx, Arc::default());
     let report = name_at(cx, "name:report.docx");
@@ -538,12 +539,15 @@ fn click_to_rename_not_in_search_results(cx: &mut TestAppContext) {
     cx.simulate_input("report");
     wait_until(cx, &view, "search results", |v| final_hits(v).len() == 1);
     let hit = name_at(cx, "name:report.docx");
-    for _ in 0..2 {
-        cx.simulate_click(hit, Modifiers::none());
-        past_double_click_time(cx);
-    }
+    cx.simulate_click(hit, Modifiers::none());
+    past_double_click_time(cx);
+    assert_eq!(renaming(&view, cx), None, "the click that selects");
+    cx.simulate_click(hit, Modifiers::none());
+    past_double_click_time(cx);
+    assert_eq!(renaming(&view, cx).as_deref(), Some("report.docx"));
+    cx.simulate_keystrokes("escape");
     assert_eq!(renaming(&view, cx), None);
-    assert!(view.update(cx, |v, _| v.search.mode));
+    assert!(view.update(cx, |v, _| v.search.mode), "still searching");
 }
 
 /// A name longer than any folder can hold (256 characters pasted into the box, #645) is cut to

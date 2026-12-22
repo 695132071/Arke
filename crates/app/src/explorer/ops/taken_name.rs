@@ -232,20 +232,22 @@ impl Explorer {
             ..
         } = taken;
         let (Instead::Rename(name) | Instead::Merge(name)) = &instead;
-        let row = arke_core::tree::join(arke_core::tree::parent(&again.name), name);
-        // Selected from now on, as the name typed in the box was.
-        self.selection.select_name(Arc::clone(&row));
-        self.scroll_to_cursor = Some(ScrollStrategy::Nearest);
-        let follow = OpFollowUp {
+        let mut follow = OpFollowUp {
             dest: Some(folder),
-            select: vec![Arc::clone(&row)],
             select_if_still: true,
-            rename_again: Some(Box::new(RenameAgain {
-                selected: vec![row],
-                ..again
-            })),
             ..OpFollowUp::default()
         };
+        let mut again = again;
+        // A search hit follows the rename by itself.
+        if !again.in_search {
+            let row = arke_core::tree::join(arke_core::tree::parent(&again.name), name);
+            // Selected from now on, as the name typed in the box was.
+            self.selection.select_name(Arc::clone(&row));
+            self.scroll_to_cursor = Some(ScrollStrategy::Nearest);
+            follow.select = vec![Arc::clone(&row)];
+            again.selected = vec![row];
+        }
+        follow.rename_again = Some(Box::new(again));
         match instead {
             Instead::Rename(free) => self.send_rename(path, free, follow, cx),
             Instead::Merge(name) => {

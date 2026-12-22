@@ -65,19 +65,17 @@ impl BatchRename {
         let items = items
             .into_iter()
             .map(|(row, ext, is_dir)| {
+                let path = dir.join(&*row);
                 let parent = tree::parent(&row).unwrap_or_default();
                 let folder = known.get(parent).copied().unwrap_or_else(|| {
-                    folders.push(if parent.is_empty() {
-                        dir.to_path_buf()
-                    } else {
-                        dir.join(parent)
-                    });
+                    // The path's own: a search hit's row at the top of a drive says "C:" only.
+                    folders.push(path.parent().unwrap_or(dir).to_path_buf());
                     known.insert(parent.to_owned(), folders.len() - 1);
                     folders.len() - 1
                 });
                 Item {
-                    path: dir.join(&*row),
                     row,
+                    path,
                     folder,
                     ext,
                     is_dir,

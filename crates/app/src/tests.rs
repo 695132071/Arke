@@ -113,6 +113,7 @@ mod row_marquee;
 mod scale;
 mod screen;
 mod search_columns;
+mod search_rename;
 mod search_select;
 mod settings_reset;
 mod settings_search;

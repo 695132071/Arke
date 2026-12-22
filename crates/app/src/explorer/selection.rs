@@ -971,14 +971,12 @@ impl Explorer {
             && event.click_count == 1
             && !event.first_mouse
             && !(m.control || m.shift || m.alt || m.platform)
-            && !self.search.mode
             && self.renaming.is_none()
             && !crate::prefs::single_click()
-            && self.selection.len() == 1
-            && let Some(entry) = self.view().and_then(|v| v.get(ix).cloned())
-            && self.selection.contains(&entry.name)
+            && let Some(name) = self.hover_key(ix)
+            && self.is_only_selected(&name)
         {
-            self.press.rename = Some(entry.name);
+            self.press.rename = Some(name);
         }
         if self.search.mode {
             self.search_press(ix, m, event.click_count);
@@ -1037,12 +1035,7 @@ impl Explorer {
         let Some(name) = self.press.rename.take() else {
             return;
         };
-        if event.click_count() != 1
-            || self
-                .view()
-                .and_then(|v| v.get(ix).map(|e| Arc::clone(&e.name)))
-                .is_none_or(|n| n != name)
-        {
+        if event.click_count() != 1 || self.hover_key(ix).is_none_or(|n| n != name) {
             return;
         }
         let wait = crate::platform::sys::double_click_time();
@@ -1050,17 +1043,28 @@ impl Explorer {
             cx.background_executor().timer(wait).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.press.rename_wait = None;
-                // Search results can't be renamed; a search may have started meanwhile.
                 if this.renaming.is_none()
-                    && !this.search.mode
                     && this.list_focus.is_focused(window)
-                    && this.selection.len() == 1
-                    && this.selection.contains(&name)
+                    && this.is_only_selected(&name)
                 {
                     this.start_rename(name, window, cx);
                 }
             });
         }));
+    }
+
+    /// Whether the item `name` (as [`Self::hover_key`] has it), and nothing else, is selected: by
+    /// the user, not because the results' first hit counts as selected.
+    fn is_only_selected(&self, name: &str) -> bool {
+        let selection = if self.search.mode {
+            if !self.search_pick.picked {
+                return false;
+            }
+            &self.search_pick.selection
+        } else {
+            &self.selection
+        };
+        selection.len() == 1 && selection.contains(name)
     }
 
     /// Single-click mode (point to select, as in File Explorer): the pointer moved over item `ix`.

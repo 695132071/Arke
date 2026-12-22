@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use arke_core::archive_path::ArchivePath;
-use gpui::{App, Context};
+use gpui::{App, Context, Entity};
 
 use super::Workspace;
+use crate::explorer::Explorer;
 use crate::settings::SettingsStore;
 
 /// Items that were renamed together: the old path of each, by its key, and the new one.
@@ -81,14 +82,17 @@ impl Workspace {
         for (from, to) in pairs {
             self.tree_folder_renamed(from, to, cx);
         }
-        let views: Vec<_> = self
-            .tabs
-            .iter()
-            .flat_map(|t| t.panes.iter().map(|p| p.view.clone()))
-            .collect();
-        for view in views {
+        for view in self.every_pane() {
             view.update(cx, |v, cx| v.follow_renames(renames, cx));
         }
+    }
+
+    /// The panes of every tab, shown or not.
+    fn every_pane(&self) -> Vec<Entity<Explorer>> {
+        self.tabs
+            .iter()
+            .flat_map(|t| t.panes.iter().map(|p| p.view.clone()))
+            .collect()
     }
 }
 
@@ -119,6 +123,16 @@ pub(crate) fn follow_own_renames(pairs: &[(PathBuf, PathBuf)], cx: &mut App) {
     SettingsStore::global(cx).update(cx, |store, cx| {
         store.update(|settings| settings.follow_renames(&renames), cx);
     });
+    // Search results have no notices of the system's to go by: they follow every one.
+    for window in cx.windows() {
+        if let Some(workspace) = window.downcast::<Workspace>() {
+            let _ = workspace.update(cx, |ws, _, cx| {
+                for view in ws.every_pane() {
+                    view.update(cx, |v, cx| v.follow_renamed_hits(&renames, pairs, cx));
+                }
+            });
+        }
+    }
     windows_follow(&renames.without_reused_names(), pairs, cx);
 }
 

@@ -44,6 +44,10 @@ pub(crate) struct Search {
     /// hits at or below these are left out of every result until the next fresh walk. Across
     /// the PC, until the index finds something there again (`scope.rs`).
     pub(super) gone: Vec<PathBuf>,
+    /// Hits renamed since the query was typed: they stay listed (`search_rename.rs`).
+    pub(super) renamed: Vec<super::search_rename::RenamedHit>,
+    /// Something below the root was renamed since the walk: the next query walks again.
+    pub(super) stale: bool,
     /// The results are what has the tags asked for (`tagging/search.rs`), not the walk's or the
     /// index's.
     pub(super) tagged: Option<super::tagging::TagSearch>,
@@ -66,6 +70,8 @@ impl Search {
             sort: None,
             relevance: None,
             gone: Vec::new(),
+            renamed: Vec::new(),
+            stale: false,
             tagged: None,
             cursor: None,
             scroll: UniformListScrollHandle::new(),
@@ -82,6 +88,8 @@ impl Search {
         self.sort = None;
         self.relevance = None;
         self.gone.clear();
+        self.renamed.clear();
+        self.stale = false;
         self.tagged = None;
         self.cursor = None;
         self.global = false;
@@ -153,9 +161,10 @@ impl Explorer {
         // The folder's own items as the pane lists them: the index may not have a file just made
         // there yet (#1216). Only a shared reference, so a key typed costs nothing.
         let listing = self.root_listing(&root);
-        if self.search.root.as_ref() == Some(&key) {
+        if self.search.root.as_ref() == Some(&key) && !self.search.stale {
             self.search.service.set_listed(query, listing);
         } else {
+            self.search.stale = false;
             self.search
                 .service
                 .start_listed(root, self.display.show_hidden, query, listing);
@@ -185,7 +194,7 @@ impl Explorer {
             .map(|m| Arc::clone(&m.entries))
     }
 
-    pub(super) fn handle_search(&mut self, results: SearchResults, cx: &mut Context<Self>) {
+    pub(crate) fn handle_search(&mut self, results: SearchResults, cx: &mut Context<Self>) {
         if !self.search.mode
             || self.search.global
             || results.generation != self.search.service.current_gen()
@@ -259,7 +268,7 @@ impl Explorer {
     }
 
     /// Whether the hit (below `root`) was deleted or moved away.
-    fn hit_gone(&self, root: &Path, hit: &arke_core::SearchHit) -> bool {
+    pub(super) fn hit_gone(&self, root: &Path, hit: &arke_core::SearchHit) -> bool {
         let path = root.join(&*hit.rel);
         self.search
             .gone

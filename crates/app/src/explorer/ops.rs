@@ -408,31 +408,42 @@ pub(crate) struct RenameAgain {
     /// What the rename left selected. The box only comes back while the selection is still
     /// this: another item picked meanwhile means the user went on to something else.
     selected: Vec<Arc<str>>,
+    /// It is a search hit: the names are the hits' ([`Explorer::rename_rows`]).
+    in_search: bool,
 }
 
-impl Renaming {
-    /// What follows this rename to `wanted` in the folder `dest`: `select` gets selected, and if it
-    /// is refused the box comes back with `text`, what it held.
-    fn follow_up(
+impl Explorer {
+    /// What follows the rename `renaming` to `wanted`: `select` gets selected (in a folder; hits
+    /// stay selected as they are), and if it is refused the box comes back with `text`, what it
+    /// held.
+    fn rename_follow_up(
         &self,
-        dest: &Path,
+        renaming: &Renaming,
         text: String,
         wanted: &str,
         select: Vec<Arc<str>>,
     ) -> OpFollowUp {
-        let batch = if self.batch.len() > 1 {
-            self.batch.clone()
+        let batch = if renaming.batch.len() > 1 {
+            renaming.batch.clone()
         } else {
             Vec::new()
         };
+        let selected = if !self.search.mode {
+            select.clone()
+        } else if batch.is_empty() {
+            vec![Arc::clone(&renaming.name)]
+        } else {
+            batch.clone()
+        };
         OpFollowUp {
-            dest: Some(dest.to_path_buf()),
+            dest: self.current_path().map(Path::to_path_buf),
             rename_again: Some(Box::new(RenameAgain {
-                name: Arc::clone(&self.name),
+                name: Arc::clone(&renaming.name),
                 text,
                 wanted: wanted.to_owned(),
                 batch,
-                selected: select.clone(),
+                selected,
+                in_search: self.search.mode,
             })),
             select,
             ..OpFollowUp::default()
@@ -609,7 +620,10 @@ impl OpFollowUp {
         let Some(names) = batch.names_around_unlisted(fs, items) else {
             return (self, op);
         };
-        self.select = batch.rows(&names);
+        // Search hits aren't selected by their new names: they follow the rename.
+        if !self.select.is_empty() {
+            self.select = batch.rows(&names);
+        }
         let items = batch.renames(&names);
         (self, FileOp::RenameMany { items })
     }
@@ -2811,6 +2825,9 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         if self.search.mode {
+            if let Some((name, batch)) = self.hits_to_rename() {
+                self.start_rename_of(name, batch, window, cx);
+            }
             return;
         }
         let name = self
@@ -2837,6 +2854,17 @@ impl Explorer {
         } else {
             Vec::new()
         };
+        self.start_rename_of(name, batch, window, cx);
+    }
+
+    /// Starts renaming the item `name`, and with it the ones of `batch` when there are several.
+    fn start_rename_of(
+        &mut self,
+        name: Arc<str>,
+        batch: Vec<Arc<str>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.start_rename(name, window, cx);
         if let Some(renaming) = self.renaming.as_mut() {
             renaming.batch = batch;
@@ -2861,15 +2889,20 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let Some(entry) = self
-            .view()
+            .rename_rows()
             .and_then(|v| v.iter().find(|e| e.name == name).cloned())
         else {
             return;
         };
-        if let Some(folder) = self.current_path().map(Path::to_path_buf)
-            && self.refused_in_archive(&folder, cx)
-        {
-            return;
+        if let Some(root) = self.rename_root() {
+            let path = root.join(&*name);
+            // The top of a drive has no name to change.
+            let Some(folder) = path.parent() else {
+                return;
+            };
+            if self.refused_in_archive(folder, cx) {
+                return;
+            }
         }
         // Nested tree rows are named by their relative path; only the file name is edited. A
         // folder named by its desktop.ini is renamed by that name, as in File Explorer (#370).
@@ -2924,13 +2957,21 @@ impl Explorer {
                 }),
             ];
         // Make this row the only selection and scroll it into view.
-        if let Some(view) = self.view()
+        if let Some(view) = self.rename_rows()
             && let Some(ix) = view.iter().position(|e| e.name == name)
         {
-            self.selection.select_only(&view, ix);
-            self.cursor = Some(ix);
-            self.follow_current();
-            self.scroll_to_index(ix, ScrollStrategy::Nearest);
+            if self.search.mode {
+                self.search_select_only(ix);
+                let row = self.search_row_of(ix);
+                self.search
+                    .scroll
+                    .scroll_to_item(row, ScrollStrategy::Nearest);
+            } else {
+                self.selection.select_only(&view, ix);
+                self.cursor = Some(ix);
+                self.follow_current();
+                self.scroll_to_index(ix, ScrollStrategy::Nearest);
+            }
         }
         self.renaming = Some(Renaming {
             name,
@@ -2949,7 +2990,9 @@ impl Explorer {
     /// How the rename box wraps in the view shown: under an icon, the whole name on as many lines
     /// as it takes, as in File Explorer (#982); in a row or over a photo, one line.
     pub(super) fn rename_wrap(&self) -> Option<usize> {
-        (self.view_mode == super::ViewMode::Icons).then_some(super::RENAME_MAX_LINES)
+        // Search results are rows whatever the folder's view is.
+        (self.view_mode == super::ViewMode::Icons && !self.search.mode)
+            .then_some(super::RENAME_MAX_LINES)
     }
 
     /// The view changed while renaming: the box takes the new view's shape.
@@ -3024,10 +3067,11 @@ impl Explorer {
         let Some(renaming) = self.renaming.as_ref() else {
             return;
         };
+        let name = Arc::clone(&renaming.name);
         let next = if renaming.batch.len() > 1 {
             None
         } else {
-            self.neighbor_in_view(&renaming.name, forward)
+            self.neighbor_in_view(&name, forward)
         };
         let committed = self.commit_rename_inner(next.is_some(), window, cx);
         if committed && let Some(next) = next {
@@ -3036,8 +3080,8 @@ impl Explorer {
     }
 
     /// The name of the item next to `name` in the list shown.
-    fn neighbor_in_view(&self, name: &str, forward: bool) -> Option<Arc<str>> {
-        let view = self.view()?;
+    fn neighbor_in_view(&mut self, name: &str, forward: bool) -> Option<Arc<str>> {
+        let view = self.rename_rows()?;
         let ix = view.iter().position(|e| &*e.name == name)?;
         let next = if forward { ix + 1 } else { ix.checked_sub(1)? };
         view.get(next).map(|e| Arc::clone(&e.name))
@@ -3085,12 +3129,11 @@ impl Explorer {
             typed.push_str(&renaming.hidden_ext);
         }
         let new_name = typed.trim().to_owned();
+        let entry = self
+            .rename_rows()
+            .and_then(|v| v.iter().find(|e| e.name == renaming.name).cloned());
         if renaming.batch.len() <= 1
-            && let Some(shown) = self.view().and_then(|v| {
-                v.iter()
-                    .find(|e| e.name == renaming.name)
-                    .and_then(|e| e.shown.clone())
-            })
+            && let Some(shown) = entry.as_ref().and_then(|e| e.shown.clone())
         {
             focus_list(window, cx);
             if !new_name.is_empty() && new_name != *shown {
@@ -3116,7 +3159,7 @@ impl Explorer {
             return false;
         }
         focus_list(window, cx);
-        let Some(dir) = self.current_path().map(PathBuf::from) else {
+        let Some(dir) = self.rename_root() else {
             return false;
         };
         if renaming.batch.len() > 1 {
@@ -3129,8 +3172,9 @@ impl Explorer {
         // Point the selection at the new name first so it gets selected when the watcher reports
         // it. Not when the rename ended because another item was clicked: the selection stays on
         // that one, as in File Explorer (#874).
+        // A search hit keeps its name until it has the new one (`search_rename.rs`).
         let clicked_away = !self.selection.contains(&renaming.name);
-        let select = if moving_on || clicked_away {
+        let select = if moving_on || clicked_away || self.search.mode {
             Vec::new()
         } else {
             self.selection.select_name(Arc::clone(&new_name_arc));
@@ -3139,19 +3183,12 @@ impl Explorer {
         };
         let follow = OpFollowUp {
             select_if_still: true,
-            ..renaming.follow_up(&dir, visible, &new_name, select)
+            ..self.rename_follow_up(&renaming, visible, &new_name, select)
         };
         let path = dir.join(&*renaming.name);
         // Confirm extension changes on files (can be disabled in settings). Folders have no
         // extension.
-        let is_file = self
-            .view()
-            .and_then(|v| {
-                v.iter()
-                    .find(|e| e.name == renaming.name)
-                    .map(|e| !e.is_dir_like())
-            })
-            .unwrap_or(false);
+        let is_file = entry.is_some_and(|e| !e.is_dir_like());
         let warn = crate::settings::SettingsStore::global(cx)
             .read(cx)
             .settings
@@ -3211,7 +3248,7 @@ impl Explorer {
         visible: String,
         cx: &mut Context<Self>,
     ) {
-        let (Some(view), Some(model)) = (self.view(), self.model.as_ref()) else {
+        let Some(view) = self.rename_rows() else {
             return;
         };
         let batch: HashSet<&Arc<str>> = renaming.batch.iter().collect();
@@ -3239,22 +3276,37 @@ impl Explorer {
             Some((Arc::clone(name), ext, is_dir))
         });
         let batch = BatchRename::new(dir, stem, picked);
-        // What a filter leaves out of the view is in the way too; items in expanded folders are
-        // only in the view.
-        let nested = view
-            .iter()
-            .filter(|e| arke_core::tree::parent(&e.name).is_some());
-        let listed = model.entries.iter().chain(nested).map(|e| &*e.name);
-        let names = batch.names_among(listed);
+        let names = if self.search.mode {
+            // What else is in the hits' folders is looked at before anything is renamed.
+            batch.names_among(view.iter().map(|e| &*e.name))
+        } else {
+            // What a filter leaves out of the view is in the way too; items in expanded folders
+            // are only in the view.
+            let Some(model) = self.model.as_ref() else {
+                return;
+            };
+            let nested = view
+                .iter()
+                .filter(|e| arke_core::tree::parent(&e.name).is_some());
+            batch.names_among(model.entries.iter().chain(nested).map(|e| &*e.name))
+        };
         let items = batch.renames(&names);
         if items.is_empty() {
             return;
         }
-        let select = batch.rows(&names);
-        self.selection.select_names(select.clone());
+        let select = if self.search.mode {
+            let selection = &mut self.search_pick.selection;
+            selection.select_names(renaming.batch.iter().cloned());
+            selection.set_cursor_name(Some(Arc::clone(&renaming.name)));
+            Vec::new()
+        } else {
+            let select = batch.rows(&names);
+            self.selection.select_names(select.clone());
+            select
+        };
         let follow = OpFollowUp {
             batch: Some(Box::new(batch)),
-            ..renaming.follow_up(dir, visible, typed, select)
+            ..self.rename_follow_up(renaming, visible, typed, select)
         };
         self.run_op(FileOp::RenameMany { items }, follow, cx);
     }
@@ -3613,6 +3665,12 @@ impl Explorer {
         // `start_rename` selected only the item; a batch keeps its items selected.
         if !renaming.batch.is_empty() {
             let batch = renaming.batch.clone();
+            if again.in_search {
+                let selection = &mut self.search_pick.selection;
+                selection.select_names(batch);
+                selection.set_cursor_name(Some(again.name));
+                return;
+            }
             self.selection.select_names(batch);
             self.cursor = self
                 .view()
@@ -3624,16 +3682,18 @@ impl Explorer {
     /// just took the keyboard) has it, nothing else is being renamed or asked, and the selection
     /// is what the rename left.
     fn undisturbed_since(&self, again: &RenameAgain, window: &Window) -> bool {
+        let selection = if again.in_search {
+            &self.search_pick.selection
+        } else {
+            &self.selection
+        };
         self.renaming.is_none()
-            && !self.search.mode
+            && self.search.mode == again.in_search
             && !self.confirm_dialog.is_open()
             && self.admin_ask.is_none()
             && (self.list_focus.is_focused(window) || self.error_toast_held(window))
-            && self.selection.len() == again.selected.len()
-            && again
-                .selected
-                .iter()
-                .all(|name| self.selection.contains(name))
+            && selection.len() == again.selected.len()
+            && again.selected.iter().all(|name| selection.contains(name))
     }
 
     // ───────────────────────── Undo ─────────────────────────
