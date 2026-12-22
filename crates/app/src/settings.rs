@@ -4533,6 +4533,7 @@ mod tests {
             keys("/column_widths"),
             [
                 "attributes",
+                "bitrate",
                 "created",
                 "dimensions",
                 "extension",
@@ -4552,6 +4553,26 @@ mod tests {
         assert_eq!(loaded, settings);
         save(&path, &loaded).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), first, "byte for byte");
+    }
+
+    /// #2171: a file from before the Bitrate column loads with it off, and what chooses it (the
+    /// column, its width, the default sort) comes back as written.
+    #[test]
+    fn the_bitrate_column_is_read_and_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"show_length": true}"#).unwrap();
+        let mut settings = load(&path).expect("an older file reads");
+        assert!(!settings.show_bitrate);
+        assert_eq!(settings.column_widths.bitrate, None);
+
+        settings.show_bitrate = true;
+        settings.sort_by = SortBy::Bitrate;
+        settings
+            .column_widths
+            .set(crate::prefs::Col::Bitrate, Some(120));
+        save(&path, &settings).unwrap();
+        assert_eq!(load(&path).expect("what was written reads"), settings);
     }
 
     /// What an older version reads of the default grouping: the switch it always had.

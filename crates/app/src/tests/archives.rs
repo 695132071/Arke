@@ -1392,7 +1392,11 @@ fn searching_sorting_and_views(cx: &mut TestAppContext) {
         go(&view, cx, root);
         let columns = view.update(cx, |v, _| v.sort_columns());
         assert!(columns.contains(&SortColumn::Size));
-        for unread in [SortColumn::Created, SortColumn::Dimensions] {
+        for unread in [
+            SortColumn::Created,
+            SortColumn::Dimensions,
+            SortColumn::Bitrate,
+        ] {
             assert!(!columns.contains(&unread), "{unread:?} is not offered");
         }
         for command in [
