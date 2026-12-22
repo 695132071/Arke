@@ -189,6 +189,39 @@ fn a_key_pressed_during_a_click_leaves_it_a_click(cx: &mut TestAppContext) {
     cancelled(&view, &shell, cx);
 }
 
+/// ... but a button let go of somewhere else is still not clicked, and the next key brings the
+/// keyboard's ring back.
+#[gpui::test]
+fn a_key_pressed_during_a_drag_off_a_button_does_not_click_it(cx: &mut TestAppContext) {
+    let (view, shell, cx) = folder(cx);
+    ask_purge(&view, cx);
+    let button = cx
+        .debug_bounds("confirm-cancel")
+        .expect("Cancel is drawn")
+        .center();
+    let away = gpui::point(button.x, button.y - gpui::px(80.));
+    cx.simulate_mouse_move(button, None, gpui::Modifiers::default());
+    cx.simulate_mouse_down(button, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.simulate_mouse_move(
+        away,
+        Some(gpui::MouseButton::Left),
+        gpui::Modifiers::default(),
+    );
+    cx.simulate_keystrokes("f15");
+    cx.simulate_mouse_up(away, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        view.update(cx, |v, _| v.confirm_title().is_some()),
+        "still asking"
+    );
+    assert!(shell.ops().is_empty(), "{:?}", shell.ops());
+    assert!(!cx.update(|window, _| window.last_input_was_keyboard()));
+    cx.simulate_keystrokes("right");
+    assert!(cx.update(|window, _| window.last_input_was_keyboard()));
+    // On from the button that was pressed.
+    assert_eq!(on(&view, cx), Some("confirm-ok"));
+}
+
 /// ... and Y on Cancel confirms.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
