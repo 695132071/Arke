@@ -14,6 +14,9 @@
 //! - A batch script goes to `cmd` with every `%` kept as text, so a file called `100%sure%.txt`
 //!   keeps its name.
 //! - A PowerShell script is run, not opened in an editor.
+//!
+//! A command line longer than what takes it can read isn't started: `cmd` would only flash up and
+//! close.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -23,6 +26,12 @@ use crate::error::PlatformError;
 /// The endings tried for a name without one when `PATHEXT` isn't set.
 const ENDINGS: &str = ".COM;.EXE;.BAT;.CMD";
 
+/// The longest command line Windows starts a program with (`CreateProcessW`), in UTF-16 units with
+/// the NUL that ends it.
+const PROGRAM_LINE: usize = 32_767;
+/// The longest line `cmd` reads.
+const CMD_LINE: usize = 8_191;
+
 /// What Windows is asked to start.
 #[derive(Debug, PartialEq, Eq)]
 struct Start {
@@ -31,10 +40,23 @@ struct Start {
     /// Whether it starts in the folder shown. Not for a name `PATH` doesn't have: Windows would
     /// look for it in that folder first.
     in_dir: bool,
+    /// How long its command line may be.
+    longest: usize,
+}
+
+impl Start {
+    /// Whether the whole line, the program in quotes before its arguments, can be read.
+    fn fits(&self) -> bool {
+        use std::os::windows::ffi::OsStrExt as _;
+        let units = |text: &OsStr| text.encode_wide().count();
+        let around = "\"\" \0".len();
+        units(&self.file) + units(&self.args) + around <= self.longest
+    }
 }
 
 /// Starts `program` with `args` as its command line, as is, in `dir`. Returns once it has
-/// started. Background thread.
+/// started; [`std::io::ErrorKind::ArgumentListTooLong`] when that line is too long to. Background
+/// thread.
 pub fn run(program: &Path, args: &OsStr, dir: &Path) -> Result<(), PlatformError> {
     debug_assert!(!arke_core::fs::is_ui_thread());
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -43,6 +65,9 @@ pub fn run(program: &Path, args: &OsStr, dir: &Path) -> Result<(), PlatformError
     let system =
         std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
     let start = start(program, found, args, &system.join("System32"));
+    if !start.fits() {
+        return Err(std::io::Error::from(std::io::ErrorKind::ArgumentListTooLong).into());
+    }
     let dir = start.in_dir.then_some(dir);
     super::program_drop::start(&start.file, &start.args, dir, true)
 }
@@ -90,6 +115,7 @@ fn start(program: &Path, found: Option<PathBuf>, args: &OsStr, system: &Path) ->
             args: batch_line(&file, args),
             file: system.join("cmd.exe").into_os_string(),
             in_dir,
+            longest: CMD_LINE,
         },
         "ps1" => {
             let mut line = OsString::from("-ExecutionPolicy Bypass -File \"");
@@ -102,12 +128,14 @@ fn start(program: &Path, found: Option<PathBuf>, args: &OsStr, system: &Path) ->
                     .into_os_string(),
                 args: line,
                 in_dir,
+                longest: PROGRAM_LINE,
             }
         }
         _ => Start {
             file: file.into_os_string(),
             args: args.to_owned(),
             in_dir,
+            longest: PROGRAM_LINE,
         },
     }
 }
@@ -172,6 +200,25 @@ mod tests {
             start.args,
             r#"/e:ON /v:OFF /d /c ""C:\s\go.CMD" "C:\100%%cd:~,%os%%cd:~,%.txt"""#
         );
+    }
+
+    /// As long as what takes the line can read and no longer: for a batch script that is `cmd`, with
+    /// each `%` as long as it is written for it.
+    #[test]
+    fn a_line_too_long_for_what_reads_it_doesnt_start() {
+        let fits = |program: &str, args: &str| started(program, None, args).fits();
+        let around = r#""C:\x.exe" "#.len() + 1;
+        assert!(fits(r"C:\x.exe", &"a".repeat(32_767 - around)));
+        assert!(!fits(r"C:\x.exe", &"a".repeat(32_768 - around)));
+        assert!(fits(r"C:\x.cmd", &"a".repeat(8_000)));
+        assert!(!fits(r"C:\x.cmd", &"a".repeat(8_191)));
+        assert!(!fits(r"C:\x.cmd", &"%".repeat(1_100)));
+        let args = "a".repeat(8_191);
+        let err = run(Path::new(r"C:\x.cmd"), OsStr::new(&args), Path::new(r"C:\"));
+        assert!(matches!(
+            err,
+            Err(PlatformError::Io(err)) if err.kind() == std::io::ErrorKind::ArgumentListTooLong
+        ));
     }
 
     #[test]

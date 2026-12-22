@@ -12,7 +12,7 @@ use gpui::{App, Context, Window};
 use rust_i18n::t;
 
 use super::{AppEvent, Explorer, spawn_thread};
-use crate::custom_commands::{RunCustomCommand, find, problem};
+use crate::custom_commands::{RunCustomCommand, find, not_started, problem};
 use crate::settings::SettingsStore;
 
 impl Explorer {
@@ -95,7 +95,7 @@ impl Explorer {
         let shell = Arc::clone(&self.services.shell);
         spawn_thread("custom-command", move || {
             if let Err(err) = parsed.run_on(&*shell, &items, &dir) {
-                let text = failed(&command.name, &err.to_string());
+                let text = failed(&command.name, &not_started(&err));
                 let _ = tx.send(AppEvent::Notice(Err(text)));
             }
         });
