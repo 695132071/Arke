@@ -573,9 +573,9 @@ pub(crate) struct HomePage {
     _redraw: Vec<gpui::Subscription>,
     /// The tab the page covers, which runs drops on the favorite cards and their countdowns.
     drop_tab: Option<crate::spring::Target>,
-    /// The favorites' order when a card drag started: the drag reorders them live, and Esc puts
-    /// them back. Dropped when the drag ends.
-    cards_origin: Option<Vec<PathBuf>>,
+    /// The favorite whose card is dragged and its place when the drag started: the drag reorders
+    /// them live, and Esc puts it back. Dropped when the drag ends.
+    cards_origin: Option<(PathBuf, usize)>,
     /// Where the favorite card under the ring was just moved with the keyboard, as screen
     /// readers are told it ("2 of 6", #836), until the ring moves.
     said: Option<String>,
@@ -746,17 +746,20 @@ impl HomePage {
         this
     }
 
-    /// Esc during a card drag: the favorites go back to the order they had when it started.
+    /// Esc during a card drag: the card goes back to the place it had when it started, and with
+    /// it the others.
     pub(crate) fn cancel_card_drag(&mut self, cx: &mut Context<Self>) {
-        let Some(origin) = self.cards_origin.take() else {
+        let Some((path, to)) = self.cards_origin.take() else {
+            return;
+        };
+        let at = self.favorites.iter().position(|(p, ..)| *p == path);
+        let Some(at) = at.filter(|&at| at != to && to < self.favorites.len()) else {
             return;
         };
         self.cards.moving();
-        self.favorites
-            .sort_by_key(|(p, ..)| origin.iter().position(|o| o == p).unwrap_or(usize::MAX));
-        for (to, path) in origin.into_iter().enumerate() {
-            cx.emit(HomeEvent::MoveFavorite { path, to });
-        }
+        let card = self.favorites.remove(at);
+        self.favorites.insert(to, card);
+        cx.emit(HomeEvent::MoveFavorite { path, to });
         cx.notify();
     }
 
@@ -1488,8 +1491,8 @@ impl HomePage {
             .child(self.cards.item(key.clone(), card.into_any_element()))
             .on_drag(drag, move |card, grab, _, cx| {
                 let _ = home.update(cx, |home, cx| {
-                    let origin = home.favorites.iter().map(|(p, ..)| p.clone()).collect();
-                    home.cards_origin = Some(origin);
+                    let at = home.favorites.iter().position(|(p, ..)| *p == card.path);
+                    home.cards_origin = at.map(|at| (card.path.clone(), at));
                     home.cards.lift(card.path.clone(), grab);
                     cx.notify();
                 });

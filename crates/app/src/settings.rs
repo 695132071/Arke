@@ -20,7 +20,10 @@ use crate::explorer::groups::Grouping;
 use crate::explorer::{IconSize, ViewMode};
 use crate::session_state::SessionKeeper;
 
+mod groups;
 mod read;
+
+pub(crate) use groups::FavoriteGroup;
 
 /// Debounce for coalescing consecutive changes into one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -45,11 +48,17 @@ pub(crate) enum PinPlace {
     Already,
 }
 
-/// Drop target for a dragged pin: an index in the tiles or the list (past the end means last).
+/// Drop target for a dragged pin: an index in the tiles, among the listed favorites that are in no
+/// group, or in a group (past the end means last).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PinSlot {
     Tile(usize),
     List(usize),
+    /// Place `at` in group `group` (`Settings::favorite_groups`).
+    Group {
+        group: usize,
+        at: usize,
+    },
 }
 
 /// A favorite taken off ([`Settings::take_favorite`]): what Undo puts back.
@@ -57,6 +66,9 @@ pub(crate) struct RemovedFavorite {
     path: PathBuf,
     /// Its slot on the tiles or in the list.
     slot: PinSlot,
+    /// The group it was in, with the others in it: the groups may have moved, or this one have
+    /// another name, by the time it goes back.
+    group: Option<FavoriteGroup>,
     /// The name the user gave it (#259), which removing forgets.
     name: Option<String>,
     /// The icon the user chose for it (#1205), the same.
@@ -1064,8 +1076,13 @@ pub(crate) struct Settings {
     /// Schema version of the file (see [`SETTINGS_VERSION`]); 0 when the file has none, while
     /// new settings are of this version.
     pub(crate) version: u32,
-    /// Pinned folders that do not fit on the tiles: the list under the tiles, in user order.
+    /// Pinned folders that do not fit on the tiles: the list under the tiles, in user order. The
+    /// ones in no group first, then each group's (`settings/groups.rs`).
     pub(crate) pinned: Vec<PathBuf>,
+    /// The groups favorites of the list are in, in order (#1272, #1026). Added in 0.15; older
+    /// versions show their favorites in the list.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) favorite_groups: Vec<FavoriteGroup>,
     /// Favorites that are files (#348, #375), in `pinned` with the folders: their rows open the
     /// file instead of listing a folder, and they stay in the list, off the tiles. Kept apart so
     /// the sidebar never asks the disk which favorite is a file.
@@ -1540,6 +1557,7 @@ impl Default for Settings {
             favorite_names: crate::place_names::Names::new(),
             favorite_icons: std::collections::BTreeMap::new(),
             favorite_files: Vec::new(),
+            favorite_groups: Vec::new(),
             theme: ThemeMode::default(),
             accent: Accent::default(),
             tint: Tint::default(),
@@ -1810,14 +1828,23 @@ impl Settings {
         folders.take(FAVORITES_MAX).cloned().collect()
     }
 
-    /// Where a favorite moved to place `to` of [`Self::home_favorites`] goes.
-    pub(crate) fn home_slot(&self, to: usize) -> PinSlot {
+    /// Where the favorite at `path`, moved to place `to` of [`Self::home_favorites`], goes: into
+    /// the group of the one there, which Home doesn't show.
+    pub(crate) fn home_slot(&self, path: &Path, to: usize) -> PinSlot {
         if !self.favorites_in_list() {
             return PinSlot::Tile(to);
         }
         let mut folders =
             (0..self.pinned.len()).filter(|&ix| !self.is_favorite_file(&self.pinned[ix]));
-        PinSlot::List(folders.nth(to).unwrap_or(self.pinned.len()))
+        let Some(ix) = folders.nth(to) else {
+            return PinSlot::List(self.pinned.len());
+        };
+        let from = self.pinned.iter().position(|p| p == path);
+        // Taken out of a zone before, it leaves the places in this one as they are, so it goes
+        // behind the one there to stand where it was put.
+        let zone = |ix| self.row_slot(ix, false).group();
+        let behind = from.is_some_and(|from| from < ix && zone(from) != zone(ix));
+        self.row_slot(ix, behind)
     }
 
     /// Whether the folder is pinned, on the tiles or in the list.
@@ -1833,7 +1860,7 @@ impl Settings {
             return PinPlace::Already;
         }
         if self.favorites_in_list() {
-            self.pinned.push(path.to_path_buf());
+            self.add_row(path);
             return PinPlace::AsList;
         }
         let mut tiles = self.tiles(places);
@@ -1842,50 +1869,52 @@ impl Settings {
             self.favorites = Some(tiles);
             PinPlace::Tiles
         } else {
-            self.pinned.push(path.to_path_buf());
+            self.add_row(path);
             PinPlace::List
         }
     }
 
     /// Drags a pinned folder to `slot`: reorders within an area, moves across areas.
-    /// Dropping a list entry on full tiles swaps it with that tile (the displaced tile takes its list slot).
+    /// Dropping a list entry on full tiles swaps it with that tile (the displaced tile takes its
+    /// list slot, but none in a group, which only takes what is put there).
     pub(crate) fn place_pin(&mut self, path: &Path, slot: PinSlot, places: &[crate::shell::Place]) {
         // A file stays in the list (#348).
         if matches!(slot, PinSlot::Tile(_)) && self.is_favorite_file(path) {
             return;
         }
         let mut tiles = self.tiles(places);
-        let mut list = self.pinned.clone();
         let in_tiles = tiles.iter().position(|p| p == path);
-        let in_list = list.iter().position(|p| p == path);
-        match (slot, in_tiles, in_list) {
-            (PinSlot::Tile(to), Some(from), _) => {
+        match (slot, in_tiles) {
+            (PinSlot::Tile(to), Some(from)) => {
                 let moved = tiles.remove(from);
                 tiles.insert(to.min(tiles.len()), moved);
             }
-            (PinSlot::Tile(to), None, Some(from)) => {
-                let moved = list.remove(from);
+            (PinSlot::Tile(to), None) => {
+                // Unpinned folders cannot be added by dragging.
+                let Some(from) = self.take_row(path) else {
+                    return;
+                };
+                let moved = path.to_path_buf();
                 if tiles.len() >= FAVORITES_MAX {
                     let to = to.min(tiles.len() - 1);
                     let bumped = std::mem::replace(&mut tiles[to], moved);
-                    list.insert(from, bumped);
+                    let from = from.group().map_or(from, |_| PinSlot::List(0));
+                    self.insert_row(bumped, from);
                 } else {
                     tiles.insert(to.min(tiles.len()), moved);
                 }
             }
-            (PinSlot::List(to), _, Some(from)) => {
-                let moved = list.remove(from);
-                list.insert(to.min(list.len()), moved);
+            (PinSlot::List(_) | PinSlot::Group { .. }, _) => {
+                if self.take_row(path).is_none() {
+                    let Some(from) = in_tiles else {
+                        return;
+                    };
+                    tiles.remove(from);
+                }
+                self.insert_row(path.to_path_buf(), slot);
             }
-            (PinSlot::List(to), Some(from), None) => {
-                let moved = tiles.remove(from);
-                list.insert(to.min(list.len()), moved);
-            }
-            // Unpinned folders cannot be added by dragging.
-            _ => return,
         }
         self.favorites = Some(tiles);
-        self.pinned = list;
     }
 
     /// Puts a folder in at `slot`, an insertion point (a tile or list index, past the end means
@@ -1901,43 +1930,42 @@ impl Settings {
         // A file stays where it is in the list (#348): a tile is a folder's.
         if matches!(slot, PinSlot::Tile(_))
             && self.is_favorite_file(path)
-            && let Some(at) = self.pinned.iter().position(|p| p == path)
+            && let Some(at) = self.listed_slot(path)
         {
-            return PinSlot::List(at);
+            return at;
         }
         let mut tiles = self.tiles(places);
-        let mut list = self.pinned.clone();
-        // Takes the folder out of `items`; `at` counted with it still there.
-        let take = |items: &mut Vec<PathBuf>, at: usize| -> usize {
-            match items.iter().position(|p| p == path) {
-                Some(from) => {
-                    items.remove(from);
-                    if from < at { at - 1 } else { at }
-                }
-                None => at,
-            }
-        };
-        let landed = match slot {
-            PinSlot::Tile(at) => {
-                let at = take(&mut tiles, at).min(tiles.len());
-                list.retain(|p| p != path);
+        let tile = tiles.iter().position(|p| p == path);
+        tiles.retain(|p| p != path);
+        // `at` counted with the folder still there, at `from`.
+        let without = |at: usize, from: usize| if from < at { at - 1 } else { at };
+        let landed = match (slot, self.take_row(path)) {
+            (PinSlot::Tile(at), _) => {
+                let at = tile.map_or(at, |from| without(at, from)).min(tiles.len());
                 tiles.insert(at, path.to_path_buf());
                 if tiles.len() > FAVORITES_MAX
                     && let Some(last) = tiles.iter().rposition(|p| p != path)
                 {
-                    list.insert(0, tiles.remove(last));
+                    self.insert_row(tiles.remove(last), PinSlot::List(0));
                 }
                 PinSlot::Tile(tiles.iter().position(|p| p == path).unwrap_or(at))
             }
-            PinSlot::List(at) => {
-                let at = take(&mut list, at).min(list.len());
-                tiles.retain(|p| p != path);
-                list.insert(at, path.to_path_buf());
-                PinSlot::List(at)
+            (PinSlot::List(at), Some(PinSlot::List(from))) => {
+                self.insert_row(path.to_path_buf(), PinSlot::List(without(at, from)))
             }
+            (
+                PinSlot::Group { group, at },
+                Some(PinSlot::Group {
+                    group: was,
+                    at: from,
+                }),
+            ) if group == was => {
+                let at = without(at, from);
+                self.insert_row(path.to_path_buf(), PinSlot::Group { group, at })
+            }
+            (slot, _) => self.insert_row(path.to_path_buf(), slot),
         };
         self.favorites = Some(tiles);
-        self.pinned = list;
         landed
     }
 
@@ -1961,10 +1989,11 @@ impl Settings {
                     self.favorite_files.push(path.clone());
                 }
             }
-            at = match self.insert_pin(path, at, places) {
-                PinSlot::Tile(ix) => PinSlot::Tile(ix + 1),
-                PinSlot::List(ix) => PinSlot::List(ix + 1),
-            };
+            let landed = self.insert_pin(path, at, places);
+            // A file that stayed in its group doesn't take the ones after it there.
+            if landed.group().is_none() || landed.group() == at.group() {
+                at = landed.after();
+            }
         }
     }
 
@@ -1974,7 +2003,7 @@ impl Settings {
         if tiles.iter().any(|p| p == path) {
             self.favorites = Some(tiles.into_iter().filter(|p| p != path).collect());
         }
-        self.pinned.retain(|p| p != path);
+        self.take_row(path);
         self.favorite_files.retain(|p| p != path);
         self.favorite_names.remove(&crate::place_names::key(path));
         self.set_favorite_icon(path, None);
@@ -2016,11 +2045,9 @@ impl Settings {
         places: &[crate::shell::Place],
     ) -> Option<RemovedFavorite> {
         let tile = self.tiles(places).iter().position(|p| p == path);
-        let row = || self.pinned.iter().position(|p| p == path);
         let removed = RemovedFavorite {
-            slot: tile
-                .map(PinSlot::Tile)
-                .or_else(|| row().map(PinSlot::List))?,
+            slot: tile.map(PinSlot::Tile).or_else(|| self.listed_slot(path))?,
+            group: self.favorite_group(path).cloned(),
             path: path.to_path_buf(),
             name: self.favorite_name(path).map(str::to_owned),
             icon: self.favorite_icon(path).map(Path::to_path_buf),
@@ -2043,7 +2070,16 @@ impl Settings {
         if removed.file && !self.is_favorite_file(&removed.path) {
             self.favorite_files.push(removed.path.clone());
         }
-        self.insert_pin(&removed.path, removed.slot, places);
+        let slot = match (removed.slot, &removed.group) {
+            (PinSlot::Group { at, .. }, Some(was)) => self
+                .group_without(was, &removed.path)
+                .map_or(PinSlot::List(usize::MAX), |group| PinSlot::Group {
+                    group,
+                    at,
+                }),
+            (slot, _) => slot,
+        };
+        self.insert_pin(&removed.path, slot, places);
         if removed.default_tiles {
             let tiles = self.favorites.take();
             if tiles.as_ref() != Some(&self.tiles(places)) {
@@ -2078,8 +2114,8 @@ impl Settings {
             return;
         }
         self.favorites = Some(tiles.into_iter().filter(|p| p != path).collect());
-        self.pinned.retain(|p| p != path);
-        self.pinned.insert(0, path.to_path_buf());
+        self.take_row(path);
+        self.insert_row(path.to_path_buf(), PinSlot::List(0));
     }
 
     /// Moves a list entry to the last tile. Returns `false` and does nothing if the tiles are full.
@@ -2092,7 +2128,7 @@ impl Settings {
         if tiles.len() >= FAVORITES_MAX || self.is_favorite_file(path) {
             return false;
         }
-        self.pinned.retain(|p| p != path);
+        self.take_row(path);
         tiles.push(path.to_path_buf());
         self.favorites = Some(tiles);
         true
@@ -2106,7 +2142,8 @@ impl Settings {
     }
 
     /// "Show all as list": the tiles go to the top of the list, in their order; picked again, the
-    /// first of the list go back to the tiles, as many as they hold. Names and order are kept.
+    /// first of the list go back to the tiles, as many as they hold. Names and order are kept, and
+    /// so are the groups: only the ungrouped ones go.
     pub(crate) fn set_favorites_in_list(&mut self, list: bool, places: &[crate::shell::Place]) {
         let mut tiles = self.tiles(places);
         if list {
@@ -2117,9 +2154,10 @@ impl Settings {
         } else {
             // Files stay in the list: a tile is a folder's.
             let mut room = FAVORITES_MAX.saturating_sub(tiles.len());
+            let mut ungrouped = 0..self.ungrouped();
             let files = &self.favorite_files;
             self.pinned.retain(|p| {
-                if room == 0 || files.contains(p) {
+                if ungrouped.next().is_none() || room == 0 || files.contains(p) {
                     return true;
                 }
                 room -= 1;
@@ -2128,6 +2166,13 @@ impl Settings {
             });
             self.favorites = Some(tiles);
         }
+    }
+
+    /// Whether [`Self::set_favorites_in_list`] has a row to put on the tiles again: a folder that
+    /// is in no group.
+    pub(crate) fn has_row_for_tiles(&self) -> bool {
+        let ungrouped = self.pinned.iter().take(self.ungrouped());
+        ungrouped.into_iter().any(|p| !self.is_favorite_file(p))
     }
 
     /// Whether the favorite at `path` is a file (#348).
@@ -2140,7 +2185,7 @@ impl Settings {
         if self.pinned.iter().any(|p| p == path) {
             return PinPlace::Already;
         }
-        self.pinned.push(path.to_path_buf());
+        self.add_row(path);
         if !self.is_favorite_file(path) {
             self.favorite_files.push(path.to_path_buf());
         }
@@ -2160,6 +2205,12 @@ impl Settings {
         }
         let (mut names, mut icons) = (Vec::new(), Vec::new());
         let mut moved = false;
+        let members = self.favorite_groups.iter_mut().flat_map(|g| &mut g.items);
+        for path in members {
+            if let Some(new) = renames.rebased(path) {
+                *path = new;
+            }
+        }
         let tiles = self.favorites.iter_mut().flatten();
         for path in tiles.chain(&mut self.pinned) {
             let Some(new) = renames.rebased(path) else {
@@ -2190,6 +2241,7 @@ impl Settings {
             tiles.retain(|path| seen.insert(key(path)));
         }
         self.pinned.retain(|path| seen.insert(key(path)));
+        self.tidy_favorite_groups();
     }
 }
 
@@ -2654,6 +2706,7 @@ fn decode_noting(bytes: &[u8]) -> serde_json::Result<(Settings, Vec<String>)> {
     for migrate in MIGRATIONS.iter().skip(from) {
         migrate(&mut settings, bytes);
     }
+    settings.check_favorite_groups();
     // A file from a later version (a higher number) loads as this version understands it and
     // keeps its number when saved here, so that version doesn't run its migrations again on
     // settings it already migrated (its own are kept in `other`). The fields this version knows

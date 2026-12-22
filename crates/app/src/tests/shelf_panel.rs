@@ -326,6 +326,15 @@ fn the_items_work_from_the_keyboard(cx: &mut TestAppContext) {
     cx.run_until_parked();
     redraw(cx);
     assert_eq!(cursor(cx).as_deref(), Some("a.txt, one"), "on the first");
+    // From any button of the row under the card, Up goes to its last item.
+    for button in ["end", "end left left"] {
+        cx.simulate_keystrokes(button);
+        assert!(!cursor(cx).unwrap_or_default().contains(".txt"));
+        cx.simulate_keystrokes("up");
+        assert_eq!(cursor(cx).as_deref(), Some("d.txt, one"));
+    }
+    cx.simulate_keystrokes("up up up");
+    assert_eq!(cursor(cx).as_deref(), Some("a.txt, one"));
     cx.simulate_keystrokes("down");
     assert_eq!(cursor(cx).as_deref(), Some("b.txt, one"));
     assert_eq!(picked(cx), Vec::<String>::new(), "the arrows only move");

@@ -893,6 +893,12 @@ const DROPS: &[(&str, usize, usize, &str)] = &[
         "the bottom row's Recycle Bin, and a workspace, which takes an icon",
     ),
     (
+        "workspace/sidebar/groups.rs",
+        2,
+        0,
+        "a group of favorites: a favorite into it, the groups reordered",
+    ),
+    (
         "workspace/sidebar/layout.rs",
         2,
         0,

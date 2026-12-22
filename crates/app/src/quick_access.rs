@@ -96,7 +96,7 @@ pub(crate) fn sync(settings: &mut Settings, windows_pinned: &[PathBuf], places: 
         if seen.contains(&key(path)) || is_favorite(settings, path, places) {
             continue;
         }
-        settings.pinned.push(path.clone());
+        settings.add_row(path);
         changed = true;
     }
     if settings.quick_access_seen.as_deref() != Some(windows_pinned) {

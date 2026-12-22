@@ -640,6 +640,132 @@ sidebar.move_to_tiles:
   uk: Перемістити до плиток
   sk: Presunúť do dlaždíc
   cs: Přesunout do dlaždic
+sidebar.move_to_group:
+  en: Move to group
+  zh-TW: 移到分組
+  zh-CN: 移到分组
+  de: In Gruppe verschieben
+  es: Mover al grupo
+  pt-BR: Mover para o grupo
+  ja: グループに移動
+  ru: "Переместить в группу"
+  fr: "Déplacer vers un groupe"
+  ko: "그룹으로 이동"
+  th: "ย้ายไปที่กลุ่ม"
+  vi: Chuyển vào nhóm
+  it: Sposta nel gruppo
+  pl: Przenieś do grupy
+  uk: Перемістити до групи
+  sk: Presunúť do skupiny
+  cs: Přesunout do skupiny
+sidebar.no_group:
+  en: No group
+  zh-TW: 不分組
+  zh-CN: 不分组
+  de: Keine Gruppe
+  es: Sin grupo
+  pt-BR: Sem grupo
+  ja: グループなし
+  ru: "Без группы"
+  fr: "Aucun groupe"
+  ko: "그룹 없음"
+  th: "ไม่มีกลุ่ม"
+  vi: Không có nhóm
+  it: Nessun gruppo
+  pl: Bez grupy
+  uk: Без групи
+  sk: Bez skupiny
+  cs: Bez skupiny
+sidebar.new_group:
+  en: New group…
+  zh-TW: 新增分組…
+  zh-CN: 新建分组…
+  de: Neue Gruppe …
+  es: Nuevo grupo…
+  pt-BR: Novo grupo…
+  ja: 新しいグループ…
+  ru: "Новая группа…"
+  fr: "Nouveau groupe…"
+  ko: "새 그룹…"
+  th: "กลุ่มใหม่…"
+  vi: Nhóm mới…
+  it: Nuovo gruppo…
+  pl: Nowa grupa…
+  uk: Нова група…
+  sk: Nová skupina…
+  cs: Nová skupina…
+sidebar.new_group_name:
+  en: New group
+  zh-TW: 新分組
+  zh-CN: 新分组
+  de: Neue Gruppe
+  es: Nuevo grupo
+  pt-BR: Novo grupo
+  ja: 新しいグループ
+  ru: "Новая группа"
+  fr: "Nouveau groupe"
+  ko: "새 그룹"
+  th: "กลุ่มใหม่"
+  vi: Nhóm mới
+  it: Nuovo gruppo
+  pl: Nowa grupa
+  uk: Нова група
+  sk: Nová skupina
+  cs: Nová skupina
+sidebar.delete_group:
+  en: Delete group
+  zh-TW: 刪除分組
+  zh-CN: 删除分组
+  de: Gruppe löschen
+  es: Eliminar grupo
+  pt-BR: Excluir grupo
+  ja: グループを削除
+  ru: "Удалить группу"
+  fr: "Supprimer le groupe"
+  ko: "그룹 삭제"
+  th: "ลบกลุ่ม"
+  vi: Xóa nhóm
+  it: Elimina gruppo
+  pl: Usuń grupę
+  uk: Видалити групу
+  sk: Odstrániť skupinu
+  cs: Odstranit skupinu
+sidebar.group_removed:
+  en: "Group “%{name}” deleted; its favorites are still in the list"
+  zh-TW: "已刪除分組「%{name}」，裡面的最愛還在清單裡"
+  zh-CN: "已删除分组“%{name}”，其中的收藏仍在列表中"
+  de: "Gruppe „%{name}“ gelöscht; ihre Favoriten bleiben in der Liste"
+  es: "Grupo «%{name}» eliminado; sus favoritos siguen en la lista"
+  pt-BR: "Grupo “%{name}” excluído; os favoritos dele continuam na lista"
+  ja: "グループ「%{name}」を削除しました。お気に入りは一覧に残っています"
+  ru: "Группа «%{name}» удалена; её избранное осталось в списке"
+  fr: "Groupe « %{name} » supprimé ; ses favoris restent dans la liste"
+  ko: "‘%{name}’ 그룹을 삭제했습니다. 즐겨찾기는 목록에 남아 있습니다"
+  th: "ลบกลุ่ม “%{name}” แล้ว รายการโปรดในกลุ่มยังอยู่ในรายการ"
+  vi: "Đã xóa nhóm “%{name}”; các mục yêu thích trong nhóm vẫn còn trong danh sách"
+  it: "Gruppo “%{name}” eliminato: i suoi preferiti restano nell’elenco"
+  pl: "Usunięto grupę „%{name}”; jej ulubione pozostają na liście"
+  uk: "Групу «%{name}» видалено; її вибране залишилося в списку"
+  sk: "Skupina „%{name}“ bola odstránená; jej obľúbené zostali v zozname"
+  cs: "Skupina „%{name}“ byla odstraněna; její oblíbené zůstaly v seznamu"
+sidebar.group_empty:
+  en: Drag favorites here
+  zh-TW: 把最愛拖曳到這裡
+  zh-CN: 将收藏拖到此处
+  de: Favoriten hierher ziehen
+  es: Arrastre favoritos aquí
+  pt-BR: Arraste favoritos para cá
+  ja: お気に入りをここにドラッグ
+  ru: "Перетащите сюда избранное"
+  fr: "Faites glisser des favoris ici"
+  ko: "즐겨찾기를 여기로 끌어 놓으세요"
+  th: "ลากรายการโปรดมาที่นี่"
+  vi: Kéo mục yêu thích vào đây
+  it: Trascina qui i preferiti
+  pl: Przeciągnij tu ulubione
+  uk: Перетягніть сюди вибране
+  sk: Sem presuňte obľúbené
+  cs: Sem přetáhněte oblíbené
 sidebar.show_all_as_list:
   en: Show all as list
   zh-TW: 全部用清單顯示

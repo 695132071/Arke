@@ -41,6 +41,8 @@ pub(super) struct Pages {
     )>,
     /// Open Home pages, one per tab at most.
     pub(super) homes: Vec<super::home_page::HomeView>,
+    /// The favorite last moved on Home, while they are in groups.
+    pub(super) home_move: Option<super::home_page::HomeMove>,
     /// Home was off when this window was last drawn (`Settings::home_on`).
     pub(super) home_off: bool,
     /// Open What's new page.

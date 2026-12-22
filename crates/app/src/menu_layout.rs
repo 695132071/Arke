@@ -49,7 +49,7 @@ use std::rc::Rc;
 /// whole-PC search", `paste` and `undo` (Redo too) the rows of the folder's menu and the empty
 /// space's, which have them in other places, and `move_place` to `secure` and `remove_recent` the
 /// rows only a place's menu in the sidebar or on Home has.
-pub(crate) const ENTRIES: [&str; 46] = [
+pub(crate) const ENTRIES: [&str; 47] = [
     "open",
     "open_as_folder",
     "new_tab",
@@ -62,6 +62,7 @@ pub(crate) const ENTRIES: [&str; 46] = [
     "search_folder",
     "pin",
     "move_place",
+    "move_group",
     "rename_place",
     "hide_place",
     "disconnect",
@@ -104,10 +105,11 @@ pub(crate) const BUTTONS: [&str; 4] = ["cut", "copy", "rename", "delete"];
 
 /// The entries that are rows only: submenus, rows without an icon, and those of several rows that
 /// go together, which are no one button.
-const ROWS_ONLY: [&str; 19] = [
+const ROWS_ONLY: [&str; 20] = [
     "new",
     "view",
     "move_place",
+    "move_group",
     "rename_place",
     "hide_place",
     "disconnect",
@@ -179,7 +181,7 @@ pub(crate) fn item_of(hidden: &str) -> Option<&str> {
 /// they fit, in groups as there. It draws none of the others just as built; what a layout lacks is
 /// added by it. Only lines every menu with the rows around them has are in it: the one below the
 /// cloud's rows comes with them (`part_cloud_items`).
-pub(crate) const DEFAULT: [&str; 57] = [
+pub(crate) const DEFAULT: [&str; 58] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
@@ -199,6 +201,7 @@ pub(crate) const DEFAULT: [&str; 57] = [
     LINE,
     "pin",
     "move_place",
+    "move_group",
     "rename_place",
     "hide_place",
     "disconnect",
@@ -502,10 +505,11 @@ fn place_of(layout: &[Token], key: &str) -> Option<usize> {
 fn add_missing(layout: &mut Vec<Token>) {
     /// Each with the entry it goes beside, and whether below (1) or above it (0). Each goes right
     /// under its entry, so the chain is done in order, the terminal after it.
-    const APART: [(&str, &str, usize); 15] = [
+    const APART: [(&str, &str, usize); 16] = [
         ("pin", "open_with", 1),
         ("move_place", "pin", 1),
-        ("rename_place", "move_place", 1),
+        ("move_group", "move_place", 1),
+        ("rename_place", "move_group", 1),
         ("hide_place", "rename_place", 1),
         ("disconnect", "hide_place", 1),
         ("eject", "disconnect", 1),
@@ -1424,13 +1428,15 @@ mod tests {
     }
 
     /// The rows that were not entries of their own once (#2240): each went with the row before it.
-    const ONCE_FOLLOWING: [&str; 16] = [
+    /// "Move to group" came after them (#1272), and goes where they do in a layout without it.
+    const ONCE_FOLLOWING: [&str; 17] = [
         "open_as_folder",
         "open_split",
         "paste_into",
         "paste",
         "undo",
         "move_place",
+        "move_group",
         "rename_place",
         "hide_place",
         "disconnect",
@@ -1525,8 +1531,8 @@ mod tests {
             "icon:cut icon:copy icon:rename icon:delete open open_as_folder new_tab \
              - new_folder new paste paste_shortcut undo search_folder - view \
              - extract - set_background - import_settings - archive move_new_folder - panes \
-             - new_window open_split paste_into target open_with pin move_place rename_place hide_place \
-             disconnect eject format cleanup search_network forget secure terminal tags shelf cloud \
+             - new_window open_split paste_into target open_with pin move_place move_group \
+             rename_place hide_place disconnect eject format cleanup search_network forget secure terminal tags shelf cloud \
              copy_path relative_path reveal properties - pin:A more_options - remove_recent"
         );
         let built: Vec<&str> = BACKGROUND.iter().map(|(label, _)| *label).collect();

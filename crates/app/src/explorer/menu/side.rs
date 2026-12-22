@@ -64,6 +64,50 @@ pub(crate) struct SideRow {
     pub(crate) line_before: bool,
     /// The key or click shown on its right ("Ctrl+click" for "Open in new tab").
     pub(crate) shortcut: Option<SharedString>,
+    /// It opens a submenu, with these rows, and does nothing else. The entry of a
+    /// [`MenuCommand::Side`] is then the submenu's.
+    pub(crate) children: Vec<Self>,
+}
+
+/// The menu entries of `rows`, with the lines between their groups.
+fn entries_of(rows: Vec<SideRow>) -> Vec<MenuEntry> {
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in rows {
+        if row.line_before {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.push(entry_of(row));
+    }
+    entries
+}
+
+/// The menu entry of `row`: an item, or a submenu of its own rows.
+fn entry_of(row: SideRow) -> MenuEntry {
+    if row.children.is_empty() {
+        let shortcut = row.shortcut.as_deref().map(kept);
+        return MenuEntry::Item(MenuItem {
+            access: row.access,
+            glyph: row.icon,
+            checked: row.checked,
+            ..text_row(row.label, shortcut, row.command, true)
+        });
+    }
+    let key = match row.command {
+        MenuCommand::Side(_, key) => key,
+        _ => None,
+    };
+    MenuEntry::Submenu {
+        label: row.label,
+        access: row.access,
+        enabled: true,
+        icon: None,
+        glyph: row.icon,
+        children: entries_of(row.children),
+        shell: false,
+        lazy: None,
+        key,
+        pin: None,
+    }
 }
 
 /// The menu of a folder, a drive or a file outside the file list.
@@ -134,14 +178,6 @@ impl Explorer {
     ) {
         self.cancel_early_menu();
         self.release_shell_menu();
-        let children = rows.into_iter().map(|row| {
-            let mut entry = text_row(row.label, None, row.command, true);
-            entry.access = row.access;
-            entry.glyph = row.icon;
-            entry.checked = row.checked;
-            entry.shortcut = row.shortcut.as_deref().map(kept);
-            MenuEntry::Item(entry)
-        });
         // The first level isn't drawn here.
         let entries = vec![MenuEntry::Submenu {
             label,
@@ -149,7 +185,7 @@ impl Explorer {
             enabled: true,
             icon: None,
             glyph: None,
-            children: children.collect(),
+            children: entries_of(rows),
             shell: false,
             lazy: None,
             key: None,
@@ -196,19 +232,17 @@ impl Explorer {
             if row.line_before {
                 entries.push(MenuEntry::Separator);
             }
+            // The letters were given out among these rows, each to one (`assign_access`).
+            let letter = row.access;
             let mut entry = if row.command == MenuCommand::MoreOptions {
                 more_options()
             } else {
-                let shortcut = row.shortcut.as_deref().map(kept);
-                let mut item = text_row(row.label, shortcut, row.command, true);
-                item.checked = row.checked;
-                MenuEntry::Item(item)
+                entry_of(row)
             };
-            // The letters were given out among these rows, each to one (`assign_access`).
             if let MenuEntry::Item(MenuItem { access, .. }) | MenuEntry::Submenu { access, .. } =
                 &mut entry
             {
-                *access = row.access;
+                *access = letter;
             }
             entries.push(entry);
         }

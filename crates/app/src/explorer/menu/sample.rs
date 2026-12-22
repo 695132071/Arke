@@ -843,6 +843,12 @@ fn side() -> Vec<MenuEntry> {
         // groups a place's menu has them: the favorites' rows, then a drive's or a network
         // place's, which the layout this menu starts from must have apart, as built.
         side_row(t!("sidebar.move_to_list"), "move_place"),
+        submenu(
+            "move_group",
+            t!("sidebar.move_to_group"),
+            Some(Icon::Folder),
+            "move_group",
+        ),
         side_row(t!("menu.rename"), "rename_place"),
         side_row(t!("sidebar.hide_place"), "hide_place"),
         MenuEntry::Separator,

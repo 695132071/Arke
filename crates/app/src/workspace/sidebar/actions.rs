@@ -160,8 +160,8 @@ impl Workspace {
         self.close_sub_menu(window, cx);
         self.menu = None;
         match action {
-            // Its row opens a submenu (`submenu.rs`).
-            SidebarAction::MoreOptions(_) => {}
+            // Their rows open a submenu (`submenu.rs`).
+            SidebarAction::MoreOptions(_) | SidebarAction::GroupsFor(_) => {}
             SidebarAction::ShelfToHere { .. }
             | SidebarAction::ShelfClear
             | SidebarAction::ShelfRemove(_)
@@ -329,6 +329,19 @@ impl Workspace {
                         cx,
                     );
                 });
+            }
+
+            SidebarAction::MoveToGroup { path, group, now } => {
+                if !now {
+                    self.move_favorite_to_group(path, group.as_deref(), cx);
+                }
+            }
+            SidebarAction::NewGroup(path) => self.new_favorite_group(&path, window, cx),
+            SidebarAction::RenameGroup(name) => self.start_group_rename(&name, window, cx),
+            // With Undo on the toast, as for a favorite removed.
+            SidebarAction::DeleteGroup(name) => {
+                self.active_view()
+                    .update(cx, |view, cx| view.remove_favorite_group(&name, cx));
             }
             SidebarAction::HistoryJump {
                 pane,

@@ -33,10 +33,12 @@ impl Sidebar {
     /// Pinned list row: draggable, flashes when just added. A folder or tab dragged over its top or
     /// bottom edge goes in above or below it (`workspace/pindrop.rs`). `file`: the favorite is a
     /// file (#348), which takes no files dropped into it, only folders joining the favorites
-    /// beside it; a zip takes them as its icon in a list does (#1490).
+    /// beside it; a zip takes them as its icon in a list does (#1490). `ix` is its place among all
+    /// the favorites listed, `slot` the one in its group, or among the ungrouped ones.
     fn pin_list_row(
         &self,
         ix: usize,
+        slot: PinSlot,
         path: &Path,
         (label, file): (String, bool),
         row: AnyElement,
@@ -60,7 +62,7 @@ impl Sidebar {
             Workspace::favorite_drop_place(zip, false, ix, self.workspace.clone())
         } else if file {
             Workspace::favorites_gap_place(
-                PinSlot::List(ix),
+                slot,
                 &format!("fav-file-{ix}:{}", path.display()),
                 self.workspace.clone(),
             )
@@ -73,7 +75,9 @@ impl Sidebar {
             (Some(_), Some(m)) if m.area == PinArea::List && m.ix == ix => {
                 Some(pindrop::insertion_mark(false, m.before))
             }
-            (Some(PinSlot::List(0)), None) if ix == 0 => Some(pindrop::insertion_mark(false, true)),
+            (Some(PinSlot::List(0)), None) if slot == PinSlot::List(0) => {
+                Some(pindrop::insertion_mark(false, true))
+            }
             _ => None,
         };
         // The favorite being dragged, a list entry now: its row is the gap where it would land.
@@ -81,18 +85,24 @@ impl Sidebar {
             && cx.has_active_drag()
             && !self.favorite_drag.is_tile_now()
             && self.favorite_drag.dragged_pin() == Some(path);
+        // Over a folded group, that takes it: the gap only keeps its room, so nothing moves away
+        // from under the pointer.
+        let lands =
+            gap && (self.pin_target.slot()).is_none_or(|target| target.group() == slot.group());
         let row = div()
             .id(SharedString::from(format!("pin-row-{}", path.display())))
             .debug_selector(move || format!("pin-row-{ix}"))
             .relative()
             .rounded(theme::r_8())
             .when(gap, |d| {
-                // Where it lands, drawn like the block that showed the list takes it.
                 // A row's height with its border, so the rows under it don't move when it opens.
-                d.debug_selector(|| "pin-row-gap".to_owned())
-                    .h(theme::h_row_side())
+                d.h(theme::h_row_side())
                     .overflow_hidden()
                     .mx(theme::s_4())
+            })
+            .when(lands, |d| {
+                // Where it lands, drawn like the block that showed the list takes it.
+                d.debug_selector(|| "pin-row-gap".to_owned())
                     .border_1()
                     .border_dashed()
                     .border_color(theme::signal_line())
@@ -122,7 +132,7 @@ impl Sidebar {
                 start_pin_drag(&workspace, dragged, grab, cx)
             })
             .on_drop(self.on_window(move |this, dragged: &DraggedPin, window, cx| {
-                this.drop_pin_in_list(dragged, ix, window, cx);
+                this.drop_pin_in_list(dragged, slot, window, cx);
             }));
         match crate::workspace::pin_flash(path) {
             // Just pinned here: background fades out from the accent color.
@@ -158,10 +168,10 @@ impl Sidebar {
             .text_color(theme::text())
             .child(t!("sidebar.drop_to_list").into_owned())
             .on_drag_move(self.on_window(|this, e: &DragMoveEvent<DraggedPin>, _, cx| {
-                this.pin_over_list(0, e, cx);
+                this.pin_over_list(PinSlot::List(0), e, cx);
             }))
             .on_drop(self.on_window(|this, dragged: &DraggedPin, window, cx| {
-                this.drop_pin_in_list(dragged, 0, window, cx);
+                this.drop_pin_in_list(dragged, PinSlot::List(0), window, cx);
             }))
             .into_any_element()
     }
@@ -195,10 +205,6 @@ impl Sidebar {
     /// the list below them: favorites whose name doesn't fit on a tile (#174), then the pinned
     /// folders. `rule`: something is drawn above the heading, so a rule sets it apart; `offset`:
     /// where its rows start in the list they are drawn in.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the heading, the tiles and the list, each with its drops, read top to bottom"
-    )]
     pub(super) fn render_pins(
         &self,
         current: Option<&Path>,
@@ -209,6 +215,8 @@ impl Sidebar {
         let renaming = self.favorite_rename.is_some();
         let settings = &SettingsStore::global(cx).read(cx).settings;
         let pinned = settings.pinned.clone();
+        let groups = self.group_blocks(settings);
+        let ungrouped = groups.first().map_or(pinned.len(), |g| g.rows.start);
         // Collapsed, Favorites keeps only its heading: the tiles go with the list (#648). While a
         // favorite is renamed it is drawn open, so the box shows (Rename from Home, #795).
         let collapsed = settings.is_collapsed(SidebarSection::Favorites) && !renaming;
@@ -231,15 +239,18 @@ impl Sidebar {
             && self.favorite_drag.started_on_tile();
         // Nothing to head (no tile, no row, nothing dragged to the list): no heading, and no
         // placeholder text. "Add to favorites" makes it appear.
-        let heading = !list_hidden && (!favorites.is_empty() || !pinned.is_empty() || tile_dragged);
+        let listed = !pinned.is_empty() || !groups.is_empty();
+        let heading = !list_hidden && (!favorites.is_empty() || listed || tile_dragged);
         // Collapsed to its heading: the tiles and the list under it are not drawn.
         let folded = heading && collapsed;
         // The current folder is a favorite on show: its own row or tile is the selected one (#424).
+        // In a group folded to its title it isn't.
         let at_favorite = !list_hidden
             && !folded
             && current.is_some_and(|here| {
                 favorites.iter().any(|(p, ..)| p.as_path() == here)
-                    || pinned.iter().any(|p| p.as_path() == here)
+                    || (pinned.iter().position(|p| p.as_path() == here))
+                        .is_some_and(|ix| !groups.iter().any(|g| g.folded && g.rows.contains(&ix)))
             });
         self.fav_here.set(at_favorite);
         // Slots count every favorite, tiles or rows: drops and the saved order use them.
@@ -261,69 +272,6 @@ impl Sidebar {
                 tiles.push(self.tile_drag_shell(ix, cell, &path, tile, cx));
             }
         }
-        let mut pinned_rows = Vec::new();
-        let mut pinned_keys: Vec<PlaceRow> = Vec::new();
-        let listed: &[PathBuf] = if list_hidden || folded { &[] } else { &pinned };
-        // Named and drawn as on a tile: a drive is "Local Disk (C:)" with its icon, not "C:\"
-        // with a folder's (#371). Named first, with the places and the names borrowed rather than
-        // copied on every frame: drawing the rows needs `cx` to itself.
-        let looks: Vec<(String, Option<Icon>)> = {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
-            let places = self.places(cx);
-            listed
-                .iter()
-                .map(|path| {
-                    let label = favorite_label(settings, places, path);
-                    let icon = places
-                        .iter()
-                        .find(|p| p.path == *path)
-                        .map(|p| place_icon(p.kind));
-                    (label, icon)
-                })
-                .collect()
-        };
-        let files: Vec<bool> = {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
-            listed
-                .iter()
-                .map(|p| settings.is_favorite_file(p))
-                .collect()
-        };
-        // A folder's own icon (#274) on its row too, as on its tile (#1162), and a program's.
-        let customs = self.favorite_icons(listed.iter().map(PathBuf::as_path), theme::icon(), cx);
-        for (ix, (((path, (label, icon)), file), custom)) in
-            listed.iter().zip(looks).zip(files).zip(customs).enumerate()
-        {
-            let row_at = pinned_rows.len();
-            if file {
-                // A file (#348): a row of its own, which opens it.
-                pinned_rows.push(self.render_favorite_file(path, label.clone(), custom, cx));
-            } else {
-                self.render_tree(
-                    path,
-                    label.clone(),
-                    None,
-                    custom.map_or_else(|| icon.into(), TreeIcon::Custom),
-                    0,
-                    None,
-                    current,
-                    true,
-                    &mut pinned_rows,
-                    cx,
-                );
-            }
-            // Shift+Alt with the arrows moves it in the list, as a drag does (#836).
-            self.keys.set_pin(
-                &super::tree::tree_key(true, 0, path),
-                path,
-                PinSlot::List(ix),
-            );
-            // The list row itself (not its expanded children) is draggable: reorder or drop onto tiles.
-            let row = pinned_rows.remove(row_at);
-            pinned_rows.insert(row_at, self.pin_list_row(ix, path, (label, file), row, cx));
-            pinned_keys
-                .extend((0..pinned_rows.len() - row_at).map(|n| PlaceRow::Pinned(path.clone(), n)));
-        }
         let mut out = Vec::new();
         if heading {
             // Under the Home row a rule sets Favorites apart from it, as above the other sections;
@@ -337,7 +285,7 @@ impl Sidebar {
                     // folder pinned to show the spot above, the heading itself shows it (one
                     // mark, where it lands).
                     .when(
-                        (collapsed || pinned.is_empty())
+                        (collapsed || ungrouped == 0)
                             && self.pin_target.slot() == Some(PinSlot::List(0)),
                         |d| d.child(pindrop::insertion_mark(false, false)),
                     )
@@ -348,12 +296,12 @@ impl Sidebar {
                         PinSlot::List(0),
                         "fav-heading", self.workspace.clone()))
                     .on_drag_move(self.on_window(|this, e: &DragMoveEvent<DraggedPin>, _, cx| {
-                        this.pin_over_list(0, e, cx);
+                        this.pin_over_list(PinSlot::List(0), e, cx);
                     }))
                     .with_pin_drops(&self.workspace)
                     // Dropping on the heading puts it first in the list.
                     .on_drop(self.on_window(|this, dragged: &DraggedPin, window, cx| {
-                        this.drop_pin_in_list(dragged, 0, window, cx);
+                        this.drop_pin_in_list(dragged, PinSlot::List(0), window, cx);
                     }))
                     .into_any_element(),
             );
@@ -385,27 +333,104 @@ impl Sidebar {
         if tile_dragged {
             out.push(self.list_drop_block(cx));
         }
-        // A parent for each pinned row, so a folder pinned and also shown under This PC doesn't
-        // repeat an element id (the screen reader tree needs them unique). Each row stays its own
-        // item of the scrolling list, so one cut off at its bottom is dimmed alone.
-        out.extend(
-            pinned_rows
-                .into_iter()
-                .zip(pinned_keys)
-                .enumerate()
-                .map(|(ix, (row, key))| {
-                    self.favorite_drag.rows.item(
-                        key,
-                        div()
-                            .id(("pinned", ix))
-                            .flex()
-                            .flex_col()
-                            .child(row)
-                            .into_any_element(),
-                    )
-                }),
-        );
+        if !list_hidden {
+            // Each row stays its own item of the scrolling list, so one cut off at its bottom is
+            // dimmed alone; a group is one item.
+            out.extend(self.list_rows(&pinned[..ungrouped], 0, None, current, cx));
+            let at = offset + out.len();
+            out.extend(self.render_groups(groups, &pinned, current, at, cx));
+        }
         (out, Some(start))
+    }
+
+    /// The rows of the favorites `paths`, which follow each other in the list from place `first`
+    /// on, with the folders open under them. `title`: the title of the group they are in, whose
+    /// rows they are for the keyboard and screen readers.
+    pub(super) fn list_rows(
+        &self,
+        paths: &[PathBuf],
+        first: usize,
+        title: Option<&SharedString>,
+        current: Option<&Path>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        // Named and drawn as on a tile: a drive is "Local Disk (C:)" with its icon, not "C:\"
+        // with a folder's (#371). Named first, with the places and the names borrowed rather than
+        // copied on every frame: drawing the rows needs `cx` to itself.
+        let looks: Vec<(String, Option<Icon>, bool, PinSlot)> = {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            let places = self.places(cx);
+            (first..)
+                .zip(paths)
+                .map(|(ix, path)| {
+                    let label = favorite_label(settings, places, path);
+                    let icon = places
+                        .iter()
+                        .find(|p| p.path == *path)
+                        .map(|p| place_icon(p.kind));
+                    let slot = settings.row_slot(ix, false);
+                    (label, icon, settings.is_favorite_file(path), slot)
+                })
+                .collect()
+        };
+        // A folder's own icon (#274) on its row too, as on its tile (#1162), and a program's.
+        let customs = self.favorite_icons(paths.iter().map(PathBuf::as_path), theme::icon(), cx);
+        self.keys.nest.set(usize::from(title.is_some()));
+        let mut rows = Vec::new();
+        let mut keys: Vec<PlaceRow> = Vec::new();
+        for (ix, ((path, (label, icon, file, slot)), custom)) in
+            (first..).zip(paths.iter().zip(looks).zip(customs))
+        {
+            let row_at = rows.len();
+            if file {
+                // A file (#348): a row of its own, which opens it.
+                rows.push(self.render_favorite_file(path, label.clone(), custom, title, cx));
+            } else {
+                self.render_tree(
+                    path,
+                    label.clone(),
+                    None,
+                    custom.map_or_else(|| icon.into(), TreeIcon::Custom),
+                    0,
+                    title,
+                    current,
+                    true,
+                    &mut rows,
+                    cx,
+                );
+            }
+            // Shift+Alt with the arrows moves it in the list, as a drag does (#836).
+            self.keys
+                .set_pin(&super::tree::tree_key(true, 0, path), path, slot);
+            // The list row itself (not its expanded children) is draggable: reorder or drop onto tiles.
+            let row = rows.remove(row_at);
+            rows.insert(
+                row_at,
+                self.pin_list_row(ix, slot, path, (label, file), row, cx),
+            );
+            keys.extend((0..rows.len() - row_at).map(|n| PlaceRow::Pinned(path.clone(), n)));
+        }
+        self.keys.nest.set(0);
+        // A parent for each row, so a folder pinned and also shown under This PC doesn't repeat an
+        // element id (the screen reader tree needs them unique).
+        rows.into_iter()
+            .zip(keys)
+            .enumerate()
+            .map(|(ix, (row, key))| {
+                self.favorite_drag.rows.item(
+                    key,
+                    div()
+                        .id(("pinned", ix))
+                        .flex()
+                        .flex_col()
+                        .child(row)
+                        .into_any_element(),
+                )
+            })
+            .collect()
     }
 
     /// Physical size a favorite's custom icon, drawn `size` wide, is asked for at: by the
@@ -588,8 +613,31 @@ impl Sidebar {
     pub(crate) fn favorite_rename_box(&self, path: &Path) -> Option<Entity<TextInput>> {
         self.favorite_rename
             .as_ref()
-            .filter(|r| r.path == path)
+            .filter(|r| matches!(&r.what, Renamed::Favorite { path: p, .. } if p == path))
             .map(|r| r.input.clone())
+    }
+
+    /// The same for the group called `name`.
+    pub(crate) fn group_rename_box(&self, name: &str) -> Option<Entity<TextInput>> {
+        self.favorite_rename
+            .as_ref()
+            .filter(|r| matches!(&r.what, Renamed::Group(n) if n == name))
+            .map(|r| r.input.clone())
+    }
+
+    /// Whether the box to rename the group called `name` in is drawn for the first time.
+    pub(super) fn group_rename_starts(&self, name: &str) -> bool {
+        self.favorite_rename
+            .as_ref()
+            .filter(|r| matches!(&r.what, Renamed::Group(n) if n == name))
+            .is_some_and(|r| !r.drawn.replace(true))
+    }
+
+    /// Whether the favorite being renamed is one of `items`.
+    pub(super) fn renames_one_of(&self, items: &[PathBuf]) -> bool {
+        self.favorite_rename.as_ref().is_some_and(
+            |r| matches!(&r.what, Renamed::Favorite { path, .. } if items.contains(path)),
+        )
     }
 }
 
@@ -642,12 +690,23 @@ fn favorite_default(settings: &crate::settings::Settings, places: &[Place], path
     }
 }
 
-/// A favorite being renamed in place, and the box it is typed in.
+/// What is renamed in place in the favorites.
+enum Renamed {
+    Favorite {
+        path: PathBuf,
+        /// Its name without one of its own; typing it (or nothing) brings it back.
+        default: String,
+    },
+    /// A group of them (#1272), by the name it has; typing nothing keeps it.
+    Group(String),
+}
+
+/// A favorite or a group being renamed in place, and the box it is typed in.
 pub(in crate::workspace) struct FavoriteRename {
-    path: PathBuf,
-    /// Its name without one of its own; typing it (or nothing) brings it back.
-    default: String,
+    what: Renamed,
     input: Entity<TextInput>,
+    /// The box has been drawn (kept for a group's).
+    drawn: std::cell::Cell<bool>,
     /// Started with F2 in the sidebar: the keyboard goes back there after (`rename_returns_to`).
     /// Otherwise to the folder or page shown.
     back: Option<FocusHandle>,
@@ -717,23 +776,23 @@ impl Workspace {
             .key(format!("fav-{side}-{ix}:{}", path.display()))
             .on_add(move |added, _, cx| {
                 if let Added::Favorites { items, at } = added {
-                    let slot = pindrop::slot_at(area, ix, at);
-                    let _ = ws.update(cx, |ws, cx| ws.pin_paths(&items, slot, cx));
+                    let _ = ws.update(cx, |ws, cx| {
+                        let settings = &SettingsStore::global(cx).read(cx).settings;
+                        let slot = pindrop::slot_at(area, ix, at, settings);
+                        ws.pin_paths(&items, slot, cx);
+                    });
                 }
             })
     }
 
     /// A place where dragged folders join the favorites at `slot` and nothing else is dropped
-    /// (the Favorites heading, the "Add to favorites" slot, the tiles' gaps).
+    /// (the Favorites heading, a group, the "Add to favorites" slot, the tiles' gaps).
     pub(super) fn favorites_gap_place(
         slot: PinSlot,
         key: &str,
         ws: gpui::WeakEntity<Self>,
     ) -> DropPlace {
-        let (list, ix) = match slot {
-            PinSlot::Tile(ix) => (pindrop::TILES, ix),
-            PinSlot::List(ix) => (pindrop::LIST, ix),
-        };
+        let (list, ix) = pindrop::place_item(slot);
         DropPlace::new(DropTarget::FavoritesGap, Self::tab_target(&ws))
             .key(key.to_owned())
             .item(list, ix)
@@ -784,9 +843,6 @@ impl Workspace {
     ) {
         let places = Arc::clone(&self.active_view().read(cx).places);
         let settings = &SettingsStore::global(cx).read(cx).settings;
-        // The box is drawn in the full sidebar, so it has to show: collapsed, it opens over the
-        // content for the rename (Rename in Home's menu, #795).
-        let peek = settings.sidebar_collapsed && !self.sidebar.read(cx).peek.is_open();
         let listed = |paths: &[PathBuf]| paths.iter().any(|p| p == path);
         if !listed(&settings.tiles(&places)) && !listed(&settings.pinned) {
             return;
@@ -795,6 +851,39 @@ impl Workspace {
         let text = settings
             .favorite_name(path)
             .map_or_else(|| default.clone(), str::to_owned);
+        let path = path.to_path_buf();
+        self.start_rename(Renamed::Favorite { path, default }, text, window, cx);
+    }
+
+    /// Starts renaming the group called `name` (#1272) in its title.
+    pub(super) fn start_group_rename(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        if let Some(ix) = settings.group_named(name) {
+            let name = settings.favorite_groups[ix].name.clone();
+            self.start_rename(Renamed::Group(name.clone()), name, window, cx);
+        }
+    }
+
+    /// Opens the box that `what`, now called `text`, is renamed in.
+    fn start_rename(
+        &mut self,
+        what: Renamed,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The box is drawn in the full sidebar, so it has to show: collapsed, it opens over the
+        // content for the rename (Rename in Home's menu, #795).
+        let collapsed = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .sidebar_collapsed;
+        let peek = collapsed && !self.sidebar.read(cx).peek.is_open();
         let input = cx.new(|cx| {
             let mut input = TextInput::new("", cx);
             input.set_text(text, cx);
@@ -818,9 +907,9 @@ impl Workspace {
             ];
         self.sidebar.update(cx, |s, _| {
             s.favorite_rename = Some(FavoriteRename {
-                path: path.to_path_buf(),
-                default,
+                what,
                 input,
+                drawn: std::cell::Cell::new(false),
                 back: None,
                 _subscriptions: subscriptions,
             });
@@ -838,12 +927,14 @@ impl Workspace {
         };
         self.end_rename_peek(cx);
         let typed = rename.input.read(cx).committed_text();
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(
-                |st| st.rename_favorite(&rename.path, &typed, &rename.default),
-                cx,
-            );
-        });
+        match &rename.what {
+            Renamed::Favorite { path, default } => {
+                SettingsStore::global(cx).update(cx, |s, cx| {
+                    s.update(|st| st.rename_favorite(path, &typed, default), cx);
+                });
+            }
+            Renamed::Group(name) => self.rename_group(name, &typed, cx),
+        }
         self.focus_back(rename.back.as_ref(), window, cx);
         cx.notify();
     }

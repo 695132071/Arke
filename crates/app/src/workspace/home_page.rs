@@ -6,10 +6,11 @@ use gpui::{
 };
 use rust_i18n::t;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::Workspace;
+use super::tabdrag::PinSnapshot;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::home::{Favorite, HomeEvent, HomePage, MenuOf};
@@ -22,6 +23,14 @@ pub(super) struct HomeView {
     /// Tab that owns the page.
     pub(super) owner: super::pages::Owner,
     _events: Subscription,
+}
+
+/// A favorite moved on Home, where its group isn't seen: each move of it starts over from how they
+/// were before the first (`before`), so on its way back it leaves the group it only passed.
+pub(super) struct HomeMove {
+    path: PathBuf,
+    before: PinSnapshot,
+    after: PinSnapshot,
 }
 
 /// Whether there is a Home (`Settings::home_on`).
@@ -334,6 +343,32 @@ impl Workspace {
         }
     }
 
+    /// Moves the favorite at `path` to place `to` of Home's.
+    fn move_favorite_on_home(&mut self, path: &Path, to: usize, cx: &mut Context<Self>) {
+        let store = SettingsStore::global(cx);
+        let settings = &store.read(cx).settings;
+        if settings.favorite_groups.is_empty() || !settings.favorites_in_list() {
+            let slot = settings.home_slot(path, to);
+            self.move_pin(path, slot, cx);
+            return;
+        }
+        let now = PinSnapshot::of(settings);
+        let last = self.pages.home_move.take();
+        let before = last
+            .filter(|last| last.path == path && last.after == now)
+            .map_or(now, |last| last.before);
+        store.update(cx, |s, cx| {
+            s.update(|st| before.clone().restore(st), cx);
+        });
+        let slot = store.read(cx).settings.home_slot(path, to);
+        self.move_pin(path, slot, cx);
+        self.pages.home_move = Some(HomeMove {
+            path: path.to_path_buf(),
+            before,
+            after: PinSnapshot::of(&store.read(cx).settings),
+        });
+    }
+
     /// Esc during a drag: a favorite card being dragged on a Home page goes back with the others
     /// to where they were.
     pub(super) fn cancel_home_card_drags(&self, cx: &mut Context<Self>) {
@@ -404,7 +439,7 @@ impl Workspace {
                     MenuOf::Favorite => self.folder_menu(path, MenuFor::HomeFavorite, cx),
                     MenuOf::File => {
                         let settings = &SettingsStore::global(cx).read(cx).settings;
-                        super::sidebar::file_menu(path, false, settings)
+                        super::sidebar::file_menu(path, None, settings)
                     }
                 };
                 self.open_folder_menu(*position, items, *by_key, window, cx);
@@ -426,8 +461,7 @@ impl Workspace {
             }
             // Home's favorites are the sidebar's: reordering them on Home saves the same order.
             HomeEvent::MoveFavorite { path, to } => {
-                let slot = SettingsStore::global(cx).read(cx).settings.home_slot(*to);
-                self.move_pin(path, slot, cx);
+                self.move_favorite_on_home(path, *to, cx);
                 return;
             }
             HomeEvent::Search { scope, text } => {

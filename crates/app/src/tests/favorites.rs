@@ -10,36 +10,36 @@ use super::*;
 use crate::settings::{Settings, SettingsStore};
 
 /// Too long for a tile.
-const LONG: &str = "Quarterly reports for the board";
+pub(super) const LONG: &str = "Quarterly reports for the board";
 
-fn p(name: &str) -> PathBuf {
+pub(super) fn p(name: &str) -> PathBuf {
     PathBuf::from(r"C:\w").join(name)
 }
 
-fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut Settings) + 'static) {
+pub(super) fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut Settings) + 'static) {
     cx.update(|_, cx| SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx)));
     cx.run_until_parked();
 }
 
-fn current(cx: &mut VisualTestContext) -> Settings {
+pub(super) fn current(cx: &mut VisualTestContext) -> Settings {
     cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.clone())
 }
 
-fn refresh(cx: &mut VisualTestContext) {
+pub(super) fn refresh(cx: &mut VisualTestContext) {
     for _ in 0..3 {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
 }
 
-fn drawn(cx: &mut VisualTestContext, selector: &str) -> bool {
+pub(super) fn drawn(cx: &mut VisualTestContext, selector: &str) -> bool {
     let id: &'static str = Box::leak(selector.to_owned().into_boxed_str());
     cx.debug_bounds(id).is_some()
 }
 
 /// A window on `C:\w`, whose folders `a` to `d` and [`LONG`] can be favorites, and the shell that
 /// would run any file operation.
-fn window_and_shell(
+pub(super) fn window_and_shell(
     cx: &mut TestAppContext,
 ) -> (Entity<Workspace>, Arc<FakeShell>, &mut VisualTestContext) {
     let fs = FakeFs::new();
@@ -58,7 +58,7 @@ fn window_and_shell(
 }
 
 /// A window on `C:\w`, whose folders `a` to `d` and [`LONG`] can be favorites.
-fn window(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+pub(super) fn window(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     let (ws, _, cx) = window_and_shell(cx);
     (ws, cx)
 }
@@ -69,7 +69,7 @@ fn over_the_content() -> Point<Pixels> {
     point(px(700.), px(600.))
 }
 
-fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+pub(super) fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
@@ -93,7 +93,7 @@ fn drop_outside(cx: &mut VisualTestContext) {
     cx.update(|_, cx| assert!(!cx.has_active_drag()));
 }
 
-fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+pub(super) fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     let id: &'static str = Box::leak(selector.to_owned().into_boxed_str());
     cx.debug_bounds(id)
         .unwrap_or_else(|| panic!("{selector} is drawn"))
@@ -111,7 +111,7 @@ fn near(a: Pixels, b: Pixels) -> bool {
 
 /// Takes hold of the tile drawn at `cell` and starts dragging it: a first move starts the drag
 /// (6, 4 from the center, where the tile is held), a second one has every tile report where it is.
-fn pick_up(cx: &mut VisualTestContext, cell: Bounds<Pixels>) {
+pub(super) fn pick_up(cx: &mut VisualTestContext, cell: Bounds<Pixels>) {
     cx.simulate_mouse_down(cell.center(), MouseButton::Left, Modifiers::none());
     for nudge in [6., 8.] {
         cx.simulate_mouse_move(
@@ -161,7 +161,7 @@ fn rename(
 
 /// Drags `name` from the file list to `to`, rests there and lets go. Returns whether the sidebar
 /// showed it would go in the favorites.
-fn drag_to(cx: &mut VisualTestContext, name: &str, to: Point<Pixels>) -> bool {
+pub(super) fn drag_to(cx: &mut VisualTestContext, name: &str, to: Point<Pixels>) -> bool {
     let at = bounds(cx, &format!("name:{name}")).center();
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     let near = to + point(px(1.), px(0.));
@@ -1452,6 +1452,7 @@ fn folder_menus_match_wherever_the_folder_is(cx: &mut TestAppContext) {
     let tile = with(&[
         "sidebar.remove_favorite",
         "sidebar.move_to_list",
+        "sidebar.move_to_group",
         "menu.rename",
         "sidebar.change_icon",
     ]);
@@ -1461,6 +1462,7 @@ fn folder_menus_match_wherever_the_folder_is(cx: &mut TestAppContext) {
         with(&[
             "sidebar.remove_favorite",
             "sidebar.move_to_tiles",
+            "sidebar.move_to_group",
             "menu.rename",
             "sidebar.change_icon",
         ]),

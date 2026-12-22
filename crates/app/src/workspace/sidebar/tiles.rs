@@ -20,7 +20,7 @@ use crate::explorer::{DraggedFiles, TakesDrops as _};
 use crate::settings::PinSlot;
 use crate::theme;
 use crate::workspace::pindrop::{self, PinArea, PinDrops as _};
-use crate::workspace::sidebar_keys::NavRow;
+use crate::workspace::sidebar_keys::{Movable, NavRow};
 use crate::workspace::{DraggedTab, Workspace};
 
 /// Where the places' top edge goes so it doesn't cut a row of favorite tiles in half, all in the
@@ -351,7 +351,7 @@ impl Sidebar {
                     move |this, cx| this.favorite_menu(&path, cx)
                 })),
                 // Shift+Alt with the arrows moves it among the tiles (#836).
-                pin: Some((row_menu, crate::settings::PinSlot::Tile(ix))),
+                pin: Some(Movable::Favorite(row_menu, PinSlot::Tile(ix))),
                 section: None,
             },
             self.workspace.clone(),

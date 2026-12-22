@@ -889,6 +889,18 @@ impl Workspace {
         }
     }
 
+    /// Puts the cursor on the last item of the card; `false` when it is closed or empty.
+    pub(in crate::workspace) fn to_last_on_shelf(&self, cx: &mut Context<Self>) -> bool {
+        self.sidebar.update(cx, |s, cx| {
+            let last = s.shelf.entries.len().checked_sub(1);
+            let went = s.shelf_open && last.is_some_and(|ix| s.go_to_shelf_item(ix));
+            if went {
+                cx.notify();
+            }
+            went
+        })
+    }
+
     /// Up and Down on an item: the next one, drawn or not, with the selection reaching from where
     /// it started to there when `extend` (Shift). `false` when the cursor isn't on an item, or
     /// leaves them.
