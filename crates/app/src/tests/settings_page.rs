@@ -1182,6 +1182,29 @@ fn welcome_tip_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
     crate::motion::force_for_test(false);
 }
 
+/// While the settings file can't be read, a note in the corner says that nothing is saved, in
+/// place of the others there, until it is closed.
+#[gpui::test]
+fn a_note_says_that_settings_are_not_saved(cx: &mut TestAppContext) {
+    use crate::settings::SettingsStore;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    assert!(cx.debug_bounds("unsaved-note").is_none());
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.unsaved_note = true;
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("unsaved-note").is_some());
+    let close = cx.debug_bounds("unsaved-note-close").expect("drawn");
+    cx.simulate_click(close.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("unsaved-note").is_none());
+}
+
 /// Settings › File operations › Copy and move: the dropdown for a drag with no key held opens on
 /// the current choice, and picking the other one changes the setting (the store writes it to
 /// disk).

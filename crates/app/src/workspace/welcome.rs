@@ -1694,49 +1694,78 @@ impl Workspace {
         if !self.pages.welcome_tip || crate::update::UpdateState::has_news(cx) {
             return None;
         }
-        let text = t!("welcome.tip").into_owned();
-        let close = crate::components::IconButton::new(
-            "welcome-tip-close",
-            Icon::Close,
-            t!("palette.hint_close"),
-        )
-        .size(crate::components::IconButtonSize::Medium)
-        .quiet()
-        .into_div()
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.pages.welcome_tip = false;
-            cx.notify();
-        }));
-        Some(crate::motion::corner_card(
-            div()
-                .id("welcome-tip")
-                .debug_selector(|| "welcome-tip".to_owned())
-                .a11y_live(gpui::Role::Status, text.clone())
-                .occlude()
-                .w_full()
-                .p(theme::s_16())
-                .flex()
-                .items_start()
-                .gap(theme::s_12())
-                .rounded(theme::r_12())
-                .bg(theme::overlay())
-                .shadow(theme::elev_float())
-                .text_size(theme::fs_13())
-                .child(
-                    svg()
-                        .path(Icon::Info.path())
-                        .flex_none()
-                        .mt(theme::s_2())
-                        .size(theme::icon())
-                        .text_color(theme::signal()),
-                )
-                .child(div().flex_1().min_w_0().child(text))
-                .child(close)
-                .with_animation("welcome-tip-appear", crate::motion::enter(), |el, t| {
-                    crate::motion::slide_in(el, t, 0., crate::motion::SLIDE)
-                }),
+        Some(corner_note(
+            "welcome-tip",
+            t!("welcome.tip").into_owned(),
+            cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.pages.welcome_tip = false;
+                cx.notify();
+            }),
         ))
     }
+
+    /// Says that changes aren't saved while the settings file can't be read, until it is or the
+    /// note's × is clicked. It goes before the other notes in its corner.
+    pub(super) fn render_unsaved_note(cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !SettingsStore::global(cx).read(cx).unsaved_note {
+            return None;
+        }
+        Some(corner_note(
+            "unsaved-note",
+            t!("settings.unsaved_note").into_owned(),
+            |_, _, cx| {
+                SettingsStore::global(cx).update(cx, |store, cx| {
+                    store.unsaved_note = false;
+                    cx.notify();
+                });
+            },
+        ))
+    }
+}
+
+/// A note in the window's corner that `close` takes away. Read out as it appears; it doesn't take
+/// the keyboard.
+fn corner_note(
+    id: &'static str,
+    text: String,
+    close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let close =
+        crate::components::IconButton::new((id, 0_usize), Icon::Close, t!("palette.hint_close"))
+            .selector(format!("{id}-close"))
+            .size(crate::components::IconButtonSize::Medium)
+            .quiet()
+            .into_div()
+            .on_click(close);
+    crate::motion::corner_card(
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .a11y_live(gpui::Role::Status, text.clone())
+            .occlude()
+            .w_full()
+            .p(theme::s_16())
+            .flex()
+            .items_start()
+            .gap(theme::s_12())
+            .rounded(theme::r_12())
+            .bg(theme::overlay())
+            .shadow(theme::elev_float())
+            .text_size(theme::fs_13())
+            .child(
+                svg()
+                    .path(Icon::Info.path())
+                    .flex_none()
+                    .mt(theme::s_2())
+                    .size(theme::icon())
+                    .text_color(theme::signal()),
+            )
+            .child(div().flex_1().min_w_0().child(text))
+            .child(close)
+            .with_animation((id, 1_usize), crate::motion::enter(), |el, t| {
+                crate::motion::slide_in(el, t, 0., crate::motion::SLIDE)
+            }),
+    )
 }
 
 /// Whether What's new after an update offers the page: only the first time (it is recorded

@@ -69,6 +69,8 @@ mod held_up;
 mod idle;
 mod integration_api;
 mod item_decoration;
+#[cfg(windows)]
+mod kept_files;
 mod kept_search;
 mod keyboard_reach;
 mod known_folder_icons;

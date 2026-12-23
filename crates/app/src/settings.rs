@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::explorer::groups::Grouping;
 use crate::explorer::{IconSize, ViewMode};
+use crate::json_store::{self, Parsed, Step};
 use crate::session_state::SessionKeeper;
 
 mod groups;
@@ -103,7 +104,7 @@ pub(crate) enum SidebarSection {
     Favorites,
     ThisPc,
     Network,
-    /// Added in 0.11; 0.10 skips the name (`known_sections`) and shows the Shelf.
+    /// Added in 0.11; 0.10 skips the name and shows the Shelf.
     Shelf,
     /// The Recycle Bin's row, a section of its own since 0.13 (#1026): hidden while it isn't
     /// pinned (`Settings::recycle_pinned`), never stored in `hidden_sections`.
@@ -132,43 +133,6 @@ impl HomePart {
             Self::Recent => "recent",
         }
     }
-}
-
-/// Reads the collapsed sections, skipping names this version doesn't know (a section added later):
-/// one unknown name must not fail the whole file, which would fall back to the defaults.
-fn known_sections<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<SidebarSection>, D::Error> {
-    let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
-    let mut out: Vec<SidebarSection> = Vec::new();
-    for section in raw
-        .into_iter()
-        .filter_map(|v| serde_json::from_value(v).ok())
-    {
-        if !out.contains(&section) {
-            out.push(section);
-        }
-    }
-    Ok(out)
-}
-
-/// Reads a list of keys (the arranged regions' orders and hidden items, `layout.rs`): anything
-/// but a list of strings is left out, with a warning, instead of failing the whole file, which
-/// would fall back to the defaults. Keys this version doesn't know are kept here and skipped
-/// where they are used.
-fn string_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
-    let raw = serde_json::Value::deserialize(deserializer)?;
-    let serde_json::Value::Array(values) = raw else {
-        log::warn!("settings: a list of keys is {raw}; using an empty one");
-        return Ok(Vec::new());
-    };
-    Ok(values
-        .into_iter()
-        .filter_map(|v| match v {
-            serde_json::Value::String(key) => Some(key),
-            _ => None,
-        })
-        .collect())
 }
 
 /// Reads a setting a later version may add values to (an enum): a value this version doesn't
@@ -1529,6 +1493,11 @@ pub(crate) struct Settings {
     /// Never holds [`HANDLED_KEYS`].
     #[serde(flatten)]
     pub(crate) other: serde_json::Map<String, serde_json::Value>,
+    /// The entries of the lists above this version can't read (a later version's, a slip in an
+    /// edit by hand), by setting, each with its place in the list: written back there as they were
+    /// ([`to_file`]).
+    #[serde(skip)]
+    pub(crate) kept: std::collections::BTreeMap<String, Vec<(usize, serde_json::Value)>>,
 }
 
 impl Default for Settings {
@@ -1708,6 +1677,7 @@ impl Default for Settings {
             onboarding_done: false,
             onboarding_offered: false,
             other: serde_json::Map::new(),
+            kept: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -2304,36 +2274,71 @@ pub(crate) struct SettingsStore {
     /// There was no settings file at startup: Arke runs for the first time with this profile.
     pub(crate) first_run: bool,
     path: Option<PathBuf>,
+    /// Asks for another try at once at reading the file, while it can't be read.
+    again: Option<flume::Sender<()>>,
+    /// The file couldn't be read for some time, so no change is saved: the windows say so until it
+    /// is read or the note is closed (`workspace/welcome.rs`).
+    pub(crate) unsaved_note: bool,
     save_task: Option<Task<()>>,
     /// Changes made so far; each write says which change it holds (see [`save_change`]).
     changes: u64,
-    /// The newest change written to the file so far (see [`save_change`]).
-    written: Arc<parking_lot::Mutex<u64>>,
+    /// What the file holds so far (see [`save_change`]).
+    written: Arc<parking_lot::Mutex<Written>>,
     _quit: Option<Subscription>,
     /// The system going to sleep saves the session ([`crate::session_state::save_soon`]).
     _sleep: Option<Subscription>,
 }
 
-/// What the settings-load thread hands over: the settings, whether there was no file (a first
-/// run), and the session state.
-type LoadedFiles = (Settings, bool, crate::session_state::Loaded);
+/// What writing the settings has to know of the file.
+#[derive(Default)]
+struct Written {
+    /// The newest change in it.
+    change: u64,
+    /// See [`json_store::Loaded::uncopied`].
+    uncopied: bool,
+}
 
-/// Reads the settings file and the session file at startup, off the UI thread. A settings file
-/// that still held the session state (an older version's) is written again without it once the
-/// session file has it.
-fn read_files_at_start(path: &Path) -> LoadedFiles {
-    let (settings, first_run, bytes) = read_settings_at_start(path);
-    let state = crate::session_state::read_at_start(
-        &crate::session_state::path_beside(path),
-        bytes.as_deref(),
-    );
+/// What the settings-load thread hands over.
+struct LoadedFiles {
+    settings: Settings,
+    /// There was no settings file: a first run.
+    first_run: bool,
+    /// See [`json_store::Loaded::uncopied`].
+    uncopied: bool,
+    state: crate::session_state::Loaded,
+}
+
+/// Reads the settings file and the session file at startup, off the UI thread, by the rules of
+/// `json_store.rs`: an error is a file that can't be read now, to be tried again. The settings
+/// don't wait for the session's for `long`. A settings file that still held the session state (an
+/// older version's) is written again without it once the session file has it.
+fn read_files_at_start(path: &Path, long: bool) -> std::io::Result<LoadedFiles> {
+    let bytes = json_store::bytes(path)?;
+    let session_path = crate::session_state::path_beside(path);
+    let session = match json_store::bytes(&session_path) {
+        Err(err) if !long => return Err(err),
+        session => session,
+    };
+    let read = json_store::understood(path, bytes.as_deref(), |bytes| {
+        parse_noting(bytes, path).map(|(settings, unread)| Parsed {
+            value: settings,
+            whole: unread.is_empty(),
+        })
+    });
+    let state = crate::session_state::from_contents(&session_path, session, bytes.as_deref());
     if state.moved_out_of_settings
-        && let Err(err) = save(path, &settings)
+        && !read.uncopied
+        && let Err(err) = save(path, &read.value)
     {
         // The settings file keeps it: the next start finds it there and moves it again.
         log::warn!("failed to write settings {}: {err}", path.display());
     }
-    (settings, first_run, state)
+    Ok(LoadedFiles {
+        settings: read.value,
+        first_run: read.first,
+        uncopied: read.uncopied,
+        state,
+    })
 }
 
 pub(crate) struct GlobalSettings(pub(crate) Entity<SettingsStore>);
@@ -2348,38 +2353,40 @@ impl SettingsStore {
         #[cfg(test)]
         store.update(cx, |s, _| s.settings.pin_hint_seen = true);
         if let Some(path) = path {
-            let (tx, rx) = flume::bounded::<LoadedFiles>(1);
-            let spawned = std::thread::Builder::new()
-                .name("settings-load".into())
-                .spawn(move || {
-                    // No file (first run) still has to report "loaded" with defaults, otherwise nothing is saved until the next launch.
-                    let _ = tx.send(read_files_at_start(&path));
-                });
-            if spawned.is_ok() {
-                // Wait for the first window's devices (`startup_wait.rs`), no longer: if the file arrives
-                // in time the first window opens with the saved size, tabs and language; otherwise
-                // defaults are used and the file is applied when it arrives (e.g. %APPDATA% on a slow
-                // network). The UI thread does not touch the file, it only waits for the background result.
-                if let Some((loaded, first_run, state)) = crate::startup_wait::for_read(&rx) {
-                    store.update(cx, |store, cx| {
-                        store.first_run = first_run;
-                        store.merge_loaded(loaded, state, cx);
-                    });
-                    return store;
-                }
-                let weak = store.downgrade();
-                cx.spawn(async move |cx| {
-                    if let Ok((loaded, first_run, state)) = rx.recv_async().await {
-                        let _ = weak.update(cx, |store, cx| {
-                            store.first_run = first_run;
-                            store.merge_loaded(loaded, state, cx);
-                        });
-                    }
-                })
-                .detach();
-            }
+            // No file (first run) still has to report "loaded" with defaults, otherwise nothing is
+            // saved until the next launch.
+            let reading = json_store::read_on_thread("settings-load", move |long| {
+                read_files_at_start(&path, long)
+            });
+            let again = reading.again();
+            store.update(cx, |store, _| store.again = Some(again));
+            // Waits for the first window's devices (`startup_wait.rs`), no longer: if the file
+            // arrives in time the first window opens with the saved size, tabs and language;
+            // otherwise defaults are used and the file is applied when it arrives (e.g. %APPDATA%
+            // on a slow network). The UI thread does not touch the file, it only waits for the
+            // background result.
+            reading.follow(&store, true, Self::reading_went, cx);
         }
         store
+    }
+
+    /// How reading the files goes: they were read, or can't be for now.
+    fn reading_went(&mut self, step: Step<LoadedFiles>, cx: &mut Context<Self>) {
+        match step {
+            Step::Read(files) => self.merge_loaded(files, cx),
+            Step::Unreadable => {
+                self.unsaved_note = true;
+                cx.notify();
+            }
+        }
+    }
+
+    /// Tries a file that couldn't be read again now.
+    pub(crate) fn read_again(&self) {
+        if let Some(again) = &self.again {
+            // Full: it is asked for already.
+            let _ = again.try_send(());
+        }
     }
 
     /// The global settings on `path`, at the defaults until the file is read.
@@ -2403,6 +2410,8 @@ impl SettingsStore {
                 .is_some()
                 .then(|| cx.on_system_sleep(crate::session_state::save_soon)),
             path,
+            again: None,
+            unsaved_note: false,
             save_task: None,
             changes: 0,
             written: Arc::default(),
@@ -2421,8 +2430,9 @@ impl SettingsStore {
     /// The file read at last for [`Self::reading_slowly`].
     #[cfg(test)]
     pub(crate) fn finish_reading(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let (loaded, _, state) = read_files_at_start(path);
-        self.merge_loaded(loaded, state, cx);
+        let mut files = read_files_at_start(path, true).unwrap();
+        files.first_run = self.first_run;
+        self.merge_loaded(files, cx);
     }
 
     /// Global settings. Creates a memory-only copy when not initialized (unit tests).
@@ -2441,13 +2451,18 @@ impl SettingsStore {
     /// Applies the loaded files, keeping folders visited in the few milliseconds since startup
     /// (saved with the session, at its next save), and writes the settings if this start changed
     /// them.
-    fn merge_loaded(
-        &mut self,
-        mut loaded: Settings,
-        state: crate::session_state::Loaded,
-        cx: &mut Context<Self>,
-    ) {
+    fn merge_loaded(&mut self, files: LoadedFiles, cx: &mut Context<Self>) {
+        let LoadedFiles {
+            settings: mut loaded,
+            first_run,
+            uncopied,
+            state,
+        } = files;
         self.loaded = true;
+        self.first_run = first_run;
+        self.again = None;
+        self.unsaved_note = false;
+        self.written.lock().uncopied = uncopied;
         self.last_session_folder = state.state.recent.first().cloned();
         self.state.set_loaded(state, loaded.remember_folders);
         self.state
@@ -2490,6 +2505,8 @@ impl SettingsStore {
         cx.notify();
         if self.loaded {
             self.schedule_save(cx);
+        } else {
+            self.read_again();
         }
     }
 
@@ -2566,14 +2583,21 @@ impl SettingsStore {
 
 /// Writes the settings as of change number `change`, unless a newer change is already written
 /// (`written`): a write of an older one that finishes later is skipped, so the write at quit is
-/// never overwritten by one that started before it.
-fn save_change(path: &Path, settings: &Settings, change: u64, written: &parking_lot::Mutex<u64>) {
+/// never overwritten by one that started before it. One that fails is written with the next change,
+/// or at quit.
+fn save_change(
+    path: &Path,
+    settings: &Settings,
+    change: u64,
+    written: &parking_lot::Mutex<Written>,
+) {
     let mut written = written.lock();
-    if change <= *written {
+    if change <= written.change {
         return;
     }
-    match save(path, settings) {
-        Ok(()) => *written = change,
+    let saved = json_store::copy_first(path, &mut written.uncopied);
+    match saved.and_then(|()| save(path, settings)) {
+        Ok(()) => written.change = change,
         Err(err) => log::warn!("failed to write settings {}: {err}", path.display()),
     }
 }
@@ -2586,21 +2610,25 @@ pub(crate) fn default_path() -> Option<PathBuf> {
 /// Turns "Open folders in Arke" off in the settings file (for `--restore-explorer`, which runs
 /// without the UI). A missing file counts as off; an unreadable one is left untouched.
 pub(crate) fn turn_off_takeover(path: &Path) -> bool {
-    if !path.exists() {
-        return true;
-    }
-    let Some(mut settings) = load(path) else {
+    let bytes = match json_store::bytes(path) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return true,
+        Err(_) => return false,
+    };
+    let Some((mut settings, unread)) = parse_noting(&bytes, path) else {
         return false;
     };
     if !settings.open_folders_in_arke {
         return true;
     }
     settings.open_folders_in_arke = false;
+    // What can't be read of it isn't in what is written.
+    if !unread.is_empty() && json_store::keep_aside(path).is_err() {
+        return false;
+    }
     // The write leaves out what an older version kept of the session in the file: it goes to
     // the session file first, as at a start.
-    if let Ok(bytes) = std::fs::read(path) {
-        crate::session_state::read_at_start(&crate::session_state::path_beside(path), Some(&bytes));
-    }
+    crate::session_state::read_at_start(&crate::session_state::path_beside(path), Some(&bytes));
     save(path, &settings).is_ok()
 }
 
@@ -2638,66 +2666,6 @@ fn switch(bytes: &[u8], key: &str) -> bool {
 pub(crate) fn load(path: &Path) -> Option<Settings> {
     let bytes = std::fs::read(path).ok()?;
     parse_settings(&bytes, path)
-}
-
-/// Reads the settings file at startup, off the UI thread: the settings, and whether there was no
-/// file (a first run). A file that is there but can't be read is not a first run: defaults are
-/// used, for all of it or for the settings in it that can't be read, but the file is copied aside
-/// first ([`keep_unreadable`]), since the next change saves the defaults over it. This runs once
-/// per start, so a start makes at most one copy.
-#[cfg(test)]
-fn read_at_start(path: &Path) -> (Settings, bool) {
-    let (settings, first_run, _) = read_settings_at_start(path);
-    (settings, first_run)
-}
-
-/// [`read_at_start`], with the file's contents when it could be read (what an older version kept
-/// of the session in it is moved out from them, `session_state.rs`).
-fn read_settings_at_start(path: &Path) -> (Settings, bool, Option<Vec<u8>>) {
-    if let Ok(bytes) = std::fs::read(path)
-        && let Some((settings, unread)) = parse_noting(&bytes, path)
-    {
-        if !unread.is_empty() {
-            keep_unreadable(path);
-        }
-        return (settings, false, Some(bytes));
-    }
-    if !path.exists() {
-        return (Settings::default(), true, None);
-    }
-    keep_unreadable(path);
-    (Settings::default(), false, None)
-}
-
-/// Copies a settings file this version can't read (broken JSON, not an object), or not all of (a
-/// field of a type it doesn't expect), to `settings.json.unreadable-<unix seconds>` beside it: it holds the user's
-/// settings, perhaps a later version's, and the defaults used instead are saved over it at the
-/// next change. Returns where the copy went.
-fn keep_unreadable(path: &Path) -> Option<PathBuf> {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
-    let mut name = path.file_name()?.to_os_string();
-    name.push(format!(".unreadable-{secs}"));
-    let copy = path.with_file_name(name);
-    match std::fs::copy(path, &copy) {
-        Ok(_) => {
-            log::warn!(
-                "settings file {} can't be read in full; it was copied to {}",
-                path.display(),
-                copy.display()
-            );
-            Some(copy)
-        }
-        Err(err) => {
-            log::error!(
-                "settings file {} can't be read in full; copying it to {} failed: {err}",
-                path.display(),
-                copy.display()
-            );
-            None
-        }
-    }
 }
 
 /// Parses the settings file ([`parse_noting`]).
@@ -2764,14 +2732,30 @@ fn decode_noting(bytes: &[u8]) -> serde_json::Result<(Settings, Vec<String>)> {
 }
 
 fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+    let value = to_file(settings).map_err(std::io::Error::other)?;
+    json_store::write(path, &value)
+}
+
+/// The settings as a file holds them, with the list entries this version can't read back in their
+/// places ([`Settings::kept`]) and in a form 0.10 can read.
+fn to_file(settings: &Settings) -> serde_json::Result<serde_json::Value> {
+    let mut value = serde_json::to_value(settings)?;
+    if let Some(object) = value.as_object_mut() {
+        for (key, kept) in &settings.kept {
+            // Some lists aren't written while they are empty.
+            let list = object
+                .entry(key.as_str())
+                .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+            // Not a list any more: the setting is back at its default, without entries.
+            if let serde_json::Value::Array(list) = list {
+                for (at, entry) in kept {
+                    list.insert((*at).min(list.len()), entry.clone());
+                }
+            }
+        }
     }
-    let mut value = serde_json::to_value(settings).map_err(std::io::Error::other)?;
     downgrade_material(&mut value);
-    let json = serde_json::to_vec_pretty(&value).map_err(std::io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    arke_core::fs::replace_file(path, &tmp, json)
+    Ok(value)
 }
 
 /// "Open folders from other apps in a tab" before 0.7 (see [`Settings::migrate_single_window`]).
@@ -3250,11 +3234,10 @@ impl Settings {
 
 /// Serializes settings for export (pure).
 pub(crate) fn export_json(settings: &Settings) -> Result<Vec<u8>, BackupError> {
-    let mut value = serde_json::to_value(settings.for_export()).map_err(BackupError::Serialize)?;
+    let mut value = to_file(&settings.for_export()).map_err(BackupError::Serialize)?;
     if let Some(object) = value.as_object_mut() {
         object.insert(EXPORT_MARK.into(), serde_json::Value::from(1));
     }
-    downgrade_material(&mut value);
     serde_json::to_vec_pretty(&value).map_err(BackupError::Serialize)
 }
 
@@ -3581,8 +3564,9 @@ mod tests {
                 "session_windows": [{"tabs": [{"panes": ["C:\\a"]}], "active": 0, "place": null}]}"#,
         )
         .unwrap();
-        let (settings, first_run, state) = read_files_at_start(&path);
-        assert!(!first_run && settings.show_hidden);
+        let files = read_files_at_start(&path, false).unwrap();
+        let state = files.state;
+        assert!(!files.first_run && files.settings.show_hidden);
         assert!(state.moved_out_of_settings);
         assert_eq!(
             state.state.recent,
@@ -3597,7 +3581,7 @@ mod tests {
         let session = std::fs::read_to_string(crate::session_state::path_beside(&path)).unwrap();
         assert!(session.contains(r"C:\\b"), "{session}");
         // The next start finds nothing more to move, and the same session.
-        let (_, _, again) = read_files_at_start(&path);
+        let again = read_files_at_start(&path, false).unwrap().state;
         assert!(!again.moved_out_of_settings);
         assert_eq!(again.state, state.state);
     }
@@ -3837,7 +3821,7 @@ mod tests {
         let tmp_dir = tempfile::tempdir().unwrap();
         let dir = tmp_dir.path().to_path_buf();
         let path = dir.join("settings.json");
-        let written = parking_lot::Mutex::new(0);
+        let written = parking_lot::Mutex::new(Written::default());
         let with_pin = |p: &str| Settings {
             pinned: vec![PathBuf::from(p)],
             ..Settings::default()
@@ -3850,7 +3834,117 @@ mod tests {
         assert_eq!(load(&path).unwrap().pinned, [PathBuf::from(r"C:\new")]);
         save_change(&path, &with_pin(r"C:\newer"), 3, &written);
         assert_eq!(load(&path).unwrap().pinned, [PathBuf::from(r"C:\newer")]);
-        assert_eq!(*written.lock(), 3);
+        assert_eq!(written.lock().change, 3);
+    }
+
+    /// A settings file, or the session beside it, that another program holds is no first run and
+    /// no broken file: reading it is an error, to be tried again. The settings don't wait for the
+    /// session's for long.
+    #[test]
+    fn a_file_that_cant_be_read_now_is_not_a_first_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let session = crate::session_state::path_beside(&path);
+        // A folder in a file's place can be read as little as a file that is held.
+        std::fs::create_dir(&path).unwrap();
+        assert!(read_files_at_start(&path, false).is_err());
+        assert!(read_files_at_start(&path, true).is_err());
+        assert!(!turn_off_takeover(&path));
+        std::fs::remove_dir(&path).unwrap();
+
+        std::fs::write(&path, br#"{"show_hidden": true}"#).unwrap();
+        std::fs::create_dir(&session).unwrap();
+        assert!(read_files_at_start(&path, false).is_err());
+        let files = read_files_at_start(&path, true).unwrap();
+        assert!(files.settings.show_hidden && !files.first_run);
+        let in_folder = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(in_folder, 2, "nothing copied, nothing written");
+    }
+
+    /// A settings file that isn't understood and can't be copied aside isn't written over until
+    /// it is.
+    #[test]
+    fn a_broken_file_is_copied_before_the_first_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let written = parking_lot::Mutex::new(Written {
+            change: 0,
+            uncopied: true,
+        });
+        // A folder can't be copied as a file.
+        std::fs::create_dir(&path).unwrap();
+        save_change(&path, &Settings::default(), 1, &written);
+        assert!(path.is_dir() && written.lock().change == 0);
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, b"{ broken").unwrap();
+        save_change(&path, &Settings::default(), 1, &written);
+        assert!(load(&path).is_some() && written.lock().change == 1);
+        let copy = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|p| p.to_string_lossy().contains(".unreadable-"))
+            .unwrap();
+        assert_eq!(std::fs::read(copy).unwrap(), b"{ broken");
+    }
+
+    /// Entries of a list this version can't read are written back in their places, commands and
+    /// names of sections too, also into a backup; the entries around them are read. A list that
+    /// isn't one is what the file is copied aside for.
+    #[test]
+    fn list_entries_that_cant_be_read_are_kept() {
+        let file = serde_json::json!({
+            "version": SETTINGS_VERSION,
+            "pinned": ["D:\\a", {"path": "D:\\b", "color": "red"}, "D:\\c"],
+            "favorites": [7, "D:\\tile"],
+            "favorite_groups": ["Work"],
+            "hidden_sections": ["shelf", "someday"],
+            "menu_hidden": [3, "open"],
+            "commands": [
+                {"id": "1", "name": "One", "run": "a.exe {file}", "icon": "star"},
+                {"id": "2", "name": "Two", "run": {"later": "b.exe"}},
+            ],
+        });
+        let (mut settings, unread) =
+            parse_noting(file.to_string().as_bytes(), Path::new("settings.json")).unwrap();
+        assert!(unread.is_empty(), "{unread:?}");
+        assert_eq!(
+            settings.pinned,
+            [PathBuf::from(r"D:\a"), PathBuf::from(r"D:\c")]
+        );
+        assert_eq!(settings.menu_hidden, ["open"]);
+        assert_eq!(settings.commands.len(), 1);
+
+        let lists = [
+            "pinned",
+            "favorites",
+            "favorite_groups",
+            "hidden_sections",
+            "menu_hidden",
+        ];
+        let written = to_file(&settings).unwrap();
+        for key in lists {
+            assert_eq!(written[key], file[key], "{key}");
+        }
+        assert_eq!(written["commands"][0]["icon"], "star");
+        assert_eq!(written["commands"][1], file["commands"][1]);
+        let backup: serde_json::Value =
+            serde_json::from_slice(&export_json(&settings).unwrap()).unwrap();
+        assert_eq!(backup["pinned"], file["pinned"]);
+
+        // Fewer entries around it now, and tiles back at the defaults.
+        settings.pinned.clear();
+        settings.favorites = None;
+        let written = to_file(&settings).unwrap();
+        assert_eq!(
+            written["pinned"],
+            serde_json::json!([{"path": "D:\\b", "color": "red"}])
+        );
+        assert!(written["favorites"].is_null());
+
+        let odd = br#"{"pinned": "D:\\a", "commands": {}, "nav_hidden": 3, "show_hidden": true}"#;
+        let (odd, unread) = parse_noting(odd, Path::new("settings.json")).unwrap();
+        assert!(odd.show_hidden && odd.pinned.is_empty() && odd.commands.is_empty());
+        assert_eq!(unread.len(), 3, "{unread:?}");
     }
 
     /// Settings saved before the Recycle Bin moved into the pinned list keep it pinned.
@@ -4560,6 +4654,7 @@ mod tests {
             },
             // `material`, `theme`, `update_channel_choice` and `tint`: their defaults.
             other: future_keys(),
+            kept: [("hidden_sections".to_owned(), vec![(1, "someday".into())])].into(),
             ..Settings::default()
         };
         assert_eq!(loaded, expected);
@@ -4922,6 +5017,10 @@ mod tests {
                     })
                 })
                 .collect()
+        };
+        let read_at_start = |path: &Path| {
+            let files = read_files_at_start(path, false).unwrap();
+            (files.settings, files.first_run)
         };
         // A value of another type costs only its own setting.
         let rest = Settings {
