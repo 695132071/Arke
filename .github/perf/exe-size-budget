@@ -12,7 +12,8 @@
 # more languages, RSA host keys for SFTP (0.35 MB) and the rules of .gitignore (0.2 MB). The
 # shipped 0.15.0-rc.1 is 69,925,376: the clips that show what's new (2.3 MB, 24 files in light and
 # dark), kept as they are because smaller ones look worse. Pull requests don't see them: a build has
-# the next version's clips only from its RC on.
+# the next version's clips only from its RC on. The welcome page's clips of searching and of two
+# folders side by side add 0.8 MB; its other four are the same files as in what's new, stored once.
 # Raising it is a deliberate change: do it in the pull request that adds the weight, with a reason
 # in the commit message.
-70500000
+71100000
