@@ -1,11 +1,13 @@
 ---
 default: patch
+area: network
+issues: [2517]
 ---
 
-A folder on the network that isn't a Windows share, such as a Novell/OES one, no longer stops Windows with a blue screen when it is opened (#2517)
+Opening a Novell/OES or similar network folder no longer causes a blue screen
 
 <!-- zh-TW -->
-打開不是由 Windows 內建共用提供的網路資料夾（例如 Novell／OES）時，不會再讓 Windows 藍畫面 (#2517)
+開啟 Novell／OES 等網路資料夾不再藍畫面
 
 <!-- zh-CN -->
-打开不是由 Windows 内置共享提供的网络文件夹（例如 Novell／OES）时，不会再让 Windows 蓝屏 (#2517)
+打开 Novell／OES 等网络文件夹不再蓝屏

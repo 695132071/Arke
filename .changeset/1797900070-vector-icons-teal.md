@@ -1,11 +1,13 @@
 ---
 default: patch
+area: views
+issues: [2401]
 ---
 
-The icons of vector drawings (.ai, .eps, .svg) are teal instead of pink, so they can be told from photos at a glance (#2401)
+Icons of vector drawings are teal, to tell them from photos
 
 <!-- zh-TW -->
-向量圖（.ai、.eps、.svg）的圖示從粉紫色改成藍綠色，一眼就能和照片分開 (#2401)
+向量圖的圖示改成藍綠色，和照片分開
 
 <!-- zh-CN -->
-矢量图（.ai、.eps、.svg）的图标从粉紫色改成蓝绿色，一眼就能和照片区分 (#2401)
+矢量图的图标改成蓝绿色，和照片分开

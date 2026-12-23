@@ -1,11 +1,13 @@
 ---
 default: patch
+area: tabs
+issues: [2497]
 ---
 
-With a large interface scale on a narrow screen, the window no longer reaches past the screen's edges (#2497)
+With a large interface scale, the window no longer reaches past the screen
 
 <!-- zh-TW -->
-螢幕較窄又把介面縮放調大時，視窗不再超出螢幕邊緣 (#2497)
+介面放大時視窗不再超出螢幕
 
 <!-- zh-CN -->
-屏幕较窄又把界面缩放调大时，窗口不再超出屏幕边缘 (#2497)
+界面放大时窗口不再超出屏幕

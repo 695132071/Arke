@@ -1,11 +1,13 @@
 ---
-default: minor
+default: patch
+area: sidebar
+issues: [2317]
 ---
 
-A disc drive shows the name of the disc in it, without a usage bar that is always red (#2317)
+A disc drive shows the disc's name, without a red bar that is always full
 
 <!-- zh-TW -->
-光碟機會顯示裡面那片光碟的名稱，也不再有一條永遠滿格的紅色用量條 (#2317)
+光碟機顯示光碟名稱，不再有滿格紅條
 
 <!-- zh-CN -->
-光驱会显示里面那张光盘的名称，也不再有一条永远满格的红色用量条 (#2317)
+光驱显示光盘名称，不再有满格红条

@@ -1,11 +1,13 @@
 ---
 default: minor
+area: settings
+issues: [2326]
 ---
 
-Arke also speaks Slovak and Czech, and so does its installer (#2326)
+Arke speaks Slovak and Czech
 
 <!-- zh-TW -->
-Arke 新增斯洛伐克文和捷克文，安裝程式也一起支援 (#2326)
+新增斯洛伐克文、捷克文
 
 <!-- zh-CN -->
-Arke 新增斯洛伐克语和捷克语，安装程序也一并支持 (#2326)
+新增斯洛伐克语、捷克语

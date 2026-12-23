@@ -1,11 +1,12 @@
 ---
 default: patch
+area: tabs
 ---
 
-With the tabs in the sidebar, a split tab is now as tall as the others, so splitting no longer moves the tabs below it
+A split tab in the sidebar is as tall as the other tabs
 
 <!-- zh-TW -->
-分頁放在側邊欄時，分割的分頁和其他分頁一樣高，分割時下方的分頁不再移位
+側邊欄裡分割的分頁和其他分頁一樣高
 
 <!-- zh-CN -->
-标签页放在侧边栏时，拆分的标签页和其他标签页一样高，拆分时下方的标签页不再移位
+侧边栏里拆分的标签页和其他标签页一样高

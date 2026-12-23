@@ -1,11 +1,13 @@
 ---
 default: patch
+area: menu
+issues: [2445]
 ---
 
-Pinning a right-click command made another program's command of the same name disappear from the menu; it stays now, and the pin stays on the one you pinned (#2445)
+Pinning a command no longer hides another program's command of the same name
 
 <!-- zh-TW -->
-固定右鍵選單的一個指令後，另一個程式的同名指令會從選單消失；現在會保留，固定的位置也會留在你固定的那一個 (#2445)
+固定同名指令時，另一個程式的不再消失
 
 <!-- zh-CN -->
-固定右键菜单的一个命令后，另一个程序的同名命令会从菜单里消失；现在会保留，固定位置也会留在你固定的那一个上 (#2445)
+固定同名命令时，另一个程序的不再消失

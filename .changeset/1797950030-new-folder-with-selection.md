@@ -1,11 +1,13 @@
 ---
 default: patch
+area: files
+issues: [2385]
 ---
 
-"New folder" stays in the toolbar while items are selected (#2385)
+"New folder" stays in the toolbar while files are selected
 
 <!-- zh-TW -->
-選取項目時，工具列仍保留「新增資料夾」按鈕 (#2385)
+選取檔案時，工具列仍有「新增資料夾」
 
 <!-- zh-CN -->
-选中项目时，工具栏仍保留“新建文件夹”按钮 (#2385)
+选中文件时，工具栏仍有“新建文件夹”
