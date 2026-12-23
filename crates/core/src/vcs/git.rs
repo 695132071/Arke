@@ -122,7 +122,7 @@ pub(super) fn records(
     if entry.kind != EntryKind::File {
         return Ok(Some(git));
     }
-    let text = fs.read_head(&git, 64 * 1024).map_err(|_| Unread)?;
+    let text = fs.read_head(&git, 64 * 1024).map_err(|_why| Unread)?;
     let named = std::str::from_utf8(&text)
         .ok()
         .and_then(|text| text.lines().next()?.strip_prefix("gitdir:"));
@@ -193,7 +193,7 @@ impl<'a> Repository<'a> {
         let at = records.join("index");
         let index = match fs.stat(&at) {
             Ok(entry) => {
-                let bytes = fs.read(&at, u64::MAX).map_err(|_| Unread)?;
+                let bytes = fs.read(&at, u64::MAX).map_err(|_why| Unread)?;
                 Some((bytes, entry.modified.map(nanos_of)))
             }
             Err(err) if err.kind() == ErrorKind::NotFound => None,

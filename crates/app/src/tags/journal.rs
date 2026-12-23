@@ -127,7 +127,7 @@ fn run(
         let heard = match failing {
             None => asked
                 .recv()
-                .map_err(|_| flume::RecvTimeoutError::Disconnected),
+                .map_err(|flume::RecvError::Disconnected| flume::RecvTimeoutError::Disconnected),
             Some(since) => asked.recv_timeout(next_try(since)),
         };
         let over = matches!(heard, Err(flume::RecvTimeoutError::Disconnected));
@@ -215,13 +215,13 @@ impl File {
             .append(true)
             .open(&self.path)?;
         let end = file.seek(SeekFrom::End(0))?;
-        let mut last = [b'\n'];
+        let mut last = *b"\n";
         if end > 0 {
             file.seek(SeekFrom::Start(end - 1))?;
             file.read_exact(&mut last)?;
         }
         self.whole = Some(end);
-        if last != [b'\n'] {
+        if last != *b"\n" {
             file.write_all(b"\n")?;
         }
         file.write_all(lines.as_bytes())?;
