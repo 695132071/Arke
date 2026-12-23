@@ -1,11 +1,12 @@
 ---
 default: patch
+area: files
 ---
 
-A partial file left by a crash while compressing no longer stops the next compression to the same name
+A file left behind by an interrupted compression no longer blocks the next one
 
 <!-- zh-TW -->
-壓縮途中當掉留下的未完成檔案，不再讓之後壓縮成相同名稱時失敗
+壓縮到一半中斷留下的檔案，不再害下一次壓縮失敗
 
 <!-- zh-CN -->
-压缩途中崩溃留下的未完成文件，不再让之后压缩成相同名称时失败
+压缩到一半中断留下的文件，不再导致下一次压缩失败
