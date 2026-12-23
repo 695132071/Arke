@@ -349,3 +349,72 @@ fn imported_commands_wait_for_a_yes(cx: &mut TestAppContext) {
     press_as(cx, "Button", &t!("backup.undo"));
     assert_eq!(settings(cx).commands, mine);
 }
+
+/// The other settings that run programs wait for a yes as the commands do, and are all shown; one
+/// the file has none for is applied, and "Undo" brings back the user's own.
+#[gpui::test]
+fn imported_programs_wait_for_a_yes(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let programs = |copy: &str, preview: &str, switch: &str, open_with: &[&str]| Settings {
+        external_copy: copy.into(),
+        external_preview: preview.into(),
+        external_preview_switch: switch.into(),
+        open_with_extra: open_with.iter().map(PathBuf::from).collect(),
+        ..Settings::default()
+    };
+    let from = Settings {
+        show_hidden: true,
+        ..programs(
+            "",
+            "theirs.exe {file}",
+            "Go|{file}",
+            &["mine.exe", "their.exe"],
+        )
+    };
+    let path = tmp.path().join("their.json");
+    std::fs::write(&path, crate::settings::export_json(&from).unwrap()).unwrap();
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (_ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\w");
+    let mine = programs("copy.exe {sources}", "mine.exe {file}", "", &["mine.exe"]);
+    change(cx, |s| {
+        s.external_copy.clone_from(&mine.external_copy);
+        s.external_preview.clone_from(&mine.external_preview);
+        s.open_with_extra.clone_from(&mine.open_with_extra);
+    });
+    let runs = |s: &Settings| {
+        (
+            s.external_copy.clone(),
+            s.external_preview.clone(),
+            s.external_preview_switch.clone(),
+            s.open_with_extra.clone(),
+        )
+    };
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.page_general"));
+    expand_card(cx, &t!("backup.title"));
+    settings_page::browse_to_import(cx, &shell, path);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !settings(cx).show_hidden {
+        assert!(Instant::now() < deadline, "never imported");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    let imported = settings(cx);
+    assert!(imported.external_copy.is_empty(), "turned off, as there");
+    assert_eq!(
+        runs(&Settings {
+            external_copy: mine.external_copy.clone(),
+            ..imported
+        }),
+        runs(&mine),
+        "nothing of theirs yet"
+    );
+    press_as(cx, "Button", &t!("owncmd.import_add"));
+    assert_eq!(runs(&settings(cx)), runs(&from));
+    assert!(cx.debug_bounds("backup-commands").is_none());
+    press_as(cx, "Button", &t!("backup.undo"));
+    assert_eq!(runs(&settings(cx)), runs(&mine));
+}
