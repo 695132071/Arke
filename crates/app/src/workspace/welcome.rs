@@ -130,7 +130,8 @@ pub(crate) struct WelcomePage {
     /// One per tile group ([`Group`]).
     groups: Vec<FocusHandle>,
     scroll: ScrollHandle,
-    /// The sidebar's places, for telling which pins are favorites already.
+    /// The sidebar's places, for telling which pins are favorites already: read along with the
+    /// pins where the window had none yet.
     places: Arc<[Place]>,
     _redraw: Vec<Subscription>,
 }
@@ -196,14 +197,21 @@ impl WelcomePage {
     }
 
     /// Reads Quick access in the background, keeping the folders that aren't favorites yet, all
-    /// ticked.
+    /// ticked. A first run opens the page before the window's places are read: they are read here
+    /// then, or the default tiles would look like no favorites at all, and Get started would
+    /// leave only the pins of them.
     fn read_pins(shell: Arc<dyn Shell>, places: Arc<[Place]>, cx: &mut Context<Self>) {
         let (tx, rx) = flume::bounded(1);
         crate::explorer::spawn_thread("welcome-pins", move || {
-            let _ = tx.send(shell.quick_access_pinned());
+            let places = if places.is_empty() {
+                shell.load_places().into()
+            } else {
+                places
+            };
+            let _ = tx.send((shell.quick_access_pinned(), places));
         });
         cx.spawn(async move |this, cx| {
-            let pinned = rx.recv_async().await.ok().flatten();
+            let (pinned, places) = rx.recv_async().await.unwrap_or_default();
             let _ = this.update(cx, |page, cx| {
                 page.pins = match pinned {
                     None => Pins::Failed,
@@ -219,6 +227,7 @@ impl WelcomePage {
                         )
                     }
                 };
+                page.places = places;
                 cx.notify();
             });
         })

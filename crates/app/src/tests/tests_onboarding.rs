@@ -239,6 +239,32 @@ fn the_recommended_values_leave_windows_alone(cx: &mut TestAppContext) {
     );
 }
 
+/// The page opens before the window's places are read on a first run: the default tiles count as
+/// favorites all the same, so Get started doesn't cut them down to the ones Windows has pinned.
+#[gpui::test]
+fn get_started_keeps_the_default_favorites(cx: &mut TestAppContext) {
+    let desktop = PathBuf::from(r"C:\home\Desktop");
+    let shell = Arc::new(FakeShell::default());
+    shell.extra_places.lock().push(Place {
+        label: "Music".into(),
+        path: PathBuf::from(r"C:\home\Music"),
+        kind: PlaceKind::Folder(KnownFolder::Music),
+    });
+    *shell.quick_access.lock() = Some(vec![desktop]);
+    let (ws, cx) = start_with(cx, shell);
+    cx.update(|_, cx| {
+        let view = ws.read(cx).active_view().clone();
+        view.update(cx, |view, _| view.set_places(Arc::default()));
+    });
+    first_run(cx);
+    click(cx, "welcome-customize");
+    wait_for(cx, "the pins", |cx| {
+        cx.debug_bounds("welcome-pins-none").is_some() || cx.debug_bounds("welcome-pin-0").is_some()
+    });
+    click(cx, "welcome-start");
+    assert_eq!(settings(cx).favorites, None, "the default tiles stay");
+}
+
 /// Esc leaves the page changing nothing: the tab shows its folder, and the page isn't offered
 /// again.
 #[gpui::test]
