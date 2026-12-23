@@ -290,6 +290,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_highlights();
         self.focus_active(window, cx);
         let action = command.action();
         window.defer(cx, move |window, cx| window.dispatch_action(action, cx));

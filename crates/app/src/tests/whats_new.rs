@@ -12,14 +12,14 @@ use crate::build_info::Channel;
 use crate::settings::SettingsStore;
 use crate::update::{Release, UpdateState};
 
-fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut crate::settings::Settings)) {
+pub(super) fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut crate::settings::Settings)) {
     cx.update(|_, cx| SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx)));
     cx.run_until_parked();
 }
 
 /// Starts over as a release build of `version` (what a restart after an update does), with the
 /// settings the previous version left.
-fn restart_as(
+pub(super) fn restart_as(
     ws: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     version: &str,
@@ -65,7 +65,7 @@ fn page_versions(cx: &mut VisualTestContext) -> Option<Vec<(String, bool)>> {
 }
 
 /// Clicks what `id` names, in the window or in a menu's own window (a dropdown's list).
-fn click(cx: &mut VisualTestContext, id: &'static str) {
+pub(super) fn click(cx: &mut VisualTestContext, id: &'static str) {
     if let Some(bounds) = cx.debug_bounds(id) {
         cx.simulate_click(bounds.center(), Modifiers::none());
         cx.run_until_parked();
@@ -653,7 +653,7 @@ fn turned_off_shows_neither_the_page_nor_the_notice(cx: &mut TestAppContext) {
 }
 
 /// A small WebP for a card, all one color.
-fn picture() -> Vec<u8> {
+pub(super) fn picture() -> Vec<u8> {
     let image = image::RgbaImage::from_pixel(32, 18, image::Rgba([40, 80, 120, 255]));
     let mut out = std::io::Cursor::new(Vec::new());
     image.write_to(&mut out, image::ImageFormat::WebP).unwrap();

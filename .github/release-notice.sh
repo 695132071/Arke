@@ -86,6 +86,8 @@ if [ ! -s "$notes/en" ]; then
         my @lines = grep { /\S/ } split /\n/, ($by{$lang} // "");
         # A highlight starts with its card title ("# Title"): the notes are the text alone.
         shift @lines if @lines && $lines[0] =~ /^#\s/;
+        # Its steps ("## Step") are for the page Arke shows after the update.
+        for my $i (0 .. $#lines) { if ($lines[$i] =~ /^##\s/) { $#lines = $i - 1; last } }
         my $text = join " ", @lines;
         next unless $text =~ /\S/;
         open my $f, ">>", "$dir/$lang" or die;

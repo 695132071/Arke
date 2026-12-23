@@ -92,6 +92,7 @@ impl Render for Workspace {
         self.sync_history_pages(cx);
         self.whats_new_follow_navigation(cx);
         self.welcome_follow_navigation(cx);
+        self.highlights_follow(window, cx);
         // Once the pages followed the navigation: what the tab shows now is settled.
         self.keys_follow_content(window, cx);
         self.run_kept_searches(cx);
@@ -128,7 +129,10 @@ impl Render for Workspace {
         let props = self.sidebar_props(cx);
         self.sidebar.update(cx, |s, cx| s.set_props(props, cx));
         self.begin_layout_frame(cx);
-        let body = self.render_body(start_clock, window, cx);
+        let highlights = self.render_highlights();
+        let covered = highlights.is_some();
+        let body = highlights
+            .unwrap_or_else(|| self.render_body(start_clock, window, cx).into_any_element());
         // The layout editor, while it is open, over the window as it is drawn (`edit_layout.rs`);
         // nothing of it is built otherwise.
         let editor = self.render_layout_editor(window, cx);
@@ -339,7 +343,7 @@ impl Render for Workspace {
             .children(self.render_split_drop_zone(cx))
             // Horizontal tabs: the pin zone floats under the start of the strip, where the pinned
             // tabs are, without moving the tabs.
-            .when(horizontal, |d| {
+            .when(horizontal && !covered, |d| {
                 d.children(self.pin_drop_zone(cx).map(|zone| {
                     // An opaque card under the accent wash, since it covers the panes (and keeps
                     // the drop from reaching what is under it). The strip is under the title row
@@ -366,6 +370,8 @@ impl Render for Workspace {
             // One note at a time in the corner.
             .map(|d| match Self::render_unsaved_note(cx) {
                 Some(note) => d.child(note),
+                // The other notes wait until the highlights are read.
+                None if covered => d,
                 None => d
                     .children(self.render_welcome_tip(cx))
                     .children(update_page::update_notice(cx))

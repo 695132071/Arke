@@ -486,6 +486,12 @@ const SURFACES: &[Surface] = &[
         ],
     },
     Surface {
+        name: "highlights",
+        kind: Kind::Dialog,
+        open: super::whats_new_steps::open_steps,
+        sources: &["dialog-role:workspace/highlights_page.rs"],
+    },
+    Surface {
         name: "Quick look",
         kind: Kind::Overlay,
         open: |ws, cx| {
@@ -804,6 +810,53 @@ fn close_windows(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
 }
 
+/// The controls of the open dialog Tab didn't come to (`reached`, by description; `stops`, by id),
+/// nor the arrows in a group whose items take the focus themselves. `count` is how many there are.
+fn never_reached(
+    cx: &mut VisualTestContext,
+    mut reached: BTreeSet<String>,
+    stops: &BTreeSet<accesskit::NodeId>,
+    count: usize,
+) -> Vec<String> {
+    let screen = Screen::read(cx);
+    let root = dialog_root(&screen);
+    let now = root.as_ref().map_or_else(Vec::new, controls_of);
+    let mut missed: Vec<_> = now
+        .iter()
+        .filter(|(node, within)| {
+            !reached.contains(&desc(node)) && !within.is_some_and(|w| stops.contains(&w))
+        })
+        .map(|(node, within)| (desc(node), *within))
+        .collect();
+    drop(screen);
+    // Tab lands on one of the group's items, and the arrows go on from there.
+    let groups: BTreeSet<_> = missed.iter().filter_map(|(_, within)| *within).collect();
+    for group in groups {
+        for _ in 0..count + 4 {
+            cx.simulate_keystrokes("tab");
+            cx.run_until_parked();
+            let screen = Screen::read(cx);
+            let at = screen.focused().map(|n| n.id());
+            let in_group = screen.nodes().any(|n| {
+                n.id() == group && n.descendants().iter().any(|item| Some(item.id()) == at)
+            });
+            if in_group {
+                break;
+            }
+        }
+        for _ in 0..count {
+            cx.simulate_keystrokes("down");
+            cx.run_until_parked();
+            reached.extend(Screen::read(cx).focused().map(|n| desc(&n)));
+        }
+    }
+    missed.retain(|(at, _)| !reached.contains(at));
+    missed
+        .iter()
+        .map(|(at, _)| format!("Tab never reaches {at}"))
+        .collect()
+}
+
 fn check_dialog(
     surface: &Surface,
     ws: &Entity<Workspace>,
@@ -854,16 +907,7 @@ fn check_dialog(
             }
         }
     }
-    let screen = Screen::read(cx);
-    let root = dialog_root(&screen);
-    let now = root.as_ref().map_or_else(Vec::new, controls_of);
-    for (node, within) in &now {
-        let ok = reached.contains(&desc(node)) || within.is_some_and(|w| stops.contains(&w));
-        if !ok {
-            problems.push(format!("Tab never reaches {}", desc(node)));
-        }
-    }
-    drop(screen);
+    problems.extend(never_reached(cx, reached, &stops, controls.len()));
     // A flyout a press leaves open on the same choices: Enter and Space press them all in one
     // window each.
     if STAYS_OPEN.contains(&surface.name) {
@@ -1387,6 +1431,7 @@ keyboard_reach_tests! {
     remove_arke_by_keyboard => "remove Arke",
     reset_settings_by_keyboard => "reset settings",
     command_palette_by_keyboard => "command palette",
+    highlights_by_keyboard => "highlights",
     tag_list_by_keyboard => "list of tags",
     quick_look_by_keyboard => "Quick look",
     sort_flyout_by_keyboard => "sort flyout",

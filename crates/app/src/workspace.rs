@@ -38,6 +38,7 @@ mod events;
 mod follow_rename;
 mod fresh;
 mod grain;
+mod highlights_page;
 mod home_page;
 mod kept_search;
 mod look;

@@ -488,6 +488,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   version you have in place, also when a security program takes the new version away. When Arke's
   folder can only be changed with administrator approval, the update waits for "Update as
   administrator".
+- After an update with new features, their highlights are shown once over the whole window, step by
+  step with short clips, and a button to try each right away. They stay on What's new under
+  Settings > About, with everything else that changed.
 - Quiet when idle: nothing on screen changing means nothing redrawn, minimized included. Folder sizes,
   indexing and the search service run at low priority in Windows' efficiency mode, and with only the
   tray icon left Arke frees its caches and, once no copy runs and you are away (locked, screen off

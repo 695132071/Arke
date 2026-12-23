@@ -529,11 +529,24 @@ impl Workspace {
     /// Opens Settings on the page that says what Home shows (the button of a Home with every part
     /// hidden, #1551).
     pub(super) fn open_settings_for_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_on(registry::PageId::SidebarHome, window, cx);
+    }
+
+    /// Opens Settings on the context menu's page, where one's own commands are.
+    pub(super) fn open_settings_for_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_on(registry::PageId::ContextMenu, window, cx);
+    }
+
+    fn open_settings_on(
+        &mut self,
+        category: registry::PageId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_settings(&OpenSettings, window, cx);
         if let Some(page) = &self.pages.settings {
-            page.panel.update(cx, |panel, cx| {
-                panel.show_category(registry::PageId::SidebarHome.ix(), cx);
-            });
+            page.panel
+                .update(cx, |panel, cx| panel.show_category(category.ix(), cx));
         }
     }
 

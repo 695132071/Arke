@@ -386,6 +386,7 @@ impl Workspace {
         if pane_ix < tab.panes.len() {
             tab.active_pane = pane_ix;
             self.active = tab_ix;
+            self.leave_highlights();
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -1121,7 +1122,7 @@ impl Workspace {
     }
 
     /// The active side shows a page (Home, the Recycle Bin, Settings...) over its folder.
-    fn active_shows_page(&self) -> bool {
+    pub(super) fn active_shows_page(&self) -> bool {
         self.page_icon(self.active_view().entity_id()).is_some()
     }
 

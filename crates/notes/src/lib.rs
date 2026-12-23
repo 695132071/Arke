@@ -39,6 +39,11 @@
 //! files `.changeset/media/<name>.webp` and `<name>-dark.webp`), and each language block starts
 //! with the card's title as a `# Title` line. The title is the card's only; the changelog keeps the text alone,
 //! plus a `### Highlights` section at the top of the version ([`section`]).
+//!
+//! A highlight can be shown in steps, on a page of its own after the update: each language block
+//! goes on with a `## Step` line and what it says, for each step, and step N's picture is
+//! `<name>-N.webp` ([`pictures`]). The changelogs keep the steps in comments the web page doesn't
+//! show (`<!-- step: Step | what it says -->`).
 
 use std::fmt::Write as _;
 
@@ -268,6 +273,28 @@ pub const HIGHLIGHT_KEY: &str = "highlight";
 pub const MEDIA_KEY: &str = "media";
 /// The most highlights a version has.
 pub const MAX_HIGHLIGHTS: u8 = 4;
+/// What the comment of a highlight's step in the changelogs starts with.
+const STEP_KEY: &str = "step";
+/// Between a step's title and its text there.
+const STEP_SEPARATOR: &str = " | ";
+
+/// One step of a highlight: what to do, and more about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// What to do, in a few words.
+    pub title: String,
+    /// What it says once it is the one shown.
+    pub text: String,
+}
+
+/// The names of a highlight's pictures, `media` in its front matter: one for each of its steps, or
+/// the one of a highlight without any.
+pub fn pictures(media: &str, steps: usize) -> Vec<String> {
+    if steps == 0 {
+        return vec![media.to_owned()];
+    }
+    (1..=steps).map(|n| format!("{media}-{n}")).collect()
+}
 
 /// A changeset's front matter, for writing one.
 #[derive(Clone, Copy, Debug)]
@@ -352,6 +379,8 @@ pub struct ChangeText {
     texts: Vec<(String, String)>,
     /// `(language, card title)`: the `# Title` lines.
     titles: Vec<(String, String)>,
+    /// `(language, steps)`: the `## Step` lines and what is under each.
+    steps: Vec<(String, Vec<Step>)>,
 }
 
 impl ChangeText {
@@ -427,7 +456,12 @@ impl ChangeText {
             }
         }
         let mut titles = Vec::new();
+        let mut steps = Vec::new();
         for (lang, text) in &mut texts {
+            let own = take_steps(text);
+            if !own.is_empty() {
+                steps.push((lang.clone(), own));
+            }
             let trimmed = text.trim();
             *text = match trimmed.strip_prefix("# ") {
                 Some(after_hash) => {
@@ -451,6 +485,7 @@ impl ChangeText {
             unread,
             texts,
             titles,
+            steps,
         })
     }
 
@@ -500,7 +535,53 @@ impl ChangeText {
                 ));
             }
         }
+        for (lang, steps) in &self.steps {
+            for Step { title, text } in steps {
+                if title.is_empty() || text.is_empty() {
+                    out.push(format!("a step in {lang} has no title or no text"));
+                }
+                if [title, text].iter().any(|s| has_issue_number(s)) {
+                    out.push(format!(
+                        "the {lang} steps have an issue number: put it in {ISSUES_KEY}: [N]"
+                    ));
+                }
+                // Neither would read back from the changelogs' comment.
+                if title.contains('|') || [title, text].iter().any(|s| s.contains("--")) {
+                    out.push(format!("a step in {lang} has a | in its title, or a --"));
+                }
+            }
+            if self.highlight.is_none() {
+                out.push(format!("steps in {lang} without {HIGHLIGHT_KEY}: N"));
+            }
+        }
+        if !self.steps.is_empty() {
+            let count = |lang: &str| {
+                (self.steps.iter())
+                    .find(|(l, _)| l == lang)
+                    .map(|s| s.1.len())
+            };
+            if LANGS.iter().any(|lang| count(lang) != count("en")) {
+                out.push("not as many steps in every language".to_owned());
+            }
+        }
         out
+    }
+
+    /// The names of its pictures (`.changeset/media/<name>.webp`, `<name>-dark.webp`), one for each
+    /// step if it has any; none without `media`.
+    pub fn pictures(&self) -> Vec<String> {
+        let media = self.media.as_deref();
+        media.map_or_default(|media| pictures(media, self.steps("en").len()))
+    }
+
+    /// The steps it is shown in, in `lang`, or the English ones when they weren't translated;
+    /// empty for a change without any.
+    pub fn steps(&self, lang: &str) -> &[Step] {
+        self.steps
+            .iter()
+            .find(|(l, _)| l == lang)
+            .or_else(|| self.steps.iter().find(|(l, _)| l == "en"))
+            .map_or(&[], |(_, steps)| steps)
     }
 
     /// The card title in `lang`, or the English one when it wasn't translated; `None` without
@@ -531,6 +612,30 @@ impl ChangeText {
     pub fn has(&self, lang: &str) -> bool {
         self.texts.iter().any(|(l, t)| l == lang && !t.is_empty())
     }
+}
+
+/// Takes the steps off the end of a language block: each `## Step` line, and what is under it up to
+/// the next one, on one line.
+fn take_steps(text: &mut String) -> Vec<Step> {
+    let mut before = String::new();
+    let mut steps: Vec<Step> = Vec::new();
+    for line in text.lines() {
+        if let Some(title) = line.strip_prefix("## ") {
+            steps.push(Step {
+                title: title.trim().to_owned(),
+                text: String::new(),
+            });
+        } else if let Some(step) = steps.last_mut() {
+            if !line.trim().is_empty() {
+                join(&mut step.text, line.trim());
+            }
+        } else {
+            before.push_str(line);
+            before.push('\n');
+        }
+    }
+    *text = before;
+    steps
 }
 
 /// Whether `text` is a single sentence: none of its full stops, exclamation or question marks has
@@ -647,8 +752,9 @@ fn wrapped(text: &str) -> String {
     text.lines().collect::<Vec<_>>().join("\n  ")
 }
 
-/// A highlight's line in the changelog: `- **Title**: text`, and its picture named at the end in
-/// a comment the web page doesn't show (`<!-- media: name -->`).
+/// A highlight's line in the changelog: `- **Title**: text`, and at the end, in comments the web
+/// page doesn't show, its picture (`<!-- media: name -->`) and its steps
+/// (`<!-- step: Step | what it says -->`).
 fn highlight_line(change: &ChangeText, lang: &str) -> String {
     let text = wrapped(change.text(lang));
     let mut out = match change.title(lang) {
@@ -657,6 +763,9 @@ fn highlight_line(change: &ChangeText, lang: &str) -> String {
     };
     if let Some(media) = &change.media {
         let _ = write!(out, " <!-- {MEDIA_KEY}: {media} -->");
+    }
+    for Step { title, text } in change.steps(lang) {
+        let _ = write!(out, " <!-- {STEP_KEY}: {title}{STEP_SEPARATOR}{text} -->");
     }
     out.push('\n');
     out
@@ -863,7 +972,7 @@ pub fn parse_blocks(body: &str) -> Vec<Block> {
 fn join(text: &mut String, line: &str) {
     let ascii_edge = text.chars().last().is_some_and(|c| c.is_ascii())
         || line.starts_with(|c: char| c.is_ascii());
-    if ascii_edge {
+    if ascii_edge && !text.is_empty() {
         text.push(' ');
     }
     text.push_str(line);
@@ -878,6 +987,8 @@ pub struct Highlight {
     pub text: String,
     /// The name of its picture, if it has one.
     pub media: Option<String>,
+    /// The steps it is shown in; empty for one that is a card only.
+    pub steps: Vec<Step>,
 }
 
 /// `text` without its HTML comments (trimmed when it had any), and what each comment said.
@@ -912,6 +1023,15 @@ pub fn parse_highlight(item: &str) -> Highlight {
         .find_map(|c| c.strip_prefix(MEDIA_KEY)?.strip_prefix(':'))
         .map(|name| name.trim().to_string())
         .filter(|name| !name.is_empty());
+    let steps = said
+        .iter()
+        .filter_map(|c| c.strip_prefix(STEP_KEY)?.strip_prefix(':'))
+        .filter_map(|step| step.split_once(STEP_SEPARATOR))
+        .map(|(title, text)| Step {
+            title: title.trim().to_owned(),
+            text: text.trim().to_owned(),
+        })
+        .collect();
     let item = item.trim();
     if let Some(titled) = item.strip_prefix("**")
         && let Some((title, text)) = titled.split_once("**")
@@ -920,12 +1040,14 @@ pub fn parse_highlight(item: &str) -> Highlight {
             title: title.trim().to_string(),
             text: text.trim_start_matches([':', '：']).trim().to_string(),
             media,
+            steps,
         };
     }
     Highlight {
         title: String::new(),
         text: item.to_string(),
         media,
+        steps,
     }
 }
 
@@ -1599,11 +1721,13 @@ mod tests {
                     title: "Cards".into(),
                     text: "What's new has cards wrapped".into(),
                     media: None,
+                    steps: vec![],
                 },
                 Highlight {
                     title: "Top layouts".into(),
                     text: "Choose how the top of the window looks (#388)".into(),
                     media: Some("top-layout".into()),
+                    steps: vec![],
                 },
             ]
         );
@@ -1646,7 +1770,8 @@ mod tests {
             Highlight {
                 title: String::new(),
                 text: "Just text".into(),
-                media: None
+                media: None,
+                steps: vec![],
             }
         );
         assert_eq!(
@@ -1654,10 +1779,64 @@ mod tests {
             Highlight {
                 title: "標題".into(),
                 text: "說明".into(),
-                media: Some("a-b".into())
+                media: Some("a-b".into()),
+                steps: vec![],
             }
         );
         assert!(is_highlights_heading("重点") && !is_highlights_heading("Features"));
+    }
+
+    const STEPS: &str = "---\ndefault: minor\narea: files\nhighlight: 1\nmedia: tags\n---\n\n# Tags\nFiles can have tags\n\n## Drag a tag onto a file\nIt gets the tag.\nIt keeps it when it moves.\n\n## Search by tag\nType tag: and its name.\n\n<!-- zh-TW -->\n# 標籤\n檔案可以貼標籤\n\n## 把標籤拖到檔案上\n就貼好了。\n搬走也還在。\n\n## 用標籤搜尋\n輸入 tag: 和名稱。\n\n<!-- zh-CN -->\n# 标签\n文件可以贴标签\n\n## 把标签拖到文件上\n就贴好了。\n\n## 用标签搜索\n输入 tag: 和名称。\n";
+
+    #[test]
+    fn a_highlight_can_have_steps() {
+        let step = |title: &str, text: &str| Step {
+            title: title.into(),
+            text: text.into(),
+        };
+        let c = ChangeText::parse(STEPS).unwrap();
+        assert_eq!(c.problems(), Vec::<String>::new());
+        assert_eq!(
+            c.text("en"),
+            "Files can have tags",
+            "the text is without them"
+        );
+        let en = [
+            step(
+                "Drag a tag onto a file",
+                "It gets the tag. It keeps it when it moves.",
+            ),
+            step("Search by tag", "Type tag: and its name."),
+        ];
+        assert_eq!(c.steps("en"), en);
+        assert_eq!(
+            c.steps("zh-TW")[0],
+            step("把標籤拖到檔案上", "就貼好了。搬走也還在。")
+        );
+        // In the changelog they are in comments: the page shows the text alone, and they read back.
+        let notes = section(&[&c], "en");
+        let (highlights, rest) = split_highlights(&parse_blocks(&notes));
+        assert_eq!(highlights[0].steps, en);
+        assert_eq!(highlights[0].text, "Files can have tags");
+        assert_eq!(highlights[0].media.as_deref(), Some("tags"));
+        assert!(!format!("{rest:?}").contains("Search by tag"), "{rest:?}");
+        assert_eq!(pictures("tags", en.len()), ["tags-1", "tags-2"]);
+        assert_eq!(pictures("tags", 0), ["tags"]);
+    }
+
+    #[test]
+    fn steps_that_would_not_read_back_are_refused() {
+        let problems = |from: &str, to: &str| {
+            let changed = STEPS.replacen(from, to, 1);
+            assert_ne!(changed, STEPS, "{from}");
+            ChangeText::parse(&changed).unwrap().problems().join("; ")
+        };
+        assert!(problems("## 用标签搜索\n输入 tag: 和名称。\n", "").contains("every language"));
+        assert!(problems("Type tag: and its name.", "").contains("no text"));
+        assert!(problems("Search by tag", "Search | tag").contains("a | in its title"));
+        assert!(problems("Type tag:", "Type --> tag:").contains("or a --"));
+        assert!(problems("its name.", "its name (#12).").contains("issue number"));
+        assert!(problems("highlight: 1\n", "").contains("without highlight"));
     }
 
     #[test]

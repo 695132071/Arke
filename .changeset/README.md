@@ -99,6 +99,32 @@ at 1.5x: 1426 x 630 for the first card, 702 x 668 for the second, 700 x 322 for 
 fourth. The card's text goes on the left 34% of the first and 41% of the third and fourth, so leave
 that calm, and on a plate along the bottom of the second. In a small window the left side is cut
 off and the text goes under the picture. `media` is optional.
+
+### In steps
+
+Highlights can be shown over the whole window instead, once after the update: a page each, with a
+few steps and a picture or a clip for every one. Give each language block `## Step` lines after
+its text, each with one or two sentences under it, the same number in every language:
+
+```md
+# Tags
+Files and folders can have tags, which the search finds too.
+
+## Drag a tag onto a file
+Take one from the bottom right corner and drop it on a file or a folder.
+
+## Search by tag
+Search for "tag:" and its name, or click the tag.
+```
+
+`media: tags` then names a picture for each step: `tags-1.webp` and `tags-1-dark.webp` for the
+first, `tags-2.webp` and so on, each at most 500 KB. A picture is 1224 x 912 with a clear
+background (the page draws its own under it), an animated WebP for a clip, which plays over and
+over; let its last frame stay for a second or so. With animations turned off the last frame is
+what people see, so end on the result. Give all of a release's highlights steps or none. What a
+highlight's "Try it" button does goes by its picture's name (`try_it` in
+`crates/app/src/workspace/highlights_page.rs`); without an entry there it has none.
+
 `cargo xtask change minor "..." --area views --highlight 1 --media top-layout` writes the front
 matter; `cargo xtask status` checks the titles, the pictures and that there are at most four,
 and `cargo xtask version` adds a `### Highlights` section to the version in the changelogs and

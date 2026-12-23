@@ -144,6 +144,9 @@ pub(crate) struct WhatsNewPage {
     sections: Vec<Section>,
     /// The first version's highlights' pictures, by card (`None`: none in this build).
     pictures: Vec<Option<Entity<CardMedia>>>,
+    /// Its highlights are shown in steps, over the whole window (`highlights_page.rs`): their
+    /// cards are the way there.
+    in_steps: bool,
     /// How wide the page's column was last drawn, which decides how the cards are laid out; zero
     /// before the first frame.
     width: Pixels,
@@ -163,6 +166,8 @@ pub(crate) struct WhatsNewPage {
 
 pub(crate) enum WhatsNewEvent {
     Close,
+    /// Show the highlights over the window, from this one.
+    Highlight(usize),
 }
 
 impl EventEmitter<WhatsNewEvent> for WhatsNewPage {}
@@ -224,8 +229,11 @@ impl WhatsNewPage {
         let pictures = if matches!(mode, Mode::Available(_)) {
             Vec::new()
         } else {
-            Self::pictures(sections.iter().find(|s| !s.highlights.is_empty()), cx)
+            Self::pictures(Self::cards_of(&sections), cx)
         };
+        let in_steps = !matches!(mode, Mode::Available(_))
+            && Self::cards_of(&sections)
+                .is_some_and(|s| s.highlights.iter().all(super::highlights_page::has_page));
         // An update not installed yet: its notes, open (asked for from its notice). So is a fix
         // release's list when it is by area: the few lines it has are what the page is for.
         // Every other list starts folded, the newest with how many changes of each kind it has.
@@ -248,6 +256,7 @@ impl WhatsNewPage {
             version,
             sections,
             pictures,
+            in_steps,
             width: Pixels::ZERO,
             expanded,
             toggled: BTreeSet::new(),
@@ -259,6 +268,11 @@ impl WhatsNewPage {
                 cx,
             ),
         }
+    }
+
+    /// The version of `sections` whose highlights are drawn as cards.
+    fn cards_of(sections: &[Section]) -> Option<&Section> {
+        sections.iter().find(|s| !s.highlights.is_empty())
     }
 
     /// The GitHub release body is English only. Fetches the new version's section of the
@@ -586,10 +600,26 @@ impl WhatsNewPage {
     /// its text on the picture; under it the second, tall, beside the third and fourth. Otherwise
     /// the first large, the others side by side under it with their text under the picture, as
     /// many to a row as fit at a readable width (three, wrapping when the page is narrow).
-    fn cards(&self, section: &Section, cx: &App) -> AnyElement {
+    fn cards(&self, section: &Section, cx: &Context<Self>) -> AnyElement {
         /// The narrowest a small card is drawn before the row wraps.
         const SMALL_CARD_MIN: f32 = 200.;
         let gap = theme::s_12();
+        if self.in_steps {
+            // Two to a row, one in a narrow page.
+            let min = (self.width * 0.4).max(theme::scaled_px(240.));
+            return div()
+                .flex()
+                .flex_wrap()
+                .gap(gap)
+                .children(
+                    section
+                        .highlights
+                        .iter()
+                        .enumerate()
+                        .map(|(i, h)| div().flex_1().min_w(min).flex().child(steps_card(i, h, cx))),
+                )
+                .into_any_element();
+        }
         let highlights: Vec<&Highlight> = section
             .highlights
             .iter()
@@ -977,6 +1007,51 @@ fn highlight_view(
             ),
         })
         .into_any_element()
+}
+
+/// The card of a highlight shown in steps: what it is, and the way to its page. For a screen
+/// reader a button named by the title and described by the sentence.
+fn steps_card(i: usize, highlight: &Highlight, cx: &Context<WhatsNewPage>) -> Stateful<Div> {
+    let title = whats_new::plain(&highlight.title);
+    let text = whats_new::card_text(&highlight.text);
+    let described = text.clone();
+    div()
+        .id(("whats-new-highlight", i))
+        .debug_selector(move || format!("whats-new-highlight-{i}"))
+        .a11y_button(title.clone())
+        .a11y_node(move |node| node.set_description(described))
+        .key_stop()
+        .w_full()
+        .p(theme::s_16())
+        .flex()
+        .items_center()
+        .gap(theme::s_12())
+        .rounded(theme::r_12())
+        .border_1()
+        .border_color(theme::line())
+        .bg(theme::card())
+        .cursor_pointer()
+        .hover(|s| s.border_color(theme::line_strong()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(theme::s_4())
+                .child(div().map(theme::type_page_section).child(title))
+                .child(div().text_color(theme::text_muted()).child(text)),
+        )
+        .child(
+            svg()
+                .path(Icon::ChevronRight.path())
+                .flex_none()
+                .size(theme::icon())
+                .text_color(theme::text_muted()),
+        )
+        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+            cx.emit(WhatsNewEvent::Highlight(i));
+        }))
 }
 
 /// The notes of version `ix`, `section`, in one list (see [`Section::blocks`]).
@@ -1371,13 +1446,21 @@ impl Workspace {
 
     fn on_whats_new_event(
         &mut self,
-        _: &Entity<WhatsNewPage>,
+        page: &Entity<WhatsNewPage>,
         event: &WhatsNewEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
             WhatsNewEvent::Close => self.close_whats_new(window, cx),
+            WhatsNewEvent::Highlight(ix) => {
+                let Some((version, highlights)) = WhatsNewPage::cards_of(&page.read(cx).sections)
+                    .map(|s| (s.release.version.clone(), s.highlights.clone()))
+                else {
+                    return;
+                };
+                self.open_highlights(&version, &highlights, *ix, None, window, cx);
+            }
         }
     }
 
@@ -1391,6 +1474,27 @@ impl Workspace {
         {
             self.pages.whats_new = None;
         }
+    }
+
+    /// What an update from `seen` to `version` shows by itself: its highlights over the window
+    /// when they come in steps, What's new otherwise.
+    fn show_update(
+        &mut self,
+        seen: Option<String>,
+        version: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lang = whats_new::notes_lang();
+        let rest = Mode::Updated { seen: seen.clone() };
+        if let Some(release) = whats_new::featured_since(seen.as_deref(), version, lang) {
+            let (highlights, _) = whats_new::split(&release.blocks);
+            let rest = Some(rest.clone());
+            if self.open_highlights(&release.version, &highlights, 0, rest, window, cx) {
+                return;
+            }
+        }
+        self.open_whats_new(rest, window, cx);
     }
 
     /// Once per run, as soon as the settings are loaded: after an update, opens the page for a
@@ -1435,7 +1539,7 @@ impl Workspace {
         // After this frame, so the restored tabs are in place first.
         cx.defer_in(window, move |this, window, cx| {
             if how == Startup::Show {
-                this.open_whats_new(Mode::Updated { seen }, window, cx);
+                this.show_update(seen, &version, window, cx);
             } else {
                 this.pages.updated_notice = Some(UpdatedNotice { version, seen });
                 cx.notify();

@@ -206,6 +206,13 @@ fn valid_media_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// The files of `pictures`: the light and the dark one of each.
+fn media_files(pictures: &[String]) -> impl Iterator<Item = String> {
+    pictures
+        .iter()
+        .flat_map(|picture| MEDIA_FILES.map(|end| format!("{picture}{end}")))
+}
+
 /// What is wrong with the highlights of `changes` (a release refuses them) and what only looks
 /// wrong (`status` says so): at most four, each place once, a card title in every language,
 /// and each picture's two files in `root`'s `.changeset/media`, none over 500 KB. A feature
@@ -267,7 +274,8 @@ fn highlight_report(root: &Path, changes: &[Change], bump: Bump) -> (Vec<String>
             ));
             continue;
         }
-        if !pictures.insert(media.as_str()) {
+        let own = c.text.pictures();
+        if own.iter().any(|picture| !pictures.insert(picture.clone())) {
             problems.push(format!(
                 "{name}: media: {media} is another highlight's picture too"
             ));
@@ -279,8 +287,8 @@ fn highlight_report(root: &Path, changes: &[Change], bump: Bump) -> (Vec<String>
             ));
             continue;
         }
-        for end in MEDIA_FILES {
-            let file = root.join(CHANGESET_MEDIA).join(format!("{media}{end}"));
+        for file in media_files(&own) {
+            let file = root.join(CHANGESET_MEDIA).join(file);
             match std::fs::metadata(&file) {
                 Ok(meta) if meta.len() > MAX_MEDIA_BYTES => problems.push(format!(
                     "{name}: {} is {} KB; at most {} KB",
@@ -314,13 +322,8 @@ fn move_media(root: &Path, changes: &[Change]) -> Result<()> {
         }
     }
     let source = root.join(CHANGESET_MEDIA);
-    for media in changes
-        .iter()
-        .filter(|c| c.text.highlight.is_some())
-        .filter_map(|c| c.text.media.as_deref())
-    {
-        for end in MEDIA_FILES {
-            let file = format!("{media}{end}");
+    for change in changes.iter().filter(|c| c.text.highlight.is_some()) {
+        for file in media_files(&change.text.pictures()) {
             let from = source.join(&file);
             let to = dest.join(&file);
             std::fs::copy(&from, &to)
@@ -707,6 +710,7 @@ fn cmd_change(args: &[String]) -> Result<()> {
     println!("recorded: {}", path.display());
     if change.highlight.is_some() {
         println!("a highlight: start each language's text with its card title, a \"# Title\" line");
+        println!("to show it in steps, add \"## Step\" lines, each with its text under it");
     }
     if let Some(media) = &change.media {
         println!(
@@ -2085,6 +2089,43 @@ mod tests {
         let (problems, warnings) = highlight_report(dir.path(), &changes, Bump::Minor);
         assert!(problems.is_empty(), "{problems:?}");
         assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    /// A highlight in steps has a picture for each, and the version moves them all.
+    #[test]
+    fn a_highlight_in_steps_has_a_picture_for_each() {
+        let block = "# Tags\nFiles can have tags\n\n## One\nFirst.\n\n## Two\nSecond.\n";
+        let tags = format!(
+            "---\ndefault: minor\narea: files\nhighlight: 1\nmedia: tags\n---\n\n{block}\n<!-- zh-TW -->\n{block}\n<!-- zh-CN -->\n{block}"
+        );
+        let all = [
+            ("tags-1.webp", 10),
+            ("tags-1-dark.webp", 10),
+            ("tags-2.webp", 10),
+            ("tags-2-dark.webp", 10),
+        ];
+        let dir = checkout(&[("a.md", tags.as_str())], &all[..3]);
+        let (problems, _) = highlight_report(dir.path(), &changesets_in(dir.path()), Bump::Minor);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("tags-2-dark.webp not found"),
+            "{problems:?}"
+        );
+
+        let dir = checkout(&[("a.md", tags.as_str())], &all);
+        let root = dir.path();
+        let changes = changesets_in(root);
+        assert!(highlight_report(root, &changes, Bump::Minor).0.is_empty());
+        write_version(root, &changes, "0.11.2", "0.12.0", "20261210").unwrap();
+        let en = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
+        assert!(
+            en.contains("- **Tags**: Files can have tags <!-- media: tags --> <!-- step: One | First. --> <!-- step: Two | Second. -->\n"),
+            "{en}"
+        );
+        for (name, _) in all {
+            assert!(root.join(APP_MEDIA).join(name).exists(), "{name}");
+        }
+        assert!(!root.join(CHANGESET_MEDIA).exists());
     }
 
     #[test]

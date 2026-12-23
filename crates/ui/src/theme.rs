@@ -348,6 +348,8 @@ font_size!(fs_15, 15.);
 font_size!(fs_20, 20.);
 // Page titles (Home, Settings), semibold.
 font_size!(fs_24, 24.);
+// The title of a page that fills the window (the highlights after an update), semibold.
+font_size!(fs_30, 30.);
 
 // --- Spacing and heights (multiples of 4) ---
 
@@ -1937,6 +1939,36 @@ pub fn found_wash() -> Rgba {
     alpha(signal(), FOUND_WASH)
 }
 const FOUND_WASH: f32 = 0.24;
+/// What is drawn over the lights of the highlights after an update, which are the same whatever
+/// the theme's tint.
+pub struct OverLights {
+    /// Titles.
+    pub text: Rgba,
+    /// The sentences under them.
+    pub soft: Rgba,
+    /// Borders.
+    pub line: Rgba,
+    /// Behind what is chosen.
+    pub on: Rgba,
+}
+/// The colors over the lights, for the theme's light or dark.
+pub fn over_lights() -> OverLights {
+    if is_dark() {
+        OverLights {
+            text: gpui::rgb(0xf4eff0),
+            soft: gpui::rgb(0xc4b8bb),
+            line: gpui::rgba(0xffffff1f),
+            on: gpui::rgba(0xffffff14),
+        }
+    } else {
+        OverLights {
+            text: gpui::rgb(0x201b1c),
+            soft: gpui::rgb(0x544b4d),
+            line: gpui::rgba(0x3a2a3a22),
+            on: gpui::rgba(0xffffff99),
+        }
+    }
+}
 /// Text on the signal color.
 pub fn on_signal() -> Rgba {
     accent(1).unwrap_or_else(|| p().on_signal)

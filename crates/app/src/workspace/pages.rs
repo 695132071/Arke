@@ -51,6 +51,8 @@ pub(super) struct Pages {
     pub(super) home_off: bool,
     /// Open What's new page.
     pub(super) whats_new: Option<super::whats_new_page::WhatsNewView>,
+    /// The highlights over the whole window, no tab's (`highlights_page.rs`).
+    pub(super) highlights: Option<super::highlights_page::HighlightsView>,
     /// Open welcome page (`welcome.rs`).
     pub(super) welcome: Option<super::welcome::WelcomeView>,
     /// The note after a first run's Get started, saying where the welcome page is found again.
@@ -322,6 +324,7 @@ impl Workspace {
 
     /// Closes the page the active tab shows, keeping the tab.
     pub(super) fn drop_shown_page(&mut self) {
+        self.leave_highlights();
         let _ = self.take_shown_page();
     }
 
@@ -379,8 +382,12 @@ impl Workspace {
             .is_some_and(|p| p.view.read(cx).display_path() == owner.path.as_deref())
     }
 
-    /// Focus handle of the page the active tab shows, if one covers its list.
+    /// Focus handle of the page the active tab shows, if one covers its list, or of the
+    /// highlights, which cover the window.
     pub(super) fn page_focus(&self, cx: &App) -> Option<gpui::FocusHandle> {
+        if let Some(focus) = self.highlights_focus(cx) {
+            return Some(focus);
+        }
         if self.settings_open() {
             return self.pages.settings.as_ref().map(|p| p.focus.clone());
         }
@@ -479,6 +486,8 @@ impl Workspace {
         };
         if ix != self.active {
             self.activate(ix, window, cx);
+        } else if self.leave_highlights() {
+            self.focus_active(window, cx);
         }
         true
     }

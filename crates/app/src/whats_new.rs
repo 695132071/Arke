@@ -292,12 +292,23 @@ pub(crate) const fn show_as(highlights: bool, previewed: bool) -> Startup {
 /// highlights: the page that update opens shows them, even when the newest version, a fix
 /// release, has none (0.11 to 0.12.1, past 0.12.0). Reads the changelog: only after an update.
 pub(crate) fn highlights_since(seen: Option<&str>, current: &str) -> bool {
-    let all = releases("en");
-    let span: Vec<Release> = this_build("en")
+    featured_since(seen, current, "en").is_some()
+}
+
+/// The newest version since `seen` up to `current` that has highlights, its notes in `lang`.
+pub(crate) fn featured_since(seen: Option<&str>, current: &str, lang: &str) -> Option<Release> {
+    this_build(lang)
         .into_iter()
-        .chain(since(&all, seen, current))
-        .collect();
-    first_highlighted(&span).is_some()
+        .chain(since(&releases(lang), seen, current))
+        .find(highlighted)
+}
+
+/// "0.15" for any version of it: a feature release's name.
+pub(crate) fn short_version(version: &str) -> String {
+    key(version).map_or_else(
+        || version.to_owned(),
+        |((major, minor, _), _)| format!("{major}.{minor}"),
+    )
 }
 
 /// Where in `releases` (newest first) the newest one with highlights is.
@@ -546,6 +557,7 @@ mod tests {
                 title: "Cards".into(),
                 text: "Cards on the page".into(),
                 media: Some("cards".into()),
+                steps: vec![],
             }]
         );
         let pair = |h: &str, n: usize| (h.to_owned(), n);
