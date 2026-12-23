@@ -1884,6 +1884,10 @@ const NOT_DRAWN: &[(&str, &str)] = &[
          drawn",
     ),
     (
+        "json_store.rs OpenFiles",
+        "the stores with a file, to save them all; never drawn",
+    ),
+    (
         "low_memory.rs Subscribers",
         "who is told when memory runs short; never drawn",
     ),

@@ -28,8 +28,7 @@ use super::rows::{readable, row_desc};
 use super::{Browse, SettingsEvent, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::custom_commands::{CustomCommand, new_id};
-use crate::settings::{BackupError, Settings, SettingsStore};
+use crate::settings::{BackupError, Programs, Settings, SettingsStore};
 use crate::shell::{KnownFolder, PlaceKind};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
@@ -38,13 +37,12 @@ use crate::workspace::Workspace;
 /// What the last backup action did, shown in the card.
 pub(super) enum BackupNote {
     Exported(PathBuf),
-    /// Imported file name, the settings from before the import, for undo, and the custom commands
-    /// the file has that aren't here: a command runs a program, so they are only shown until the
-    /// user adds them.
+    /// Imported file name, the settings from before the import, for undo, and what the file would
+    /// have Arke run that isn't here: only shown until the user adds it.
     Imported {
         name: String,
         before: Box<Settings>,
-        commands: Vec<CustomCommand>,
+        programs: Programs,
     },
     Undone,
     Failed(String),
@@ -171,17 +169,14 @@ pub(super) fn import_settings(
                 Ok(imported) => {
                     let store = SettingsStore::global(cx);
                     let before = store.read(cx).settings.clone();
-                    let commands = (imported.commands.iter())
-                        .filter(|c| !before.commands.iter().any(|have| have.same_as(c)))
-                        .cloned()
-                        .collect();
+                    let programs = before.offered_by(&imported);
                     store.update(cx, |s, cx| {
                         s.update(|st| *st = st.imported(imported), cx);
                     });
                     BackupNote::Imported {
                         name,
                         before: Box::new(before),
-                        commands,
+                        programs,
                     }
                 }
                 Err(e) => BackupNote::Failed(
@@ -203,37 +198,19 @@ impl SettingsPanel {
             return;
         };
         SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(
-                |st| {
-                    let commands = before.commands.clone();
-                    *st = st.imported(*before);
-                    st.commands = commands;
-                },
-                cx,
-            );
+            s.update(|st| *st = st.before_import(*before), cx);
         });
         self.set_backup_note(BackupNote::Undone, cx);
     }
 
-    /// "Add these commands": the imported file's join the user's own.
-    fn add_imported_commands(&mut self, cx: &mut Context<Self>) {
-        let Some(BackupNote::Imported { commands, .. }) = &mut self.backup else {
+    /// "Add these commands": what the imported file runs joins the user's own.
+    fn add_imported_programs(&mut self, cx: &mut Context<Self>) {
+        let Some(BackupNote::Imported { programs, .. }) = &mut self.backup else {
             return;
         };
-        let commands = std::mem::take(commands);
+        let programs = std::mem::take(programs);
         SettingsStore::global(cx).update(cx, |s, cx| {
-            s.update(
-                |st| {
-                    for mut command in commands {
-                        // Its own id keeps its shortcut and place in the menus from the file.
-                        if st.commands.iter().any(|c| c.id == command.id) {
-                            command.id = new_id(&st.commands);
-                        }
-                        st.commands.push(command);
-                    }
-                },
-                cx,
-            );
+            s.update(|st| st.take_programs(programs), cx);
         });
         cx.notify();
     }
@@ -327,16 +304,44 @@ pub(super) fn backup_body(
         )
         .children(note.map(|note| note_line(note, cx)))
         .children(match note {
-            Some(BackupNote::Imported { commands, .. }) if !commands.is_empty() => {
-                Some(offered_commands(commands, cx))
+            Some(BackupNote::Imported { programs, .. }) if *programs != Programs::default() => {
+                Some(offered_programs(programs, cx))
             }
             _ => None,
         })
         .into_any_element()
 }
 
-/// The custom commands an imported file has, each with all it runs, and "Add these commands".
-fn offered_commands(commands: &[CustomCommand], cx: &mut Context<SettingsPanel>) -> AnyElement {
+/// What an imported file would have Arke run, each with its name and all of its command line: the
+/// custom commands under their own names, the others under their settings'.
+fn program_rows(programs: &Programs) -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String)> = (programs.commands.iter())
+        .map(|command| (command.name.clone(), command.run.clone()))
+        .collect();
+    let mut add = |setting: Cow<'static, str>, line: &str| {
+        if !line.trim().is_empty() {
+            rows.push((setting.into_owned(), line.to_owned()));
+        }
+    };
+    if let Some(line) = &programs.external_copy {
+        add(t!("settings.external_copy"), line);
+    }
+    if let Some((line, switch)) = &programs.external_preview {
+        add(t!("settings.external_preview"), line);
+        add(t!("settings.external_preview_switch"), switch);
+    }
+    for program in &programs.open_with {
+        let name = program.file_stem().unwrap_or_default().to_string_lossy();
+        add(
+            t!("menu.open_with", name = name),
+            &program.to_string_lossy(),
+        );
+    }
+    rows
+}
+
+/// What an imported file would have Arke run, and "Add these commands".
+fn offered_programs(programs: &Programs, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let title = t!("owncmd.import_title").into_owned();
     div()
         .id("backup-commands")
@@ -350,19 +355,19 @@ fn offered_commands(commands: &[CustomCommand], cx: &mut Context<SettingsPanel>)
         .rounded(theme::r_8())
         .bg(theme::wash())
         .child(div().text_size(theme::fs_12()).child(title))
-        .children(commands.iter().map(|command| {
+        .children(program_rows(programs).into_iter().map(|(name, line)| {
             div()
                 .flex()
                 .flex_col()
                 .gap(theme::s_2())
-                .child(readable(command.name.clone()))
-                .child(row_desc(command.run.clone().into()))
+                .child(readable(name))
+                .child(row_desc(line.into()))
         }))
         .child(div().flex().justify_end().child(button(
             "backup-add-commands",
             t!("owncmd.import_add"),
             false,
-            cx.listener(|this, _: &ClickEvent, _, cx| this.add_imported_commands(cx)),
+            cx.listener(|this, _: &ClickEvent, _, cx| this.add_imported_programs(cx)),
         )))
         .into_any_element()
 }

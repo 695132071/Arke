@@ -13,15 +13,16 @@
 //! Stored in its own file, `%APPDATA%\Arke\workspaces.json`, next to `settings.json` (like
 //! `folder_views.json`): the entries are this computer's paths, so they stay out of settings
 //! export and import, and a damaged file only loses the saved workspaces. The file is read and
-//! written on background threads only: soon after a change the user made, and what a workspace
-//! picked up by itself with the last session ([`WorkspaceStore::save_changes`]).
+//! written on background threads only (`json_store.rs`): soon after a change the user made, and
+//! what a workspace picked up by itself with the last session ([`WorkspaceStore::follow`]).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::{App, AppContext, Context, Entity, Global, Subscription, Task};
+use gpui::{App, AppContext, Context, Entity, Global, Subscription};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::json_store::{self, JsonFile, JsonStore, Parsed};
 use crate::settings::{Session, SessionSplit, SessionTab, SettingsStore};
 use crate::workspace_icon::WorkspaceIcon;
 
@@ -126,31 +127,6 @@ pub(crate) enum NameProblem {
     Empty,
     #[error("{}", rust_i18n::t!("workspaces.name_taken"))]
     Taken,
-}
-
-/// Errors reading or writing the file. They are logged, never shown.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum WorkspacesError {
-    #[error("could not read {}: {source}", .path.display())]
-    Read {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-    #[error("{} is not a workspaces file: {source}", .path.display())]
-    Parse {
-        path: PathBuf,
-        #[source]
-        source: serde_json::Error,
-    },
-    #[error("could not encode the workspaces: {0}")]
-    Encode(#[source] serde_json::Error),
-    #[error("could not write {}: {source}", .path.display())]
-    Write {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
 }
 
 /// The name as it will be stored: trimmed, inner runs of whitespace kept, capped at [`NAME_MAX`].
@@ -272,6 +248,14 @@ impl Workspaces {
         }
     }
 
+    fn to_file(&self) -> StoredFile {
+        StoredFile {
+            version: FILE_VERSION,
+            workspaces: self.list.clone(),
+            unsaved: self.unsaved.clone(),
+        }
+    }
+
     /// The workspace called `name` (any case).
     pub(crate) fn get(&self, name: &str) -> Option<&SavedWorkspace> {
         self.list.iter().find(|w| same_name(&w.name, name))
@@ -388,90 +372,19 @@ impl Workspaces {
 
 /// The file as written.
 #[derive(Serialize)]
-struct StoredFile<'a> {
+pub(crate) struct StoredFile {
     version: u32,
-    workspaces: &'a [SavedWorkspace],
+    workspaces: Vec<SavedWorkspace>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    unsaved: Option<&'a Session>,
+    unsaved: Option<Session>,
 }
 
 /// What the file held.
 #[derive(Debug, Default, PartialEq)]
-struct Read {
+pub(crate) struct Read {
     workspaces: Workspaces,
     /// Written before pinned tabs belonged to a workspace: they are to be added to each.
     without_pinned: bool,
-}
-
-/// Parse the file. Entries that can't be read (a mangled hand edit) are skipped one by one, and a
-/// name listed twice keeps its first entry.
-fn parse(bytes: &[u8], path: &Path) -> Result<Read, WorkspacesError> {
-    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|source| WorkspacesError::Parse {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    let mut out = Workspaces::default();
-    for item in value
-        .get("workspaces")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let Ok(saved) = serde_json::from_value::<SavedWorkspace>(item.clone()) else {
-            continue;
-        };
-        let name = clean_name(&saved.name);
-        if name.is_empty() || out.get(&name).is_some() {
-            continue;
-        }
-        // Drawn from the first frame on, so decoded here.
-        if let Some(WorkspaceIcon::Picture(picture)) = &saved.icon {
-            picture.decode();
-        }
-        out.list.push(SavedWorkspace { name, ..saved });
-    }
-    out.unsaved = value
-        .get("unsaved")
-        .and_then(|kept| serde_json::from_value::<Session>(kept.clone()).ok())
-        .filter(|kept| !kept.tabs.is_empty());
-    let version = value.get("version").and_then(serde_json::Value::as_u64);
-    Ok(Read {
-        without_pinned: version.is_none_or(|v| v < 2) && !out.list.is_empty(),
-        workspaces: out,
-    })
-}
-
-/// Read the file; a missing file is simply no workspaces yet.
-fn load(path: &Path) -> Result<Read, WorkspacesError> {
-    match std::fs::read(path) {
-        Ok(bytes) => parse(&bytes, path),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Read::default()),
-        Err(source) => Err(WorkspacesError::Read {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
-}
-
-/// Write through a temporary file and a rename, so a crash halfway never leaves a broken file.
-fn save(path: &Path, saved: &Workspaces) -> Result<(), WorkspacesError> {
-    let write_err = |source| WorkspacesError::Write {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(write_err)?;
-    }
-    let json = serde_json::to_vec_pretty(&StoredFile {
-        version: FILE_VERSION,
-        workspaces: &saved.list,
-        unsaved: saved.unsaved.as_ref(),
-    })
-    .map_err(WorkspacesError::Encode)?;
-    let tmp = path.with_extension("json.tmp");
-    arke_core::fs::replace_file(path, &tmp, json).map_err(write_err)
 }
 
 /// `%APPDATA%\Arke\workspaces.json`, next to the settings (string work only).
@@ -482,65 +395,65 @@ pub(crate) fn default_path() -> Option<PathBuf> {
 /// The app-wide list. Windows read it to draw the Workspaces panel; it saves itself.
 pub(crate) struct WorkspaceStore {
     workspaces: Workspaces,
-    /// The file was read, or there is none to read. Nothing is written before: that would replace
-    /// it with only what this start saved.
-    loaded: bool,
-    /// Changed since it was last given to the writer.
-    changed: bool,
-    path: Option<PathBuf>,
-    writer: Option<flume::Sender<(Workspaces, Option<flume::Sender<()>>)>>,
-    save_task: Option<Task<()>>,
+    file: JsonFile<StoredFile>,
     /// Until the settings are read, which say what was pinned ([`Workspaces::add_pinned`]).
     waiting: Option<Subscription>,
-    _quit: Option<Subscription>,
 }
 
 struct GlobalWorkspaces(Entity<WorkspaceStore>);
 
 impl Global for GlobalWorkspaces {}
 
-impl WorkspaceStore {
-    /// Create the app-wide list and read the file in the background. `path` is `None` to keep it
-    /// in memory only (tests, benchmarks).
-    pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
-        let store = cx.new(|cx| Self {
-            workspaces: Workspaces::default(),
-            loaded: path.is_none(),
-            changed: false,
-            path: path.clone(),
-            writer: None,
-            save_task: None,
-            waiting: None,
-            _quit: path
-                .is_some()
-                .then(|| cx.on_app_quit(Self::save_before_quit)),
-        });
-        cx.set_global(GlobalWorkspaces(store.clone()));
-        let Some(path) = path else {
-            return store;
-        };
-        let (tx, rx) = flume::bounded::<Read>(1);
-        crate::explorer::spawn_thread("workspaces-load", move || {
-            let read = load(&path).unwrap_or_else(|err| {
-                // Keep the broken file for the user to look at; it is replaced on the next save
-                log::warn!("{err}");
-                Read::default()
-            });
-            let _ = tx.send(read);
-        });
-        let weak = store.downgrade();
-        cx.spawn(async move |cx| {
-            let Ok(read) = rx.recv_async().await else {
-                return;
-            };
-            let _ = weak.update(cx, |store, cx| store.was_read(read, cx));
-        })
-        .detach();
-        store
+impl JsonStore for WorkspaceStore {
+    const NAME: &'static str = "workspaces";
+    const SAVE_DELAY: Option<Duration> = Some(SAVE_DELAY);
+    type Read = Read;
+    type Written = StoredFile;
+
+    /// Entries that can't be read (a mangled hand edit) are skipped one by one, and a name listed
+    /// twice keeps its first entry.
+    fn parse(mut file: serde_json::Map<String, serde_json::Value>) -> Parsed<Read> {
+        let saved: Parsed<Vec<SavedWorkspace>> = json_store::entries(&mut file, "workspaces");
+        let mut whole = saved.whole;
+        let mut out = Workspaces::default();
+        for saved in saved.value {
+            let name = clean_name(&saved.name);
+            if name.is_empty() || out.get(&name).is_some() {
+                whole = false;
+                continue;
+            }
+            // Drawn from the first frame on, so decoded here.
+            if let Some(WorkspaceIcon::Picture(picture)) = &saved.icon {
+                picture.decode();
+            }
+            out.list.push(SavedWorkspace { name, ..saved });
+        }
+        if let Some(kept) = file.remove("unsaved") {
+            match serde_json::from_value::<Session>(kept) {
+                Ok(kept) => out.unsaved = Some(kept).filter(|kept| !kept.tabs.is_empty()),
+                Err(_) => whole = false,
+            }
+        }
+        let version = file.get("version").and_then(serde_json::Value::as_u64);
+        Parsed {
+            value: Read {
+                without_pinned: version.is_none_or(|v| v < 2) && !out.list.is_empty(),
+                workspaces: out,
+            },
+            whole,
+        }
     }
 
-    /// The file was read. One from before pinned tabs belonged to a workspace waits for the
-    /// settings, which come with the last session's tabs.
+    fn file(&mut self) -> &mut JsonFile<StoredFile> {
+        &mut self.file
+    }
+
+    fn to_write(&self) -> StoredFile {
+        self.workspaces.to_file()
+    }
+
+    /// A file from before pinned tabs belonged to a workspace waits for the settings, which come
+    /// with the last session's tabs.
     fn was_read(&mut self, read: Read, cx: &mut Context<Self>) {
         let settings = SettingsStore::global(cx);
         if read.without_pinned && !settings.read(cx).loaded {
@@ -563,17 +476,35 @@ impl WorkspaceStore {
             workspaces.add_pinned(&pinned.tabs);
         }
         self.workspaces.add_read(workspaces);
-        self.loaded = true;
-        if without_pinned || self.changed {
-            self.changed = true;
-            self.schedule_save(cx);
+        if without_pinned {
+            self.file.note_change();
         }
-        cx.notify();
+        json_store::loaded(self, cx);
+    }
+}
+
+impl WorkspaceStore {
+    /// Create the app-wide list and read the file in the background. `path` is `None` to keep it
+    /// in memory only (tests, benchmarks).
+    pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
+        let store = cx.new(|_| Self {
+            workspaces: Workspaces::default(),
+            file: JsonFile::default(),
+            waiting: None,
+        });
+        cx.set_global(GlobalWorkspaces(store.clone()));
+        json_store::open(&store, path, cx);
+        store
     }
 
     /// Whether the saved workspaces are known yet.
-    pub(crate) const fn loaded(&self) -> bool {
-        self.loaded
+    pub(crate) fn loaded(&self) -> bool {
+        self.file.is_loaded()
+    }
+
+    /// Has the next write wait for `first`, which runs on the writing thread.
+    pub(crate) fn write_after(&mut self, first: impl FnOnce() + Send + 'static) {
+        self.file.before_next_write(first);
     }
 
     /// The app-wide list; created in memory only if nothing set it up (GPUI tests).
@@ -602,8 +533,7 @@ impl WorkspaceStore {
         let before = self.workspaces.clone();
         let out = f(&mut self.workspaces);
         if self.workspaces != before {
-            self.changed = true;
-            self.schedule_save(cx);
+            json_store::changed(self, cx);
             cx.notify();
         }
         out
@@ -611,83 +541,31 @@ impl WorkspaceStore {
 
     /// The window showing the workspace `name` has these tabs now ([`Workspaces::follow`]). Every
     /// folder opened comes here, so nothing is drawn again for it and it is written with the last
-    /// session ([`Self::save_changes`]), not each time.
+    /// session (`session_state::save_soon`), not each time.
     pub(crate) fn follow(&mut self, name: &str, session: &Session) {
-        if self.loaded && self.workspaces.follow(name, session) {
-            self.changed = true;
+        if self.file.is_loaded() && self.workspaces.follow(name, session) {
+            self.file.note_change();
         }
-    }
-
-    fn schedule_save(&mut self, cx: &mut Context<Self>) {
-        if self.path.is_none() || !self.loaded {
-            return;
-        }
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            let _ = this.update(cx, |store, _| store.send_to_writer(None));
-        }));
-    }
-
-    /// Writes what changed, at the moments the last session is written
-    /// (`session_state::save_soon`).
-    pub(crate) fn save_changes(cx: &mut App) {
-        if let Some(store) = Self::try_global(cx) {
-            store.update(cx, |store, _| store.send_to_writer(None));
-        }
-    }
-
-    /// Quitting: what changed is written before the process ends.
-    fn save_before_quit(&mut self, _: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
-        let (tx, rx) = flume::bounded::<()>(1);
-        let sent = self.send_to_writer(Some(tx));
-        async move {
-            if sent {
-                let _ = rx.recv_async().await;
-            }
-        }
-    }
-
-    /// Gives the writer the workspaces if they changed since it last got them; `written` hears
-    /// once they are in the file. Returns whether anything was sent.
-    fn send_to_writer(&mut self, written: Option<flume::Sender<()>>) -> bool {
-        let Some(path) = self.path.clone() else {
-            return false;
-        };
-        if !self.loaded || !self.changed {
-            return false;
-        }
-        let writer = self.writer.get_or_insert_with(|| {
-            let (tx, rx) = flume::unbounded::<(Workspaces, Option<flume::Sender<()>>)>();
-            // One thread writes in order, so an older list can never land after a newer one.
-            crate::explorer::spawn_thread("workspaces-save", move || {
-                while let Ok(mut next) = rx.recv() {
-                    let mut waiting: Vec<flume::Sender<()>> = next.1.take().into_iter().collect();
-                    while let Ok(newer) = rx.try_recv() {
-                        next = newer;
-                        waiting.extend(next.1.take());
-                    }
-                    if let Err(err) = save(&path, &next.0) {
-                        log::warn!("{err}");
-                    }
-                    for tx in waiting {
-                        let _ = tx.send(());
-                    }
-                }
-            });
-            tx
-        });
-        if writer.send((self.workspaces.clone(), written)).is_err() {
-            self.writer = None;
-            return false;
-        }
-        self.changed = false;
-        true
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+
+    fn parse(bytes: &[u8], path: &Path) -> Option<Read> {
+        json_store::object(bytes, path).map(|file| WorkspaceStore::parse(file).value)
+    }
+
+    fn load(path: &Path) -> Option<Read> {
+        parse(&std::fs::read(path).ok()?, path)
+    }
+
+    fn save(path: &Path, saved: &Workspaces) -> std::io::Result<()> {
+        json_store::write(path, &saved.to_file())
+    }
 
     fn tab(paths: &[&str]) -> SessionTab {
         SessionTab {
@@ -954,7 +832,6 @@ mod tests {
         let tmp_dir = tempfile::tempdir().unwrap();
         let dir = tmp_dir.path().to_path_buf();
         let path = dir.join("workspaces.json");
-        assert_eq!(load(&path).unwrap(), Read::default(), "no file yet");
         let mut w = Workspaces::default();
         let mut split = tab(&[r"C:\left", r"D:\right"]);
         split.pinned = true;
@@ -984,9 +861,28 @@ mod tests {
         let names: Vec<&str> = parsed.list().iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["One", "Two"]);
         assert!((parsed.get("one").unwrap().tabs[0].ratio - 0.5).abs() < f32::EPSILON);
-        assert!(matches!(
-            parse(b"{not json", &path),
-            Err(WorkspacesError::Parse { .. })
+        assert!(parse(b"{not json", &path).is_none());
+    }
+
+    /// A workspace that is left out, or unsaved tabs that can't be read, make the file one to keep
+    /// a copy of: the next save wouldn't have them.
+    #[test]
+    fn a_file_with_something_left_out_is_not_whole() {
+        let whole = |json: &str| {
+            let file = json_store::object(json.as_bytes(), Path::new("w.json")).unwrap();
+            WorkspaceStore::parse(file).whole
+        };
+        assert!(whole("{}"));
+        assert!(whole(
+            r#"{"workspaces": [{"name": "A", "tabs": []}], "unsaved": {"tabs": []}}"#
         ));
+        for lossy in [
+            r#"{"workspaces": [{"name": 7}]}"#,
+            r#"{"workspaces": [{"name": "A", "tabs": []}, {"name": "a", "tabs": []}]}"#,
+            r#"{"workspaces": {}}"#,
+            r#"{"unsaved": 3}"#,
+        ] {
+            assert!(!whole(lossy), "{lossy}");
+        }
     }
 }

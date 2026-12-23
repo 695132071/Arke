@@ -1115,6 +1115,43 @@ fn folders_visited_before_the_file_is_read_are_written_with_it(cx: &mut TestAppC
     assert!(settings.get("recent").is_none(), "{settings}");
 }
 
+/// The unsaved tabs opened again leave the workspaces' file for the session's, which has them by
+/// the time they are gone from the other.
+#[gpui::test]
+fn opened_unsaved_tabs_are_in_one_file_or_the_other(cx: &mut TestAppContext) {
+    use crate::saved_workspaces::WorkspaceStore;
+    let (path, guard) = settings_file("unsaved", "{}");
+    let workspaces = guard.path().join("workspaces.json");
+    std::fs::write(
+        &workspaces,
+        r#"{"version": 2, "workspaces": [], "unsaved": {"tabs": [{"panes": ["C:\\b"]}]}}"#,
+    )
+    .unwrap();
+    let session = crate::session_state::path_beside(&path);
+    let store = cx.update(|cx| SettingsStore::reading_slowly(path.clone(), cx));
+    store.update(cx, |s, cx| s.finish_reading(&path, cx));
+    let kept = cx.update(|cx| WorkspaceStore::init(Some(workspaces.clone()), cx));
+    let (ws, vcx) = setup_workspace(cx, fake_fs(), r"C:\a");
+    let view = ws.update(vcx, |ws, _| ws.active_view().clone());
+    wait_until(vcx, &view, "a", loaded(r"C:\a"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let wait = |vcx: &mut VisualTestContext| {
+        assert!(Instant::now() < deadline, "the files weren't used");
+        std::thread::sleep(Duration::from_millis(5));
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.run_until_parked();
+    };
+    while !kept.read_with(vcx, |s, _| s.loaded()) {
+        wait(vcx);
+    }
+    ws.update_in(vcx, Workspace::open_unsaved_tabs);
+    let text = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
+    while !text(&workspaces).contains("workspaces") || text(&workspaces).contains(r"C:\\b") {
+        wait(vcx);
+    }
+    assert!(text(&session).contains(r"C:\\b"), "{}", text(&session));
+}
+
 /// Opening folders writes no file (0.14.2): the recent folders and the tabs change in memory and
 /// are written once, when no Arke window is in front any more, and not again while nothing
 /// changed; a window closing writes what changed since. The settings file isn't written at all.

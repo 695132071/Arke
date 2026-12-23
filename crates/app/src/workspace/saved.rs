@@ -567,6 +567,13 @@ impl Workspace {
         if let Some(kept) = kept {
             let left = self.leave_tabs(cx);
             self.switch_tabs(left, &kept, window, cx);
+            // They leave one file for the other, the last session's, which is written first: one
+            // of the two has them whatever stops Arke in between.
+            self.save_session_if_changed(window, cx);
+            let session = SettingsStore::global(cx).read(cx).state.clone();
+            WorkspaceStore::global(cx).update(cx, |store, _| {
+                store.write_after(move || session.save_blocking());
+            });
         }
     }
 

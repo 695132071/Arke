@@ -363,9 +363,14 @@ impl Render for Workspace {
             .children(sidebar_menu)
             .children(place_menu)
             .children(questions)
-            .children(self.render_welcome_tip(cx))
-            .children(update_page::update_notice(cx))
-            .children(self.render_updated_notice(cx))
+            // One note at a time in the corner.
+            .map(|d| match Self::render_unsaved_note(cx) {
+                Some(note) => d.child(note),
+                None => d
+                    .children(self.render_welcome_tip(cx))
+                    .children(update_page::update_notice(cx))
+                    .children(self.render_updated_notice(cx)),
+            })
             .children(self.render_recycle_ask())
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())

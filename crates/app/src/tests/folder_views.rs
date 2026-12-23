@@ -534,7 +534,7 @@ fn remembered_views_survive_a_restart(cx: &mut TestAppContext) {
     // Past the save delay; the writer thread then writes the file
     cx.executor().advance_clock(Duration::from_secs(1));
     let deadline = Instant::now() + Duration::from_secs(20);
-    while crate::folder_views::load(&file).map_or(true, |v| v.is_empty()) {
+    while crate::folder_views::peek_file(&file).is_empty() {
         assert!(Instant::now() < deadline, "folder views were not saved");
         cx.run_until_parked();
         std::thread::sleep(Duration::from_millis(5));

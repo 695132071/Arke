@@ -30,18 +30,20 @@
 //! - a damaged file only loses the remembered views, never the settings.
 //!
 //! Like the settings, the file is read and written on background threads only (never the UI
-//! thread): reads at startup, writes after a short pause that merges a burst of changes.
+//! thread): reads at startup, writes after a short pause that merges a burst of changes
+//! (`json_store.rs`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use arke_core::sort::{MAX_SORT_KEYS, SortColumn, SortKey};
-use gpui::{App, AppContext, Context, Entity, Global, Task};
+use gpui::{App, AppContext, Context, Entity, Global};
 use serde::{Deserialize, Serialize};
 
 use crate::explorer::groups::Grouping;
 use crate::explorer::{IconSize, ViewMode};
+use crate::json_store::{self, JsonFile, JsonStore, Parsed};
 use crate::prefs::FolderColumns;
 use crate::settings::{FolderOrder, SortBy};
 
@@ -97,42 +99,6 @@ pub(crate) fn folder_key(path: &Path) -> String {
     KEY_CALLS.with(|calls| calls.set(calls.get() + 1));
     let key = arke_core::path::key(path);
     arke_core::path::key(&arke_core::path::normalize(Path::new(&key)))
-}
-
-/// Errors reading or writing the folder views file. They are logged, never shown: losing the
-/// remembered views is an inconvenience, not something to stop the user for.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum FolderViewsError {
-    /// The file exists but could not be read.
-    #[error("could not read {}: {source}", .path.display())]
-    Read {
-        /// The file being read.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: std::io::Error,
-    },
-    /// The file is not JSON.
-    #[error("{} is not a folder views file: {source}", .path.display())]
-    Parse {
-        /// The file being read.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: serde_json::Error,
-    },
-    /// The views could not be serialized.
-    #[error("could not encode the folder views: {0}")]
-    Encode(#[source] serde_json::Error),
-    /// The file could not be written.
-    #[error("could not write {}: {source}", .path.display())]
-    Write {
-        /// The file being written.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: std::io::Error,
-    },
 }
 
 /// One folder as stored in the file. The path is kept as the user last saw it (not the lowercase
@@ -301,7 +267,7 @@ fn then_keys(primary: SortColumn, stored: &[StoredKey]) -> [Option<SortKey>; MAX
 
 /// The file: most recently used folder first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
-struct StoredFile {
+pub(crate) struct StoredFile {
     version: u32,
     folders: Vec<StoredFolder>,
 }
@@ -513,54 +479,13 @@ impl FolderViews {
     }
 }
 
-/// Parse the file. Entries that can't be read (an unknown view mode from a newer Arke, a mangled
-/// hand edit) are skipped one by one instead of losing every folder.
-fn parse(bytes: &[u8], path: &Path) -> Result<Vec<StoredFolder>, FolderViewsError> {
-    // Notepad and PowerShell add a byte order mark when saving UTF-8; serde_json rejects it
-    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|source| FolderViewsError::Parse {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    let folders = value
-        .get("folders")
-        .and_then(serde_json::Value::as_array)
-        .map_or_default(|list| {
-            list.iter()
-                .filter_map(|v| serde_json::from_value(v.clone()).ok())
-                .collect()
-        });
-    Ok(folders)
-}
-
-/// Read the file; a missing file is simply an empty memory (first run).
-pub(crate) fn load(path: &Path) -> Result<FolderViews, FolderViewsError> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(FolderViews::default()),
-        Err(source) => {
-            return Err(FolderViewsError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
-    Ok(FolderViews::from_folders(parse(&bytes, path)?, MAX_FOLDERS))
-}
-
-/// Write through a temporary file and a rename, so a crash halfway never leaves a broken file.
-fn save(path: &Path, file: &StoredFile) -> Result<(), FolderViewsError> {
-    let write_err = |source| FolderViewsError::Write {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(write_err)?;
-    }
-    let json = serde_json::to_vec_pretty(file).map_err(FolderViewsError::Encode)?;
-    let tmp = path.with_extension("json.tmp");
-    arke_core::fs::replace_file(path, &tmp, json).map_err(write_err)
+/// The views in the file as it is now, to only look at: nothing is copied aside or tried again,
+/// and a file that isn't there or can't be read has none.
+pub(crate) fn peek_file(path: &Path) -> FolderViews {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| json_store::object(&bytes, path))
+        .map_or_default(|file| FolderViewStore::parse(file).value)
 }
 
 /// `%APPDATA%\Arke\folder_views.json`, next to the settings (string work only).
@@ -571,19 +496,50 @@ pub(crate) fn default_path() -> Option<PathBuf> {
 /// The app-wide memory. Tabs look up and record through it; it saves itself.
 pub(crate) struct FolderViewStore {
     views: FolderViews,
-    /// The file has been read (always true without a file)
-    loaded: bool,
+    file: JsonFile<StoredFile>,
     /// Bumped by [`Self::clear`], so tabs showing a remembered view go back to the defaults
     resets: u64,
-    path: Option<PathBuf>,
-    /// The save thread; started on the first save
-    writer: Option<flume::Sender<StoredFile>>,
-    save_task: Option<Task<()>>,
 }
 
 pub(crate) struct GlobalFolderViews(Entity<FolderViewStore>);
 
 impl Global for GlobalFolderViews {}
+
+impl JsonStore for FolderViewStore {
+    const NAME: &'static str = "folder-views";
+    const SAVE_DELAY: Option<Duration> = Some(SAVE_DELAY);
+    /// The window already opens its folder the remembered way. A slow `%APPDATA%` doesn't hold it
+    /// up: the views are applied once they arrive.
+    const BEFORE_WINDOW: bool = true;
+    type Read = FolderViews;
+    type Written = StoredFile;
+
+    fn parse(mut file: serde_json::Map<String, serde_json::Value>) -> Parsed<FolderViews> {
+        let folders = json_store::entries(&mut file, "folders");
+        Parsed {
+            value: FolderViews::from_folders(folders.value, MAX_FOLDERS),
+            whole: folders.whole,
+        }
+    }
+
+    fn file(&mut self) -> &mut JsonFile<StoredFile> {
+        &mut self.file
+    }
+
+    fn to_write(&self) -> StoredFile {
+        self.views.to_file()
+    }
+
+    /// Anything recorded in the meantime is newer and wins; a reset in the meantime means the user
+    /// wanted none of the old ones.
+    fn was_read(&mut self, mut read: FolderViews, cx: &mut Context<Self>) {
+        if self.resets == 0 {
+            read.merge_newer(&self.views);
+            self.views = read;
+        }
+        json_store::loaded(self, cx);
+    }
+}
 
 impl FolderViewStore {
     /// Create the app-wide memory and read the file in the background. `path` is `None` to keep
@@ -591,47 +547,11 @@ impl FolderViewStore {
     pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
         let store = cx.new(|_| Self {
             views: FolderViews::default(),
-            loaded: path.is_none(),
+            file: JsonFile::default(),
             resets: 0,
-            path: path.clone(),
-            writer: None,
-            save_task: None,
         });
         cx.set_global(GlobalFolderViews(store.clone()));
-        let Some(path) = path else {
-            return store;
-        };
-        let (tx, rx) = flume::bounded::<FolderViews>(1);
-        let spawned = std::thread::Builder::new()
-            .name("folder-views-load".into())
-            .spawn(move || {
-                let views = load(&path).unwrap_or_else(|err| {
-                    // Keep the broken file for the user to look at; it is replaced on the next save
-                    log::warn!("{err}");
-                    FolderViews::default()
-                });
-                let _ = tx.send(views);
-            });
-        if spawned.is_err() {
-            store.update(cx, |store, cx| {
-                store.finish_loading(FolderViews::default(), cx);
-            });
-            return store;
-        }
-        // Only waiting on the background thread's answer here, never touching the file: until the
-        // first window's devices are ready (`startup_wait.rs`), so the window already opens its
-        // folder the remembered way. A slow `%APPDATA%` doesn't hold up the window past that: the
-        // views are applied once they arrive.
-        if let Some(views) = crate::startup_wait::for_read(&rx) {
-            store.update(cx, |store, cx| store.finish_loading(views, cx));
-            return store;
-        }
-        let weak = store.downgrade();
-        cx.spawn(async move |cx| {
-            let views = rx.recv_async().await.unwrap_or_default();
-            let _ = weak.update(cx, |store, cx| store.finish_loading(views, cx));
-        })
-        .detach();
+        json_store::open(&store, path, cx);
         store
     }
 
@@ -648,19 +568,8 @@ impl FolderViewStore {
         Some(cx.try_global::<GlobalFolderViews>()?.0.read(cx))
     }
 
-    /// The file arrived. Anything recorded in the meantime is newer and wins; a reset in the
-    /// meantime means the user wanted none of the old ones.
-    fn finish_loading(&mut self, mut loaded: FolderViews, cx: &mut Context<Self>) {
-        if self.resets == 0 {
-            loaded.merge_newer(&self.views);
-            self.views = loaded;
-        }
-        self.loaded = true;
-        cx.notify();
-    }
-
-    pub(crate) const fn loaded(&self) -> bool {
-        self.loaded
+    pub(crate) fn loaded(&self) -> bool {
+        self.file.is_loaded()
     }
 
     pub(crate) const fn resets(&self) -> u64 {
@@ -688,7 +597,7 @@ impl FolderViewStore {
     /// open them.
     pub(crate) fn set_for_subfolders(&mut self, path: &Path, on: bool, cx: &mut Context<Self>) {
         self.views.set_for_subfolders(path, on);
-        self.schedule_save(cx);
+        json_store::changed(self, cx);
     }
 
     /// The remembered view for `path` without touching the order.
@@ -701,60 +610,27 @@ impl FolderViewStore {
     /// another tab picked a view.
     pub(crate) fn record(&mut self, path: &Path, view: FolderView, cx: &mut Context<Self>) {
         self.views.insert(path, view);
-        self.schedule_save(cx);
+        json_store::changed(self, cx);
     }
 
     /// Forget every folder ("Reset folder views").
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.views.clear();
         self.resets += 1;
-        self.schedule_save(cx);
+        json_store::changed(self, cx);
         cx.notify();
-    }
-
-    fn schedule_save(&mut self, cx: &mut Context<Self>) {
-        if self.path.is_none() {
-            return;
-        }
-        // A newer change replaces the save that hasn't happened yet
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            let _ = this.update(cx, |store, _| store.send_to_writer());
-        }));
-    }
-
-    fn send_to_writer(&mut self) {
-        let Some(path) = self.path.clone() else {
-            return;
-        };
-        let file = self.views.to_file();
-        let writer = self.writer.get_or_insert_with(|| {
-            let (tx, rx) = flume::unbounded::<StoredFile>();
-            // One thread writes everything in order, so an older snapshot can never land after a
-            // newer one. It ends when the store (the sender) goes away.
-            crate::explorer::spawn_thread("folder-views-save", move || {
-                while let Ok(mut file) = rx.recv() {
-                    // Only the newest snapshot matters
-                    while let Ok(newer) = rx.try_recv() {
-                        file = newer;
-                    }
-                    if let Err(err) = save(&path, &file) {
-                        log::warn!("{err}");
-                    }
-                }
-            });
-            tx
-        });
-        if writer.send(file).is_err() {
-            // The thread couldn't start; try again on the next save
-            self.writer = None;
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The folders in a file's contents that can be read.
+    fn parse(bytes: &[u8], path: &Path) -> Option<Vec<StoredFolder>> {
+        let mut file = json_store::object(bytes, path)?;
+        Some(json_store::entries(&mut file, "folders").value)
+    }
 
     fn fv(view: ViewMode, column: SortColumn, ascending: bool) -> FolderView {
         FolderView {
@@ -852,7 +728,7 @@ mod tests {
             Path::new(r"D:\Music"),
             fv(ViewMode::Columns, SortColumn::Modified, false),
         );
-        save(&path, &views.to_file()).unwrap();
+        json_store::write(&path, &views.to_file()).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         let music = text.find(r"D:\\Music").unwrap();
@@ -860,7 +736,7 @@ mod tests {
         assert!(music < old, "most recent first:\n{text}");
         assert!(text.contains(r#""sort_by": "modified""#), "{text}");
 
-        let mut back = load(&path).unwrap();
+        let mut back = peek_file(&path);
         assert_eq!(back.to_file(), views.to_file());
         assert_eq!(
             back.get(Path::new(r"d:\music\")),
@@ -872,9 +748,9 @@ mod tests {
         assert!(tight.peek(Path::new(r"C:\Old")).is_none());
         assert!(tight.peek(Path::new(r"D:\Music")).is_some());
 
-        // No file yet: empty, not an error
+        // No file yet: empty
         std::fs::remove_file(&path).unwrap();
-        assert!(load(&path).unwrap().is_empty());
+        assert!(peek_file(&path).is_empty());
     }
 
     /// Secondary sort keys survive the file; repeats and extras from a hand edit are dropped, and a
@@ -947,10 +823,9 @@ mod tests {
             Some(fv(ViewMode::Columns, SortColumn::Type, true)),
             "descending is optional"
         );
-        assert!(matches!(
-            parse(b"{not json", path),
-            Err(FolderViewsError::Parse { .. })
-        ));
+        let read = json_store::object(&bytes, path).unwrap();
+        assert!(!FolderViewStore::parse(read).whole, "the one left out");
+        assert!(parse(b"{not json", path).is_none());
         assert!(parse(b"{}", path).unwrap().is_empty());
     }
 

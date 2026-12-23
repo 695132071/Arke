@@ -120,8 +120,7 @@ impl ColdStart {
                 .unwrap_or_default();
             let resolved = folder_views::default_path()
                 .filter(|_| settings.remember_folder_views)
-                .and_then(|file| folder_views::load(&file).ok())
-                .and_then(|mut views| views.resolve(&path));
+                .and_then(|file| folder_views::peek_file(&file).resolve(&path));
             let opts = opening_options(&settings, resolved, &crate::platform::SystemShell);
             let mut slot = slot.lock();
             if slot.closed {

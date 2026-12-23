@@ -7,10 +7,11 @@
 //! - Items are paths only; nothing is copied until an action runs ("Copy here", "Move here", or
 //!   dragging items out of the shelf).
 //! - Items that no longer exist stay listed as missing until removed. Existence is rechecked on a
-//!   background thread (on activation, after file operations, when the shelf opens).
+//!   background thread (on activation, after file operations, when the shelf opens). One whose
+//!   drive or server isn't there may well exist: it stays as it was.
 //! - Items moved out of the shelf leave it once the move is done; copies stay.
-//! - Kept across restarts in `%APPDATA%\Arke\shelf.json`, read and written on background threads
-//!   only (like the folder views; see `folder_views.rs` for why it isn't in `settings.json`).
+//! - Kept across restarts in `%APPDATA%\Arke\shelf.json` (`json_store.rs`; see `folder_views.rs`
+//!   for why it isn't in `settings.json`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use gpui::{App, AppContext, Context, Entity, Global, Task};
 use serde::{Deserialize, Serialize};
 
 use crate::folder_views::folder_key;
+use crate::json_store::{self, JsonFile, JsonStore, Parsed};
 use crate::session_state::SessionState;
 use crate::settings::SettingsStore;
 
@@ -118,13 +120,12 @@ impl Shelf {
     }
 
     /// Applies an existence check: `found` holds each checked item's key ([`folder_key`], made by
-    /// the checking thread) and `Some(is_dir)` for items that exist. Items in `moved` (moved out
-    /// of the shelf) that are gone now leave it. Returns whether anything changed that is stored
-    /// in the file.
+    /// the checking thread) and what was found. Items in `moved` (moved out of the shelf) that are
+    /// gone now leave it. Returns whether anything changed that is stored in the file.
     ///
     /// Runs on the UI thread, so each item's key is made once: looking items up one by one made
     /// every other item's key again, which took half a second with a full shelf (#1648).
-    fn apply_check(&mut self, found: &[(String, Option<bool>)], moved: &HashSet<String>) -> bool {
+    fn apply_check(&mut self, found: &[(String, Found)], moved: &HashSet<String>) -> bool {
         let index: HashMap<String, usize> = self
             .items
             .iter()
@@ -141,12 +142,13 @@ impl Shelf {
                 continue;
             }
             match state {
-                None if moved.contains(key) => {
+                Found::Gone if moved.contains(key) => {
                     leaves[ix] = true;
                     stored_changed = true;
                 }
-                None => self.items[ix].missing = true,
-                Some(is_dir) => {
+                Found::Gone => self.items[ix].missing = true,
+                Found::Unknown => {}
+                Found::There { is_dir } => {
                     let item = &mut self.items[ix];
                     item.missing = false;
                     stored_changed |= item.is_dir != *is_dir;
@@ -158,99 +160,61 @@ impl Shelf {
         self.items.retain(|_| !leaves.next().unwrap_or(false));
         stored_changed
     }
+
+    /// Puts what the file holds before what was added since the start, but for the items taken
+    /// off meanwhile (`removed`, by key).
+    fn put_behind(&mut self, mut file: Self, removed: &HashSet<String>) {
+        file.items
+            .retain(|i| !removed.contains(&folder_key(&i.path)));
+        file.add(self.items.drain(..).map(|i| (i.path, i.is_dir)));
+        *self = file;
+    }
 }
 
-/// Errors reading or writing the shelf file. Logged, never shown.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum ShelfError {
-    /// The file exists but could not be read.
-    #[error("could not read {}: {source}", .path.display())]
-    Read {
-        /// The file being read.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: std::io::Error,
+/// What looking for an item found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Found {
+    There {
+        is_dir: bool,
     },
-    /// The file is not a shelf file.
-    #[error("{} is not a shelf file: {source}", .path.display())]
-    Parse {
-        /// The file being read.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: serde_json::Error,
-    },
-    /// The items could not be serialized.
-    #[error("could not encode the shelf: {0}")]
-    Encode(#[source] serde_json::Error),
-    /// The file could not be written.
-    #[error("could not write {}: {source}", .path.display())]
-    Write {
-        /// The file being written.
-        path: PathBuf,
-        /// Underlying error.
-        #[source]
-        source: std::io::Error,
-    },
+    Gone,
+    /// It can't be asked about: its drive or server isn't there, or doesn't let Arke look.
+    Unknown,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct StoredFile {
+/// Looks for each of `paths`, giving its key ([`folder_key`]) with what was found.
+fn look_for(paths: Vec<PathBuf>, fs: &dyn Fs) -> Vec<(String, Found)> {
+    // Whether the place of a missing item can be asked, once for each folder.
+    let mut places: HashMap<PathBuf, bool> = HashMap::new();
+    let mut find = |path: &Path| match fs.stat(path) {
+        Ok(entry) => Found::There {
+            is_dir: entry.is_dir_like(),
+        },
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let folder = path.parent().unwrap_or(path);
+            let there = match places.get(folder) {
+                Some(there) => *there,
+                None => {
+                    let there = json_store::reachable(path, |above| fs.stat(above).map(drop));
+                    places.insert(folder.to_path_buf(), there);
+                    there
+                }
+            };
+            if there { Found::Gone } else { Found::Unknown }
+        }
+        Err(_) => Found::Unknown,
+    };
+    paths
+        .into_iter()
+        .map(|path| (folder_key(&path), find(&path)))
+        .collect()
+}
+
+/// The file as it is written.
+#[derive(Debug, Serialize)]
+pub(crate) struct StoredFile {
     version: u32,
-    #[serde(default)]
     items: Vec<ShelfItem>,
-}
-
-/// Parses the file; unreadable items (a mangled hand edit) are skipped one by one.
-fn parse(bytes: &[u8], path: &Path) -> Result<Shelf, ShelfError> {
-    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|source| ShelfError::Parse {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    let items: Vec<ShelfItem> = value
-        .get("items")
-        .and_then(serde_json::Value::as_array)
-        .map_or_default(|list| {
-            list.iter()
-                .filter_map(|v| serde_json::from_value(v.clone()).ok())
-                .collect()
-        });
-    let mut shelf = Shelf::default();
-    shelf.add(items.into_iter().map(|i| (i.path, i.is_dir)));
-    Ok(shelf)
-}
-
-/// Reads the file; a missing file is an empty shelf.
-pub(crate) fn load(path: &Path) -> Result<Shelf, ShelfError> {
-    match std::fs::read(path) {
-        Ok(bytes) => parse(&bytes, path),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Shelf::default()),
-        Err(source) => Err(ShelfError::Read {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
-}
-
-/// Writes through a temporary file and a rename.
-fn save(path: &Path, items: Vec<ShelfItem>) -> Result<(), ShelfError> {
-    let write_err = |source| ShelfError::Write {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(write_err)?;
-    }
-    let file = StoredFile {
-        version: FILE_VERSION,
-        items,
-    };
-    let json = serde_json::to_vec_pretty(&file).map_err(ShelfError::Encode)?;
-    let tmp = path.with_extension("json.tmp");
-    arke_core::fs::replace_file(path, &tmp, json).map_err(write_err)
 }
 
 /// `%APPDATA%\Arke\shelf.json`, next to the settings.
@@ -261,15 +225,11 @@ pub(crate) fn default_path() -> Option<PathBuf> {
 /// The app-wide shelf, shared by every window and tab.
 pub(crate) struct ShelfStore {
     shelf: Shelf,
-    path: Option<PathBuf>,
-    /// The file has been read
-    loaded: bool,
-    /// Cleared or removed before the file arrived: those changes win over the file
-    edited: bool,
+    file: JsonFile<StoredFile>,
+    /// Keys of items taken off before the file was read: they aren't to come back with it.
+    removed: HashSet<String>,
     /// Keys of items being moved out; they leave once gone from their old place
     moving: HashSet<String>,
-    writer: Option<flume::Sender<Vec<ShelfItem>>>,
-    save_task: Option<Task<()>>,
     check_task: Option<Task<()>>,
 }
 
@@ -277,38 +237,53 @@ struct GlobalShelf(Entity<ShelfStore>);
 
 impl Global for GlobalShelf {}
 
+impl JsonStore for ShelfStore {
+    const NAME: &'static str = "shelf";
+    const SAVE_DELAY: Option<Duration> = Some(SAVE_DELAY);
+    type Read = Shelf;
+    type Written = StoredFile;
+
+    fn parse(mut file: serde_json::Map<String, serde_json::Value>) -> Parsed<Shelf> {
+        let items: Parsed<Vec<ShelfItem>> = json_store::entries(&mut file, "items");
+        let mut shelf = Shelf::default();
+        shelf.add(items.value.into_iter().map(|i| (i.path, i.is_dir)));
+        Parsed {
+            value: shelf,
+            whole: items.whole,
+        }
+    }
+
+    fn file(&mut self) -> &mut JsonFile<StoredFile> {
+        &mut self.file
+    }
+
+    fn to_write(&self) -> StoredFile {
+        StoredFile {
+            version: FILE_VERSION,
+            items: self.shelf.items.clone(),
+        }
+    }
+
+    fn was_read(&mut self, read: Shelf, cx: &mut Context<Self>) {
+        let removed = std::mem::take(&mut self.removed);
+        self.shelf.put_behind(read, &removed);
+        json_store::loaded(self, cx);
+    }
+}
+
 impl ShelfStore {
     /// Creates the shelf and reads the file in the background. `None` keeps it in memory only
     /// (tests, benchmarks).
     pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
         let store = cx.new(|_| Self {
             shelf: Shelf::default(),
-            path: path.clone(),
-            loaded: path.is_none(),
-            edited: false,
+            file: JsonFile::default(),
+            removed: HashSet::new(),
             moving: HashSet::new(),
-            writer: None,
-            save_task: None,
             check_task: None,
         });
         cx.set_global(GlobalShelf(store.clone()));
-        let Some(path) = path else {
-            return store;
-        };
-        let (tx, rx) = flume::bounded::<Shelf>(1);
-        crate::explorer::spawn_thread("shelf-load", move || {
-            let shelf = load(&path).unwrap_or_else(|err| {
-                log::warn!("{err}");
-                Shelf::default()
-            });
-            let _ = tx.send(shelf);
-        });
-        let weak = store.downgrade();
-        cx.spawn(async move |cx| {
-            let shelf = rx.recv_async().await.unwrap_or_default();
-            let _ = weak.update(cx, |store, cx| store.finish_loading(shelf, cx));
-        })
-        .detach();
+        json_store::open(&store, path, cx);
         store
     }
 
@@ -323,17 +298,6 @@ impl ShelfStore {
     /// The app-wide shelf if it exists, for read-only use.
     pub(crate) fn global_ref(cx: &App) -> Option<&Self> {
         cx.try_global::<GlobalShelf>().map(|g| g.0.read(cx))
-    }
-
-    /// Items added before the file arrived go after the loaded ones; a clear or removal in the
-    /// meantime drops the file's items.
-    fn finish_loading(&mut self, mut loaded: Shelf, cx: &mut Context<Self>) {
-        if !self.edited {
-            loaded.add(self.shelf.items.drain(..).map(|i| (i.path, i.is_dir)));
-            self.shelf = loaded;
-        }
-        self.loaded = true;
-        cx.notify();
     }
 
     pub(crate) const fn shelf(&self) -> &Shelf {
@@ -352,17 +316,23 @@ impl ShelfStore {
                 let state = &settings.read(cx).state;
                 state.change_if(SessionState::shelf_used);
             }
-            self.schedule_save(cx);
-            cx.notify();
+            self.changed(cx);
         }
         added
     }
 
+    /// The items changed: shown, and saved soon.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        json_store::changed(self, cx);
+        cx.notify();
+    }
+
     pub(crate) fn remove(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.shelf.remove(path) {
-            self.edited = true;
-            self.schedule_save(cx);
-            cx.notify();
+            if !self.file.is_loaded() {
+                self.removed.insert(folder_key(path));
+            }
+            self.changed(cx);
         }
     }
 
@@ -370,20 +340,25 @@ impl ShelfStore {
     pub(crate) fn remove_all(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) -> usize {
         let removed = self.shelf.remove_all(paths);
         if removed > 0 {
-            self.edited = true;
-            self.schedule_save(cx);
-            cx.notify();
+            if !self.file.is_loaded() {
+                self.removed.extend(paths.iter().map(|p| folder_key(p)));
+            }
+            self.changed(cx);
         }
         removed
     }
 
+    /// Takes everything shown off the shelf. What its file holds and wasn't read yet stays.
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
-        if !self.shelf.is_empty() {
-            self.shelf.clear();
-            self.edited = true;
-            self.schedule_save(cx);
-            cx.notify();
+        if self.shelf.is_empty() {
+            return;
         }
+        if !self.file.is_loaded() {
+            let shown = self.shelf.items.iter().map(|i| folder_key(&i.path));
+            self.removed.extend(shown);
+        }
+        self.shelf.clear();
+        self.changed(cx);
     }
 
     /// These items are being moved somewhere; once the move is done (and they're gone from the
@@ -415,8 +390,7 @@ impl ShelfStore {
             }
         }
         if followed {
-            self.schedule_save(cx);
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -431,14 +405,7 @@ impl ShelfStore {
         crate::explorer::spawn_thread("shelf-check", move || {
             // The keys are made here too: they are string work, which the UI thread has no need
             // to do for every item (#1648).
-            let found: Vec<(String, Option<bool>)> = paths
-                .into_iter()
-                .map(|p| {
-                    let state = fs.stat(&p).ok().map(|e| e.is_dir_like());
-                    (folder_key(&p), state)
-                })
-                .collect();
-            let _ = tx.send(found);
+            let _ = tx.send(look_for(paths, &*fs));
         });
         self.check_task = Some(cx.spawn(async move |this, cx| {
             let Ok(found) = rx.recv_async().await else {
@@ -448,56 +415,25 @@ impl ShelfStore {
                 let moving = store.moving.clone();
                 // A check can land while a move is still running: only moves whose items are gone
                 // are done; the rest stay pending for a later check.
-                let present: HashSet<&str> = found
+                let kept: HashSet<&str> = found
                     .iter()
-                    .filter(|(_, state)| state.is_some())
+                    .filter(|(_, state)| *state != Found::Gone)
                     .map(|(key, _)| key.as_str())
                     .collect();
-                store.moving.retain(|key| present.contains(key.as_str()));
+                store.moving.retain(|key| kept.contains(key.as_str()));
                 let before = store.shelf.clone();
                 if store.shelf.apply_check(&found, &moving) {
-                    store.edited = true;
-                    store.schedule_save(cx);
+                    if !store.file.is_loaded() {
+                        let gone = |key: &String| !kept.contains(key.as_str());
+                        store.removed.extend(moving.into_iter().filter(gone));
+                    }
+                    json_store::changed(store, cx);
                 }
                 if store.shelf != before {
                     cx.notify();
                 }
             });
         }));
-    }
-
-    fn schedule_save(&mut self, cx: &mut Context<Self>) {
-        if self.path.is_none() {
-            return;
-        }
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            let _ = this.update(cx, |store, _| store.send_to_writer());
-        }));
-    }
-
-    fn send_to_writer(&mut self) {
-        let Some(path) = self.path.clone() else {
-            return;
-        };
-        let items = self.shelf.items.clone();
-        let writer = self.writer.get_or_insert_with(|| {
-            let (tx, rx) = flume::unbounded::<Vec<ShelfItem>>();
-            crate::explorer::spawn_thread("shelf-save", move || {
-                while let Ok(mut items) = rx.recv() {
-                    while let Ok(newer) = rx.try_recv() {
-                        items = newer;
-                    }
-                    if let Err(err) = save(&path, items) {
-                        log::warn!("{err}");
-                    }
-                }
-            });
-            tx
-        });
-        if writer.send(items).is_err() {
-            self.writer = None;
-        }
     }
 }
 
@@ -510,8 +446,40 @@ mod tests {
     }
 
     /// What the checking thread hands over for one item.
-    fn checked(path: &str, state: Option<bool>) -> (String, Option<bool>) {
-        (folder_key(Path::new(path)), state)
+    fn checked(path: &str, state: Option<bool>) -> (String, Found) {
+        let found = state.map_or(Found::Gone, |is_dir| Found::There { is_dir });
+        (folder_key(Path::new(path)), found)
+    }
+
+    /// An item whose drive isn't there can't be asked about: it keeps its place on the shelf and
+    /// isn't called missing, even when it was being moved.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn an_item_on_a_drive_that_is_away_is_not_gone() {
+        let fs = arke_core::fake::FakeFs::new();
+        fs.insert_dir(r"C:\there", Vec::new());
+        let paths = [r"C:\there\moved", r"E:\stick\a", r"E:\stick\b"].map(p);
+        let found = look_for(paths.to_vec(), &*fs);
+        let states: Vec<Found> = found.iter().map(|(_, state)| *state).collect();
+        assert_eq!(states, [Found::Gone, Found::Unknown, Found::Unknown]);
+        let mut shelf = Shelf::default();
+        shelf.add(paths.clone().map(|path| (path, false)));
+        let moving = paths.iter().map(|path| folder_key(path)).collect();
+        assert!(shelf.apply_check(&found, &moving));
+        assert_eq!(shelf.present(), paths[1..]);
+    }
+
+    /// What was added and taken off before the file was read is merged with it; the rest of the
+    /// file stays.
+    #[test]
+    fn the_file_is_merged_with_what_changed_before_it_was_read() {
+        let mut file = Shelf::default();
+        file.add([p("/a"), p("/b"), p("/c")].map(|path| (path, false)));
+        let mut now = Shelf::default();
+        now.add([p("/b"), p("/d")].map(|path| (path, false)));
+        let removed = [folder_key(Path::new("/c"))].into();
+        now.put_behind(file, &removed);
+        assert_eq!(now.present(), ["/a", "/b", "/d"].map(p));
     }
 
     #[test]
@@ -615,16 +583,27 @@ mod tests {
         let file = dir.join("shelf.json");
         let mut shelf = Shelf::default();
         shelf.add([(p(r"C:\a b\c.txt"), false), (p(r"\\nas\share\d"), true)]);
-        save(&file, shelf.items().to_vec()).unwrap();
-        assert_eq!(load(&file).unwrap(), shelf);
+        let written = StoredFile {
+            version: FILE_VERSION,
+            items: shelf.items().to_vec(),
+        };
+        json_store::write(&file, &written).unwrap();
+        let load = |path: &Path| {
+            json_store::read(path, |bytes| {
+                json_store::object(bytes, path).map(ShelfStore::parse)
+            })
+            .unwrap()
+            .value
+        };
+        assert_eq!(load(&file), shelf);
         std::fs::write(
             &file,
             br#"{"version":1,"items":[{"path":"C:\\ok"},{"nope":1},{"path":"C:\\ok"}]}"#,
         )
         .unwrap();
-        let loaded = load(&file).unwrap();
+        let loaded = load(&file);
         assert_eq!(loaded.len(), 1, "bad and repeated items are skipped");
         assert!(!loaded.items()[0].is_dir);
-        assert!(load(&dir.join("absent.json")).unwrap().is_empty());
+        assert!(load(&dir.join("absent.json")).is_empty());
     }
 }

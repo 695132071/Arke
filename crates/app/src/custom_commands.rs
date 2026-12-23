@@ -51,6 +51,10 @@ pub(crate) struct CustomCommand {
     pub(crate) background: bool,
     /// The files it is for, by extension (lower case, without the dot): every file when empty.
     pub(crate) types: Vec<String>,
+    /// Keys this version doesn't know, such as a later version's: kept and written back as they
+    /// were, as [`Settings::other`] is.
+    #[serde(flatten)]
+    pub(crate) other: serde_json::Map<String, Value>,
 }
 
 impl Default for CustomCommand {
@@ -63,6 +67,7 @@ impl Default for CustomCommand {
             folders: true,
             background: false,
             types: Vec::new(),
+            other: serde_json::Map::new(),
         }
     }
 }
@@ -150,37 +155,27 @@ pub(crate) fn new_id(commands: &[CustomCommand]) -> String {
     }
 }
 
-/// The commands in the settings file. One that can't be read, or has no name or command line, is
-/// left out and the others stay; one written by hand without an id gets one made from what it
-/// says, the same every time.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "read as the settings with rules of their own are"
-)]
-pub(crate) fn read(value: Value) -> serde_json::Result<Vec<CustomCommand>> {
-    let Value::Array(items) = value else {
-        return Ok(Vec::new());
+/// Adds a command of the settings file to `commands`; one written by hand without an id gets one
+/// made from what it says, the same every time. `false` for one that can't be used: it can't be
+/// read, has no name or command line, or has the id of one before it.
+pub(crate) fn read(entry: &Value, commands: &mut Vec<CustomCommand>) -> bool {
+    let Ok(mut command) = CustomCommand::deserialize(entry) else {
+        return false;
     };
-    let mut commands: Vec<CustomCommand> = Vec::with_capacity(items.len());
-    for item in items {
-        let Ok(mut command) = CustomCommand::deserialize(item) else {
-            log::warn!("settings: a custom command can't be read; left out");
-            continue;
-        };
-        if command.name.trim().is_empty() || command.run.trim().is_empty() {
-            continue;
-        }
-        if command.id.is_empty() {
-            let mut hash = std::hash::DefaultHasher::new();
-            (&command.name, &command.run).hash(&mut hash);
-            command.id = format!("{:x}", hash.finish());
-        }
-        if commands.iter().all(|c| c.id != command.id) {
-            command.types = types_of(&command.types.join(","));
-            commands.push(command);
-        }
+    if command.name.trim().is_empty() || command.run.trim().is_empty() {
+        return false;
     }
-    Ok(commands)
+    if command.id.is_empty() {
+        let mut hash = std::hash::DefaultHasher::new();
+        (&command.name, &command.run).hash(&mut hash);
+        command.id = format!("{:x}", hash.finish());
+    }
+    if commands.iter().any(|c| c.id == command.id) {
+        return false;
+    }
+    command.types = types_of(&command.types.join(","));
+    commands.push(command);
+    true
 }
 
 /// `text` for as long as Arke runs: the menus, the layout and the key map hold keys as
@@ -361,13 +356,21 @@ mod tests {
             {"id": "4", "name": "Four", "run": "d.exe", "later": true},
             {"id": "4", "name": "Again", "run": "e.exe"}
         ]);
-        let commands = read(value.clone()).unwrap();
+        let read_all = || {
+            let mut commands = Vec::new();
+            let used: Vec<bool> = (value.as_array().unwrap().iter())
+                .map(|entry| read(entry, &mut commands))
+                .collect();
+            (commands, used)
+        };
+        let (commands, used) = read_all();
+        assert_eq!(used, [true, false, false, false, true, false]);
         let names: Vec<&str> = commands.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["One", "Four"]);
         assert_eq!(commands[0].types, ["png"]);
         assert!(!commands[0].id.is_empty());
-        assert_eq!(read(value).unwrap()[0].id, commands[0].id);
-        assert!(read(Value::from("no list")).unwrap().is_empty());
+        assert_eq!(read_all().0[0].id, commands[0].id);
+        assert_eq!(commands[1].other["later"], true, "kept as it was");
     }
 
     #[test]
