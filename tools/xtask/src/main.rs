@@ -5,15 +5,19 @@
 //! Arke release tool: `cargo xtask <command>`.
 //!
 //! ```text
-//! cargo xtask change <patch|minor|major> <text> --zh-TW <text> --zh-CN <text>
-//!                    [--highlight <1-4> [--media <name>]]
+//! cargo xtask change <patch|minor|major> <text> --area <area> --zh-TW <text> --zh-CN <text>
+//!                    [--issues <N,N>] [--behavior] [--highlight <1-4> [--media <name>]]
 //!                                                 record a change (.changeset/*.md, knope format,
-//!                                                 with the translations; see crates/notes); a
+//!                                                 with the translations; see crates/notes): one
+//!                                                 sentence, the part of the notes it is listed
+//!                                                 in, the issues it is about, and --behavior when
+//!                                                 something works differently after the update; a
 //!                                                 highlight is a card on What's new, its picture
 //!                                                 .changeset/media/<name>.webp and
 //!                                                 <name>-dark.webp
 //! cargo xtask status                              next version, pending changes, and what the
-//!                                                 highlights still lack
+//!                                                 highlights still lack; fails when a changeset
+//!                                                 can't go into the notes as it is
 //! cargo xtask version                             bump version from changesets, write the three
 //!                                                 changelogs (CHANGELOG.md, .zh-TW.md, .zh-CN.md)
 //!                                                 and move the highlights' pictures into
@@ -75,7 +79,7 @@ use std::process::{Command, ExitCode};
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use sha2::{Digest, Sha256};
 
-use notes::{Bump, ChangeText, LANGS};
+use notes::{Area, Bump, ChangeText, LANGS};
 
 mod gpui_patches;
 mod headers;
@@ -110,10 +114,9 @@ fn changesets() -> Vec<Change> {
     changesets_in(&root())
 }
 
-/// The changesets in `root`'s `.changeset` folder, by file name.
-fn changesets_in(root: &Path) -> Vec<Change> {
-    let dir = root.join(".changeset");
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+/// The changeset files in `root`'s `.changeset` folder, by name.
+fn changeset_files(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root.join(".changeset")) else {
         return Vec::new();
     };
     let mut paths: Vec<PathBuf> = entries
@@ -124,10 +127,37 @@ fn changesets_in(root: &Path) -> Vec<Change> {
         .collect();
     paths.sort();
     paths
+}
+
+/// The changesets in `root`'s `.changeset` folder, by file name.
+fn changesets_in(root: &Path) -> Vec<Change> {
+    changeset_files(root)
         .into_iter()
         .filter_map(|path| {
             let text = std::fs::read_to_string(&path).ok()?;
             ChangeText::parse(&text).map(|text| Change { path, text })
+        })
+        .collect()
+}
+
+/// What is wrong with the changesets in `root`, as `file: what`: one that can't be read, which
+/// [`changesets_in`] passes over, and what [`ChangeText::problems`] says of the others. The notes
+/// are looked through by area, and the release bot and the notes find the issues in their field.
+fn note_problems(root: &Path) -> Vec<String> {
+    changeset_files(root)
+        .into_iter()
+        .flat_map(|path| {
+            let name = path
+                .file_name()
+                .map_or_default(|n| n.to_string_lossy().into_owned());
+            let problems = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| ChangeText::parse(&text))
+                .map_or_else(
+                    || vec!["no \"default: patch\" (or minor, major) at the top".to_owned()],
+                    |text| text.problems(),
+                );
+            problems.into_iter().map(move |p| format!("{name}: {p}"))
         })
         .collect()
 }
@@ -551,24 +581,46 @@ fn release_notes(channel: &str, version: &str) -> String {
     section(&changes, "en")
 }
 
-/// Lists changes grouped by major, minor and patch, in `lang`.
+/// The notes of `changes` in `lang` ([`notes::section`]).
 fn section(changes: &[Change], lang: &str) -> String {
     let texts: Vec<&ChangeText> = changes.iter().map(|c| &c.text).collect();
     notes::section(&texts, lang)
 }
 
-fn cmd_change(args: &[String]) -> Result<()> {
-    const USAGE: &str = "usage: cargo xtask change <patch|minor|major> <summary> --zh-TW <text> \
-                         --zh-CN <text> [--highlight <1-4> [--media <name>]]";
+/// The changeset file `cargo xtask change <args>` asks for; an error when it couldn't go into the
+/// notes as it is ([`ChangeText::problems`]).
+fn new_changeset(args: &[String]) -> Result<String> {
+    const USAGE: &str = "usage: cargo xtask change <patch|minor|major> <summary> --area <area> \
+                         --zh-TW <text> --zh-CN <text> [--issues <N,N>] [--behavior] \
+                         [--highlight <1-4> [--media <name>]]";
     let bump = args.first().and_then(|b| Bump::parse(b)).context(USAGE)?;
-    // English words until the first --lang option; each option takes the next argument.
+    // English words until the first --lang option; each option but --behavior takes the next
+    // argument.
     let mut english = Vec::new();
     let mut translations: Vec<(&str, String)> = Vec::new();
+    let mut area: Option<Area> = None;
+    let mut behavior = false;
+    let mut issues: Vec<u64> = Vec::new();
     let mut highlight: Option<u8> = None;
     let mut media: Option<String> = None;
     let mut rest = args[1..].iter();
     while let Some(arg) = rest.next() {
         match arg.strip_prefix("--") {
+            Some("area") => {
+                let slug = rest
+                    .next()
+                    .with_context(|| format!("--area needs one of {}", Area::slugs()))?;
+                area =
+                    Some(Area::parse(slug).with_context(|| {
+                        format!("--area {slug}: the areas are {}", Area::slugs())
+                    })?);
+            }
+            Some("behavior") => behavior = true,
+            Some("issues") => {
+                let list = rest.next().context("--issues needs issue numbers")?;
+                issues = notes::parse_issues(list)
+                    .with_context(|| format!("--issues {list}: write them as 312,1199"))?;
+            }
             Some("highlight") => {
                 let place = rest.next().with_context(|| {
                     format!("--highlight needs a place, 1 to {}", notes::MAX_HIGHLIGHTS)
@@ -613,12 +665,33 @@ fn cmd_change(args: &[String]) -> Result<()> {
         media.is_none() || highlight.is_some(),
         "--media is a highlight's picture: give --highlight too"
     );
+    let area = area.with_context(|| format!("--area is required: one of {}", Area::slugs()))?;
+    let mut texts: Vec<(&str, &str)> = vec![("en", summary.trim())];
+    texts.extend(translations.iter().map(|(l, t)| (*l, t.as_str())));
+    let file = notes::Front {
+        bump,
+        area,
+        behavior,
+        issues: &issues,
+        highlight,
+        media: media.as_deref(),
+    }
+    .to_file(&texts);
+    let problems = ChangeText::parse(&file).map_or_default(|c| c.problems());
+    ensure!(problems.is_empty(), "{}", problems.join("\n"));
+    Ok(file)
+}
+
+fn cmd_change(args: &[String]) -> Result<()> {
+    let file = new_changeset(args)?;
+    let change = ChangeText::parse(&file).context("the changeset can't be read back")?;
     let dir = root().join(".changeset");
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let slug: String = summary
+    let slug: String = change
+        .text("en")
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .take(24)
@@ -630,18 +703,12 @@ fn cmd_change(args: &[String]) -> Result<()> {
         format!("{stamp}-{slug}.md")
     };
     let path = dir.join(name);
-    let mut texts: Vec<(&str, &str)> = vec![("en", summary.trim())];
-    texts.extend(translations.iter().map(|(l, t)| (*l, t.as_str())));
-    std::fs::write(
-        &path,
-        ChangeText::to_file_highlighted(bump, highlight, media.as_deref(), &texts),
-    )
-    .with_context(|| format!("writing {}", path.display()))?;
+    std::fs::write(&path, &file).with_context(|| format!("writing {}", path.display()))?;
     println!("recorded: {}", path.display());
-    if highlight.is_some() {
+    if change.highlight.is_some() {
         println!("a highlight: start each language's text with its card title, a \"# Title\" line");
     }
-    if let Some(media) = &media {
+    if let Some(media) = &change.media {
         println!(
             "its picture: {CHANGESET_MEDIA}/{media}.webp and {media}-dark.webp (the light and the \
              dark theme's), each at most 500 KB; .changeset/README.md has the sizes"
@@ -650,7 +717,7 @@ fn cmd_change(args: &[String]) -> Result<()> {
     let missing: Vec<&str> = LANGS[1..]
         .iter()
         .copied()
-        .filter(|l| !translations.iter().any(|(t, _)| t == l))
+        .filter(|l| !change.has(l))
         .collect();
     if !missing.is_empty() {
         println!(
@@ -687,6 +754,17 @@ fn cmd_status() -> Result<()> {
     if !warnings.is_empty() {
         println!("\nhighlights:\n  {}", warnings.join("\n  "));
     }
+    check_notes(&root())
+}
+
+/// Fails with what [`note_problems`] says of `root`'s changesets.
+fn check_notes(root: &Path) -> Result<()> {
+    let problems = note_problems(root);
+    ensure!(
+        problems.is_empty(),
+        "these changesets can't go into the notes (.changeset/README.md has the form):\n  {}",
+        problems.join("\n  ")
+    );
     Ok(())
 }
 
@@ -700,6 +778,7 @@ fn pending_bump(changes: &[Change]) -> Bump {
 }
 
 fn cmd_version() -> Result<()> {
+    check_notes(&root())?;
     let changes = changesets();
     ensure!(
         !changes.is_empty(),
@@ -1477,12 +1556,18 @@ fn cmd_publish(args: &[String]) -> Result<()> {
         uploads.push((sig, format!("{name}.minisig")));
     }
     for lang in LANGS {
-        let file = if lang == "en" {
-            notes_path.clone()
+        let text = if lang == "en" {
+            notes.clone()
         } else {
-            root().join(notes::changelog_file(lang))
+            let changelog = root().join(notes::changelog_file(lang));
+            std::fs::read_to_string(&changelog)
+                .with_context(|| format!("reading {}", changelog.display()))?
         };
         let name = notes_asset(&version, lang);
+        let file = root().join("dist").join(&name);
+        // Without the folds of the web page, which Arke up to 0.14 would show as text.
+        std::fs::write(&file, notes::unfolded(&text))
+            .with_context(|| format!("writing {}", file.display()))?;
         let sig = sign(&file, &name, &version, &key)?;
         uploads.push((file, name.clone()));
         uploads.push((sig, format!("{name}.minisig")));
@@ -1928,9 +2013,66 @@ mod tests {
         dir
     }
 
-    const CARDS: &str = "---\ndefault: minor\nhighlight: 1\nmedia: cards\n---\n\n# Cards\nWhat's new has cards\n\n<!-- zh-TW -->\n# 卡片\n新功能頁有卡片\n\n<!-- zh-CN -->\n# 卡片\n新功能页有卡片\n";
-    const FIX: &str =
-        "---\ndefault: patch\n---\n\nA fix\n\n<!-- zh-TW -->\n修正\n\n<!-- zh-CN -->\n修复\n";
+    const CARDS: &str = "---\ndefault: minor\narea: settings\nissues: [388]\nhighlight: 1\nmedia: cards\n---\n\n# Cards\nWhat's new has cards\n\n<!-- zh-TW -->\n# 卡片\n新功能頁有卡片\n\n<!-- zh-CN -->\n# 卡片\n新功能页有卡片\n";
+    const FIX: &str = "---\ndefault: patch\narea: menu\n---\n\nA fix\n\n<!-- zh-TW -->\n修好了\n\n<!-- zh-CN -->\n修好了\n";
+
+    /// The changesets waiting in this checkout can all go into the notes. Without this, one in
+    /// another form would only be noticed at the release.
+    #[test]
+    fn the_pending_changesets_have_the_form_of_the_notes() {
+        let problems = note_problems(&root());
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    #[test]
+    fn a_changeset_that_cannot_go_into_the_notes_is_named() {
+        let dir = checkout(
+            &[
+                ("a.md", CARDS),
+                ("b.md", FIX),
+                ("c.md", "---\ndefault: patch\n---\n\nA fix (#12)\n"),
+                ("d.md", "A fix without its front matter\n"),
+                ("README.md", "# How to write one\n"),
+            ],
+            &[],
+        );
+        let problems = note_problems(dir.path());
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert!(problems[0].starts_with("c.md: area: is missing"));
+        assert!(problems[1].starts_with("c.md: ") && problems[1].contains("issue number"));
+        assert!(problems[2].starts_with("d.md: no "));
+        let refused = check_notes(dir.path()).unwrap_err().to_string();
+        assert!(refused.contains("d.md: no "), "{refused}");
+    }
+
+    #[test]
+    fn change_writes_every_field() {
+        let args = |a: &[&str]| a.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let written = new_changeset(&args(&[
+            "minor",
+            "Pin a folder",
+            "--area",
+            "sidebar",
+            "--issues",
+            "312,1199",
+            "--behavior",
+            "--zh-TW",
+            "釘選資料夾",
+            "--zh-CN",
+            "固定文件夹",
+        ]))
+        .unwrap();
+        assert_eq!(
+            written,
+            "---\ndefault: minor\narea: sidebar\nbehavior: true\nissues: [312, 1199]\n---\n\nPin a folder\n\n<!-- zh-TW -->\n釘選資料夾\n\n<!-- zh-CN -->\n固定文件夹\n"
+        );
+        let refused = |a: &[&str]| new_changeset(&args(a)).unwrap_err().to_string();
+        assert!(refused(&["patch", "A fix"]).contains("--area is required"));
+        assert!(refused(&["patch", "A fix", "--area", "side"]).contains("sidebar, tabs"));
+        assert!(refused(&["patch", "A fix", "--issues", "x"]).contains("312,1199"));
+        assert!(refused(&["patch", "A fix (#1)", "--area", "menu"]).contains("issue number"));
+        assert!(refused(&["patch", "One. Two", "--area", "menu"]).contains("one sentence"));
+    }
 
     #[test]
     fn ready_highlights_pass_the_checks() {
@@ -2021,7 +2163,11 @@ mod tests {
         assert!(read("Cargo.toml").contains("version = \"0.12.0\""));
         let en = read("CHANGELOG.md");
         assert!(
-            en.contains("## 0.12.0 (2026-12-10)\n\n### Highlights\n\n- **Cards**: What's new has cards <!-- media: cards -->\n\n### Features\n\n- What's new has cards\n\n### Fixes\n\n- A fix\n\n## 0.11.2"),
+            en.contains("## 0.12.0 (2026-12-10)\n\n### Highlights\n\n- **Cards**: What's new has cards <!-- media: cards -->\n\n### "),
+            "{en}"
+        );
+        assert!(
+            en.contains("<b>Context menu</b> 1 fixed</summary>\n\n- `Fixed` A fix\n\n</details>\n\n<details><summary><b>Settings, updates and more</b> 1 new</summary>\n\n- `New` What's new has cards <!-- issues: 388 -->\n\n</details>\n\n## 0.11.2"),
             "{en}"
         );
         assert!(
@@ -2081,7 +2227,7 @@ mod tests {
         assert_eq!(names, ["cards-dark.webp", "cards.webp"], "0.12.0's");
         let en = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
         assert!(
-            en.contains("## 0.12.1 (2026-12-12)\n\n### Fixes\n\n- A fix\n\n## 0.12.0 (2026-12-10)\n\n### Highlights"),
+            en.contains("## 0.12.1 (2026-12-12)\n\n### Context menu\n\n- `Fixed` A fix\n\n## 0.12.0 (2026-12-10)\n\n### Highlights"),
             "{en}"
         );
     }
