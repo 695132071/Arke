@@ -788,6 +788,11 @@ impl From<PlatformError> for ShellError {
             PlatformError::VirtualNone => {
                 std::io::Error::other(t!("ops.virtual_none").into_owned()).into()
             }
+            PlatformError::VirtualShort { got, size } => {
+                let [got, size] = [got, size].map(arke_core::format::format_size);
+                let message = t!("ops.virtual_short", got = got, size = size).into_owned();
+                std::io::Error::other(message).into()
+            }
             PlatformError::DropRefused => {
                 std::io::Error::other(t!("ops.drop_refused").into_owned()).into()
             }

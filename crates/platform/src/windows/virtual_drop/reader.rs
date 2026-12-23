@@ -187,7 +187,7 @@ pub(super) struct ReadDone {
     pub(super) asked: usize,
     /// How many arrived, at most `asked`.
     pub(super) got: usize,
-    /// What the stream said: `S_FALSE` at its end.
+    /// What the stream said: `S_FALSE` at its end, and with some streams before it.
     pub(super) hr: HRESULT,
     /// How long the source took.
     pub(super) took: Duration,
@@ -206,6 +206,16 @@ impl ReadDone {
             took: Duration::ZERO,
             pinned: false,
         }
+    }
+
+    /// Whether it gave less than the stream was asked for.
+    pub(super) fn short(&self) -> bool {
+        let asked = if self.pinned {
+            self.asked.min(FIRST_CHUNK)
+        } else {
+            self.asked
+        };
+        self.got < asked
     }
 }
 

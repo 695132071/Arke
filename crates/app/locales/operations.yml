@@ -1952,6 +1952,24 @@ ops.virtual_none:
   uk: Програма, з якої надійшли файли, не передала їх
   sk: Program, z ktorého súbory pochádzajú, ich nepodal
   cs: Program, ze kterého soubory pocházejí, je nepředal
+ops.virtual_short:
+  en: "Only %{got} of %{size} arrived"
+  zh-TW: "只收到 %{got}，應該有 %{size}"
+  zh-CN: "只收到 %{got}，应该有 %{size}"
+  de: "Nur %{got} von %{size} sind angekommen"
+  es: "Solo llegaron %{got} de %{size}"
+  pt-BR: "Chegaram apenas %{got} de %{size}"
+  ja: "%{size} のうち %{got} しか届きませんでした"
+  ru: "Получено только %{got} из %{size}"
+  fr: "Seulement %{got} sur %{size} sont arrivés"
+  ko: "%{size} 중 %{got}만 받았습니다"
+  th: "ได้รับเพียง %{got} จาก %{size}"
+  vi: "Chỉ nhận được %{got} trong số %{size}"
+  it: "Sono arrivati solo %{got} su %{size}"
+  pl: "Dotarło tylko %{got} z %{size}"
+  uk: "Отримано лише %{got} із %{size}"
+  sk: "Prišlo len %{got} z %{size}"
+  cs: "Dorazilo jen %{got} z %{size}"
 ops.drop_refused:
   en: "This folder doesn't take what was dropped"
   zh-TW: "這個資料夾不接受拖進來的內容"
