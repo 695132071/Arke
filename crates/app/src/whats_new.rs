@@ -22,10 +22,11 @@
 //! highlights (`build.rs`, [`media`]).
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use arke_notes as notes;
 
-pub(crate) use notes::{Block, Highlight, Release};
+pub(crate) use notes::{Block, ByArea, Group, Highlight, Kind, Release};
 
 use crate::build_info::{self, Channel};
 
@@ -325,29 +326,36 @@ pub(crate) fn others(rest: &[Block], highlights: &[Highlight]) -> Vec<Block> {
     notes::without_highlighted(rest, highlights)
 }
 
-/// A highlight's text as its card says it: without the issue numbers at its end ("(#1, #2) (#3)"),
-/// which the changelog keeps.
-pub(crate) fn card_text(text: &str) -> String {
-    let text = notes::plain(text);
-    let mut kept = text.trim_end();
-    while let Some(inside) = kept.strip_suffix(')')
-        && let Some((before, numbers)) = inside.rsplit_once('(')
-        && numbers.starts_with('#')
-    {
-        kept = before.trim_end();
-    }
-    kept.to_owned()
+/// `blocks` by area; `None` for a version up to 0.14 (see [`notes::by_area`]).
+pub(crate) fn by_area(blocks: &[Block]) -> Option<ByArea> {
+    notes::by_area(blocks)
 }
 
-/// How many items are under each heading of `blocks`, in order, for the folded list's header
-/// ("Features 6 · Fixes 24"); items before any heading aren't counted.
-pub(crate) fn counts(blocks: &[Block]) -> Vec<(String, usize)> {
+/// An item as the page says it: its mark ("New", none in versions up to 0.14) and its text,
+/// without the issue numbers, which the changelog keeps for the release's comments on them.
+pub(crate) fn line(item: &str) -> (Option<(Kind, &'static str)>, String) {
+    let line = notes::parse_line(item);
+    (line.mark, notes::plain(&line.text))
+}
+
+/// A highlight's text as its card says it: without the issue numbers at its end.
+pub(crate) fn card_text(text: &str) -> String {
+    line(text).1
+}
+
+/// How many items of each kind `blocks` have, for the header of their fold: by their marks ("New
+/// 6 · Fixed 24"), and those without one by the heading they are under ("Features 6 · Fixes 24").
+/// An item with neither isn't counted.
+pub(crate) fn counts<'a>(blocks: impl IntoIterator<Item = &'a Block>) -> Vec<(String, usize)> {
+    let mut marked: BTreeMap<Kind, (&'static str, usize)> = BTreeMap::new();
     let mut out: Vec<(String, usize)> = Vec::new();
     for block in blocks {
         match block {
             Block::Heading(h) => out.push((notes::plain(h), 0)),
-            Block::Item(_) => {
-                if let Some((_, n)) = out.last_mut() {
+            Block::Item(item) => {
+                if let Some((kind, label)) = notes::parse_line(item).mark {
+                    marked.entry(kind).or_insert((label, 0)).1 += 1;
+                } else if let Some((_, n)) = out.last_mut() {
                     *n += 1;
                 }
             }
@@ -355,7 +363,11 @@ pub(crate) fn counts(blocks: &[Block]) -> Vec<(String, usize)> {
         }
     }
     out.retain(|(_, n)| *n > 0);
-    out
+    marked
+        .into_values()
+        .map(|(label, n)| (label.to_owned(), n))
+        .chain(out)
+        .collect()
 }
 
 /// Decides [`Startup`] for this run.
@@ -485,18 +497,23 @@ mod tests {
 
     #[test]
     fn an_rc_carries_its_pending_changesets_in_the_ui_language() {
-        let pending = "---\ndefault: minor\n---\n\nA feature\n\n<!-- zh-TW -->\n新功能一\n\n<!-- zh-CN -->\n新功能一\n\u{0a}\u{1e}\n---\ndefault: patch\n---\n\nA fix\n";
+        let pending = "---\ndefault: minor\narea: menu\nissues: [12]\n---\n\nA feature\n\n<!-- zh-TW -->\n新功能一\n\n<!-- zh-CN -->\n新功能一\n\u{0a}\u{1e}\n---\ndefault: patch\narea: menu\n---\n\nA fix\n";
         let r = pending_release(pending, "0.4.0-rc.1", "zh-TW").unwrap();
         assert_eq!(r.version, "0.4.0-rc.1");
         assert_eq!(
             r.blocks,
             [
-                Block::Heading("新功能".into()),
-                Block::Item("新功能一".into()),
-                Block::Heading("修正".into()),
+                Block::Heading("右鍵選單".into()),
+                Block::Item("`新增` 新功能一 <!-- issues: 12 -->".into()),
                 // Not translated: English rather than nothing.
-                Block::Item("A fix".into()),
+                Block::Item("`修正` A fix".into()),
             ]
+        );
+        let areas = by_area(&r.blocks).unwrap().areas;
+        assert_eq!(areas[0].heading, "右鍵選單");
+        assert_eq!(
+            counts(&areas[0].blocks),
+            [("新增".to_owned(), 1), ("修正".to_owned(), 1)]
         );
         assert_eq!(pending_release("", "0.4.0", "en"), None);
     }
@@ -569,6 +586,18 @@ mod tests {
         assert_eq!(card_text("Pick one. (#1, #2) (#3)"), "Pick one.");
         assert_eq!(card_text("As in #5 (or so)"), "As in #5 (or so)");
         assert_eq!(card_text("(#1)"), "");
+    }
+
+    #[test]
+    fn a_line_is_its_mark_and_its_text() {
+        assert_eq!(
+            line("`Fixed` Sort by `size` works <!-- issues: 1, 2 -->"),
+            (
+                Some((Kind::Fixed, "Fixed")),
+                "Sort by size works".to_owned()
+            )
+        );
+        assert_eq!(line("A fix (#1)"), (None, "A fix".to_owned()));
     }
 
     #[test]
