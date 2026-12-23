@@ -193,9 +193,11 @@ impl Handler {
         match folder_handler::restore(&*self.registry, &*self.backup) {
             Ok(done) => {
                 log::info!(
-                    "folder handler: restored {} values ({} left as other programs set them)",
+                    "folder handler: restored {} values ({} left as other programs set them, {} \
+                     verbs another program has a value in kept Windows' command)",
                     done.values,
-                    done.left_alone
+                    done.left_alone,
+                    done.kept
                 );
                 true
             }
