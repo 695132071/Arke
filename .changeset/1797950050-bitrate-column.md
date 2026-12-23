@@ -1,11 +1,13 @@
 ---
 default: minor
+area: views
+issues: [2171]
 ---
 
-The Details view has an optional, sortable Bit rate column for videos and audio files (#2171)
+A new "Bit rate" column
 
 <!-- zh-TW -->
-詳細資料檢視新增可選用、可排序的「位元速率」欄，顯示影片與音訊檔案的位元速率 (#2171)
+新增「位元速率」欄
 
 <!-- zh-CN -->
-详细信息视图新增可选、可排序的“比特率”列，显示视频和音频文件的比特率 (#2171)
+新增“比特率”列

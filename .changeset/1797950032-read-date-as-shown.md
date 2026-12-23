@@ -1,11 +1,13 @@
 ---
 default: patch
+area: access
+issues: [2413]
 ---
 
-Screen readers now read a file's dates in the form the date setting shows them, not always in full (#2413)
+Screen readers read file dates in your date format
 
 <!-- zh-TW -->
-螢幕閱讀器現在會照日期格式設定朗讀檔案日期，不再一律讀完整格式 (#2413)
+檔案日期照你的日期格式朗讀
 
 <!-- zh-CN -->
-屏幕阅读器现在按日期格式设置朗读文件日期，不再一律读完整格式 (#2413)
+文件日期按你的日期格式朗读

@@ -1,11 +1,13 @@
 ---
 default: minor
+area: shortcuts
+issues: [1425]
 ---
 
-Shift+Insert pastes and Ctrl+Insert copies, and Properties takes a shortcut of your choice (#1425)
+Shift+Insert pastes, Ctrl+Insert copies, and Properties can have a shortcut
 
 <!-- zh-TW -->
-Shift+Insert 可以貼上、Ctrl+Insert 可以複製；「內容」也能自訂快速鍵 (#1425)
+Shift+Insert 貼上、Ctrl+Insert 複製，「內容」可設快速鍵
 
 <!-- zh-CN -->
-Shift+Insert 可以粘贴、Ctrl+Insert 可以复制；“属性”也能自定义快捷键 (#1425)
+Shift+Insert 粘贴、Ctrl+Insert 复制，“属性”可设快捷键
