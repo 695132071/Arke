@@ -1619,9 +1619,8 @@ pub fn frame_solid() -> Rgba {
     mix(ground(), signal(), p().frame_tint)
 }
 
-/// The highlight of the current place in the sidebar (a favorite tile, the active tab): the
-/// paper, as if the list showed through, or the neutral selection when the frame is the paper
-/// already and the paper wouldn't show on it. In the dark theme the paper is only a step above
+/// The highlight of the active tab in the sidebar: the paper, as if the list showed through, or
+/// the neutral selection when the frame is the paper already and the paper wouldn't show on it. In the dark theme the paper is only a step above
 /// the frame, so the active tab hardly stood out from the others (#1150): it is lifted a little
 /// toward the ink ([`HERE_LIFT_DARK`]), about as far as the selection is from the paper.
 pub fn here_fill() -> Rgba {
@@ -1716,6 +1715,11 @@ pub fn card() -> Rgba {
     } else {
         alpha(hex(0xffffff), 0.8)
     }
+}
+/// The fill of what rests in the sidebar in a frame of its own (a favorite tile, a group of
+/// favorites), its edge [`line`]: about halfway from the frame to [`here_fill`].
+pub fn tray() -> Rgba {
+    alpha(hex(0xffffff), if is_dark() { 0.025 } else { 0.4 })
 }
 /// Paper: file list, preview.
 pub fn surface() -> Rgba {

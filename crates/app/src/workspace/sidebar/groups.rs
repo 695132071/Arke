@@ -241,7 +241,7 @@ impl Sidebar {
                     d.border_color(theme::signal_line())
                         .bg(theme::signal_wash())
                 } else {
-                    d.border_color(theme::line()).bg(theme::card())
+                    d.border_color(theme::line()).bg(theme::tray())
                 }
             })
             .when(lit, |d| {

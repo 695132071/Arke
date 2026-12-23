@@ -241,10 +241,9 @@ impl Sidebar {
         SectionRuns::of(Workspace::horizontal_tabs(cx), cx).sticky_home
     }
 
-    /// The rows of `sections`, in their order, for one of the places' lists. A heading has a
-    /// rule above it when something is drawn above it: a row of this list, the tabs above the
-    /// list with no line under them (`below_tabs`), or, for Favorites, the Home row standing
-    /// above the list (`home_above`), as before sections could move.
+    /// The rows of `sections`, in their order, for one of the places' lists. Only the first drawn
+    /// has a rule above it, and only under the tabs when they have no line of their own
+    /// (`below_tabs`): one line parts the places from the tabs, none parts a place from the next.
     #[expect(
         clippy::too_many_lines,
         reason = "each section in turn, with its rules, its rows and its faded place when hidden"
@@ -252,7 +251,7 @@ impl Sidebar {
     fn place_rows(
         &self,
         sections: &[Item],
-        (below_tabs, home_above): (bool, bool),
+        below_tabs: bool,
         current: Option<&std::path::Path>,
         places: &[crate::shell::Place],
         cx: &mut Context<Self>,
@@ -280,7 +279,7 @@ impl Sidebar {
         // Where each section's rows start, for the layout editor's slides.
         let mut starts: Vec<(Item, usize)> = Vec::new();
         // The section drawn last: the Recycle Bin and the Shelf right under the favorites read as
-        // theirs, without a rule between, as before they were sections of their own (#1026).
+        // theirs, as before they were sections of their own (#1026).
         let mut last: Option<Item> = None;
         // Whether the rows drawn last belong to the favorites' block: the favorites themselves, or
         // the Recycle Bin and the Shelf in a run that starts right under them. A run that starts
@@ -289,7 +288,7 @@ impl Sidebar {
         for section in sections {
             starts.push((*section, items.len()));
             let drawn_before = items.len();
-            let rule = !items.is_empty() || below_tabs;
+            let rule = below_tabs && items.is_empty();
             let under_favorites = in_favorites_block
                 && matches!(last, Some(Item::Favorites | Item::RecycleBin | Item::Shelf));
             // Their icon lines up with the favorites' rows (after a tree chevron's room) only
@@ -312,7 +311,7 @@ impl Sidebar {
                         items.push(hidden_section_row(Item::Favorites));
                     }
                     let offset = items.len();
-                    let (pins, start) = self.render_pins(current, rule || home_above, offset, cx);
+                    let (pins, start) = self.render_pins(current, rule, offset, cx);
                     items.extend(pins);
                     if let Some(start) = start {
                         self.drop_in(SidebarSection::Favorites, &mut items, offset + start);
@@ -325,7 +324,7 @@ impl Sidebar {
                             items.push(hidden_section_row(Item::RecycleBin));
                         }
                     } else {
-                        if rule && !under_favorites {
+                        if rule {
                             items.push(section_rule("open-recycle"));
                         }
                         items.push(self.render_recycle_section(indented, cx));
@@ -338,7 +337,7 @@ impl Sidebar {
                             items.push(hidden_section_row(Item::Shelf));
                         }
                     } else {
-                        if rule && !under_favorites {
+                        if rule {
                             items.push(section_rule("shelf-row"));
                         }
                         items.extend(self.render_shelf(indented, cx));
@@ -583,19 +582,12 @@ impl Sidebar {
         ));
         // This PC sets it again where it is drawn.
         self.here_row.set(None);
-        let items = self.place_rows(
-            &runs.above,
-            (false, runs.sticky_home),
-            current.as_deref(),
-            &places,
-            cx,
-        );
+        let items = self.place_rows(&runs.above, false, current.as_deref(), &places, cx);
         // The tabs come first: the line is under them and sets their height, not the places'. It
         // sets the sections apart from them, so the first has no rule of its own (#2267).
         let lead = Self::tabs_lead(cx);
         self.keys.enter(Part::Below);
-        let below_items =
-            self.place_rows(&runs.below, (!lead, false), current.as_deref(), &places, cx);
+        let below_items = self.place_rows(&runs.below, !lead, current.as_deref(), &places, cx);
         self.keys.enter(Part::Foot);
         let foot = self.render_foot(cx);
         self.keys.enter(Part::Above);
@@ -647,11 +639,11 @@ impl Sidebar {
             crate::explorer::ScrollAxis::Vertical,
             cx,
         ))
-        // The same scrollbar as the tab list's (#427), in the gutter beside the rows and only
-        // while the places don't fit.
+        // The same scrollbar as the tab list's (#427), in the gutter beside the rows, clear of the
+        // tiles' frames when it widens, and only while the places don't fit.
         .child(
             crate::scrollbar::scrollbar(self.places_scroll.clone(), Rc::clone(&self.places_bar))
-                .right(px(2.) - theme::s_8()),
+                .right(-theme::s_8()),
         );
         let keys_here = self.keys.focused.get();
         let sidebar = div().id("sidebar");
@@ -772,7 +764,7 @@ impl Sidebar {
                         self.tabs_scroll.clone(),
                         Rc::clone(&self.tabs_bar),
                     )
-                    .right(px(2.) - theme::s_8()),
+                    .right(-theme::s_8()),
                 ),
             )
         };
@@ -841,7 +833,7 @@ impl Sidebar {
                     self.places_below_scroll.clone(),
                     Rc::clone(&self.places_below_bar),
                 )
-                .right(px(2.) - theme::s_8()),
+                .right(-theme::s_8()),
             ),
         );
         sidebar

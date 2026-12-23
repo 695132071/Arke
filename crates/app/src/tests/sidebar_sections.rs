@@ -154,9 +154,8 @@ fn favorites_collapse_and_still_take_a_drop(cx: &mut TestAppContext) {
     );
 }
 
-/// #648: the Favorites heading comes before what it owns: Home's row, then a rule, the heading,
-/// the tiles, the list. Read the other way round, the tiles looked like Home's. With Home hidden,
-/// nothing is above the heading and no rule either.
+/// #648: the Favorites heading comes before what it owns: Home's row, then the heading, the tiles,
+/// the list. Read the other way round, the tiles looked like Home's.
 #[gpui::test]
 fn the_favorites_heading_sits_above_its_tiles(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
@@ -166,12 +165,10 @@ fn the_favorites_heading_sits_above_its_tiles(cx: &mut TestAppContext) {
     });
     refresh(cx);
     let home = bounds(cx, "open-home");
-    let rule = bounds(cx, "pin-list-label-rule");
     let heading = bounds(cx, "pin-list-label");
     let tiles = bounds(cx, "pin-tiles");
     let row = bounds(cx, "pin-row-0");
-    assert!(home.bottom() <= rule.top(), "{home:?} / {rule:?}");
-    assert!(rule.bottom() <= heading.top(), "{rule:?} / {heading:?}");
+    assert!(home.bottom() <= heading.top(), "{home:?} / {heading:?}");
     assert!(
         heading.bottom() <= tiles.top() && tiles.top() - heading.bottom() < px(8.),
         "the tiles follow their heading: {heading:?} / {tiles:?}"
@@ -200,10 +197,6 @@ fn the_favorites_heading_sits_above_its_tiles(cx: &mut TestAppContext) {
     change(cx, |st| st.hidden_sections = vec![SidebarSection::Home]);
     refresh(cx);
     assert!(!drawn(cx, "open-home"));
-    assert!(
-        !drawn(cx, "pin-list-label-rule"),
-        "nothing above to set apart"
-    );
     assert!(bounds(cx, "pin-list-label").bottom() <= bounds(cx, "pin-tiles").top());
 }
 
@@ -1153,8 +1146,8 @@ fn the_places_list_has_a_scrollbar_once_it_overflows(cx: &mut TestAppContext) {
 }
 
 /// Every heading has its icon, centered on a row as tall as the sidebar's rows in each density,
-/// and a hairline sets each group of places apart from what is above it (the line between the
-/// places and the tabs does that for Tabs). With nothing above, no rule.
+/// Home's row has the same look, and no hairline parts one place from the next: the only line is
+/// the one between the places and the tabs.
 #[gpui::test]
 fn section_headings_have_an_icon_and_follow_the_density(cx: &mut TestAppContext) {
     use crate::settings::Density;
@@ -1162,6 +1155,7 @@ fn section_headings_have_an_icon_and_follow_the_density(cx: &mut TestAppContext)
     change(cx, |st| st.pinned = vec![p("c")]);
     refresh(cx);
     let headings = [
+        "open-home",
         "pin-list-label",
         "this-pc-header",
         "network-header",
@@ -1185,28 +1179,23 @@ fn section_headings_have_an_icon_and_follow_the_density(cx: &mut TestAppContext)
                 "{density:?}: {id}'s icon comes first"
             );
         }
-        for id in &headings[..3] {
-            let rule = bounds(cx, &format!("{id}-rule"));
-            let heading = bounds(cx, id);
-            assert_eq!(rule.size.height, crate::theme::side_rule_h(), "{density:?}");
-            assert!(
-                rule.bottom() <= heading.top() && heading.top() - rule.bottom() < px(4.),
-                "{density:?}: the rule is right above {id}: {rule:?} / {heading:?}"
-            );
+        let left = bounds(cx, "pin-list-label-icon").left();
+        assert_eq!(bounds(cx, "open-home-icon").left(), left, "{density:?}");
+        for id in headings {
+            assert!(!drawn(cx, &format!("{id}-rule")), "{density:?}: {id}");
         }
-        assert!(
-            !drawn(cx, "tabs-header-rule"),
-            "the split line sets the tabs apart"
-        );
+        assert!(drawn(cx, "sidebar-split"), "the line above the tabs");
     }
 
-    // Home hidden: Favorites comes first, its tiles under its heading (#463, #648), so nothing
-    // is above it to set apart.
-    change(cx, |st| st.hidden_sections = vec![SidebarSection::Home]);
+    // The tabs between the places: a line on each side of them, and still none among the places.
+    change(cx, |st| {
+        st.sidebar_order = ["home", "favorites", "tabs", "this_pc", "network"]
+            .map(String::from)
+            .to_vec();
+    });
     refresh(cx);
-    assert!(drawn(cx, "pin-list-label"));
-    assert!(!drawn(cx, "pin-list-label-rule"), "nothing is above it");
-    assert!(drawn(cx, "this-pc-header-rule"));
+    assert!(drawn(cx, "sidebar-split") && drawn(cx, "this-pc-header-rule"));
+    assert!(!drawn(cx, "pin-list-label-rule") && !drawn(cx, "network-header-rule"));
 }
 
 /// The Shelf hides from its row's menu, and only the section: what it holds stays, and the empty

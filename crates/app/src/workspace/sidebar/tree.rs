@@ -967,7 +967,7 @@ impl Sidebar {
     }
 
     /// Network section: header (with map drive button), network drives, and recently opened shares.
-    /// Shares are not contacted until clicked. `rule`: something is drawn above the heading.
+    /// Shares are not contacted until clicked. `rule`: it is right under the tabs.
     pub(super) fn render_network(
         &self,
         places: &[Place],
@@ -1825,8 +1825,8 @@ fn tree_label(label: String, space: Option<DriveSpace>) -> impl IntoElement {
         )
 }
 
-/// How the current folder's row looks in the tree: the neutral selection.
-fn row_look() -> crate::motion::Look {
+/// How the current folder's row looks in the tree, and its tile: the neutral selection.
+pub(super) fn row_look() -> crate::motion::Look {
     crate::motion::Look {
         fill: theme::selection(),
         line: None,

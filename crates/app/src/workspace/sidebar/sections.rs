@@ -178,7 +178,7 @@ pub(super) fn heading_chevron(
 
 /// Section heading: its icon, then its title, a row as tall as the sidebar's rows in every
 /// density. `id` names the icon's debug selector (`{id}-icon`).
-pub(super) fn section_label(
+pub(in crate::workspace) fn section_label(
     id: &'static str,
     icon: Icon,
     text: impl Into<SharedString>,
@@ -209,8 +209,9 @@ pub(super) fn section_label(
         .child(text)
 }
 
-/// The hairline that sets a section apart from what is above it. Not part of the heading, so
-/// it takes no clicks and the keyboard cursor's outline stays on the heading's row.
+/// The hairline between the tabs and the first section under them; the sections themselves have
+/// none between them, their headings part them. Not part of the heading, so it takes no clicks
+/// and the keyboard cursor's outline stays on the heading's row.
 pub(super) fn section_rule(id: &'static str) -> AnyElement {
     div()
         .debug_selector(move || format!("{id}-rule"))

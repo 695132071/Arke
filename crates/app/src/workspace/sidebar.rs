@@ -64,7 +64,7 @@ pub(super) use favorites::{favorite_label, home_favorites, recycle_menu};
 pub(super) use foot::Shape;
 pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};
-pub(super) use sections::{section_hidden, section_menu};
+pub(super) use sections::{section_hidden, section_label, section_menu};
 pub(super) use submenu::{OpenPlaceMenu, SubMenu};
 pub(super) use tabs::tab_layout_button;
 pub(super) use tiles::TILE_LIFT;
@@ -1321,11 +1321,11 @@ impl Workspace {
     }
 }
 
-/// Highlight for the current location (favorite tile, tab): a paper surface, lifted a little in
-/// the dark theme so it stands out from the frame (#1150); the selection's wash when the frame
-/// is the paper already (#576). Background and border are drawn on this
-/// layer, text above it. The tab or folder changes at once; the highlight travels to it
-/// (`motion::Glide`, see [`here_look`]) and this layer is drawn once it is there.
+/// Highlight for the active tab: a paper surface, lifted a little in the dark theme so it stands
+/// out from the frame (#1150); the selection's wash when the frame is the paper already (#576).
+/// Background and border are drawn on this layer, text above it. The tab changes at once; the
+/// highlight travels to it (`motion::Glide`, see [`here_look`]) and this layer is drawn once it
+/// is there.
 fn here_layer() -> AnyElement {
     div()
         .absolute()

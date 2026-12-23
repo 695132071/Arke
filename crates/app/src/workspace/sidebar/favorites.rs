@@ -207,8 +207,8 @@ impl Sidebar {
 
     /// Pins section: the "Favorites" heading, then what it owns (#648): the draggable tiles, and
     /// the list below them: favorites whose name doesn't fit on a tile (#174), then the pinned
-    /// folders. `rule`: something is drawn above the heading, so a rule sets it apart; `offset`:
-    /// where its rows start in the list they are drawn in.
+    /// folders. `rule`: it is right under the tabs, so a rule sets it apart; `offset`: where its
+    /// rows start in the list they are drawn in.
     pub(super) fn render_pins(
         &self,
         current: Option<&Path>,
@@ -278,8 +278,6 @@ impl Sidebar {
         }
         let mut out = Vec::new();
         if heading {
-            // Under the Home row a rule sets Favorites apart from it, as above the other sections;
-            // with nothing above the heading (Home hidden, or the first in its list), no rule.
             if rule {
                 out.push(section_rule(section_id(SidebarSection::Favorites).0));
             }

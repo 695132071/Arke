@@ -2246,23 +2246,23 @@ workspaces.title:
   sk: Pracovné priestory
   cs: Pracovní prostory
 workspaces.intro:
-  en: Save these tabs to come back to them later. Opening a workspace replaces the open tabs; pinned tabs stay.
-  zh-TW: 儲存目前的分頁，之後隨時回來。開啟工作區會取代目前的分頁，釘選的分頁會保留。
-  zh-CN: 保存当前的标签页，之后随时回来。打开工作区会替换当前的标签页，固定的标签页会保留。
-  de: Speichern Sie diese Registerkarten, um später zu ihnen zurückzukehren. Beim Öffnen eines Arbeitsbereichs werden die geöffneten Registerkarten ersetzt; angeheftete bleiben.
-  es: Guarde estas pestañas para volver a ellas más tarde. Abrir un espacio de trabajo reemplaza las pestañas abiertas; las ancladas se conservan.
-  pt-BR: Salve estas guias para voltar a elas depois. Abrir um espaço de trabalho substitui as guias abertas; as fixadas permanecem.
-  ja: 現在のタブを保存して、後で戻れるようにします。ワークスペースを開くと、開いているタブが置き換わります。ピン留めしたタブは残ります。
-  ru: "Сохраните эти вкладки, чтобы вернуться к ним позже. Открытие рабочей области заменяет открытые вкладки; закрепленные остаются."
-  fr: "Enregistrez ces onglets pour y revenir plus tard. Ouvrir un espace de travail remplace les onglets ouverts ; les onglets épinglés restent."
-  ko: "현재 탭을 저장하여 나중에 다시 사용할 수 있습니다. 작업 영역을 열면 열려 있는 탭이 바뀌며, 고정된 탭은 유지됩니다."
-  th: "บันทึกแท็บเหล่านี้เพื่อกลับมาเปิดใหม่ภายหลัง การเปิดพื้นที่ทำงานจะแทนที่แท็บที่เปิดอยู่ แท็บที่ปักหมุดจะยังคงอยู่"
-  vi: Lưu các thẻ này để quay lại sau. Mở một không gian làm việc sẽ thay thế các thẻ đang mở; các thẻ đã ghim được giữ lại.
-  it: Salva queste schede per tornarci più tardi. Aprire un’area di lavoro sostituisce le schede aperte; quelle fissate restano.
-  pl: Zapisz te karty, aby później do nich wrócić. Otwarcie obszaru roboczego zastępuje otwarte karty; przypięte karty pozostają.
-  uk: Збережіть ці вкладки, щоб повернутися до них пізніше. Відкриття робочої області замінює відкриті вкладки; закріплені вкладки лишаються.
-  sk: Uložte tieto karty, aby ste sa k nim mohli neskôr vrátiť. Otvorenie pracovného priestoru nahradí otvorené karty; pripnuté karty zostanú.
-  cs: Uložte tyto karty, abyste se k nim mohli později vrátit. Otevřením pracovního prostoru se nahradí otevřené karty; připnuté karty zůstanou.
+  en: Save these tabs to come back to them later. Each workspace has its own tabs and pinned tabs; tabs you haven't saved are kept too.
+  zh-TW: 儲存目前的分頁，之後隨時回來。每個工作區都有自己的分頁和釘選分頁，沒存的分頁也會留著。
+  zh-CN: 保存当前的标签页，之后随时回来。每个工作区都有自己的标签页和固定标签页，没保存的标签页也会保留。
+  de: Speichern Sie diese Registerkarten, um später zu ihnen zurückzukehren. Jeder Arbeitsbereich hat seine eigenen Registerkarten, auch angeheftete; nicht gespeicherte bleiben ebenfalls erhalten.
+  es: Guarde estas pestañas para volver a ellas más tarde. Cada espacio de trabajo tiene sus propias pestañas, también las ancladas; las que no guarde también se conservan.
+  pt-BR: Salve estas guias para voltar a elas depois. Cada espaço de trabalho tem suas próprias guias, inclusive as fixadas; as que você não salvou também são mantidas.
+  ja: 現在のタブを保存して、後で戻れるようにします。タブとピン留めしたタブはワークスペースごとに分かれ、保存していないタブも残ります。
+  ru: "Сохраните эти вкладки, чтобы вернуться к ним позже. У каждой рабочей области свои вкладки, в том числе закрепленные; несохраненные вкладки тоже остаются."
+  fr: "Enregistrez ces onglets pour y revenir plus tard. Chaque espace de travail a ses propres onglets, y compris épinglés ; les onglets non enregistrés sont conservés aussi."
+  ko: "현재 탭을 저장하여 나중에 다시 사용할 수 있습니다. 작업 영역마다 탭과 고정된 탭이 따로 있으며, 저장하지 않은 탭도 유지됩니다."
+  th: "บันทึกแท็บเหล่านี้เพื่อกลับมาเปิดใหม่ภายหลัง แต่ละพื้นที่ทำงานมีแท็บและแท็บที่ปักหมุดของตัวเอง แท็บที่ยังไม่ได้บันทึกก็ยังคงอยู่"
+  vi: Lưu các thẻ này để quay lại sau. Mỗi không gian làm việc có các thẻ và thẻ đã ghim riêng; các thẻ chưa lưu cũng được giữ lại.
+  it: Salva queste schede per tornarci più tardi. Ogni area di lavoro ha le proprie schede, anche quelle fissate; restano anche le schede non salvate.
+  pl: Zapisz te karty, aby później do nich wrócić. Każdy obszar roboczy ma własne karty, także przypięte; niezapisane karty też pozostają.
+  uk: Збережіть ці вкладки, щоб повернутися до них пізніше. Кожна робоча область має власні вкладки, зокрема закріплені; незбережені вкладки теж лишаються.
+  sk: Uložte tieto karty, aby ste sa k nim mohli neskôr vrátiť. Každý pracovný priestor má vlastné karty vrátane pripnutých; neuložené karty tiež zostanú.
+  cs: Uložte tyto karty, abyste se k nim mohli později vrátit. Každý pracovní prostor má vlastní karty včetně připnutých; neuložené karty také zůstanou.
 workspaces.name_hint:
   en: Name
   zh-TW: 名稱

@@ -16,7 +16,8 @@ use gpui::{
 use rust_i18n::t;
 
 use super::pin_drag::start_pin_drag;
-use super::{DraggedPin, FileDropTarget as _, Sidebar, TileLook, here_layer, here_look};
+use super::tree::row_look;
+use super::{DraggedPin, FileDropTarget as _, Sidebar, TileLook};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::drop_policy::Role;
@@ -270,17 +271,29 @@ impl Sidebar {
             .rounded(theme::r_8())
             .cursor_pointer()
             .text_size(theme::fs_12())
+            .relative()
+            // One faint frame, like a group's, in every state: what the state changes is the fill.
+            // A layer, so it takes no room, inside the tile: outside, the scrolling sidebar's edge
+            // cuts it off (#220).
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(theme::r_8())
+                    .border_1()
+                    .border_color(theme::line()),
+            )
             .when(here, |d| {
-                // Drawn by the tile once its highlight has travelled here (#605).
+                // The current place is marked as in the list and the tree, by the tile once its
+                // highlight has travelled here (#605).
                 let glide = &self.places_glide;
-                d.relative()
-                    .when(!glide.moving(), |d| d.child(here_layer()))
-                    .child(glide.mark(here_look()))
+                d.when(!glide.moving(), |d| d.bg(theme::selection()))
+                    .child(glide.mark(row_look()))
                     .text_color(theme::text())
             })
-            // No background by default (six gray tiles look heavy), only on hover. The current location gets the paper surface.
             .when(!here, |d| {
-                d.text_color(theme::text_muted())
+                d.bg(theme::tray())
+                    .text_color(theme::text_muted())
                     .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
             })
             .child(

@@ -103,19 +103,18 @@ impl super::sidebar::Sidebar {
                     .mr(theme::s_8())
                     .mb(theme::s_4())
             })
-            .pl(theme::s_8())
             .flex()
             .items_center()
-            .gap(theme::s_8())
             .rounded(theme::r_8())
             .cursor_pointer()
-            .when(open, |d| d.bg(theme::selection()).text_color(theme::text()))
-            .when(!open, |d| {
-                d.text_color(theme::text_muted())
-                    .hover(|s| s.bg(theme::wash()).text_color(theme::text()))
-            })
-            .child(crate::assets::tinted(Icon::KfHome, theme::icon(), theme::text()))
-            .child(t!("home.title").into_owned())
+            .when(open, |d| d.bg(theme::selection()))
+            .when(!open, |d| d.hover(|s| s.bg(theme::wash())))
+            // The look of the sections' headings under it.
+            .child(super::sidebar::section_label(
+                "open-home",
+                Icon::KfHome,
+                t!("home.title").into_owned(),
+            ))
             .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                 // Home while it is shown stays: closing it would close the tab that was
                 // opened for it (#581), and File Explorer's Home doesn't toggle either.
