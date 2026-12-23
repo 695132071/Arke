@@ -1,11 +1,12 @@
 ---
 default: patch
+area: sidebar
 ---
 
-Items on the shelf whose drive or network share isn't connected are no longer shown as missing
+Items on the shelf are no longer shown as missing while their drive isn't connected
 
 <!-- zh-TW -->
-暫存架上的項目，在所在的磁碟機或網路共用沒有連線時，不會再顯示為遺失
+磁碟沒接上時，暫存架上的項目不再顯示成遺失
 
 <!-- zh-CN -->
-暂存架上的项目，在所在的驱动器或网络共享没有连接时，不会再显示为丢失
+磁盘没接上时，暂存架上的项目不再显示为丢失
