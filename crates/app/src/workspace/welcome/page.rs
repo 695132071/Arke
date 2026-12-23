@@ -1028,7 +1028,13 @@ impl gpui::Render for WelcomePage {
         let middle = self
             .layout
             .middle("welcome-middle", words, (picture, stage));
-        let said = format!("{}. {}", self.step.title(), self.step.lead());
+        let title = self.step.title();
+        let stop = if title.ends_with(['?', '？']) {
+            ""
+        } else {
+            "."
+        };
+        let said = format!("{title}{stop} {}", self.step.lead());
         let turned = |forward| {
             cx.listener(move |this: &mut Self, _: &gpui::MouseUpEvent, window, cx| {
                 this.turn_page(forward, window, cx);
