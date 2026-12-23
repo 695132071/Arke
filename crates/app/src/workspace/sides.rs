@@ -186,15 +186,26 @@ impl Workspace {
     /// drawn in its side (#1031).
     pub(super) fn drawn(&self) -> Shown {
         let shown = self.shown();
-        let whole_width = |spot| {
-            let view = self.view_at(spot).entity_id();
-            self.page_icon(view).is_some() && self.home_of(view).is_none()
-        };
+        let whole_width = |spot| self.takes_whole_width(self.view_at(spot).entity_id());
         if !shown.is_two() || self.too_narrow() || shown.spots().any(whole_width) {
             shown.alone()
         } else {
             shown
         }
+    }
+
+    /// Whether `view` shows a page nothing is drawn beside (all but Home).
+    fn takes_whole_width(&self, view: EntityId) -> bool {
+        self.page_icon(view).is_some() && self.home_of(view).is_none()
+    }
+
+    /// Whether splitting the window with tab `ix` would show both sides: neither it nor the tab
+    /// shown is on a page that takes the whole width (#2659).
+    pub(super) fn can_be_beside(&self, ix: usize) -> bool {
+        [ix, self.active]
+            .into_iter()
+            .filter_map(|ix| self.tabs.get(ix))
+            .all(|tab| !self.takes_whole_width(tab.view().entity_id()))
     }
 
     /// The window has no room for two folders beside each other.

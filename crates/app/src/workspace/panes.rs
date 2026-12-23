@@ -542,12 +542,16 @@ impl Workspace {
 
     /// While dragging a tab over the content area, the right half is a drop zone for split view
     /// (Arc's split gesture). With the tabs on top and the window split, the side the tab isn't
-    /// on is. None in a window too narrow for two folders, which would show nothing of it.
+    /// on is. None where the split would show nothing of it: in a window too narrow for two
+    /// folders, or with a page that takes the whole width.
     pub(super) fn render_split_drop_zone(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let from = self.tab_drag.tab?;
         let into = self.active;
         let on_top = Self::horizontal_tabs(cx);
-        if self.too_narrow() || self.tabs.get(from).is_none_or(Tab::is_split) {
+        if self.too_narrow()
+            || self.tabs.get(from).is_none_or(Tab::is_split)
+            || !self.can_be_beside(from)
+        {
             return None;
         }
         if on_top {
@@ -571,6 +575,7 @@ impl Workspace {
         Some(
             div()
                 .id("split-drop-zone")
+                .debug_selector(|| "split-drop-zone".into())
                 .absolute()
                 .top(Self::top_rows_height(cx))
                 .bottom(theme::paper_gap())

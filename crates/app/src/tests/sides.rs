@@ -345,6 +345,36 @@ fn a_tab_is_dragged_to_the_other_side(cx: &mut TestAppContext) {
     assert_eq!(active_folder(&ws, cx), r"C:\a", "shown where it went");
 }
 
+/// Nothing is drawn beside Settings, so dragging its tab, or another over it, offers no split,
+/// and neither does the tab's menu (#2659).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn no_split_is_offered_with_settings(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, ABC, 1400.);
+    let offered = |cx: &mut VisualTestContext, tab: &'static str| {
+        let from = bounds(cx, tab).center();
+        start_drag(cx, from);
+        move_to(cx, point(px(700.), px(400.)));
+        let zone = cx.debug_bounds("split-drop-zone").is_some();
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        release(cx, from);
+        zone
+    };
+    assert!(offered(cx, "tab-2"), "a folder's tab");
+
+    cx.simulate_keystrokes("ctrl-,");
+    settle(cx);
+    let settings = ws.update(cx, |ws, _| ws.active);
+    assert_eq!(settings, 3, "Settings has a tab of its own");
+    assert!(!offered(cx, "tab-3"), "the tab of Settings");
+    let labels = side_menus::tab_menu_labels(cx, 3);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    let other = t!("sidebar.tab_side").into_owned();
+    assert!(!labels.contains(&other), "{labels:?}");
+}
+
 /// A window too narrow for two folders shows the side in use over its whole width. Both sides'
 /// tabs are on one strip, a click on one of the other's shows that side, and wide again the two
 /// are as they were.

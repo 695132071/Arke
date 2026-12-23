@@ -1775,7 +1775,9 @@ impl Workspace {
         };
         let mut rows = Vec::new();
         let two = self.sides.is_some();
-        if two || (ix == self.active && Self::horizontal_tabs(cx)) {
+        if !two && !self.can_be_beside(ix) {
+            // A page that takes the whole width: neither would be seen beside the other.
+        } else if two || (ix == self.active && Self::horizontal_tabs(cx)) {
             // Its side would be empty without it, and gone.
             if self.side_range(self.is_right(ix)).len() > 1 {
                 rows.push(row(
