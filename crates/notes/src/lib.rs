@@ -1352,16 +1352,21 @@ mod tests {
         let whole = by_area(&rest).unwrap();
         let behavior = whole.behavior.unwrap();
         assert_eq!(behavior.heading, "What works differently now");
-        let Block::Item(swipes) = &behavior.blocks[0] else {
-            panic!("{behavior:?}");
-        };
+        let lines: Vec<Line> = behavior
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Item(item) => Some(parse_line(item)),
+                _ => None,
+            })
+            .collect();
         assert_eq!(
-            parse_line(swipes),
-            Line {
+            lines,
+            [Line {
                 mark: Some((Kind::Changed, "Changed")),
                 text: "Swipes select".into(),
                 issues: vec![2409],
-            }
+            }]
         );
         let areas = |by_area: &ByArea| -> Vec<(String, usize)> {
             by_area

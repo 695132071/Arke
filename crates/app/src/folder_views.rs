@@ -568,7 +568,7 @@ impl FolderViewStore {
         Some(cx.try_global::<GlobalFolderViews>()?.0.read(cx))
     }
 
-    pub(crate) fn loaded(&self) -> bool {
+    pub(crate) const fn loaded(&self) -> bool {
         self.file.is_loaded()
     }
 

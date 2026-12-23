@@ -680,7 +680,7 @@ impl WhatsNewPage {
     /// one fold, with how many there are of each kind.
     fn featured(&self, ix: usize, section: &Section, cx: &mut Context<Self>) -> AnyElement {
         let others = match &section.areas {
-            Some(by_area) => self.areas_under_cards(ix, section, by_area, cx),
+            Some(by_area) => self.areas_below(ix, section, by_area, cx),
             None => self.others(ix, section, cx).into_iter().collect(),
         };
         div()
@@ -694,7 +694,7 @@ impl WhatsNewPage {
 
     /// Under the cards of version `ix`, `section`: what works differently now, then a fold per
     /// area under a heading with the counts of all of them.
-    fn areas_under_cards(
+    fn areas_below(
         &self,
         ix: usize,
         section: &Section,

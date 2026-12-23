@@ -64,6 +64,8 @@ fn add_new(cx: &mut App) {
 /// meanwhile is added to it.
 #[gpui::test]
 fn lists_held_at_the_start_keep_what_they_had(cx: &mut TestAppContext) {
+    // The files are read on real threads.
+    cx.executor().allow_parking();
     let dir = tempfile::tempdir().unwrap();
     let files = [
         (
@@ -120,6 +122,7 @@ fn lists_held_at_the_start_keep_what_they_had(cx: &mut TestAppContext) {
 /// A change made right before Arke quits is in the files when it is gone.
 #[gpui::test]
 fn a_change_right_before_quitting_is_written(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
     let dir = tempfile::tempdir().unwrap();
     let shelf = dir.path().join("shelf.json");
     let views = dir.path().join("folder_views.json");
@@ -149,6 +152,7 @@ fn a_change_right_before_quitting_is_written(cx: &mut TestAppContext) {
 /// used once it can be read.
 #[gpui::test]
 fn settings_held_at_the_start_are_used_later_and_never_lost(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     let saved = r#"{"version": 4, "show_hidden": true, "pinned": ["C:\\mine"]}"#;

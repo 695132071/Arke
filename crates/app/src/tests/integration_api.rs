@@ -311,6 +311,9 @@ fn only_enter_applies_a_name_another_program_filled_in(cx: &mut TestAppContext) 
         new_name: to.into(),
     };
 
+    // Only the window in front hears that the box lost the focus.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     // Filled in, and then a command that takes the focus from the box.
     cx.simulate_keystrokes("end up up");
     run(cx, "rename");

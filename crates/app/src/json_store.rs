@@ -364,7 +364,7 @@ impl<W> Default for JsonFile<W> {
 
 impl<W> JsonFile<W> {
     /// Whether what the file holds is known, or there is none.
-    pub(crate) fn is_loaded(&self) -> bool {
+    pub(crate) const fn is_loaded(&self) -> bool {
         self.loaded
     }
 
@@ -470,9 +470,12 @@ fn save_before_quit<S: JsonStore>(
     }
 }
 
+/// One store's save.
+type Save = Rc<dyn Fn(&mut App)>;
+
 /// Every open store's save, for [`save_all`].
 #[derive(Default)]
-struct OpenFiles(Vec<Rc<dyn Fn(&mut App)>>);
+struct OpenFiles(Vec<Save>);
 
 impl Global for OpenFiles {}
 

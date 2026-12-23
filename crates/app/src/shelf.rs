@@ -192,14 +192,11 @@ fn look_for(paths: Vec<PathBuf>, fs: &dyn Fs) -> Vec<(String, Found)> {
         },
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             let folder = path.parent().unwrap_or(path);
-            let there = match places.get(folder) {
-                Some(there) => *there,
-                None => {
-                    let there = json_store::reachable(path, |above| fs.stat(above).map(drop));
-                    places.insert(folder.to_path_buf(), there);
-                    there
-                }
-            };
+            let there = places.get(folder).copied().unwrap_or_else(|| {
+                let there = json_store::reachable(path, |above| fs.stat(above).map(drop));
+                places.insert(folder.to_path_buf(), there);
+                there
+            });
             if there { Found::Gone } else { Found::Unknown }
         }
         Err(_) => Found::Unknown,
