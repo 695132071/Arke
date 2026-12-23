@@ -406,6 +406,7 @@ const STAYS_LOCAL: &[&str] = &[
     "workspace/tabstrip.rs strip_scroll_button",
     // The bubble every tooltip draws in: a tooltip, not a control.
     "workspace/tooltips.rs tooltip_card",
+    "explorer/hover_info.rs card",
 ];
 /// What drawing through a component looks like in a function's body.
 const COMPONENTS: &[&str] = &[

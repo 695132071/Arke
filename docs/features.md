@@ -159,10 +159,10 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - A status row under the list: the item count, and for a selection its count and size, with the
   modified and created dates when it is one item. With folder sizes off, "Calculate size" works
   out just the selected folders', and the preview pane's folder size waits for a click too.
-- Rest the mouse on an item and the right end of that row says what it is: the whole name, the type,
-  a program's description and version, a picture's or video's size in pixels, the length and
-  bitrate, then size and date. It never covers a file. The preview pane and Properties list a program's description,
-  version and company too.
+- Rest the mouse on an item and a tip below the pointer says what it is: the type, a program's
+  description and version, a picture's or video's size in pixels, the length and bitrate, then size
+  and date, its tags, and the whole name where the view cuts it off. The preview pane and Properties
+  list a program's description, version and company too.
 
 ## Arrange the window
 
@@ -266,7 +266,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   or take a tag along (double-click it, or its brush) and click item after item; Space does it from
   the keyboard, Esc ends it, and it is one step to undo.
 - Every view shows a small bookmark for each beside the name, or the names themselves if you like.
-- The list of tags at the right end of the status row counts the items below the folder shown.
+- The list of tags in the lower right corner, which stays there with the status row hidden, counts
+  the items below the folder shown.
   Pointing at a tag lights what has it, fades the rest, says on each folder how many are inside, and
   marks the places along the scrollbar; a click keeps it so while you go from folder to folder, and
   "List all" finds them.
@@ -276,8 +277,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   copied from another drive or PC, show them when you open their folder: only what changed since is
   looked at, in the background, on drives of this PC. Not in files of sync folders or online-only
   files: there they are kept in Arke's own list alone.
-- Not in archives or on phones. Turn the feature off by right-clicking the status row or in Settings
-  › Browsing: nothing is lost.
+- Not in archives or on phones. Turn the feature off by right-clicking the status row or the list's
+  icon, or in Settings › Browsing: nothing is lost.
 
 ## Files
 

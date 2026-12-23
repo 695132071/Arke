@@ -29,7 +29,7 @@
 //! The levels and the current column can be sized like Finder's: drag the divider on a column's
 //! right edge (the current column's is the preview's edge), double-click it to fit the column to
 //! its longest name. The levels share one width. The widths are app-wide, the same in every folder.
-//! Names cut off by a narrow column show in full in a tooltip.
+//! Names cut off by a narrow column show in full in the tip on the item (`hover_info.rs`).
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -49,6 +49,7 @@ use rust_i18n::t;
 
 use super::drop_policy::Role;
 use super::enter::{into_zip, is_zip};
+use super::hover_info::Spot;
 use super::view::decor::Marks;
 use super::{
     AppEvent, DragPreview, DraggedFiles, DropPlace, Explorer, Look, TakesDrops as _, ViewMode,
@@ -707,7 +708,6 @@ impl Explorer {
         let dir = listing.model.path.clone();
         let marked = column.marked.clone();
         let marks = self.level_marks(&entries, &dir, &range, cx);
-        let width = self.parent_column_drawn();
         let me = cx.entity();
         let start = range.start;
         range
@@ -726,11 +726,9 @@ impl Explorer {
                     }
                     _ => entry,
                 };
-                let decor = self
-                    .decoration(ix - start, entry, &marks)
-                    .tipped(entry, |shown| {
-                        name_width(window, shown) > width - parent_row_chrome(is_dir)
-                    });
+                let spot = Spot::Level(level, ix);
+                let decor = self.decoration(ix - start, entry, &marks);
+                let decor = self.hover_info.watch(spot, decor);
                 let name: Arc<str> = Arc::clone(&entry.name);
                 let parent = dir.clone();
                 // Into a folder, or a zip (#1490).
@@ -757,9 +755,16 @@ impl Explorer {
                             cx.new(|_| preview)
                         },
                     )
-                    .when_some(decor.tip(), |d, tip| {
-                        d.tooltip(crate::workspace::tooltip(tip))
-                    })
+                    .on_mouse_move(cx.listener(
+                        move |this, event: &gpui::MouseMoveEvent, window, cx| {
+                            this.hover_info_moved(spot, event, window, cx);
+                        },
+                    ))
+                    .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                        if !*over {
+                            this.hover_info_left(spot, cx);
+                        }
+                    }))
                     .map(|row| decor.dress(row))
                     .child(decor.visual(
                         entry,
@@ -1181,36 +1186,6 @@ impl Explorer {
         w
     }
 
-    /// Which of the current column's rows in `range` cut their name off (they get a tooltip with
-    /// the whole name). Empty outside the column view.
-    pub(super) fn column_name_tips(&self, range: Range<usize>, window: &Window) -> Vec<bool> {
-        if !self.columns_active() {
-            return Vec::new();
-        }
-        let Some(entries) = self.view() else {
-            return Vec::new();
-        };
-        let width = self.view_column_shown_width(ViewColumn::Current) - self.column_view.beside;
-        let in_cloud = self.current_path().is_some_and(|p| self.in_cloud(p));
-        range
-            .filter_map(|ix| entries.get(ix))
-            .map(|entry| {
-                let mut room = width - self.current_row_chrome(Self::column_row_tail_shown(entry));
-                // The sync or compare badge after the name, roughly.
-                if in_cloud {
-                    room -= theme::s_12() + theme::icon();
-                }
-                if self.compare_mark(&entry.name).is_some() {
-                    room -= theme::s_12() + crate::theme::width_for_text(64.);
-                }
-                name_width(
-                    window,
-                    &super::view::cells::shown_name(entry, self.display.show_extensions),
-                ) > room
-            })
-            .collect()
-    }
-
     /// Whether a middle column row ends with a folder arrow.
     fn column_row_tail_shown(entry: &Entry) -> bool {
         entry.is_dir_like() && arke_core::filetype::file_kind(entry) == FileKind::Folder
@@ -1438,6 +1413,13 @@ impl Explorer {
         let listing = self.column_view.levels.get(level)?.listing.as_ref()?;
         let entry = listing.model.entries.get(ix)?;
         Some((listing.model.path.join(&*entry.name), entry.is_dir_like()))
+    }
+
+    /// The same item whole, for the tip on it (`hover_info.rs`).
+    pub(super) fn level_entry(&self, level: usize, ix: usize) -> Option<(Entry, PathBuf)> {
+        let listing = self.column_view.levels.get(level)?.listing.as_ref()?;
+        let entry = listing.model.entries.get(ix)?;
+        Some((entry.clone(), listing.model.path.join(&*entry.name)))
     }
 
     /// The kind of row `ix` in `level`'s column, for the drag card's icon.

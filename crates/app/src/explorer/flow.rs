@@ -92,15 +92,14 @@ fn widest_row(
 }
 
 /// A column's cell for its `items`: what the widest of their longest names (`measure`) needs
-/// besides `chrome` and what is drawn after the name (`extra`), between `min` and `cap`; and
-/// whether a name is wider and cut off.
+/// besides `chrome` and what is drawn after the name (`extra`), between `min` and `cap`.
 pub(crate) fn column_cell(
     items: &[Entry],
     chrome: Pixels,
     bounds: (Pixels, Pixels),
     mut measure: impl FnMut(&Entry) -> Pixels,
     extra: &impl Fn(&Entry) -> Pixels,
-) -> (Pixels, bool) {
+) -> Pixels {
     let widest = widest_row(items, |entry| Some(measure(entry)), extra).unwrap_or(Pixels::ZERO);
     fit(chrome + widest, bounds)
 }
@@ -113,15 +112,14 @@ pub(crate) fn column_known(
     bounds: (Pixels, Pixels),
     known: impl FnMut(&Entry) -> Option<Pixels>,
     extra: &impl Fn(&Entry) -> Pixels,
-) -> Option<(Pixels, bool)> {
+) -> Option<Pixels> {
     let widest = widest_row(items, known, extra)?;
     Some(fit(chrome + widest, bounds))
 }
 
-/// A cell `wanted` wide kept between `min` and `cap`, and whether a name is cut off by that.
-fn fit(wanted: Pixels, (min, cap): (Pixels, Pixels)) -> (Pixels, bool) {
-    let cap = cap.max(min);
-    (wanted.max(min).min(cap), wanted > cap)
+/// A cell `wanted` wide kept between `min` and `cap`.
+fn fit(wanted: Pixels, (min, cap): (Pixels, Pixels)) -> Pixels {
+    wanted.max(min).min(cap.max(min))
 }
 
 /// A column's cell reckoned from the length of the longest name in `items` alone, `per_byte` a
@@ -130,13 +128,11 @@ fn fit(wanted: Pixels, (min, cap): (Pixels, Pixels)) -> (Pixels, bool) {
 pub(crate) fn column_estimate(
     items: &[Entry],
     chrome: Pixels,
-    (min, cap): (Pixels, Pixels),
+    bounds: (Pixels, Pixels),
     per_byte: Pixels,
 ) -> Pixels {
     let longest = items.iter().map(|e| e.name.len()).max().unwrap_or(0);
-    (chrome + per_byte * longest as f32)
-        .max(min)
-        .min(cap.max(min))
+    fit(chrome + per_byte * longest as f32, bounds)
 }
 
 /// The columns' cells, from the first as far as the list has been shown (#1736): each column as
@@ -149,8 +145,7 @@ pub(crate) struct Widths {
     cells: Vec<Pixels>,
     /// Where each of them ends, the gap after it included, from the first column's start.
     ends: Vec<Pixels>,
-    /// Whether a name in each of them is cut off.
-    capped: Vec<bool>,
+
     /// Whether each of them is only placed, from its names' lengths ([`column_estimate`]).
     estimated: Vec<bool>,
     /// The cell of a column not worked out yet.
@@ -165,7 +160,7 @@ impl Widths {
         Self {
             cells: Vec::new(),
             ends: Vec::new(),
-            capped: Vec::new(),
+
             estimated: Vec::new(),
             rest: cell,
             gap,
@@ -179,21 +174,21 @@ impl Widths {
 
     /// Adds the next column, placed by an estimate `cell` wide.
     pub(crate) fn push_estimate(&mut self, cell: Pixels) {
-        self.push((cell, false));
+        self.push(cell);
         if let Some(last) = self.estimated.last_mut() {
             *last = true;
         }
     }
 
-    /// Column `col`, placed by an estimate, measured: `cell` wide (`capped`: a name in it is cut
-    /// off). Returns how much wider it got; every column after it moves by that much.
-    pub(crate) fn measured(&mut self, col: usize, (cell, capped): (Pixels, bool)) -> Pixels {
+    /// Column `col`, placed by an estimate, measured: `cell` wide. Returns how much wider it got;
+    /// every column after it moves by that much.
+    pub(crate) fn measured(&mut self, col: usize, cell: Pixels) -> Pixels {
         let Some(old) = self.cells.get(col).copied() else {
             return Pixels::ZERO;
         };
         let delta = cell - old;
         self.cells[col] = cell;
-        self.capped[col] = capped;
+
         self.estimated[col] = false;
         for end in &mut self.ends[col..] {
             *end += delta;
@@ -212,12 +207,12 @@ impl Widths {
         self.ends.last().copied().unwrap_or(Pixels::ZERO)
     }
 
-    /// Adds the next column, `cell` wide (`capped`: a name in it is cut off).
-    pub(crate) fn push(&mut self, (cell, capped): (Pixels, bool)) {
+    /// Adds the next column, `cell` wide.
+    pub(crate) fn push(&mut self, cell: Pixels) {
         let end = self.known_end() + cell + self.gap;
         self.cells.push(cell);
         self.ends.push(end);
-        self.capped.push(capped);
+
         self.estimated.push(false);
         self.rest = end / self.cells.len() as f32 - self.gap;
     }
@@ -320,11 +315,6 @@ impl Flow {
     /// From column `col`'s start to the next one's: its cell and the gap after it.
     pub(crate) fn pitch(&self, col: usize) -> Pixels {
         self.widths.cell(col) + self.widths.gap
-    }
-
-    /// Whether a name in column `col` is cut off.
-    pub(crate) fn capped(&self, col: usize) -> bool {
-        self.widths.capped.get(col).copied().unwrap_or(false)
     }
 
     /// Where column `col` starts, from the start of the list.
@@ -880,7 +870,7 @@ mod tests {
     fn uneven() -> Flow {
         let mut widths = Widths::new(px(100.), px(10.));
         for cell in [100., 300., 140.] {
-            widths.push((px(cell), false));
+            widths.push(px(cell));
         }
         Flow::new(
             size(px(600.), px(4. + 200. + 12.)),
@@ -1105,11 +1095,11 @@ mod tests {
         let bounds = (px(50.), px(200.));
         let none = |_: &Entry| Pixels::ZERO;
         let cell = |names: &[&str]| column_cell(&named(names), px(20.), bounds, measure, &none);
-        assert_eq!(cell(&["ab", "abcdef", "abc"]), (px(80.), false));
-        assert_eq!(cell(&["a", "b"]), (px(50.), false), "the least");
+        assert_eq!(cell(&["ab", "abcdef", "abc"]), px(80.));
+        assert_eq!(cell(&["a", "b"]), px(50.), "the least");
         let thirty = "x".repeat(30);
-        assert_eq!(cell(&["a", thirty.as_str()]), (px(200.), true), "cut off");
-        assert_eq!(cell(&[]), (px(50.), false));
+        assert_eq!(cell(&["a", thirty.as_str()]), px(200.), "cut off");
+        assert_eq!(cell(&[]), px(50.));
     }
 
     /// The tags after a name widen its column, a short name's too, which isn't among the
@@ -1128,18 +1118,15 @@ mod tests {
         let list = named(&["a", "bcdef", "ghijk", "lmnop", "qrstu"]);
         assert_eq!(
             column_cell(&list, px(20.), bounds, measure, &tags),
-            (px(120.), false)
+            px(120.)
         );
         let known = |e: &Entry| Some(measure(e));
         assert_eq!(
             column_known(&list, px(20.), bounds, known, &tags),
-            Some((px(120.), false))
+            Some(px(120.))
         );
         let none = |_: &Entry| Pixels::ZERO;
-        assert_eq!(
-            column_cell(&list, px(20.), bounds, measure, &none),
-            (px(70.), false)
-        );
+        assert_eq!(column_cell(&list, px(20.), bounds, measure, &none), px(70.));
     }
 
     /// The names measured by `measure`, looked up by `known`, with nothing after them.

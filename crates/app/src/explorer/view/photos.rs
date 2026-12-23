@@ -31,6 +31,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::super::drop_policy::Role;
+use super::super::hover_info::Spot;
 use super::super::layout;
 use super::super::photos::Laid;
 use super::super::photos::dates::{Period, Timeline, short_month};
@@ -99,7 +100,7 @@ impl Explorer {
         } else {
             self.measured.pane_width - layout::paper_margin()
         };
-        let laid = self.photo_wall(&list, width);
+        let laid = self.photo_wall(&list, width - self.tag_corner_reserve(cx));
         let first = laid.wall.first_at(self.photo_scroll_top()).unwrap_or(0);
         if let Some(dir) = self.current_path().map(Path::to_path_buf) {
             // The headers of the whole folder are read: a few reads for each picture, which over
@@ -200,7 +201,7 @@ impl Explorer {
             .collect();
         let ghosts = self.photo_ghosts(&laid, top, bottom, cx);
         let shapes = self.photo_thumb_revision();
-        let tiles = self.photo_tiles(&laid, &shown, &ahead, top, focused, (window, cx));
+        let tiles = self.photo_tiles(&laid, &shown, &ahead, top, focused, cx);
         // A thumbnail gave a tile its shape: laid out again on the next frame.
         if self.photo_thumb_revision() != shapes {
             crate::redraw::after_this_frame(window);
@@ -230,7 +231,7 @@ impl Explorer {
         ahead: &[usize],
         top: f32,
         focused: bool,
-        (window, cx): (&Window, &mut Context<Self>),
+        cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let Some(entries) = self.view() else {
             return Vec::new();
@@ -287,11 +288,8 @@ impl Explorer {
                     .as_ref()
                     .filter(|(name, _)| *name == entry.name)
                     .map(|(_, rename)| rename.clone());
-                let mut decor = self.decoration(k, entry, &marks);
-                if decor.shows_own_icon() {
-                    let room = px(cell.w) - theme::s_6() * 2.;
-                    decor = decor.tipped(entry, |name| tile_name_width(window, name) > room);
-                }
+                let decor = self.decoration(k, entry, &marks);
+                let decor = self.hover_info.watch(Spot::List(ix), decor);
                 // Sliding from where it was, or fading in, after a few pictures came or went.
                 let ((dx, dy), fade) = moves.at(&entry.name, now);
                 let tile = self
@@ -444,14 +442,13 @@ impl Explorer {
         let ime_anchor =
             (state.focused && self.cursor == Some(ix)).then(|| self.ime_anchor_probe());
         let place = self.photo_drop_place(ix, cx);
+
         self.item_events(ix, place, cx)
             .debug_selector(move || format!("photo-{ix}"))
             .a11y_item(ix, state.selected, self.cursor == Some(ix), || {
                 self.item_a11y_label(entry, decor)
             })
-            .when_some(decor.tip(), |d, tip| {
-                d.tooltip(crate::workspace::tooltip(tip))
-            })
+
             .group(group.clone())
             .absolute()
             // Nothing drawn in a tile reaches past it.
@@ -863,11 +860,6 @@ fn hover_name(name: NameText, group: &SharedString) -> AnyElement {
         .invisible()
         .group_hover(group.clone(), gpui::Styled::visible)
         .into_any_element()
-}
-
-fn tile_name_width(window: &Window, name: &str) -> Pixels {
-    let weight = gpui::FontWeight::NORMAL;
-    crate::explorer::details::text_width(window, name, theme::fs_12(), weight)
 }
 
 /// A folder's, a document's or a program's name, under its icon, on at most `lines`.

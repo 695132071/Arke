@@ -484,7 +484,6 @@ impl Explorer {
         groups: Option<&Groups>,
         range: Range<usize>,
         focused: bool,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let lead = groups.map_or(at, |g| g.rows.len());
@@ -494,8 +493,7 @@ impl Explorer {
             if let Some(groups) = groups {
                 out.extend(self.render_grouped_rows(groups, rows, focused, cx));
             } else {
-                let tips = self.column_name_tips(rows.clone(), window);
-                out.extend(self.render_rows(rows, focused, tips, cx));
+                out.extend(self.render_rows(rows, focused, cx));
             }
         }
         if range.contains(&lead) {
@@ -505,8 +503,7 @@ impl Explorer {
             // The row takes a place the items don't count.
             let item = |row: usize| row - lead - 1 + at;
             let items = item(range.start.max(lead + 1))..item(range.end);
-            let tips = self.column_name_tips(items.clone(), window);
-            out.extend(self.render_rows(items, focused, tips, cx));
+            out.extend(self.render_rows(items, focused, cx));
         }
         out
     }

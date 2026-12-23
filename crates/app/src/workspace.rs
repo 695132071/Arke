@@ -96,10 +96,10 @@ pub(crate) use sidebar::{
     reload_remote_everywhere, root_icon,
 };
 pub(crate) use tabmove::MovedTab;
-// Tests check that tooltips stay hidden while a menu is open.
-#[cfg(test)]
-pub(crate) use tooltips::tooltips_hidden;
-pub(crate) use tooltips::{Tooltip, TooltipBelowExt, tooltip, tooltip_card};
+pub(crate) use tooltips::{
+    Tooltip, TooltipBelowExt, below_pointer, tooltip, tooltip_card, tooltip_text, tooltips_hidden,
+    wraps_in_tooltip,
+};
 
 /// The Arke window used last, where folders from other programs open as tabs (#11). gpui has no
 /// window order on Windows (`window_stack` is `None` there), so each window records activation.

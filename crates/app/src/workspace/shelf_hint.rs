@@ -107,7 +107,7 @@ impl Sidebar {
         Some(
             div()
                 .debug_selector(|| "shelf-drag-hint".to_owned())
-                .child(super::tooltips::tooltip_card(&text.into()))
+                .child(super::tooltips::tooltip_text(&text.into()))
                 .into_any_element(),
         )
     }

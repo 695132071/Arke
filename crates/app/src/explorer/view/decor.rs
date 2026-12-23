@@ -16,8 +16,10 @@
 //! reads and asks nothing.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::ops::Range;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::Entry;
@@ -25,6 +27,7 @@ use arke_core::entry::CloudStatus;
 use arke_core::filetype::FileKind;
 use arke_core::index_query::{Clock, Query};
 use arke_core::name_words::NameWords;
+use arke_core::tags::Tag;
 use arke_core::vcs::VcsStatus;
 use gpui::{
     AnyElement, App, Context, Div, ObjectFit, Pixels, RenderImage, SharedString, Stateful, div,
@@ -68,10 +71,6 @@ pub(in crate::explorer) struct Marks {
     pub(in crate::explorer) known: Vec<Option<KnownFolder>>,
     /// Which of them are cut and not pasted yet.
     pub(in crate::explorer) cut: Vec<bool>,
-    /// Which names the view cuts off. Only measured where the columns have a width of their own
-    /// (the column view and the List view): Details' Name column is the user's to widen, and a
-    /// tile shows two lines of the name.
-    pub(in crate::explorer) cut_off: Vec<bool>,
     pub(in crate::explorer) cloud: CloudMarks,
     /// What Git or Subversion says of the items of the folder shown (`version_marks.rs`).
     pub(in crate::explorer) versions: Statuses,
@@ -161,7 +160,8 @@ pub(in crate::explorer) struct Decoration {
     hidden: bool,
     cut: bool,
     tags: ItemTags,
-    tip: Option<SharedString>,
+    /// Told whether the name was drawn whole ([`NameText::telling`]).
+    whole: Option<Rc<Cell<bool>>>,
 }
 
 impl Explorer {
@@ -190,7 +190,6 @@ impl Explorer {
             known: self.known_folders(here, entries, items, cx),
             programs: self.program_marks_of(names),
             cut: self.cut_flags(names, cx),
-            cut_off: Vec::new(),
             cloud: CloudMarks::Listed(
                 here.is_some_and(|p| self.in_cloud(p)),
                 self.cloud.snapshot(),
@@ -318,7 +317,6 @@ impl Explorer {
                 .flatten()
                 .map_or(ItemIcon::Type, ItemIcon::Target),
         };
-        let cut_off = marks.cut_off.get(k).copied().unwrap_or(false);
         let tags = marks.tags.get(k).cloned().unwrap_or_default();
         let name = self.shown_name_of(entry);
         let found = marks
@@ -340,7 +338,7 @@ impl Explorer {
             locked: marks.locked.get(k).copied().unwrap_or(false),
             hidden: entry.dimmed(),
             cut: marks.cut.get(k).copied().unwrap_or(false),
-            tip: tip_of(cut_off.then(|| whole_name(entry)), &tags),
+            whole: None,
             tags,
         }
     }
@@ -361,37 +359,21 @@ fn found_in(words: &NameWords, entry: &Entry, shown: &str) -> Vec<Range<usize>> 
         .collect()
 }
 
-/// The name a cut-off one's tooltip tells: the file's, extension included.
-fn whole_name(entry: &Entry) -> SharedString {
-    SharedString::from(&*entry.name)
-}
-
-/// The tooltip of an item: `name`, where the view cuts it off, and what it is tagged with, which
-/// the bookmarks tell by color alone.
-fn tip_of(name: Option<SharedString>, tags: &ItemTags) -> Option<SharedString> {
-    match (name, tags.words()) {
-        (Some(name), Some(tags)) => Some(format!("{name}\n{tags}").into()),
-        (name, tags) => name.or_else(|| tags.map(SharedString::from)),
-    }
-}
-
 impl Decoration {
     #[cfg(test)]
     fn drew(&self, mark: impl Into<String>) {
         drawn::mark(&self.item, mark);
     }
 
-    /// With a tooltip if `cut_off` says the view cuts off the name shown, for a view that measures
-    /// it here rather than in [`Marks::cut_off`].
-    pub(in crate::explorer) fn tipped(
-        mut self,
-        entry: &Entry,
-        cut_off: impl FnOnce(&str) -> bool,
-    ) -> Self {
-        if cut_off(&self.name) {
-            self.tip = tip_of(Some(whole_name(entry)), &self.tags);
-        }
+    /// Told `whole` once the name was drawn whole, for the tip on the item (`hover_info.rs`).
+    pub(in crate::explorer) fn telling(mut self, whole: Rc<Cell<bool>>) -> Self {
+        self.whole = Some(whole);
         self
+    }
+
+    /// Its own tags, which the bookmarks tell by color alone.
+    pub(in crate::explorer) fn own_tags(&self) -> &[Tag] {
+        &self.tags.tags
     }
 
     /// What it shows of tags.
@@ -438,16 +420,7 @@ impl Decoration {
             let words: Vec<&str> = self.found.iter().map(|at| &self.name[at.clone()]).collect();
             self.drew(format!("found: {}", words.join("|")));
         }
-        NameText::new(self.name(), self.found.clone(), wash)
-    }
-
-    /// The whole name, for the tooltip of one the view cuts off.
-    pub(in crate::explorer) fn tip(&self) -> Option<SharedString> {
-        #[cfg(test)]
-        if self.tip.is_some() {
-            self.drew("tooltip");
-        }
-        self.tip.clone()
+        NameText::new(self.name(), self.found.clone(), wash).telling(self.whole.clone())
     }
 
     /// `el`, the item's row or tile, in a hidden item's color if it is one, translucent while it

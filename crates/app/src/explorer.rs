@@ -1239,7 +1239,7 @@ pub(crate) struct Explorer {
     /// The notice toast ("Copied 3 items"), what it offers and its timer (`view/toasts.rs`
     /// draws it).
     pub(crate) notice: view::toasts::Notice,
-    /// The item the mouse rests on, for the status row.
+    /// The item the mouse rests on, and the tip on it.
     hover_info: hover_info::HoverInfo,
     /// The sidebar's places, shared: the sidebar, the rail and Home take them on every frame,
     /// before drawing needs `cx` to itself, and a copy of the list would be made each time.

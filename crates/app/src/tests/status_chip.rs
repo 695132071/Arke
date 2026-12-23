@@ -560,60 +560,6 @@ fn a_click_on_the_count_shows_the_folders_size(cx: &mut TestAppContext) {
     wait_row(cx, "the other folder", |t| t == "2 items");
 }
 
-/// #865: what the mouse rests on shows at the right end of the row, below the list, once the mouse
-/// has rested; a program's version follows when it was read. It goes when the mouse does, and
-/// an item that is the whole selection doesn't say its size twice.
-#[gpui::test]
-#[cfg_attr(not(windows), ignore = "written with Windows paths")]
-fn the_row_says_what_the_mouse_rests_on(cx: &mut TestAppContext) {
-    let fs = FakeFs::new();
-    fs.insert_dir(DIR, vec![file("notes.txt", 12), file("tool.exe", 2048)]);
-    let (ws, cx) = setup_workspace_with(cx, fs, Arc::new(FakeShell::default()), DIR);
-    let view = ws.update(cx, |ws, _| ws.active_view().clone());
-    wait_until(cx, &view, "load", loaded(DIR));
-    cx.simulate_resize(size(px(1200.), px(650.)));
-    settle(cx);
-    let says = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.hover_info_text());
-    let rest = |cx: &mut VisualTestContext, name: &'static str| {
-        let at = bounds(cx, name).center();
-        cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
-        assert_eq!(view.update(cx, |v, _| v.hover_info_text()), None, "{name}");
-        cx.executor().advance_clock(Duration::from_secs(1));
-        settle(cx);
-    };
-
-    rest(cx, "name:tool.exe");
-    wait_until(cx, &view, "the version", |v| {
-        v.hover_info_text().is_some_and(|t| t.contains("7.2.0.1"))
-    });
-    let text = says(cx).unwrap();
-    assert!(text.starts_with("tool.exe · "), "{text}");
-    assert!(text.contains(" · A tool · 7.2.0.1 · "), "{text}");
-    assert!(text.contains(&format_size(2048)), "{text}");
-    settle(cx);
-    let info = bounds(cx, "status-row-hover");
-    let row = bounds(cx, "row-1");
-    assert!(info.top() >= row.bottom(), "below the files");
-    // Not heard by a screen reader, whose place isn't the mouse's.
-    assert_eq!(status_rows(cx), ["2 items"]);
-
-    rest(cx, "name:notes.txt");
-    let text = says(cx).unwrap();
-    assert!(text.starts_with("notes.txt · ") && text.contains(&format_size(12)));
-
-    let at = bounds(cx, "name:notes.txt").center();
-    cx.simulate_click(at, Modifiers::none());
-    settle(cx);
-    let text = says(cx).unwrap();
-    assert!(!text.contains(&format_size(12)), "said already: {text}");
-
-    let below = bounds(cx, "status-row").center();
-    cx.simulate_mouse_move(below, None::<MouseButton>, Modifiers::none());
-    settle(cx);
-    assert_eq!(says(cx), None);
-    assert!(cx.debug_bounds("status-row-hover").is_none());
-}
-
 /// A folder with no subfolders has only the files' size, and nothing is walked for it.
 #[gpui::test]
 fn a_folder_without_subfolders_shows_only_its_files(cx: &mut TestAppContext) {

@@ -120,7 +120,7 @@ pub(crate) fn action_name(
             })
             .flex()
             .child(div().flex_basis(px(0.)).flex_grow(before))
-            .child(crate::workspace::tooltip_card(name))
+            .child(crate::workspace::tooltip_text(name))
             .child(div().flex_basis(px(0.)).flex_grow(after)),
     )
 }

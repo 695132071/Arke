@@ -717,6 +717,103 @@ fn the_status_rows_menu_turns_tags_off_and_on(cx: &mut TestAppContext) {
     draws(cx, &[("a.txt", &["Tags: Work"])]);
 }
 
+/// Without the row at the bottom the pile stays where it was, clear of every file; what doesn't
+/// fit in that strip has a thin row, for as long as it is there.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_pile_stays_without_the_status_row(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let files = (0..200).map(|n| file(&format!("{n:03}.jpg"), 1)).collect();
+    fs.insert_dir(DIR, files);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    make(cx, "Work");
+    let settle = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+    let with_row = cx.debug_bounds("tag-pile").expect("the pile");
+    let short = view.update(cx, |v, _| v.list_bounds_for_test());
+    change_settings(cx, |s| s.status_chip = false);
+    settle(cx);
+    let pile = cx.debug_bounds("tag-pile").expect("the pile");
+    assert_eq!(pile, with_row, "where it was");
+    let tall = view.update(cx, |v, _| v.list_bounds_for_test());
+    assert!(
+        tall.bottom() > short.bottom() + px(20.),
+        "the list has the row's room"
+    );
+
+    // No file is under it, in the views that go down.
+    for (mode, item) in [
+        (ViewMode::Details, "row"),
+        (ViewMode::Icons, "tile"),
+        (ViewMode::Photos, "photo"),
+    ] {
+        view.update(cx, |v, cx| v.pick_view_mode(mode, cx));
+        for width in [1200., 1130., 1060., 990.] {
+            cx.simulate_resize(gpui::size(px(width), px(800.)));
+            settle(cx);
+            let corner = cx.debug_bounds("tag-corner-alone").expect("the corner");
+            let mut seen = 0;
+            for ix in 0..200 {
+                let name: &'static str = format!("{item}-{ix}").leak();
+                if let Some(file) = cx.debug_bounds(name) {
+                    seen += 1;
+                    assert!(!file.intersects(&corner), "{mode:?} {width}: {name}");
+                }
+            }
+            assert!(seen > 3, "{mode:?}: {seen}");
+            let list = view.update(cx, |v, _| v.list_bounds_for_test());
+            assert!(corner.top() < list.bottom(), "beside the files");
+        }
+    }
+
+    // The List view runs on sideways below it: there it has a row of its own.
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    let own_row = |cx: &mut VisualTestContext| {
+        settle(cx);
+        let corner = cx.debug_bounds("tag-corner-alone").expect("the corner");
+        let list = view.update(cx, |v, _| v.list_bounds_for_test());
+        corner.top() >= list.bottom()
+    };
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::List, cx));
+    assert!(own_row(cx));
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Details, cx));
+    assert!(!own_row(cx));
+
+    // So have a pinned tag and its buttons, and only while it is pinned.
+    click_drawn(cx, "tag-pile");
+    click_drawn(cx, "tag-row-0");
+    cx.simulate_keystrokes("escape");
+    assert!(own_row(cx));
+    click_drawn(cx, "tag-unpin");
+    assert!(!own_row(cx));
+
+    // Columns wider than the pane scroll through that strip.
+    cx.simulate_resize(gpui::size(px(420.), px(800.)));
+    assert!(own_row(cx));
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    assert!(!own_row(cx));
+
+    // Its menu turns tags off, and then nothing is left there.
+    let at = cx.debug_bounds("tag-pile").expect("the pile").center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        menu_labels(&view, cx),
+        Some(vec![t!("tag.turn_off").into_owned()])
+    );
+    cx.simulate_keystrokes("down enter");
+    settle(cx);
+    assert!(cx.debug_bounds("tag-corner-alone").is_none());
+}
+
 /// `tag:` in the search box, in the folder and below it, with other terms, and what is pinned
 /// listed from the corner; clearing the box goes back to it pinned.
 #[gpui::test]
@@ -1342,9 +1439,21 @@ fn nothing_is_filled_in_with_tags_off(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn f6_reaches_the_list_of_tags(cx: &mut TestAppContext) {
+    tags_from_the_keyboard(cx, true);
+}
+
+/// The same without the row the corner is in.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn f6_reaches_the_list_of_tags_without_the_row(cx: &mut TestAppContext) {
+    tags_from_the_keyboard(cx, false);
+}
+
+fn tags_from_the_keyboard(cx: &mut TestAppContext, row: bool) {
     let (ws, cx) = setup_workspace(cx, shelf(), DIR);
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(DIR));
+    change_settings(cx, |s| s.status_chip = row);
     make(cx, "Work");
     let held = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| view.read(cx).tag_list_held(window, cx))

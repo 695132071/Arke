@@ -4,7 +4,8 @@
 
 //! The list of tags in the corner of the pane: always the same list, in the user's own order.
 //!
-//! - A small pile of bookmarks at the right end of the status row; resting on it opens the list
+//! - A small pile of bookmarks at the right end of the status row, and there without the row too
+//!   (`explorer/status_chip.rs`); resting on it opens the list
 //!   above it, and it goes again shortly after the pointer left both. A click or F6 opens it to
 //!   stay, with the keyboard in its box, until Esc or a click elsewhere.
 //! - The pointer on a tag lights what has it, a click pins it, a double click takes it along to
@@ -252,7 +253,7 @@ impl Explorer {
 
     /// Whether the corner with the pile is drawn.
     pub(crate) fn tag_corner_shown(&self, cx: &App) -> bool {
-        self.display.status_chip && self.failed.is_none() && crate::tags::on(cx)
+        self.failed.is_none() && crate::tags::on(cx)
     }
 
     /// Before each render: the list goes once the keyboard went elsewhere or its corner is gone.
@@ -725,6 +726,11 @@ impl Explorer {
             return None;
         }
         self.current_path().map(arke_core::path::key)
+    }
+
+    /// Whether the corner has more to show than its pile.
+    pub(in crate::explorer) fn tags_pinned(&self) -> bool {
+        !self.tagging.pinned.is_empty()
     }
 
     /// The right end of the status row: what is pinned, and the pile the list opens from.

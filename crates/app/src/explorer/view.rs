@@ -333,6 +333,8 @@ impl Render for Explorer {
             .when(!self.marks_here() && crate::layout::marks::on(), |d| {
                 d.opacity(0.45)
             })
+            // Before what is on the items, whose own tooltips come first.
+            .child(self.render_hover_tip(cx))
             .child(
                 // The paper: the single sheet holding the list
                 div()
@@ -359,6 +361,7 @@ impl Render for Explorer {
                             .min_h_0()
                             .child(
                                 div()
+                                    .relative()
                                     .flex()
                                     .flex_col()
                                     .flex_1()

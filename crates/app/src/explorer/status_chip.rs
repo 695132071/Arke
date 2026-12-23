@@ -9,11 +9,10 @@
 //! - A row of its own under the list (and the preview pane beside it), so it never covers a row:
 //!   the list ends above it. Each pane of a split tab has its own; it doesn't reach the sidebar.
 //! - Quiet: small subtle text on the paper itself, starting where the Name column does; on the
-//!   right only what the mouse rests on (`hover_info.rs`, #865) and the tags' corner
-//!   (`tagging/list.rs`, #312), which a right click on the row turns off. Only spacing sets it off
-//!   from the list: a hairline sat right under the list's sideways scrollbar and looked cramped,
-//!   in a split pane most of all. It has no background, so the paper's rounded bottom corners stay
-//!   as they are.
+//!   right only the tags' corner (`tagging/list.rs`, #312), which a right click on the row turns
+//!   off. Only spacing sets it off from the list: a hairline sat right under the list's sideways
+//!   scrollbar and looked cramped, in a split pane most of all. It has no background, so the
+//!   paper's rounded bottom corners stay as they are.
 //! - The size is what the selection's totals already know (`selection_totals.rs`): files, and
 //!   folders once their size has been computed; nothing is computed for it. Where the list
 //!   doesn't work out folder sizes, it says how many selected folders that leaves out, with
@@ -22,11 +21,15 @@
 //! - A click on the item count shows the folder's own size after it (`status_total.rs`, #775),
 //!   another click hides it again.
 //! - Settings › Browsing hides it and the list takes the room. Screen readers still find
-//!   the counts then, in a status line of no size.
+//!   the counts then, in a status line of no size. The tags' corner stays where it is: in the
+//!   blank strip between the files and the scrollbar, or where the files reach the pane's edge or
+//!   more than the pile shows, in a thin row of its own ([`Explorer::corner_beside`]). It never
+//!   covers a file.
 
 use arke_core::format::{format_count, format_size};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, Window, div, prelude::*,
+    AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels, Window, div,
+    prelude::*,
 };
 use rust_i18n::t;
 
@@ -127,13 +130,22 @@ impl Explorer {
             })
             .flatten();
         if !self.display.status_chip {
-            let spoken = spoken?;
-            return Some(
+            let spoken = spoken.map(|spoken| {
                 div()
                     .id("status-row-a11y")
                     .a11y(gpui::Role::Status, spoken)
                     .absolute()
                     .size_0()
+            });
+            let corner = self.render_tag_corner_alone(window, cx);
+            if spoken.is_none() && corner.is_none() {
+                return None;
+            }
+            return Some(
+                div()
+                    .flex_none()
+                    .children(spoken)
+                    .children(corner)
                     .into_any_element(),
             );
         }
@@ -231,23 +243,81 @@ impl Explorer {
                             )
                         })
                 }))
-                .children(self.render_hover_info())
                 .children(corner)
                 .into_any_element(),
         )
     }
 
-    /// What the mouse rests on (`hover_info.rs`), in the room the row has left.
-    fn render_hover_info(&self) -> Option<gpui::Div> {
-        self.hover_info_text().map(|text| {
+    /// The tags' corner with the row hidden, where the row had it.
+    fn render_tag_corner_alone(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let corner = self.render_tag_corner(window, cx)?;
+        let beside = self.corner_beside(cx);
+        let me = cx.weak_entity();
+        Some(
             div()
-                .debug_selector(|| "status-row-hover".to_owned())
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_right()
-                .child(text)
-        })
+                .debug_selector(|| "tag-corner-alone".to_owned())
+                .h(theme::s_24())
+                .flex()
+                .items_center()
+                .map(|d| {
+                    if beside {
+                        // Clear of the scrollbar, whose end can still be taken hold of.
+                        d.absolute()
+                            .bottom_0()
+                            .right(theme::s_8())
+                            .block_mouse_except_scroll()
+                    } else {
+                        d.pr(theme::s_8())
+                    }
+                })
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_status_menu(event.position, window, cx);
+                        window.prevent_default();
+                    }),
+                )
+                .child(corner)
+                // Whether the columns are wider than the pane is known once they are laid out.
+                .child(
+                    gpui::canvas(
+                        move |_, window, cx| {
+                            let now = me.upgrade().map(|me| me.read(cx).corner_beside(cx));
+                            if now.is_some_and(|now| now != beside) {
+                                crate::redraw::after_this_frame(window);
+                            }
+                        },
+                        |_, (), _, _| {},
+                    )
+                    .absolute()
+                    .size_0(),
+                ),
+        )
+    }
+
+    /// Whether the tags' corner, with the row hidden, fits in the strip kept blank between the
+    /// files and the scrollbar: only the pile does, and not where what scrolls sideways goes
+    /// through that strip.
+    fn corner_beside(&self, cx: &App) -> bool {
+        !(self.tags_pinned()
+            || super::tagging::carried(cx).is_some()
+            || self.flow_active()
+            || self.columns_active()
+            || self.finger_scrolls(gpui::Axis::Horizontal))
+    }
+
+    /// How much wider the icon grid and the photo wall keep that strip for it, which is then as
+    /// wide as beside the Details rows. Whatever the corner shows, so tiles don't move with it.
+    pub(super) fn tag_corner_reserve(&self, cx: &App) -> Pixels {
+        if self.display.status_chip || !self.tag_corner_shown(cx) {
+            return Pixels::ZERO;
+        }
+        theme::s_8() + super::layout::list_gutter() - super::view::list::scrollbar_gutter()
     }
 
     /// Whether the row offers to work out the selected folders' size (`asked_sizes.rs`).

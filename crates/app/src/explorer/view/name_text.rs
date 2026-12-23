@@ -14,7 +14,9 @@
 //!   word is in there.
 //! - A glyph that draws several letters (a ligature, an emoji of several parts) is marked whole.
 
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
     App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels,
@@ -28,6 +30,7 @@ pub(in crate::explorer) struct NameText {
     name: SharedString,
     found: Vec<Range<usize>>,
     wash: gpui::Rgba,
+    whole: Option<Rc<Cell<bool>>>,
 }
 
 impl NameText {
@@ -37,7 +40,18 @@ impl NameText {
         found: Vec<Range<usize>>,
         wash: gpui::Rgba,
     ) -> Self {
-        Self { name, found, wash }
+        Self {
+            name,
+            found,
+            wash,
+            whole: None,
+        }
+    }
+
+    /// Sets `whole` as it is laid out in its place: whether nothing of the name is cut off.
+    pub(super) fn telling(mut self, whole: Option<Rc<Cell<bool>>>) -> Self {
+        self.whole = whole;
+        self
     }
 
     /// Paints the marks under the text laid out as `layout`.
@@ -127,6 +141,9 @@ impl Element for NameText {
     ) {
         self.name
             .prepaint(id, inspector_id, bounds, layout, window, cx);
+        if let Some(whole) = &self.whole {
+            whole.set(kept(&layout.text(), &self.name) == self.name.len());
+        }
     }
 
     fn paint(

@@ -26,7 +26,7 @@ Arke's default shortcuts do not use Insert or Caps Lock, the modifier keys of NV
 
 | Keys | Action |
 | --- | --- |
-| F6 | Go to the next area: file list, sidebar, path bar, toolbar, search box, the list of tags while the status row is shown, an error message's buttons while one is shown, then back to the list |
+| F6 | Go to the next area: file list, sidebar, path bar, toolbar, search box, the list of tags while tags are turned on, an error message's buttons while one is shown, then back to the list |
 | Shift+F6 | Go to the previous area |
 | Tab · Shift+Tab | Go to the next · previous stop: each pane's file list (the other pane of a split view is the next stop), the sidebar, the path bar, each button of the toolbar, the search box and its panel, then back to the list. On the Home page each section (favorites, drives, network, recent files) is a stop; Left from its first card goes to its heading, where Left folds the section and Right opens it. Menus, dialogs, rename and the Settings pages keep their own Tab |
 | Ctrl+B | Show or hide the sidebar (F6 skips the sidebar while it is hidden) |
@@ -204,7 +204,7 @@ moved. Once it closes the keyboard goes back to where it was.
 
 ## Tags
 
-F6 opens the list of tags at the right end of the status row, with the keyboard in its box. To put
+F6 opens the list of tags in the lower right corner, with the keyboard in its box. To put
 tags on the selected items, open the menu (Shift+F10), go to "Tags" and press Right: typing finds a
 tag or makes one, Enter puts it on or takes it off, and the menu stays open for the next.
 
