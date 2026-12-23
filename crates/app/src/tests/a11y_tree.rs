@@ -873,6 +873,8 @@ fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
                 role(n) == "Button"
                     && n["aria"]["expanded"] == Value::Bool(false)
                     && !seen.contains(label(n))
+                    // The sidebar's "+" opens a card that takes the keyboard.
+                    && label(n) != t!("workspaces.save_these")
             });
             let Some(next) = next else { break };
             seen.insert(label(next).to_owned());

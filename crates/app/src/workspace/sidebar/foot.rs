@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, MouseButton, MouseDownEvent,
-    Pixels, SharedString, Stateful, canvas, div, prelude::*, px, svg,
+    Pixels, SharedString, Stateful, Window, canvas, div, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
@@ -28,7 +28,7 @@ use super::{FileDropTarget as _, Sidebar, SidebarAction, SidebarRow, row};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::drop_policy::Target as DropTarget;
-use crate::explorer::{Added, DropPlace, drop_over};
+use crate::explorer::{Added, DropPlace, drop_over, landing, landing_on};
 use crate::layout::Item;
 use crate::layout::marks::{self, Mark};
 use crate::saved_workspaces::{SavedWorkspace, WorkspaceStore};
@@ -37,6 +37,7 @@ use crate::theme;
 use crate::workspace::Workspace;
 use crate::workspace::pages::PageKind;
 use crate::workspace::sidebar_keys::{Expand, NavRow, Open, RowMenu};
+use crate::workspace::workspace_card::Look;
 use crate::workspace_icon::{self, WorkspaceIcon};
 
 /// Where the buttons are drawn.
@@ -67,24 +68,41 @@ impl Shape {
     }
 }
 
-/// Where a control was drawn last, for the list that opens at it.
+/// Where a control was drawn last, for the list or the card that opens at it.
 #[derive(Clone, Default)]
 pub(in crate::workspace) struct Place(Rc<Cell<Option<Bounds<Pixels>>>>);
 
 impl Place {
     /// Notes the bounds of the element it is put in (which must be `relative`).
-    pub(super) fn noted(&self) -> impl IntoElement + use<> {
-        let at = Rc::clone(&self.0);
-        canvas(move |bounds, _, _| at.set(Some(bounds)), |_, (), _, _| {})
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+    pub(in crate::workspace) fn noted(&self) -> impl IntoElement + use<> {
+        let at = self.clone();
+        noting(move |bounds, _| at.set(bounds))
     }
 
-    fn get(&self) -> Option<Bounds<Pixels>> {
+    pub(in crate::workspace) fn set(&self, bounds: Bounds<Pixels>) {
+        self.0.set(Some(bounds));
+    }
+
+    pub(in crate::workspace) fn get(&self) -> Option<Bounds<Pixels>> {
         self.0.get()
     }
+
+    /// It is drawn anew, or no longer.
+    pub(super) fn forget(&self) {
+        self.0.set(None);
+    }
+}
+
+/// A layer over the element it is put in (which must be `relative`) that tells `note` where that
+/// is, each time it is drawn.
+pub(in crate::workspace) fn noting(
+    note: impl FnOnce(Bounds<Pixels>, &mut App) + 'static,
+) -> impl IntoElement {
+    canvas(move |bounds, _, cx| note(bounds, cx), |_, (), _, _| {})
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
 }
 
 /// What a button is: its element id and test selector, and its name.
@@ -202,13 +220,34 @@ impl Sidebar {
     }
 
     /// How large the icon of the place `key`, which files can be let go on, is drawn, `size` at
-    /// rest: it grows while a drag it takes is over it, and springs back.
+    /// rest: it grows while a drag it takes is over it, and springs back once that left or what
+    /// was let go is in it ([`landing`], which goes in the icon's box).
     pub(super) fn swollen(&self, key: &SharedString, size: Pixels, cx: &App) -> Pixels {
-        let (scale, moving) = self.swell.scale(key, drop_over(key, cx));
-        if moving {
+        let lands = landing_on(key, cx);
+        let (scale, moving) = self.swell.scale(key, lands || drop_over(key, cx));
+        if moving || lands {
             self.frame_wanted.set(true);
         }
         size * scale
+    }
+
+    /// The workspace `name` was just made: its icon springs in.
+    pub(in crate::workspace) fn arrive(&mut self, name: String) {
+        self.arrived.0 = Some(name);
+        self.arrived.1.fire();
+    }
+
+    /// How large the icon of the workspace `name` is drawn, as [`Self::swollen`] or springing in.
+    fn workspace_icon_size(&self, name: &str, key: &SharedString, cx: &App) -> Pixels {
+        let size = self.swollen(key, theme::icon(), cx);
+        let (arrived, cue) = &self.arrived;
+        match cue.progress() {
+            Some(t) if arrived.as_deref() == Some(name) => {
+                self.frame_wanted.set(true);
+                size * crate::motion::arrive(t)
+            }
+            _ => size,
+        }
     }
 
     /// What is under the lists of the full sidebar, each a child of its column: the open Shelf's
@@ -248,6 +287,7 @@ impl Sidebar {
                 marked(div())
                     .debug_selector(|| "sidebar-foot".to_owned())
                     .relative()
+                    .child(self.foot_row.noted())
                     .flex()
                     .items_center()
                     .gap(theme::s_2())
@@ -364,6 +404,7 @@ impl Sidebar {
             .debug_selector(move || format!("{name} {bin:?}"))
             .child(sized(bin, self.swollen(&key, theme::icon(), cx), open))
             .into_any_element();
+        let landing = landing(&key, cx);
         let label = SharedString::from(t!("recycle.title").into_owned());
         let button = Button {
             id: id.into(),
@@ -377,6 +418,7 @@ impl Sidebar {
         )
         .key(key);
         let el = recycle_events(Self::foot_button(button, shape, icon), self)
+            .children(landing)
             .map(|d| marks::mark(d, Mark::Item(Item::RecycleBin)))
             .tooltip(crate::workspace::tooltip(label.to_string()))
             .with_file_drop(place, cx);
@@ -438,6 +480,7 @@ impl Sidebar {
             .map(|d| marks::mark(d, Mark::Item(Item::Shelf)))
             .aria_expanded(open)
             .when(held > 0, |d| d.child(count_badge(held)))
+            .children(landing(&key, cx))
             .children(self.shelf_hint(shape, cx))
             .tooltip(crate::workspace::tooltip(tip))
             .on_click(self.on_window(move |this, _: &ClickEvent, _, cx| show(this, cx)))
@@ -472,8 +515,8 @@ impl Sidebar {
     fn foot_workspaces_row(&self, cx: &App) -> AnyElement {
         let icons = self.foot_workspaces(Shape::Row, cx);
         let none = icons.is_empty();
-        self.reveal_current_workspace(cx);
         let current = self.current_in_foot(cx);
+        self.reveal_current_workspace(current);
         let icons = icons.into_iter().enumerate().map(|(ix, icon)| {
             if current != Some(ix) && self.more_beyond(ix) {
                 let faint = div().flex_none().opacity(0.5);
@@ -561,8 +604,7 @@ impl Sidebar {
     ) -> AnyElement {
         let name = saved.name.clone();
         let key = SharedString::from(format!("workspace:{name}"));
-        let size = self.swollen(&key, theme::icon(), cx);
-        let icon = workspace_icon::draw(&name, saved.icon.as_ref(), size);
+        let icon = saved.draw(self.workspace_icon_size(&name, &key, cx));
         let button = Button {
             id: ("foot-workspace", ix).into(),
             selector: format!("foot-workspace {name}"),
@@ -578,7 +620,7 @@ impl Sidebar {
             .key(key.clone())
             .on_add(move |added, _, cx| {
                 if let Added::Icon(file) = added {
-                    let _ = ws.update(cx, |ws, cx| ws.icon_from_file(&name, file, cx));
+                    let _ = ws.update(cx, |ws, cx| ws.icon_from_file(name.clone(), file, cx));
                 }
             })
         };
@@ -602,6 +644,7 @@ impl Sidebar {
             // Readers say nothing of a selected button, only of a pressed one.
             .aria_toggled(crate::a11y::toggled(now))
             .when(now, |d| d.child(self.foot_here.noted()))
+            .children(landing(&key, cx))
             .tooltip(crate::workspace::tooltip(name))
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
                 click(this, window, cx);
@@ -653,18 +696,19 @@ impl Sidebar {
         self.foot_keys(el, shape, "workspace-unsaved", open, Some(menu))
     }
 
-    /// "+": saves the tabs as a workspace. Quiet until there is one; nothing before the saved
-    /// ones are read.
+    /// "+": opens the card that saves the tabs as a workspace, and closes it. Quiet until there is
+    /// one; nothing before the saved ones are read.
     pub(in crate::workspace) fn foot_save(&self, shape: Shape, cx: &App) -> Option<AnyElement> {
         let store = WorkspaceStore::try_global(cx)?.read(cx);
         if !store.loaded() {
             return None;
         }
-        let quiet = store.workspaces().list().is_empty();
+        let open = self.props.making_workspace;
+        let quiet = store.workspaces().list().is_empty() && !open;
         let label = SharedString::from(t!("workspaces.save_these").into_owned());
         let icon = div()
             .when(quiet, |d| d.opacity(0.6))
-            .child(glyph(Icon::Plus, false))
+            .child(glyph(Icon::Plus, open))
             .into_any_element();
         let button = Button {
             id: "foot-save-workspace".into(),
@@ -674,27 +718,35 @@ impl Sidebar {
         };
         let el = Self::foot_button(button, shape, icon)
             .w(shape.workspace_w())
+            .a11y_open_close(
+                open,
+                self.workspace.clone(),
+                Workspace::toggle_new_workspace,
+            )
+            .when(open, |d| d.bg(theme::wash()))
+            .child(self.foot_plus.noted())
             .tooltip(crate::workspace::tooltip(label.to_string()))
             .on_click(self.on_window(|this, _: &ClickEvent, window, cx| {
-                this.open_workspaces(window, cx);
+                this.toggle_new_workspace(window, cx);
             }));
         Some(self.foot_keys(
             el,
             shape,
             "workspace-save",
-            Rc::new(Workspace::open_workspaces),
+            Rc::new(Workspace::toggle_new_workspace),
             None,
         ))
     }
 
-    /// Another workspace is shown than when the row was last drawn: its icon comes into view.
-    fn reveal_current_workspace(&self, cx: &App) {
-        let shown = &self.props.workspace_name;
-        if *self.foot_revealed.borrow() == *shown {
+    /// Another workspace is shown than when the row was last drawn, or its icon (`ix`) is at
+    /// another place, as in a row drawn for the first time: it comes into view.
+    fn reveal_current_workspace(&self, ix: Option<usize>) {
+        let shown = ix.map(|ix| (self.props.workspace_name.clone(), ix));
+        if *self.foot_revealed.borrow() == shown {
             return;
         }
-        self.foot_revealed.borrow_mut().clone_from(shown);
-        if let Some(ix) = self.current_in_foot(cx) {
+        self.foot_revealed.replace(shown);
+        if let Some(ix) = ix {
             self.foot_scroll.scroll_to_item(ix);
         }
     }
@@ -727,12 +779,11 @@ impl Sidebar {
     /// The workspace shown, in the tabs' heading: its icon and name.
     pub(super) fn heading_workspace(&self, cx: &App) -> Option<AnyElement> {
         let name = self.props.workspace_name.clone()?;
-        let store = WorkspaceStore::try_global(cx)?;
-        let icon = store
+        let icon = WorkspaceStore::try_global(cx)?
             .read(cx)
             .workspaces()
             .get(&name)
-            .and_then(|saved| saved.icon.as_ref());
+            .map(|saved| saved.draw(theme::icon()));
         Some(
             div()
                 .debug_selector(|| "tabs-workspace".to_owned())
@@ -745,7 +796,7 @@ impl Sidebar {
                 .text_size(theme::fs_14())
                 .font_weight(theme::FW_STRONG)
                 .text_color(theme::text())
-                .child(workspace_icon::draw(&name, icon, theme::icon()))
+                .children(icon)
                 .child(div().min_w_0().truncate().child(name))
                 .into_any_element(),
         )
@@ -762,6 +813,31 @@ pub(in crate::workspace) enum ListAt {
 }
 
 impl Workspace {
+    /// "More workspaces…", the title row's button and the command: the list of every workspace,
+    /// at the current one's icon, or at what stands for the workspaces where that isn't drawn.
+    pub(crate) fn open_workspaces(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let place = if theme::sidebar_gone() {
+            self.saved.title_button.get().map(MenuAt::Below)
+        } else {
+            let sidebar = self.sidebar.read(cx);
+            (sidebar.foot_here.get())
+                .or_else(|| sidebar.foot_plus.get())
+                .map(MenuAt::Above)
+        };
+        let place = place.unwrap_or_else(|| MenuAt::Above(Self::foot_corner(window)));
+        let items = self.workspace_list(cx);
+        self.open_sidebar_menu_at(place, items, cx);
+        if window.last_input_was_keyboard() {
+            self.show_menu_cues();
+        }
+    }
+
+    /// The window's bottom left corner, where the workspaces are when their row isn't drawn.
+    pub(in crate::workspace) fn foot_corner(window: &Window) -> Bounds<Pixels> {
+        let at = gpui::point(theme::s_8(), window.viewport_size().height - theme::s_8());
+        Bounds::new(at, gpui::Size::default())
+    }
+
     /// The list of every workspace, with the one shown now checked, and saving these tabs as one.
     pub(in crate::workspace) fn open_workspace_list(&mut self, at: ListAt, cx: &mut Context<Self>) {
         let items = self.workspace_list(cx);
@@ -904,13 +980,28 @@ impl Workspace {
         items
     }
 
-    /// The file `file` was let go on the workspace `name`, or picked for it: its picture is the
-    /// workspace's icon from now on. Read on a background thread; the file stays as it is.
-    pub(in crate::workspace) fn icon_from_file(
+    /// The file `file` was let go on the workspace `name`: its picture is the workspace's icon
+    /// from now on.
+    fn icon_from_file(&self, name: String, file: PathBuf, cx: &mut Context<Self>) {
+        self.read_icon(file, cx, move |this, icon, cx| {
+            let color = WorkspaceStore::global(cx)
+                .read(cx)
+                .workspaces()
+                .get(&name)
+                .map(SavedWorkspace::color);
+            if let Some(color) = color {
+                this.set_workspace_look(&name, (Some(icon), color), cx);
+            }
+        });
+    }
+
+    /// Hands `then` the picture `file` gives an icon, or says that it gives none. Read on a
+    /// background thread; the file stays as it is.
+    pub(in crate::workspace) fn read_icon(
         &self,
-        name: &str,
         file: PathBuf,
         cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, WorkspaceIcon, &mut Context<Self>) + 'static,
     ) {
         let (shell, fs) = (
             Arc::clone(&self.services.shell),
@@ -921,12 +1012,11 @@ impl Workspace {
         crate::explorer::spawn_thread("workspace-icon", move || {
             let _ = tell.send(workspace_icon::from_file(&*fs, &*shell, &svg, &file));
         });
-        let name = name.to_owned();
         cx.spawn(async move |this, cx| {
             let icon = told.recv_async().await.ok().flatten();
             let _ = this.update(cx, |this, cx| {
-                if icon.is_some() {
-                    this.set_workspace_icon(&name, icon, cx);
+                if let Some(icon) = icon {
+                    then(this, icon, cx);
                 } else {
                     this.active_view().update(cx, |e, cx| {
                         e.notice.text = Some(t!("sidebar.icon_unusable").into_owned());
@@ -938,28 +1028,28 @@ impl Workspace {
         .detach();
     }
 
-    /// The workspace `name` has `icon` from now on (`None`: the first letter of its name), with
-    /// Undo on the notice.
-    pub(in crate::workspace) fn set_workspace_icon(
+    /// The workspace `name` has this icon (`None`: the first letter of its name) in this color
+    /// from now on, with Undo on the notice.
+    pub(in crate::workspace) fn set_workspace_look(
         &self,
         name: &str,
-        icon: Option<WorkspaceIcon>,
+        look: Look,
         cx: &mut Context<Self>,
     ) {
-        let give = |name: &str, icon: Option<WorkspaceIcon>, cx: &mut App| {
+        let give = |name: &str, look: Look, cx: &mut App| {
             WorkspaceStore::global(cx).update(cx, |store, cx| {
-                store.update(|w| w.change(name, |saved| saved.icon = icon), cx);
+                store.update(|w| w.change(name, |saved| saved.set_look(look)), cx);
             });
         };
         let before = WorkspaceStore::global(cx)
             .read(cx)
             .workspaces()
             .get(name)
-            .map(|saved| saved.icon.clone());
-        let Some(before) = before.filter(|before| *before != icon) else {
+            .map(|saved| (saved.icon.clone(), saved.color()));
+        let Some(before) = before.filter(|before| *before != look) else {
             return;
         };
-        give(name, icon, cx);
+        give(name, look, cx);
         let text = t!("workspaces.icon_changed", name = name).into_owned();
         let name = name.to_owned();
         self.offer_undo(text, cx, move |cx| give(&name, before.clone(), cx));

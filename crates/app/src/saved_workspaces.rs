@@ -19,12 +19,14 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::{App, AppContext, Context, Entity, Global, Subscription};
+use arke_core::tags::TagColor;
+use gpui::{AnyElement, App, AppContext, Context, Entity, Global, Pixels, Subscription};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::json_store::{self, JsonFile, JsonStore, Parsed};
 use crate::settings::{Session, SessionSplit, SessionTab, SettingsStore};
-use crate::workspace_icon::WorkspaceIcon;
+use crate::workspace_icon::{self, WorkspaceIcon};
 
 /// A burst of changes (renaming twice, deleting a few) becomes one write.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -53,18 +55,43 @@ pub(crate) struct SavedWorkspace {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "known_icon"
+        deserialize_with = "known"
     )]
     pub(crate) icon: Option<WorkspaceIcon>,
+    /// The color of its letter, dot or glyph. `None` in those saved before they had one: it goes
+    /// by the name ([`Self::color`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known"
+    )]
+    color: Option<TagColor>,
 }
 
-/// An icon a later version knows and this one doesn't is none, not a workspace lost.
-fn known_icon<'de, D: Deserializer<'de>>(from: D) -> Result<Option<WorkspaceIcon>, D::Error> {
+/// An icon or a color a later version knows and this one doesn't is none, not a workspace lost.
+fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Option<T>, D::Error> {
     let value = serde_json::Value::deserialize(from)?;
     Ok(serde_json::from_value(value).ok())
 }
 
 impl SavedWorkspace {
+    /// Its color.
+    pub(crate) fn color(&self) -> TagColor {
+        self.color
+            .unwrap_or_else(|| workspace_icon::color_of_name(&self.name))
+    }
+
+    /// Gives it an icon and a color.
+    pub(crate) fn set_look(&mut self, (icon, color): (Option<WorkspaceIcon>, TagColor)) {
+        self.icon = icon;
+        self.color = Some(color);
+    }
+
+    /// Its icon, `size` wide.
+    pub(crate) fn draw(&self, size: Pixels) -> AnyElement {
+        workspace_icon::draw(&self.name, self.icon.as_ref(), self.color(), size)
+    }
+
     /// Its tabs as a window restores them, shown as this workspace.
     pub(crate) fn session(&self) -> Session {
         Session {
@@ -261,9 +288,34 @@ impl Workspaces {
         self.list.iter().find(|w| same_name(&w.name, name))
     }
 
+    /// The color a new workspace takes: one no other has, while there is one. Those with a picture
+    /// don't show theirs. The first ones are far apart, as most people have a few.
+    pub(crate) fn free_color(&self) -> TagColor {
+        const ORDER: [TagColor; TagColor::SET.len()] = [
+            TagColor::Blue,
+            TagColor::Orange,
+            TagColor::Purple,
+            TagColor::Teal,
+            TagColor::Green,
+            TagColor::Red,
+            TagColor::Yellow,
+            TagColor::Gray,
+        ];
+        let shown = |color: TagColor| {
+            (self.list.iter())
+                .filter(|w| !matches!(w.icon, Some(WorkspaceIcon::Picture(_))))
+                .filter(|w| w.color() == color)
+                .count()
+        };
+        ORDER
+            .into_iter()
+            .min_by_key(|color| shown(*color))
+            .unwrap_or_default()
+    }
+
     /// Saves `tabs` under `name`. An existing workspace of that name (any case) is replaced in
-    /// place, keeping its spot in the list, its icon and whether it keeps up with its window; a
-    /// new one does. Tabs without a folder are not saved.
+    /// place, keeping its spot in the list, its icon and color and whether it keeps up with its
+    /// window; a new one does. Tabs without a folder are not saved.
     pub(crate) fn save(
         &mut self,
         name: &str,
@@ -282,11 +334,13 @@ impl Workspaces {
             split: None,
             auto: true,
             icon: None,
+            color: Some(self.free_color()),
         };
         match self.list.iter_mut().find(|w| same_name(&w.name, &name)) {
             Some(old) => {
                 *old = SavedWorkspace {
                     auto: old.auto,
+                    color: Some(old.color()),
                     icon: old.icon.take(),
                     ..saved
                 }
@@ -309,7 +363,7 @@ impl Workspaces {
         Ok(name)
     }
 
-    /// Renames `from` to `to`. Changing only the case of a name is allowed.
+    /// Renames `from` to `to`, whose color stays. Changing only the case of a name is allowed.
     pub(crate) fn rename(&mut self, from: &str, to: &str) -> Result<String, NameProblem> {
         let to = clean_name(to);
         if to.is_empty() {
@@ -323,6 +377,7 @@ impl Workspaces {
             return Err(NameProblem::Taken);
         }
         if let Some(w) = self.list.iter_mut().find(|w| same_name(&w.name, from)) {
+            w.color = Some(w.color());
             w.name.clone_from(&to);
         }
         Ok(to)
@@ -392,7 +447,7 @@ pub(crate) fn default_path() -> Option<PathBuf> {
     crate::paths::roaming_file("workspaces.json")
 }
 
-/// The app-wide list. Windows read it to draw the Workspaces panel; it saves itself.
+/// The app-wide list. Windows read it to draw the workspaces' icons; it saves itself.
 pub(crate) struct WorkspaceStore {
     workspaces: Workspaces,
     file: JsonFile<StoredFile>,
@@ -738,6 +793,36 @@ mod tests {
         assert_eq!(w.list().len(), 1);
     }
 
+    /// One saved before workspaces had a color is drawn as it was, whatever it is called later; a
+    /// new one takes a color none of the others shows.
+    #[test]
+    fn colors_stay_and_new_ones_differ() {
+        let old = br#"{"version": 1, "workspaces": [
+            {"name": "Work", "tabs": [{"panes": ["C:\\a"]}]},
+            {"name": "Odd", "tabs": [{"panes": ["C:\\b"]}], "color": "ultraviolet", "icon": 7}
+        ]}"#;
+        let mut w = parse(old, Path::new("w.json")).unwrap().workspaces;
+        let color = |w: &Workspaces, name: &str| w.get(name).unwrap().color();
+        let was = color(&w, "Work");
+        assert_eq!(was, workspace_icon::color_of_name("Work"));
+        w.rename("Work", "Office").unwrap();
+        assert_eq!(color(&w, "Office"), was);
+        w.save("office", vec![tab(&[r"C:\c"])], 0).unwrap();
+        assert_eq!(color(&w, "office"), was, "updated");
+
+        let mut w = Workspaces::default();
+        for ix in 0..TagColor::SET.len() {
+            w.save(&format!("w{ix}"), vec![tab(&[r"C:\a"])], 0).unwrap();
+        }
+        for (ix, saved) in w.list().iter().enumerate() {
+            let same = w.list()[..ix].iter().any(|o| o.color() == saved.color());
+            assert!(!same, "{}: {}", saved.name, saved.color());
+        }
+        w.change("w3", |w| w.set_look((None, TagColor::Custom(0x0012_3456))));
+        let freed = w.free_color();
+        assert!(!w.list().iter().any(|o| o.color() == freed));
+    }
+
     #[test]
     fn a_taken_workspace_goes_back_where_it_was_unless_its_name_was_reused() {
         let mut w = Workspaces::default();
@@ -839,7 +924,8 @@ mod tests {
         split.active_pane = 1;
         w.save("Both", vec![split, tab(&[r"C:\x"])], 1).unwrap();
         w.change("Both", |w| {
-            w.icon = Some(WorkspaceIcon::Glyph("camera".into()));
+            let icon = WorkspaceIcon::Glyph("camera".into());
+            w.set_look((Some(icon), TagColor::Custom(0x0012_3456)));
         });
         w.keep_unsaved(&session(vec![tab(&[r"C:\loose"])]));
         save(&path, &w).unwrap();

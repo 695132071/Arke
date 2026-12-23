@@ -910,6 +910,73 @@ pub(crate) fn drop_over(key: &str, cx: &App) -> bool {
             .is_some_and(|place| place.key.as_ref() == key && place.decision.accepts)
 }
 
+/// What was let go last on a place that took it: the first item's icon shrinks into the place's
+/// while the cue plays.
+struct Landing {
+    window: gpui::WindowId,
+    /// The place's [`DropPlace::key`].
+    key: SharedString,
+    kind: FileKind,
+    ext: String,
+    /// Where the icon was on the drag's card.
+    from: Point<Pixels>,
+    cue: crate::motion::Cue,
+}
+
+impl gpui::Global for Landing {}
+
+impl Landing {
+    /// `key` took the item of this look just now.
+    fn start(key: SharedString, (kind, ext): (FileKind, String), window: &Window, cx: &mut App) {
+        let mut cue = crate::motion::Cue::default();
+        cue.fire();
+        // In the card's corner, which is just below-right of the pointer ([`DragPreview`]).
+        let half = theme::icon() / 2.;
+        let in_card = gpui::point(
+            theme::s_12() + theme::s_12() + half,
+            theme::s_12() + theme::s_6() + half,
+        );
+        cx.set_global(Self {
+            window: window.window_handle().window_id(),
+            key,
+            kind,
+            ext,
+            from: window.mouse_position() + in_card,
+            cue,
+        });
+    }
+
+    /// The one on its way into the place `key`, and how far it is.
+    fn of<'a>(key: &str, cx: &'a App) -> Option<(&'a Self, f32)> {
+        let landing = cx.try_global::<Self>().filter(|l| l.key.as_ref() == key)?;
+        Some((landing, landing.cue.progress()?))
+    }
+}
+
+/// Tests: the place that last took something with its icon shrinking into it, forgotten again.
+#[cfg(test)]
+pub(crate) fn landed_for_test(cx: &mut App) -> Option<String> {
+    let key = cx.try_global::<Landing>().map(|l| l.key.to_string())?;
+    cx.remove_global::<Landing>();
+    Some(key)
+}
+
+/// Whether something let go on the place `key` is on its way into its icon, which stays grown
+/// until it is there.
+pub(crate) fn landing_on(key: &str, cx: &App) -> bool {
+    Landing::of(key, cx).is_some()
+}
+
+/// What was let go on the place `key`, on its way into its icon: a child of the icon's box.
+pub(crate) fn landing(key: &str, cx: &App) -> Option<AnyElement> {
+    let (landing, t) = Landing::of(key, cx)?;
+    let size = theme::scaled_px(28.);
+    let from = (landing.window, landing.from);
+    Some(crate::motion::shrink_into(t, from, size, |size| {
+        typed_icon(landing.kind, &landing.ext, size)
+    }))
+}
+
 fn near(a: Point<Pixels>, b: Point<Pixels>) -> bool {
     (a.x - b.x).abs() < gpui::px(2.) && (a.y - b.y).abs() < gpui::px(2.)
 }
@@ -1881,10 +1948,11 @@ pub(crate) trait TakesDrops: InteractiveElement + Sized {
                 return;
             };
             let runner = dragged.source.upgrade();
+            let card = DragPreview::new(dragged, cx);
             let items = dragged.clone();
             dropped(
                 &dropped_files,
-                drag,
+                (drag, (card.kind, card.ext)),
                 runner,
                 Box::new(move |cx: &App| items.items(cx)),
                 window,
@@ -1895,9 +1963,10 @@ pub(crate) trait TakesDrops: InteractiveElement + Sized {
             let drag = FileDrag::external(paths, cx);
             let runner = dropped_external.tab.as_ref().and_then(|t| t.view(cx));
             let list = paths.paths().to_vec();
+            let look = look_of(paths.paths());
             dropped(
                 &dropped_external,
-                drag,
+                (drag, look),
                 runner,
                 Box::new(move |_: &App| {
                     // Windows doesn't say which are folders; the shelf finds out. Files a
@@ -2116,19 +2185,49 @@ fn say_error(runner: &Entity<Explorer>, error: String, cx: &mut App) {
     });
 }
 
+/// The look of the first of `paths`, dragged from another program: Windows doesn't say which are
+/// folders, and one without an extension mostly is.
+fn look_of(paths: &[PathBuf]) -> (FileKind, String) {
+    let ext = paths
+        .first()
+        .and_then(|path| path.extension())
+        .map_or_default(|ext| ext.to_string_lossy().to_lowercase());
+    let kind = if ext.is_empty() {
+        FileKind::Folder
+    } else {
+        arke_core::filetype::kind_for_extension(&ext)
+    };
+    (kind, ext)
+}
+
 /// A file drag let go on `place`: asks the policy once more, with the keys held now, and does
-/// what it says. `runner` is the tab whose list carries out file operations; `shelf_items` what
-/// joins the shelf, read only if the drop adds to it.
+/// what it says. `look` is the first item's; `runner` the tab whose list carries out file
+/// operations; `shelf_items` what joins the shelf, read only if the drop adds to it.
 fn dropped(
+    place: &Rc<DropPlace>,
+    (drag, look): (FileDrag, (FileKind, String)),
+    runner: Option<Entity<Explorer>>,
+    shelf_items: ShelfItems,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if carry_out(place, drag, runner, shelf_items, window, cx) {
+        Landing::start(place.key.clone(), look, window, cx);
+    }
+}
+
+/// Does what [`dropped`] says. Whether the items went into the place, with nothing asked first.
+fn carry_out(
     place: &Rc<DropPlace>,
     drag: FileDrag,
     runner: Option<Entity<Explorer>>,
     shelf_items: ShelfItems,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> bool {
     let (target, dest) = place.seen(&drag, cx);
     let decision = drag.decide(target, place.zone(window, cx), dest.as_deref(), window, cx);
+    let mut went_in = false;
     match (decision.op, place.on_add.as_ref()) {
         (Op::WaitForShortcut, _) => {
             if let Some(runner) = runner {
@@ -2138,7 +2237,13 @@ fn dropped(
         (Op::AddToShelf, Some(add)) => {
             finish_drop(cx);
             let items = shelf_items(cx);
+            let held = |cx: &App| {
+                crate::shelf::ShelfStore::global_ref(cx).map_or(0, |store| store.shelf().len())
+            };
+            let before = held(cx);
             add.as_ref()(Added::Shelf(items), window, cx);
+            // Not when they were all on it.
+            went_in = held(cx) != before;
         }
         (Op::AddTag, Some(add)) => {
             finish_drop(cx);
@@ -2157,6 +2262,7 @@ fn dropped(
             };
             if let Some(item) = items.into_iter().next() {
                 add.as_ref()(Added::Icon(item), window, cx);
+                went_in = true;
             }
         }
         (Op::OpenBeside, Some(add)) => {
@@ -2185,10 +2291,11 @@ fn dropped(
             if let Some(runner) = runner {
                 let dest = dest.as_deref().map(Path::to_path_buf);
                 let shown = place.tab.as_ref().and_then(|tab| tab.shown(cx));
-                apply(drag, decision, dest, &runner, shown.as_ref(), window, cx);
+                went_in = apply(drag, decision, dest, &runner, shown.as_ref(), window, cx);
             }
         }
     }
+    went_in
 }
 
 /// A drop is done: the spring-loaded folders stay open, and a right drag is over.
@@ -2539,7 +2646,8 @@ impl PendingDrop {
 /// with `runner` the tab whose list carries it out. A menu that asks first opens in `shown`, the
 /// tab showing the place it was let go on, when known: the drag may have come from a tab hidden
 /// behind it, or from another window, where the menu wouldn't be seen (#667). What a place adds
-/// to the shelf or the favorites is that place's own business ([`DropPlace::on_add`]).
+/// to the shelf or the favorites is that place's own business ([`DropPlace::on_add`]). Whether it
+/// went ahead: not when it asks first, or there was nothing to do.
 pub(crate) fn apply(
     drag: FileDrag,
     decision: DropDecision,
@@ -2548,7 +2656,7 @@ pub(crate) fn apply(
     shown: Option<&Entity<Explorer>>,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> bool {
     let modifiers = drag.modifiers(window);
     log::info!(
         "drop {} items ({:?}) on {} (right {}, Alt {}, Ctrl {}, Shift {}; {:?}): {:?}",
@@ -2582,8 +2690,9 @@ pub(crate) fn apply(
             let _ = recycled
                 .page
                 .update(cx, |page, cx| page.restore_to(items, dest, cx));
+            return true;
         }
-        return;
+        return false;
     }
     let paths = Arc::unwrap_or_clone(paths);
     // A program's placeholder folders go through the shell's copy, at once (#699).
@@ -2592,24 +2701,27 @@ pub(crate) fn apply(
         && may_be_placeholders(decision.op, allowed, dest)
         && let Some(result) = crate::platform::sys::copy_placeholders(&paths, dest)
     {
-        if let Err(error) = result {
-            log::warn!("placeholder drop into {}: {error}", dest.display());
-            runner.update(cx, |e, cx| {
-                e.error = Some(error.to_string());
-                cx.notify();
-            });
-        }
-        return;
+        let Err(error) = result else {
+            return true;
+        };
+        log::warn!("placeholder drop into {}: {error}", dest.display());
+        runner.update(cx, |e, cx| {
+            e.error = Some(error.to_string());
+            cx.notify();
+        });
+        return false;
     }
     match decision.op {
         Op::Transfer(transfer) => {
             if let Some(dest) = dest {
                 transfer_into((source, waited), paths, dest, transfer, runner, cx);
+                return true;
             }
         }
         Op::Shell(transfer) => {
             if let Some(dest) = dest {
                 drop_for_shell_into(&dest, transfer, runner, cx);
+                return true;
             }
         }
         Op::Ask { default, offers } => {
@@ -2619,7 +2731,7 @@ pub(crate) fn apply(
         }
         Op::Recycle | Op::DeletePermanently => {
             let recycle = decision.op == Op::Recycle;
-            runner.update(cx, |e, cx| e.delete_dropped(paths, recycle, window, cx));
+            return runner.update(cx, |e, cx| e.delete_dropped(paths, recycle, window, cx));
         }
         Op::OpenWith => {
             if let Some(program) = dest {
@@ -2631,6 +2743,7 @@ pub(crate) fn apply(
                     paths
                 };
                 runner.update(cx, |e, cx| e.run_with_dropped(program, paths, cx));
+                return true;
             }
         }
         Op::Nothing
@@ -2645,6 +2758,7 @@ pub(crate) fn apply(
         | Op::RemoveFavorite
         | Op::HandOut { .. } => {}
     }
+    false
 }
 
 /// Whether a drop from another program doing `op` on `dest` may be of that program's placeholder

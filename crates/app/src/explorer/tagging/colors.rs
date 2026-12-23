@@ -19,14 +19,14 @@ use crate::theme;
 
 /// What a click on the row asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::explorer) enum Pick {
+pub(crate) enum Pick {
     /// This color.
     Color(TagColor),
     /// The strip of hues, or away with it.
     Hues,
 }
 
-pub(in crate::explorer) type OnPick = Rc<dyn Fn(Pick, &mut Window, &mut App)>;
+pub(crate) type OnPick = Rc<dyn Fn(Pick, &mut Window, &mut App)>;
 
 /// How large a swatch is: nine of them side by side in the list's width.
 fn dot() -> Pixels {
@@ -55,7 +55,7 @@ pub(in crate::explorer) fn color_name(color: TagColor) -> String {
 
 /// The swatches with `picked` ringed, and the strip of hues under them while `strip`. `focus`:
 /// one Tab stop, along which the arrows pick (not in a menu, whose keys are its own).
-pub(in crate::explorer) fn color_row(
+pub(crate) fn color_row(
     picked: TagColor,
     strip: bool,
     focus: Option<&FocusHandle>,
@@ -81,11 +81,17 @@ pub(in crate::explorer) fn color_row(
         swatch_ring(color == picked, el.into_any_element())
     });
     let on_pick = Rc::clone(pick);
+    let on_expand = Rc::clone(pick);
     let custom = swatch_dot(dot(), hues(custom_look))
         .id("tag-color-custom")
         .debug_selector(|| "tag-color-custom".to_owned())
         .a11y_button(t!("settings.custom"))
         .aria_expanded(strip)
+        .a11y_on_expand(move |want, window, cx| {
+            if want != strip {
+                on_expand(Pick::Hues, window, cx);
+            }
+        })
         .tooltip(crate::workspace::tooltip(t!("settings.custom")))
         .on_click(move |_, window, cx| on_pick(Pick::Hues, window, cx));
     let row = div()

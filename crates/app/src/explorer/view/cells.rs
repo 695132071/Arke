@@ -477,7 +477,7 @@ pub(crate) fn known_folder_icon(kind: KnownFolder, size: Pixels) -> Option<gpui:
     };
     let base = div().relative().size(size).flex_none();
     let (back, front) = theme::folder_colors();
-    let folder = if size <= small_icon() {
+    let folder = if is_small(size) {
         base.child(layer(Icon::FolderBack, back))
             .child(layer(Icon::FolderFront, front))
     } else {
@@ -714,7 +714,7 @@ fn own_kind_icon(kind: FileKind, size: Pixels) -> AnyElement {
     if kind == FileKind::Folder {
         let base = div().relative().size(size).flex_none();
         let (back, front) = theme::folder_colors();
-        if size <= small_icon() {
+        if is_small(size) {
             return base
                 .child(layer(Icon::FolderBack, back))
                 .child(layer(Icon::FolderFront, front))
@@ -763,6 +763,12 @@ pub(crate) fn path_icon(path: &Path, size: Pixels) -> AnyElement {
 /// Folder icons at or below this size count as small (list, Ctrl+T, menus)
 fn small_icon() -> gpui::Pixels {
     crate::theme::scaled_px(20.)
+}
+
+/// Whether an icon this large has the small drawing: a hair over it too, as one that springs back
+/// to that size (`motion::Swell`) goes a little past it and would change its drawing on the way.
+fn is_small(size: gpui::Pixels) -> bool {
+    size < small_icon() + crate::theme::scaled_px(1.)
 }
 
 /// Size column: files show their own size; folders use the background result (a dim "…" or the last

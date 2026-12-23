@@ -5,12 +5,11 @@
 //! GPUI tests: a tab keeps its search (#1174): after a restart, in a saved workspace and when a
 //! closed tab is reopened. It runs once the tab is shown, never before.
 
-use super::tabs::save_workspace_as;
+use super::tabs::save_workspace;
 use super::*;
 use crate::explorer::scope::Scope;
 use crate::saved_workspaces::WorkspaceStore;
 use crate::settings::{Session, SessionSearch, SessionTab, SettingsStore};
-use crate::workspace::OpenWorkspaces;
 
 fn p(path: &str) -> PathBuf {
     PathBuf::from(path)
@@ -175,9 +174,7 @@ fn a_workspace_brings_its_searches_back(cx: &mut TestAppContext) {
     cx.dispatch_action(FocusSearch);
     cx.simulate_input("report");
     wait_until(cx, &view, "found", |v| final_hits(v).len() == 1);
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    save_workspace_as(cx, "Reports");
+    save_workspace(cx, "Reports");
 
     // A second tab with a search, behind the one saved.
     let note = search("note", Scope::Subfolders, None);
@@ -239,9 +236,7 @@ fn tabs_on_one_folder_are_told_apart(cx: &mut TestAppContext) {
     };
     let before = [(true, false), (false, false), (false, true), (false, false)];
     assert_eq!(kinds(cx), before);
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    save_workspace_as(cx, "One");
+    save_workspace(cx, "One");
     cx.update(|_, cx| {
         WorkspaceStore::global(cx).update(cx, |s, cx| {
             s.update(|w| w.save("Other", vec![saved_tab(r"C:\b", false)], 0), cx)

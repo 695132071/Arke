@@ -417,25 +417,19 @@ const SURFACES: &[Surface] = &[
         sources: &["dialog:recycle-ask"],
     },
     Surface {
-        name: "workspaces",
+        name: "a new workspace",
         kind: Kind::Dialog,
-        open: |_, cx| cx.dispatch_action(crate::workspace::OpenWorkspaces),
-        sources: &["dialog:workspaces-panel"],
+        open: |_, cx| super::tabs::open_workspace_card(cx),
+        sources: &["dialog-role:workspace/workspace_card.rs"],
     },
     Surface {
         name: "a workspace's icon",
         kind: Kind::Dialog,
         open: |_, cx| {
-            cx.dispatch_action(crate::workspace::OpenWorkspaces);
-            cx.run_until_parked();
-            super::tabs::save_workspace_as(cx, "Work");
-            let button = ["foot-workspace Work", "rail Work"]
-                .into_iter()
-                .find(|button| cx.debug_bounds(button).is_some());
-            super::side_menus::right_click(cx, button.expect("its icon"));
-            super::side_menus::pick(cx, &t!("sidebar.change_icon"));
+            super::tabs::save_workspace(cx, "Work");
+            super::tabs::pick_for_workspace(cx, "Work", &t!("sidebar.change_icon"));
         },
-        sources: &["dialog:icon-picker"],
+        sources: &["dialog-role:workspace/workspace_card.rs"],
     },
     Surface {
         name: "remove Arke",
@@ -888,7 +882,9 @@ fn check_dialog(
     let pressable: Vec<String> = controls
         .iter()
         .filter(|(d, within)| {
-            within.is_none() && PRESSED.iter().any(|r| d.starts_with(&format!("{r} ")))
+            within.is_none()
+                && PRESSED.iter().any(|r| d.starts_with(&format!("{r} ")))
+                && !OPENS_WINDOWS_DIALOG.iter().any(|b| d.starts_with(b))
         })
         .map(|(d, _)| d.clone())
         .collect();
@@ -970,6 +966,10 @@ fn press_in(
 /// Flyouts a press leaves open on the same choices: their choices are pressed one after the other
 /// in one window for each key ([`press_along`]), not each in a window of its own.
 const STAYS_OPEN: &[&str] = &["sort flyout"];
+
+/// Buttons that open Windows' own dialog, which a screen reader reads and the tests' shell
+/// doesn't have.
+const OPENS_WINDOWS_DIALOG: &[&str] = &["Button \"Choose a file…\""];
 
 /// What the keyboard is on: its description, whether a press leaves it as it is (the choice made
 /// already, which a screen reader reads as chosen, or a grey one, read as unavailable) and whether
@@ -1381,7 +1381,7 @@ keyboard_reach_tests! {
     network_drive_by_keyboard => "network drive",
     archive_password_by_keyboard => "archive password",
     empty_bin_by_keyboard => "empty the Recycle Bin",
-    workspaces_by_keyboard => "workspaces",
+    new_workspace_by_keyboard => "a new workspace",
     workspace_icon_by_keyboard => "a workspace's icon",
     #[cfg_attr(not(windows), ignore = "the uninstaller is Windows only")]
     remove_arke_by_keyboard => "remove Arke",

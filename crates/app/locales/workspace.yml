@@ -1939,24 +1939,6 @@ workspaces.delete_this:
   uk: "Видалити робочу область"
   sk: "Odstrániť pracovný priestor"
   cs: "Odstranit pracovní prostor"
-workspaces.icon_title:
-  en: "Icon of “%{name}”"
-  zh-TW: "「%{name}」的圖示"
-  zh-CN: "“%{name}”的图标"
-  de: "Symbol von „%{name}“"
-  es: "Icono de “%{name}”"
-  pt-BR: "Ícone de “%{name}”"
-  ja: "「%{name}」のアイコン"
-  ru: "Значок «%{name}»"
-  fr: "Icône de « %{name} »"
-  ko: "“%{name}”의 아이콘"
-  th: "ไอคอนของ “%{name}”"
-  vi: "Biểu tượng của “%{name}”"
-  it: "Icona di “%{name}”"
-  pl: "Ikona „%{name}”"
-  uk: "Піктограма «%{name}»"
-  sk: "Ikona „%{name}“"
-  cs: "Ikona „%{name}“"
 workspaces.icon_letter:
   en: "First letter of the name"
   zh-TW: "名稱的第一個字"
@@ -2245,24 +2227,6 @@ workspaces.title:
   uk: Робочі області
   sk: Pracovné priestory
   cs: Pracovní prostory
-workspaces.intro:
-  en: Save these tabs to come back to them later. Each workspace has its own tabs and pinned tabs; tabs you haven't saved are kept too.
-  zh-TW: 儲存目前的分頁，之後隨時回來。每個工作區都有自己的分頁和釘選分頁，沒存的分頁也會留著。
-  zh-CN: 保存当前的标签页，之后随时回来。每个工作区都有自己的标签页和固定标签页，没保存的标签页也会保留。
-  de: Speichern Sie diese Registerkarten, um später zu ihnen zurückzukehren. Jeder Arbeitsbereich hat seine eigenen Registerkarten, auch angeheftete; nicht gespeicherte bleiben ebenfalls erhalten.
-  es: Guarde estas pestañas para volver a ellas más tarde. Cada espacio de trabajo tiene sus propias pestañas, también las ancladas; las que no guarde también se conservan.
-  pt-BR: Salve estas guias para voltar a elas depois. Cada espaço de trabalho tem suas próprias guias, inclusive as fixadas; as que você não salvou também são mantidas.
-  ja: 現在のタブを保存して、後で戻れるようにします。タブとピン留めしたタブはワークスペースごとに分かれ、保存していないタブも残ります。
-  ru: "Сохраните эти вкладки, чтобы вернуться к ним позже. У каждой рабочей области свои вкладки, в том числе закрепленные; несохраненные вкладки тоже остаются."
-  fr: "Enregistrez ces onglets pour y revenir plus tard. Chaque espace de travail a ses propres onglets, y compris épinglés ; les onglets non enregistrés sont conservés aussi."
-  ko: "현재 탭을 저장하여 나중에 다시 사용할 수 있습니다. 작업 영역마다 탭과 고정된 탭이 따로 있으며, 저장하지 않은 탭도 유지됩니다."
-  th: "บันทึกแท็บเหล่านี้เพื่อกลับมาเปิดใหม่ภายหลัง แต่ละพื้นที่ทำงานมีแท็บและแท็บที่ปักหมุดของตัวเอง แท็บที่ยังไม่ได้บันทึกก็ยังคงอยู่"
-  vi: Lưu các thẻ này để quay lại sau. Mỗi không gian làm việc có các thẻ và thẻ đã ghim riêng; các thẻ chưa lưu cũng được giữ lại.
-  it: Salva queste schede per tornarci più tardi. Ogni area di lavoro ha le proprie schede, anche quelle fissate; restano anche le schede non salvate.
-  pl: Zapisz te karty, aby później do nich wrócić. Każdy obszar roboczy ma własne karty, także przypięte; niezapisane karty też pozostają.
-  uk: Збережіть ці вкладки, щоб повернутися до них пізніше. Кожна робоча область має власні вкладки, зокрема закріплені; незбережені вкладки теж лишаються.
-  sk: Uložte tieto karty, aby ste sa k nim mohli neskôr vrátiť. Každý pracovný priestor má vlastné karty vrátane pripnutých; neuložené karty tiež zostanú.
-  cs: Uložte tyto karty, abyste se k nim mohli později vrátit. Každý pracovní prostor má vlastní karty včetně připnutých; neuložené karty také zůstanou.
 workspaces.name_hint:
   en: Name
   zh-TW: 名稱
@@ -2299,78 +2263,6 @@ workspaces.default_name:
   uk: Робоча область
   sk: Pracovný priestor
   cs: Pracovní prostor
-workspaces.save:
-  en: Save
-  zh-TW: 儲存
-  zh-CN: 保存
-  de: Speichern
-  es: Guardar
-  pt-BR: Salvar
-  ja: 保存
-  ru: "Сохранить"
-  fr: "Enregistrer"
-  ko: "저장"
-  th: "บันทึก"
-  vi: Lưu
-  it: Salva
-  pl: Zapisz
-  uk: Зберегти
-  sk: Uložiť
-  cs: Uložit
-workspaces.replace:
-  en: Replace
-  zh-TW: 取代
-  zh-CN: 替换
-  de: Ersetzen
-  es: Reemplazar
-  pt-BR: Substituir
-  ja: 置き換え
-  ru: "Заменить"
-  fr: "Remplacer"
-  ko: "바꾸기"
-  th: "แทนที่"
-  vi: Thay thế
-  it: Sostituisci
-  pl: Zamień
-  uk: Замінити
-  sk: Nahradiť
-  cs: Nahradit
-workspaces.saved:
-  en: Saved
-  zh-TW: 已儲存
-  zh-CN: 已保存
-  de: Gespeichert
-  es: Guardado
-  pt-BR: Salvo
-  ja: 保存済み
-  ru: "Сохранено"
-  fr: "Enregistré"
-  ko: "저장됨"
-  th: "บันทึกแล้ว"
-  vi: Đã lưu
-  it: Salvata
-  pl: Zapisano
-  uk: Збережено
-  sk: Uložené
-  cs: Uloženo
-workspaces.none:
-  en: No saved workspaces yet
-  zh-TW: 還沒有儲存的工作區
-  zh-CN: 还没有保存的工作区
-  de: Noch keine gespeicherten Arbeitsbereiche
-  es: Aún no hay espacios de trabajo guardados
-  pt-BR: Nenhum espaço de trabalho salvo ainda
-  ja: 保存されたワークスペースはまだありません
-  ru: "Сохраненных рабочих областей пока нет"
-  fr: "Aucun espace de travail enregistré pour l'instant"
-  ko: "저장된 작업 영역이 아직 없습니다"
-  th: "ยังไม่มีพื้นที่ทำงานที่บันทึกไว้"
-  vi: Chưa có không gian làm việc nào được lưu
-  it: Ancora nessuna area di lavoro salvata
-  pl: Brak zapisanych obszarów roboczych
-  uk: Збережених робочих областей ще немає
-  sk: Zatiaľ žiadne uložené pracovné priestory
-  cs: Zatím žádné uložené pracovní prostory
 workspaces.rename:
   en: Rename
   zh-TW: 重新命名
@@ -2389,24 +2281,6 @@ workspaces.rename:
   uk: Перейменувати
   sk: Premenovať
   cs: Přejmenovat
-workspaces.delete:
-  en: Delete
-  zh-TW: 刪除
-  zh-CN: 删除
-  de: Löschen
-  es: Eliminar
-  pt-BR: Excluir
-  ja: 削除
-  ru: "Удалить"
-  fr: "Supprimer"
-  ko: "삭제"
-  th: "ลบ"
-  vi: Xóa bỏ
-  it: Elimina
-  pl: Usuń
-  uk: Видалити
-  sk: Odstrániť
-  cs: Odstranit
 workspaces.deleted:
   en: Deleted workspace “%{name}”
   zh-TW: 已刪除工作區「%{name}」
@@ -2497,42 +2371,60 @@ workspaces.tabs_other:
   uk: "Вкладки: %{count}"
   sk: "Karty: %{count}"
   cs: "Karty: %{count}"
-workspaces.tabs_split_one:
-  en: "1 tab, %{panes} panes"
-  zh-TW: "%{count} 個分頁，%{panes} 個窗格"
-  zh-CN: "%{count} 个标签页，%{panes} 个窗格"
-  de: 1 Registerkarte, %{panes} Bereiche
-  es: 1 pestaña, %{panes} paneles
-  pt-BR: 1 guia, %{panes} painéis
-  ja: 1 個のタブ、%{panes} ペイン
-  ru: "1 вкладка, панелей: %{panes}"
-  fr: "1 onglet, %{panes} volets"
-  ko: "탭 1개, 창 %{panes}개"
-  th: "1 แท็บ, %{panes} บานหน้าต่าง"
-  vi: "%{count} thẻ, %{panes} ngăn"
-  it: 1 scheda, %{panes} riquadri
-  pl: "1 karta, okienka: %{panes}"
-  uk: "1 вкладка, панелі: %{panes}"
-  sk: "1 karta, panely: %{panes}"
-  cs: "1 karta, panely: %{panes}"
-workspaces.tabs_split_other:
-  en: "%{count} tabs, %{panes} panes"
-  zh-TW: "%{count} 個分頁，%{panes} 個窗格"
-  zh-CN: "%{count} 个标签页，%{panes} 个窗格"
-  de: "%{count} Registerkarten, %{panes} Bereiche"
-  es: "%{count} pestañas, %{panes} paneles"
-  pt-BR: "%{count} guias, %{panes} painéis"
-  ja: "%{count} 個のタブ、%{panes} ペイン"
-  ru: "Вкладок: %{count}, панелей: %{panes}"
-  fr: "%{count} onglets, %{panes} volets"
-  ko: "탭 %{count}개, 창 %{panes}개"
-  th: "%{count} แท็บ, %{panes} บานหน้าต่าง"
-  vi: "%{count} thẻ, %{panes} ngăn"
-  it: "%{count} schede, %{panes} riquadri"
-  pl: "Karty: %{count}, okienka: %{panes}"
-  uk: "Вкладки: %{count}, панелі: %{panes}"
-  sk: "Karty: %{count}, panely: %{panes}"
-  cs: "Karty: %{count}, panely: %{panes}"
+workspaces.keeps_tabs_one:
+  en: Saves the tab open now
+  zh-TW: "會存下現在開著的 %{count} 個分頁"
+  zh-CN: "会保存现在打开的 %{count} 个标签页"
+  de: Speichert die geöffnete Registerkarte
+  es: Guarda la pestaña abierta
+  pt-BR: Salva a guia aberta
+  ja: "開いている %{count} 個のタブを保存します"
+  ru: Сохранит открытую вкладку
+  fr: "Enregistre l'onglet ouvert"
+  ko: "열려 있는 탭 %{count}개를 저장합니다"
+  th: "บันทึก %{count} แท็บที่เปิดอยู่"
+  vi: "Lưu %{count} thẻ đang mở"
+  it: Salva la scheda aperta
+  pl: Zapisze otwartą kartę
+  uk: Збереже відкриту вкладку
+  sk: Uloží otvorenú kartu
+  cs: Uloží otevřenou kartu
+workspaces.keeps_tabs_other:
+  en: "Saves the %{count} tabs open now"
+  zh-TW: "會存下現在開著的 %{count} 個分頁"
+  zh-CN: "会保存现在打开的 %{count} 个标签页"
+  de: "Speichert die %{count} geöffneten Registerkarten"
+  es: "Guarda las %{count} pestañas abiertas"
+  pt-BR: "Salva as %{count} guias abertas"
+  ja: "開いている %{count} 個のタブを保存します"
+  ru: "Сохранит открытые вкладки: %{count}"
+  fr: "Enregistre les %{count} onglets ouverts"
+  ko: "열려 있는 탭 %{count}개를 저장합니다"
+  th: "บันทึก %{count} แท็บที่เปิดอยู่"
+  vi: "Lưu %{count} thẻ đang mở"
+  it: "Salva le %{count} schede aperte"
+  pl: "Zapisze otwarte karty: %{count}"
+  uk: "Збереже відкриті вкладки: %{count}"
+  sk: "Uloží otvorené karty: %{count}"
+  cs: "Uloží otevřené karty: %{count}"
+workspaces.create:
+  en: Create
+  zh-TW: 建立
+  zh-CN: 创建
+  de: Erstellen
+  es: Crear
+  pt-BR: Criar
+  ja: 作成
+  ru: Создать
+  fr: Créer
+  ko: 만들기
+  th: สร้าง
+  vi: Tạo
+  it: Crea
+  pl: Utwórz
+  uk: Створити
+  sk: Vytvoriť
+  cs: Vytvořit
 workspaces.save_tabs:
   en: "Save tabs as workspace…"
   zh-TW: "將分頁儲存為工作區…"

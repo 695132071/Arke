@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::saved_workspaces::WorkspaceStore;
-use crate::workspace::{CompareFolders, OpenWorkspaces, SelectDifferences, ToggleSyncBrowsing};
+use crate::workspace::{CompareFolders, SelectDifferences, ToggleSyncBrowsing};
 
 fn active(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> usize {
     ws.update(cx, |ws, _| ws.active)
@@ -409,17 +409,48 @@ fn synced_tabs(ws: &Workspace, cx: &App) -> Vec<bool> {
         .collect()
 }
 
-/// Whether the Workspaces panel is open, as a screen reader finds it.
-pub(super) fn workspaces_panel_shown(cx: &mut VisualTestContext) -> bool {
+/// Whether the card a workspace is made or changed on is open, as a screen reader finds it.
+pub(super) fn workspace_card_shown(cx: &mut VisualTestContext) -> bool {
     screen::connect(cx);
-    let title = t!("workspaces.title");
+    let titles = [
+        t!("workspaces.save_these"),
+        t!("workspaces.rename"),
+        t!("sidebar.change_icon"),
+    ];
     screen::Screen::read(cx)
         .with_role("Dialog")
-        .any(|n| n.label() == title)
+        .any(|n| titles.iter().any(|title| n.label() == title))
 }
 
-/// The problem the Workspaces panel reads out about the name typed, if any.
-fn workspaces_error(cx: &mut VisualTestContext) -> Option<String> {
+/// Opens the card for a new workspace, as the sidebar's "+" does.
+pub(super) fn open_workspace_card(cx: &mut VisualTestContext) {
+    let ws = cx.update(|window, _| window.root::<Workspace>().flatten());
+    ws.expect("a window of Arke's")
+        .update_in(cx, Workspace::toggle_new_workspace);
+    cx.run_until_parked();
+    assert!(workspace_card_shown(cx), "the card opens");
+}
+
+/// Saves the open tabs as the workspace `name`, on its card.
+pub(super) fn save_workspace(cx: &mut VisualTestContext, name: &str) {
+    open_workspace_card(cx);
+    save_workspace_as(cx, name);
+}
+
+/// Picks `label` in the menu of the workspace `name`.
+pub(super) fn pick_for_workspace(cx: &mut VisualTestContext, name: &str, label: &str) {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let icon = [format!("foot-workspace {name}"), format!("rail {name}")]
+        .into_iter()
+        .find(|icon| cx.debug_bounds(icon.clone().leak()).is_some());
+    super::side_menus::right_click(cx, &icon.expect("its icon"));
+    super::side_menus::pick(cx, label);
+    cx.run_until_parked();
+}
+
+/// The problem the card reads out about the name typed, if any.
+pub(super) fn workspaces_error(cx: &mut VisualTestContext) -> Option<String> {
     screen::connect(cx);
     screen::Screen::read(cx)
         .with_role("Alert")
@@ -427,8 +458,8 @@ fn workspaces_error(cx: &mut VisualTestContext) -> Option<String> {
         .next()
 }
 
-/// Types `name` over what the focused name box of the Workspaces panel holds (the suggested
-/// name, or a row's name being renamed) and presses Enter.
+/// Types `name` over what the focused name box of the card holds (the suggested name, or the one
+/// being changed) and presses Enter.
 pub(super) fn save_workspace_as(cx: &mut VisualTestContext, name: &str) {
     cx.simulate_keystrokes("ctrl-a");
     cx.simulate_input(name);
@@ -436,9 +467,6 @@ pub(super) fn save_workspace_as(cx: &mut VisualTestContext, name: &str) {
     cx.run_until_parked();
 }
 
-/// Clicks a saved workspace's Update, Rename or Delete button (`ws-update-0`, `ws-rename-0`,
-/// `ws-delete-1`), which shows only while the pointer is over its row: the pointer goes there
-/// first.
 /// The saved workspace `name` keeps the tabs it was saved with, whatever is open.
 pub(super) fn keep_as_saved(cx: &mut VisualTestContext, name: &str) {
     cx.update(|_, cx| {
@@ -446,28 +474,6 @@ pub(super) fn keep_as_saved(cx: &mut VisualTestContext, name: &str) {
             s.update(|w| w.change(name, |saved| saved.auto = false), cx);
         });
     });
-    cx.run_until_parked();
-}
-
-pub(super) fn click_row_button(cx: &mut VisualTestContext, selector: &'static str) {
-    use gpui::Modifiers;
-    cx.run_until_parked();
-    let row: &'static str = format!("ws-row-{}", selector.rsplit('-').next().unwrap()).leak();
-    let over = cx
-        .debug_bounds(row)
-        .unwrap_or_else(|| panic!("{row} should be laid out"))
-        .center();
-    cx.simulate_mouse_move(over, None, Modifiers::none());
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    let at = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} should be laid out"))
-        .center();
-    cx.simulate_mouse_move(at, None, Modifiers::none());
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
 }
 
@@ -486,10 +492,10 @@ fn shown_workspace(cx: &mut VisualTestContext) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// #2051: with a row being renamed, the panel's Save button (now "Rename") finishes the rename
-/// instead of saving the open tabs as another workspace named after the box above the list.
+/// #2051: the button of a workspace being renamed finishes the rename, and never saves the open
+/// tabs as another workspace.
 #[gpui::test]
-fn the_save_button_finishes_a_rename_in_progress(cx: &mut TestAppContext) {
+fn the_button_finishes_a_rename_in_progress(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![dir("one")]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\t");
@@ -506,20 +512,16 @@ fn the_save_button_finishes_a_rename_in_progress(cx: &mut TestAppContext) {
                 .collect::<Vec<_>>()
         })
     };
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    save_workspace_as(cx, "Work");
+    save_workspace(cx, "Work");
     assert_eq!(names(cx), ["Work"]);
 
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    click_row_button(cx, "ws-rename-0");
-    cx.simulate_keystrokes("ctrl-a");
+    pick_for_workspace(cx, "Work", &t!("workspaces.rename"));
+    // Its name is selected.
     cx.simulate_input("Office");
     screen::connect(cx);
-    super::network::press(cx, &t!("workspaces.rename"));
+    super::network::press(cx, &t!("layout.done"));
     assert_eq!(names(cx), ["Office"], "renamed, and no second workspace");
-    assert!(workspaces_panel_shown(cx), "the panel stays open");
+    assert!(!workspace_card_shown(cx), "done with");
 }
 
 #[gpui::test]
@@ -536,17 +538,10 @@ fn saved_workspaces_save_open_and_show_in_ctrl_t(cx: &mut TestAppContext) {
     split_to(&ws, cx, r"C:\t\two");
     ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
 
-    // Save through the panel.
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    assert!(workspaces_panel_shown(cx), "panel open");
-    save_workspace_as(cx, "  ");
-    assert_eq!(
-        workspaces_error(cx),
-        Some(t!("workspaces.name_empty").into_owned())
-    );
+    save_workspace(cx, "  ");
+    assert!(workspace_card_shown(cx), "not without a name");
     save_workspace_as(cx, "Work");
-    assert!(!workspaces_panel_shown(cx), "saving closes the panel");
+    assert!(!workspace_card_shown(cx), "saving closes the card");
     let saved = cx.update(|_, cx| {
         WorkspaceStore::global(cx)
             .read(cx)
@@ -615,22 +610,14 @@ fn the_tabs_show_the_workspace_name(cx: &mut TestAppContext) {
     assert_eq!(shown(cx), None);
     assert!(cx.debug_bounds("tabs-workspace").is_none());
 
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    assert!(workspaces_panel_shown(cx), "panel open");
-    save_workspace_as(cx, "Work");
+    save_workspace(cx, "Work");
     assert_eq!(shown(cx).as_deref(), Some("Work"), "saved as Work");
     assert!(cx.debug_bounds("tabs-workspace").is_some(), "drawn");
 
-    // Renamed in the panel: the name follows.
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    assert!(workspaces_panel_shown(cx), "panel open");
-    click_row_button(cx, "ws-rename-0");
+    // Renamed: the name follows.
+    pick_for_workspace(cx, "Work", &t!("workspaces.rename"));
     save_workspace_as(cx, "Office");
     assert_eq!(shown(cx).as_deref(), Some("Office"));
-    cx.simulate_keystrokes("escape");
-    cx.run_until_parked();
 
     // One that doesn't remember its tabs, its tab closed: the window no longer shows it.
     keep_as_saved(cx, "Office");
@@ -655,8 +642,8 @@ fn the_tabs_show_the_workspace_name(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("tabs-workspace").is_none());
 }
 
-/// Deleting a saved workspace in the panel can be undone: the panel closes, so the toast that
-/// says so is in reach, and its Undo puts the workspace back in its place.
+/// Deleting a saved workspace can be undone: the toast that says so has Undo, which puts the
+/// workspace back in its place.
 #[gpui::test]
 fn a_deleted_workspace_comes_back_with_undo(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -665,10 +652,7 @@ fn a_deleted_workspace_comes_back_with_undo(cx: &mut TestAppContext) {
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "load", loaded(r"C:\w"));
     for name in ["One", "Two", "Three"] {
-        cx.dispatch_action(OpenWorkspaces);
-        cx.run_until_parked();
-        assert!(workspaces_panel_shown(cx), "panel open");
-        save_workspace_as(cx, name);
+        save_workspace(cx, name);
     }
     let names = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
@@ -683,13 +667,8 @@ fn a_deleted_workspace_comes_back_with_undo(cx: &mut TestAppContext) {
     };
     assert_eq!(names(cx), ["One", "Two", "Three"]);
 
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    assert!(workspaces_panel_shown(cx));
-    // Two is the second row.
-    click_row_button(cx, "ws-delete-1");
+    pick_for_workspace(cx, "Two", &t!("workspaces.delete_this"));
     assert_eq!(names(cx), ["One", "Three"]);
-    assert!(!workspaces_panel_shown(cx), "the panel closes");
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let undo = cx

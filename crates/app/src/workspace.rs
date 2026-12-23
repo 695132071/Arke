@@ -39,7 +39,6 @@ mod follow_rename;
 mod fresh;
 mod grain;
 mod home_page;
-mod icon_picker;
 mod kept_search;
 mod look;
 mod menu_editor;
@@ -81,6 +80,7 @@ mod uninstall_page;
 pub(crate) mod update_page;
 mod welcome;
 pub(crate) mod whats_new_page;
+mod workspace_card;
 pub(crate) use follow_rename::{Renames, follow_own_renames, follow_rename_everywhere};
 pub(crate) use home_page::home_on;
 pub(crate) use look::{apply_theme, chosen_accent};
@@ -137,7 +137,7 @@ actions!(
         CompareFolders,
         /// Dual pane: select the items the comparison marked, in both panes.
         SelectDifferences,
-        /// The saved workspaces panel.
+        /// The list of the saved workspaces.
         OpenWorkspaces,
         /// Collapses the sidebar to a column of icons, or expands it (Ctrl+B, #91).
         ToggleSidebar,
@@ -166,7 +166,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
     #[cfg(windows)]
     uninstall_page::bind_keys(cx);
     crate::net_dialog::bind_keys(cx);
-    icon_picker::bind_keys(cx);
+    workspace_card::bind_keys(cx);
     crate::archive_password::bind_keys(cx);
     crate::recycle_bin::bind_keys(cx);
     crate::home::bind_keys(cx);
@@ -475,7 +475,7 @@ pub(crate) struct Workspace {
     pub(crate) palette: PaletteOverlay,
     /// The network sign-in dialog and the archive password dialog (`dialogs.rs` keeps them).
     dialogs: dialogs::Dialogs,
-    /// The Workspaces panel and the saved workspace this window shows (`saved.rs` keeps it).
+    /// The card of a workspace and the saved one this window shows (`saved.rs` keeps it).
     saved: saved::Saved,
     /// The pages open in this window's tabs: Home, Settings, Recycle Bin, What's new
     /// (`pages.rs` keeps them).

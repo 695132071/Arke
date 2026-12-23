@@ -54,14 +54,16 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Explorer, other programs) on every drive, and Refresh lists it again.
 - Dates follow Windows' regional format, and the Size column can show every size in KB, like
   File Explorer.
-- Workspaces: the open tabs under a name and an icon, both panes and the pinned tabs with them. Each
+- Workspaces: the open tabs under a name, an icon and a color, both panes and the pinned tabs with
+  them. "+" makes one on a small card, with a name to take or type over. Each
   is an icon in the sidebar's bottom row: a click goes to it, and what was open stays where it was
   left, for the way back. Tabs that are in no workspace are kept too, under an icon of their own,
   without a question. A workspace remembers its tabs as you work; turned off in its menu, it opens
   each time as it was saved (as the ones saved before 0.15 do) until "Update with current tabs". The
   menu also opens one in a new window, has Arke start with it, renames or deletes it, and picks its
-  icon: the first letter of its name, one of Arke's, or any picture, icon file, program or shortcut,
-  which can be let go right on it. A click on the one you are in lists them all.
+  icon: the first letter of its name, a dot or one of Arke's, in one of the tag colors or your own,
+  or any picture, icon file, program or shortcut, which can be let go right on it. A click on the
+  one you are in lists them all.
 - Tabs you can pin or name, in the sidebar, on top or in the title bar. A tab
   shows its folder's own icon, as the favorites do, and so do the folders of the sidebar's tree, the
   path bar's lists, the shelf and the name conflict dialog. Desktop, Downloads and the other user folders

@@ -200,6 +200,7 @@ impl Sidebar {
         // Under a drag it takes the icon grows, in the room it always has.
         let room = tile_icon_size(large);
         let size = self.swollen(drops.name(), room, cx);
+        let landing = crate::explorer::landing(drops.name(), cx);
         // The folder's own icon from its desktop.ini (#274) in its own colors, else the place's.
         let glyph = match custom {
             Some(image) => crate::explorer::file_icon(image, size),
@@ -298,12 +299,14 @@ impl Sidebar {
             })
             .child(
                 div()
+                    .relative()
                     .size(room)
                     .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(glyph),
+                    .child(glyph)
+                    .children(landing),
             )
             .child(name)
             .with_file_drop(drops, cx)

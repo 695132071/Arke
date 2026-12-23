@@ -21,36 +21,32 @@ use std::sync::Arc;
 
 use arke_core::NavKind;
 use arke_core::path::{PathMove, apply_move, path_move};
-use gpui::{
-    App, ClickEvent, Context, Entity, EventEmitter, Focusable, SharedString, Subscription, Task,
-    Window, div, prelude::*,
-};
+use gpui::{App, ClickEvent, Context, Entity, Subscription, Task, Window, prelude::*};
 use rust_i18n::t;
 
 use super::Workspace;
-use super::icon_picker::{IconPicker, IconPickerEvent};
 use super::sides::Spot;
 use super::tabs::ClosedTab;
-use crate::a11y::A11yExt as _;
+use super::workspace_card::WorkspaceCard;
 use crate::assets::Icon;
 use crate::explorer::Explorer;
 use crate::saved_workspaces::{SavedWorkspace, WorkspaceStore, Workspaces, clean_name, same_name};
 use crate::settings::{Session, SessionTab, SessionWindow, SettingsStore};
-use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
-/// This window's saved workspaces: the Workspaces panel while it is open, and the saved workspace
-/// its tabs came from. Only this module changes it; the session code reads what the window shows
-/// with [`Saved::shown`] and puts it back with [`Saved::restore_shown`].
+/// This window's saved workspaces: the card of one while it is open, and the saved workspace its
+/// tabs came from. Only this module and `workspace_card.rs` change it; the session code reads what
+/// the window shows with [`Saved::shown`] and puts it back with [`Saved::restore_shown`].
 pub(super) struct Saved {
-    /// The Workspaces panel, while it is open.
-    panel: Option<(Entity<WorkspacesPanel>, Subscription)>,
-    /// The panel closed without a choice, fading out (it draws itself leaving).
-    closing: Option<crate::motion::Leaving<Entity<WorkspacesPanel>>>,
-    /// "Change icon…" of a workspace, while it is open, and closed without a choice.
-    picker: Option<(Entity<IconPicker>, Subscription)>,
-    picker_closing: Option<crate::motion::Leaving<Entity<IconPicker>>>,
+    /// The card a workspace is made or changed on, while it is open.
+    card: Option<(Entity<WorkspaceCard>, Subscription)>,
+    /// The card closed without a choice, fading out (it draws itself leaving).
+    pub(super) card_closing: Option<crate::motion::Leaving<Entity<WorkspaceCard>>>,
+    /// What had the keyboard before the card.
+    pub(super) card_return: Option<gpui::FocusHandle>,
+    /// Where the title row's button was drawn last.
+    pub(super) title_button: super::sidebar::DrawnAt,
     /// The saved workspace this window was opened from or saved as last (#269).
     shown: Option<ShownWorkspace>,
     /// The last session brought `shown` back, without the folders expanded in its lists: they
@@ -90,14 +86,14 @@ enum Left {
 }
 
 impl Saved {
-    /// No panel open and no saved workspace shown. The window follows the saved workspaces itself
+    /// No card open and no saved workspace shown. The window follows the saved workspaces itself
     /// (`redraw::Stores::WORKSPACES`).
-    pub(super) const fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
-            panel: None,
-            closing: None,
-            picker: None,
-            picker_closing: None,
+            card: None,
+            card_closing: None,
+            card_return: None,
+            title_button: super::sidebar::DrawnAt::default(),
             shown: None,
             expand: false,
             first: None,
@@ -134,24 +130,28 @@ impl Saved {
         ix.map_or_else(Vec::new, |ix| self.away.swap_remove(ix).tabs)
     }
 
-    /// The dialog of a workspace's icons to draw, as [`Self::panel`].
-    pub(super) fn icon_picker(&self) -> Option<Entity<IconPicker>> {
-        self.picker.as_ref().map_or_else(
-            || {
-                self.picker_closing
-                    .as_ref()
-                    .map(|ghost| ghost.value.clone())
-            },
-            |(picker, _)| Some(picker.clone()),
-        )
+    /// The card that is open.
+    pub(super) fn open_card(&self) -> Option<Entity<WorkspaceCard>> {
+        self.card.as_ref().map(|(card, _)| card.clone())
     }
 
-    /// The Workspaces panel to draw: the open one, or one closed without a choice fading out.
-    pub(super) fn panel(&self) -> Option<Entity<WorkspacesPanel>> {
-        self.panel.as_ref().map_or_else(
-            || self.closing.as_ref().map(|ghost| ghost.value.clone()),
-            |(panel, _)| Some(panel.clone()),
-        )
+    /// `card` is open from now on, in place of another; `events`: what it asks for.
+    pub(super) fn set_card(&mut self, card: Entity<WorkspaceCard>, events: Subscription) {
+        self.card = Some((card, events));
+        self.card_closing = None;
+    }
+
+    /// `card` is done with.
+    pub(super) fn drop_card(&mut self, card: &Entity<WorkspaceCard>) {
+        if self.card.as_ref().is_some_and(|(open, _)| open == card) {
+            self.card = None;
+        }
+    }
+
+    /// The card to draw: the open one, or one closed without a choice fading out.
+    pub(super) fn card(&self) -> Option<Entity<WorkspaceCard>> {
+        self.open_card()
+            .or_else(|| self.card_closing.as_ref().map(|ghost| ghost.value.clone()))
     }
 }
 
@@ -382,113 +382,9 @@ impl Workspace {
 
     // --- Saved workspaces ---
 
-    /// Opens the Workspaces panel: save the open tabs (under a name made from them), open, update,
-    /// rename or delete saved ones.
-    pub(crate) fn open_workspaces(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.saved.panel.is_some() {
-            return;
-        }
-        let snapshot = self.workspace_snapshot(cx);
-        let base = self.name_from_tabs(snapshot.tabs.len(), cx);
-        let panel = cx.new(|cx| WorkspacesPanel::new(snapshot, &base, window, cx));
-        let events = cx.subscribe_in(&panel, window, |this, panel, event, window, cx| {
-            if let PanelEvent::Renamed { from, to } = event {
-                // The panel stays open; the name shown beside the tabs follows.
-                this.workspace_renamed(from, to, cx);
-                return;
-            }
-            this.saved.panel = None;
-            match event {
-                PanelEvent::Open(name) => this.open_saved_workspace(name, window, cx),
-                PanelEvent::Saved(name) => {
-                    this.show_as(name.clone());
-                    Self::only_window_showing(name, true, cx);
-                }
-                PanelEvent::Update(name) => this.update_workspace(name, cx),
-                PanelEvent::Delete(name) => this.delete_workspace(name, cx),
-                PanelEvent::Closed => {
-                    crate::motion::Leaving::start(
-                        this,
-                        panel.clone(),
-                        |this| &mut this.saved.closing,
-                        cx,
-                    );
-                }
-                PanelEvent::Renamed { .. } => {}
-            }
-            this.focus_active(window, cx);
-            cx.notify();
-        });
-        self.saved.panel = Some((panel, events));
-        cx.notify();
-    }
-
-    /// "Rename…" of the workspace `name`: the Workspaces panel, its row a box with the name.
-    pub(super) fn rename_workspace(
-        &mut self,
-        name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_workspaces(window, cx);
-        if let Some((panel, _)) = &self.saved.panel {
-            panel.update(cx, |panel, cx| panel.start_rename(name, window, cx));
-        }
-    }
-
-    /// "Change icon…" of the workspace `name`: the glyphs there are, or a file.
-    pub(super) fn pick_workspace_icon(
-        &mut self,
-        name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.saved.picker.is_some() {
-            return;
-        }
-        let now = WorkspaceStore::global(cx)
-            .read(cx)
-            .workspaces()
-            .get(&name)
-            .and_then(|saved| saved.icon.clone());
-        let picker = cx.new(|cx| IconPicker::new(name.clone(), now, window, cx));
-        let events = cx.subscribe_in(&picker, window, move |this, picker, event, window, cx| {
-            this.saved.picker = None;
-            match event {
-                IconPickerEvent::Pick(icon) => this.set_workspace_icon(&name, icon.clone(), cx),
-                IconPickerEvent::File => this.choose_workspace_icon(name.clone(), window, cx),
-                IconPickerEvent::Closed => crate::motion::Leaving::start(
-                    this,
-                    picker.clone(),
-                    |this| &mut this.saved.picker_closing,
-                    cx,
-                ),
-            }
-            this.focus_active(window, cx);
-            cx.notify();
-        });
-        self.saved.picker = Some((picker, events));
-        cx.notify();
-    }
-
-    /// The icon of the workspace `name` from a file chosen in Windows' dialog.
-    fn choose_workspace_icon(&self, name: String, window: &Window, cx: &mut Context<Self>) {
-        let request = crate::shell::PickRequest {
-            folders: false,
-            title: t!("sidebar.icon_pick_title").into_owned(),
-            filter_name: t!("sidebar.icon_filter").into_owned(),
-            patterns: crate::media::chosen::PATTERNS.to_owned(),
-            folder: None,
-        };
-        let shell = &self.services.shell;
-        crate::pick_file::pick_file(shell, request, window, cx, move |this, file, cx| {
-            this.icon_from_file(&name, file, cx);
-        });
-    }
-
     /// The workspace `from` is called `to` now: every window that shows it or left it says so, and
     /// it stays the one opened first.
-    fn workspace_renamed(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+    pub(super) fn workspace_renamed(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         let was_first = is_start_workspace(from, cx);
         self.saved.renamed(from, to);
         let names = (from.to_owned(), to.to_owned());
@@ -503,7 +399,7 @@ impl Workspace {
     /// pinned (pinned tabs are often the same ones, so they don't tell one apart), and how many
     /// tabs come with it, as in "Downloads + 2". `count` is the number of tabs saved. "Workspace"
     /// when no tab has a title.
-    fn name_from_tabs(&self, count: usize, cx: &App) -> String {
+    pub(super) fn name_from_tabs(&self, count: usize, cx: &App) -> String {
         let tab = self
             .tabs
             .iter()
@@ -857,7 +753,7 @@ impl Workspace {
 
     /// The workspace `name` keeps up with one window: this one if it is shown `here`, else the
     /// first that shows it. The others show none from now on.
-    fn only_window_showing(name: &str, here: bool, cx: &mut Context<Self>) {
+    pub(super) fn only_window_showing(name: &str, here: bool, cx: &mut Context<Self>) {
         let auto = (WorkspaceStore::global(cx).read(cx).workspaces())
             .get(name)
             .is_some_and(|w| w.auto);
@@ -941,7 +837,7 @@ impl Workspace {
     }
 
     /// The window's tabs are the workspace `name` from now on.
-    fn show_as(&mut self, name: String) {
+    pub(super) fn show_as(&mut self, name: String) {
         self.saved.shown = Some(ShownWorkspace {
             name,
             tabs: self.tabs.iter().map(|t| t.id).collect(),
@@ -1090,9 +986,10 @@ impl Workspace {
         tabs_label_of(self.shown_workspace_name(cx))
     }
 
-    /// Opens the Workspaces panel of window `ws`, from the title row while the sidebar, whose
-    /// bottom row has the workspaces, isn't drawn.
+    /// Lists the workspaces of window `ws`, from the title row while the sidebar, whose bottom row
+    /// has them, isn't drawn.
     pub(super) fn workspaces_button(ws: gpui::WeakEntity<Self>) -> gpui::Stateful<gpui::Div> {
+        let drawn_in = ws.clone();
         crate::components::IconButton::new(
             "open-workspaces",
             Icon::Workspaces,
@@ -1101,6 +998,10 @@ impl Workspace {
         .size(crate::components::IconButtonSize::Compact)
         .icon_color(theme::text_subtle())
         .into_div()
+        .relative()
+        .child(super::sidebar::noting(move |bounds, cx| {
+            let _ = drawn_in.update(cx, |this, _| this.saved.title_button.set(bounds));
+        }))
         .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             let _ = ws.update(cx, |this, cx| this.open_workspaces(window, cx));
         })
@@ -1114,383 +1015,5 @@ pub(super) fn tabs_label_of(name: Option<String>) -> String {
     match name {
         Some(name) => crate::a11y::item_label(&tabs, &[name]),
         None => tabs.into_owned(),
-    }
-}
-
-/// What the panel asks the window to do.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum PanelEvent {
-    Open(String),
-    /// The open tabs were saved under this name (the panel closes).
-    Saved(String),
-    /// This saved workspace is to hold the open tabs instead of its own (the panel closes, so the
-    /// toast with Undo is in reach, #445).
-    Update(String),
-    /// A saved workspace was renamed (the panel stays open).
-    Renamed {
-        from: String,
-        to: String,
-    },
-    /// This saved workspace is to go (the panel closes, for the toast with Undo).
-    Delete(String),
-    Closed,
-}
-
-/// The Workspaces panel: a name field to save the open tabs, then the saved workspaces, each
-/// opened with a click and updated with the open tabs, renamed or deleted from its row. It saves
-/// and renames itself, to say why a name isn't possible; the rest is the window's.
-pub(crate) struct WorkspacesPanel {
-    /// The open tabs when the panel opened (it is modal, so they can't change meanwhile).
-    open: crate::settings::Session,
-    name: Entity<TextInput>,
-    /// The dialog's own focus, which keeps Tab inside it (#795).
-    focus: gpui::FocusHandle,
-    error: Option<SharedString>,
-    /// Row being renamed: its current name and the input.
-    renaming: Option<(String, Entity<TextInput>, Subscription)>,
-    rename_error: Option<SharedString>,
-    /// Closed without a choice, and fading out until the window drops it.
-    leaving: bool,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl EventEmitter<PanelEvent> for WorkspacesPanel {}
-
-impl WorkspacesPanel {
-    /// `base`: the name offered for the open tabs, made free of the saved ones' names.
-    fn new(
-        open: crate::settings::Session,
-        base: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let name =
-            cx.new(|cx| TextInput::new(t!("workspaces.name_hint").into_owned(), cx).key_stop());
-        // A free name ready to keep or type over.
-        let suggested = WorkspaceStore::global(cx)
-            .read(cx)
-            .workspaces()
-            .free_name(&clean_name(base));
-        name.update(cx, |input, cx| {
-            input.set_text(suggested, cx);
-            input.select_all_text(cx);
-        });
-        let focus = name.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-        let events = cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
-            InputEvent::Confirm => this.save(window, cx),
-            InputEvent::Cancel => this.close(cx),
-            InputEvent::Changed => {
-                this.error = None;
-                cx.notify();
-            }
-        });
-        let mut subscriptions = crate::redraw::follow(crate::redraw::Stores::WORKSPACES, cx);
-        subscriptions.push(events);
-        Self {
-            open,
-            name,
-            focus: cx.focus_handle(),
-            error: None,
-            renaming: None,
-            rename_error: None,
-            leaving: false,
-            _subscriptions: subscriptions,
-        }
-    }
-
-    /// Saves the open tabs under the typed name (replacing a workspace of that name).
-    /// Closes the panel without a choice (Esc, a press outside): it fades out.
-    fn close(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::replace(&mut self.leaving, true) {
-            cx.emit(PanelEvent::Closed);
-        }
-    }
-
-    /// The panel's one "go" button and Enter in the name box: while a row is being renamed they
-    /// finish that rename, not save the open tabs under the name box's text (#2051).
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.renaming.is_some() {
-            self.finish_rename(window, cx);
-            return;
-        }
-        self.save_tabs(cx);
-    }
-
-    fn save_tabs(&mut self, cx: &mut Context<Self>) {
-        let name = self.name.read(cx).committed_text();
-        let open = &self.open;
-        let result = WorkspaceStore::global(cx).update(cx, |store, cx| {
-            store.update(|w| w.save_window(&name, open), cx)
-        });
-        match result {
-            Ok(name) => cx.emit(PanelEvent::Saved(name)),
-            Err(problem) => {
-                self.error = Some(problem.to_string().into());
-                cx.notify();
-            }
-        }
-    }
-
-    fn start_rename(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| TextInput::new(String::new(), cx).key_stop());
-        input.update(cx, |input, cx| {
-            input.set_text(name.clone(), cx);
-            input.select_all_text(cx);
-        });
-        let focus = input.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-        let events = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
-            InputEvent::Confirm => this.finish_rename(window, cx),
-            InputEvent::Cancel => this.cancel_rename(window, cx),
-            InputEvent::Changed => {
-                this.rename_error = None;
-                cx.notify();
-            }
-        });
-        self.renaming = Some((name, input, events));
-        self.rename_error = None;
-        cx.notify();
-    }
-
-    fn finish_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((from, input, _)) = self.renaming.as_ref() else {
-            return;
-        };
-        let (from, to) = (from.clone(), input.read(cx).committed_text());
-        let result = WorkspaceStore::global(cx)
-            .update(cx, |store, cx| store.update(|w| w.rename(&from, &to), cx));
-        match result {
-            Ok(to) => {
-                cx.emit(PanelEvent::Renamed { from, to });
-                self.cancel_rename(window, cx);
-            }
-            Err(problem) => {
-                self.rename_error = Some(problem.to_string().into());
-                cx.notify();
-            }
-        }
-    }
-
-    fn cancel_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.renaming = None;
-        self.rename_error = None;
-        let focus = self.name.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-        cx.notify();
-    }
-
-    fn render_row(
-        &self,
-        ix: usize,
-        saved: &SavedWorkspace,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let renaming = self
-            .renaming
-            .as_ref()
-            .filter(|(name, _, _)| *name == saved.name)
-            .map(|(_, input, _)| input.clone());
-        if let Some(input) = renaming {
-            return div()
-                .flex()
-                .flex_col()
-                .gap(theme::s_4())
-                .child(field(&input, window, cx))
-                .children(self.rename_error.clone().map(crate::components::error_line))
-                .into_any_element();
-        }
-        let group = SharedString::from(format!("ws-row-{ix}"));
-        let open = saved.name.clone();
-        let update = saved.name.clone();
-        let rename = saved.name.clone();
-        let delete = saved.name.clone();
-        let panes: usize = saved.tabs.iter().map(|t| t.panes.len()).sum();
-        let detail = if panes > saved.tabs.len() {
-            tn!("workspaces.tabs_split", saved.tabs.len(), panes = panes).into_owned()
-        } else {
-            tn!("workspaces.tabs", saved.tabs.len()).into_owned()
-        };
-        let spoken = (saved.name.clone(), detail.clone());
-        div()
-            .id(("ws-row", ix))
-            .debug_selector(move || format!("ws-row-{ix}"))
-            .a11y_lazy(gpui::Role::ListItem, move || {
-                crate::a11y::item_label(&spoken.0, &[&spoken.1])
-            })
-            .group(group.clone())
-            .h(theme::h_row())
-            .px(theme::s_8())
-            .flex()
-            .items_center()
-            .gap(theme::s_8())
-            .rounded(theme::r_8())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::wash()))
-            .child(div().flex_none().child(crate::workspace_icon::draw(
-                &saved.name,
-                saved.icon.as_ref(),
-                theme::icon(),
-            )))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(saved.name.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(theme::fs_12())
-                    .text_color(theme::text_subtle())
-                    .child(detail),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .gap(theme::s_2())
-                    .invisible()
-                    .group_hover(group, gpui::Styled::visible)
-                    // One that keeps up with its window has nothing to update.
-                    .children((!saved.auto).then(|| {
-                        row_button(("ws-update", ix), Icon::Refresh, t!("workspaces.update"))
-                            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                cx.emit(PanelEvent::Update(update.clone()));
-                            }))
-                    }))
-                    .child(
-                        row_button(("ws-rename", ix), Icon::Rename, t!("workspaces.rename"))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.start_rename(rename.clone(), window, cx);
-                            })),
-                    )
-                    .child(
-                        row_button(("ws-delete", ix), Icon::Trash, t!("workspaces.delete"))
-                            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                cx.emit(PanelEvent::Delete(delete.clone()));
-                            })),
-                    ),
-            )
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                cx.emit(PanelEvent::Open(open.clone()));
-            }))
-            .into_any_element()
-    }
-}
-
-/// A text field in the panel, growing with its row.
-fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> impl IntoElement {
-    crate::components::field(input, window, cx)
-        .flex_1()
-        .min_w_0()
-}
-
-/// A saved workspace's update, rename and delete buttons: 24 px icon buttons with their tooltip.
-fn row_button(
-    id: impl Into<gpui::ElementId>,
-    icon: Icon,
-    tip: impl std::fmt::Display,
-) -> crate::components::IconButton {
-    let tip = tip.to_string();
-    crate::components::IconButton::new(id, icon, tip.clone())
-        .size(crate::components::IconButtonSize::Compact)
-        .icon_color(theme::text_subtle())
-        .tooltip(crate::workspace::tooltip(tip))
-}
-
-impl Render for WorkspacesPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::redraw::drawing(cx.entity_id());
-        let list: Vec<SavedWorkspace> = WorkspaceStore::global(cx)
-            .read(cx)
-            .workspaces()
-            .list()
-            .to_vec();
-        let typed = clean_name(self.name.read(cx).text());
-        let replaces = list
-            .iter()
-            .any(|w| w.name.to_lowercase() == typed.to_lowercase());
-        let rows: Vec<gpui::AnyElement> = list
-            .iter()
-            .enumerate()
-            .map(|(ix, saved)| self.render_row(ix, saved, window, cx))
-            .collect();
-        let empty = rows.is_empty();
-        crate::components::Dialog::new("workspaces-panel", t!("workspaces.title").into_owned())
-            .width(crate::components::DialogWidth::Form)
-            .message(t!("workspaces.intro").into_owned())
-            .leaving(self.leaving.then(|| "workspaces-leave".into()))
-            .focus_scope(&self.focus)
-            .on_dismiss(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| this.close(cx)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme::s_8())
-                    .child(field(&self.name, window, cx))
-                    .child(
-                        // Beside the name box, at its height.
-                        crate::components::Button::new(
-                            "workspaces-save",
-                            if self.renaming.is_some() {
-                                t!("workspaces.rename").into_owned()
-                            } else if replaces {
-                                t!("workspaces.replace").into_owned()
-                            } else {
-                                t!("workspaces.save").into_owned()
-                            },
-                        )
-                        .variant(crate::components::ButtonVariant::Primary)
-                        .size(crate::components::ButtonSize::Regular)
-                        .key_stop()
-                        .on_click(
-                            cx.listener(|this, _: &ClickEvent, window, cx| this.save(window, cx)),
-                        ),
-                    ),
-            )
-            // Read out as it appears: a screen reader hears why the name was refused.
-            .children(self.error.clone().map(|error| {
-                div()
-                    .id("workspaces-error")
-                    .a11y_live(gpui::Role::Alert, error.clone())
-                    .child(crate::components::error_line(error))
-            }))
-            .child(
-                theme::type_panel_label(div().pt(theme::s_4()))
-                    .child(t!("workspaces.saved").into_owned()),
-            )
-            .child(
-                div()
-                    .id("workspaces-list")
-                    .max_h(crate::theme::scaled_px(320.))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::s_2())
-                    .when(empty, |d| {
-                        d.child(
-                            div()
-                                .h(theme::h_row())
-                                .px(theme::s_8())
-                                .flex()
-                                .items_center()
-                                .text_color(theme::text_subtle())
-                                .child(t!("workspaces.none").into_owned()),
-                        )
-                    })
-                    .children(rows),
-            )
-    }
-}
-
-impl Focusable for WorkspacesPanel {
-    fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
-        self.name.read(cx).focus_handle(cx)
     }
 }

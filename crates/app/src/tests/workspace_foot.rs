@@ -11,10 +11,11 @@ use std::sync::Arc;
 
 use gpui::{Bounds, ExternalPaths, FileDropEvent, Modifiers, Pixels, point, px, size};
 
-use super::tabs::{save_workspace_as, workspaces_panel_shown};
+use super::tabs::{save_workspace_as, workspace_card_shown, workspaces_error};
 use super::*;
 use crate::saved_workspaces::{SavedWorkspace, WorkspaceStore};
 use crate::settings::{Settings, SettingsStore, SidebarSection, TabLayout};
+use crate::workspace::OpenWorkspaces;
 use crate::workspace_icon::WorkspaceIcon;
 
 fn p(path: &str) -> PathBuf {
@@ -112,7 +113,7 @@ fn icon(name: &str) -> String {
 /// Saves the open tabs as `name` with the row's "+".
 fn save_as(cx: &mut VisualTestContext, name: &str) {
     click(cx, "foot-save-workspace");
-    assert!(workspaces_panel_shown(cx), "+ asks for a name");
+    assert!(workspace_card_shown(cx), "+ asks for a name");
     save_workspace_as(cx, name);
     refresh(cx);
 }
@@ -306,9 +307,8 @@ fn a_workspaces_menu_changes_it(cx: &mut TestAppContext) {
     side_menus::right_click(cx, &icon("Work"));
     side_menus::pick(cx, &t!("workspaces.rename"));
     refresh(cx);
-    assert!(workspaces_panel_shown(cx), "renamed in the panel");
+    assert!(workspace_card_shown(cx), "renamed on the card");
     save_workspace_as(cx, "Office");
-    cx.simulate_keystrokes("escape");
     refresh(cx);
     assert!(drawn(cx, &icon("Office")) && !drawn(cx, &icon("Work")));
     assert_eq!(first(cx).as_deref(), Some("Office"), "still the first");
@@ -324,6 +324,185 @@ fn a_workspaces_menu_changes_it(cx: &mut TestAppContext) {
     assert_eq!(first(cx).as_deref(), Some("Office"));
 }
 
+/// Drags `path` from another program and lets it go on the button `selector`.
+fn let_go_on(cx: &mut VisualTestContext, selector: &str, path: &str) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_event(FileDropEvent::Entered {
+        position: at,
+        paths: ExternalPaths(vec![p(path)].into()),
+    });
+    let over = at + point(px(1.), px(0.));
+    cx.simulate_event(FileDropEvent::Pending { position: over });
+    cx.run_until_parked();
+    cx.simulate_event(FileDropEvent::Submit { position: over });
+    cx.run_until_parked();
+}
+
+/// What a button takes shrinks into its icon, but not when the drop did nothing or is asked about
+/// first.
+#[gpui::test]
+fn what_is_let_go_goes_into_the_icon(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Vertical);
+    let landed =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| crate::explorer::landed_for_test(cx));
+    let_go_on(cx, "shelf-row", r"C:\x\f0.txt");
+    assert_eq!(landed(cx).as_deref(), Some("shelf"));
+    let_go_on(cx, "shelf-row", r"C:\x\f0.txt");
+    assert_eq!(landed(cx), None, "it is on the shelf already");
+
+    change(cx, |st| st.confirm_recycle = true);
+    let_go_on(cx, "open-recycle", r"C:\x\f0.txt");
+    assert_eq!(landed(cx), None, "asked about first");
+    cx.simulate_keystrokes("escape");
+    refresh(cx);
+    change(cx, |st| st.confirm_recycle = false);
+    let_go_on(cx, "open-recycle", r"C:\x\f0.txt");
+    assert_eq!(landed(cx).as_deref(), Some("foot-recycle"));
+}
+
+/// "+" opens a card over the row with a name to take or type over, and closes it again. It says
+/// how many tabs are kept; the choices of icon are folded away until its icon is clicked. A name
+/// another workspace has can't be saved, and says so.
+#[gpui::test]
+fn a_workspace_is_made_on_a_small_card(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, TabLayout::Vertical);
+    open(&ws, cx, r"C:\x");
+    click(cx, "foot-save-workspace");
+    let card = bounds(cx, "workspace-card");
+    let row = bounds(cx, "sidebar-foot");
+    assert!(card.bottom() <= row.top(), "over the row: {card:?} {row:?}");
+    assert!((card.left() - row.left()).abs() < px(1.));
+    assert!(!drawn(cx, "icon-choice-0"));
+    super::screen::connect(cx);
+    let says = tn!("workspaces.keeps_tabs", 2_usize).into_owned();
+    let read = super::screen::Screen::read(cx);
+    let dialog = read.with_role("Dialog").next().expect("the card");
+    assert_eq!(dialog.description(), says);
+    click(cx, "foot-save-workspace");
+    assert!(!workspace_card_shown(cx), "again: closed");
+    assert!(saved(cx, "w + 1").is_none());
+
+    click(cx, "foot-save-workspace");
+    cx.simulate_keystrokes("enter");
+    refresh(cx);
+    let first = saved(cx, "w + 1").expect("the name offered");
+    assert!(drawn(cx, &icon("w + 1")));
+
+    click(cx, "foot-save-workspace");
+    save_workspace_as(cx, "W + 1");
+    assert_eq!(
+        workspaces_error(cx),
+        Some(t!("workspaces.name_taken").into_owned())
+    );
+    assert!(workspace_card_shown(cx), "still open");
+    click(cx, "workspace-card-icon");
+    assert!(drawn(cx, "icon-choice-0"), "the icons to pick from");
+    click(cx, "icon-choice-1");
+    click(cx, "tag-color-7");
+    assert!(workspace_card_shown(cx), "a choice leaves it open");
+    cx.simulate_keystrokes("escape");
+    refresh(cx);
+    assert!(!workspace_card_shown(cx));
+
+    // The next one has another color.
+    click(cx, "foot-save-workspace");
+    save_workspace_as(cx, "Next");
+    refresh(cx);
+    let next = saved(cx, "Next").expect("saved");
+    assert_ne!(next.color(), first.color());
+}
+
+/// "+" does the same beside the Settings page, with the mouse and with a screen reader.
+#[gpui::test]
+fn the_card_opens_beside_settings(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Vertical);
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    refresh(cx);
+    click(cx, "foot-save-workspace");
+    assert!(workspace_card_shown(cx), "opened with a click");
+    cx.simulate_keystrokes("escape");
+    refresh(cx);
+    assert!(!workspace_card_shown(cx));
+    super::screen::expand(cx, &t!("workspaces.save_these"));
+    refresh(cx);
+    assert!(workspace_card_shown(cx), "opened by a screen reader");
+}
+
+/// The card opens where its workspaces are drawn: over the row, beside the collapsed sidebar's
+/// "+" and under the title row's button, all of it in the window, however low that is.
+#[gpui::test]
+fn the_card_is_in_the_window(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Horizontal);
+    save_as(cx, "Work");
+    let card = |cx: &mut VisualTestContext| {
+        super::tabs::open_workspace_card(cx);
+        click(cx, "workspace-card-icon");
+        let card = bounds(cx, "workspace-card");
+        let window = cx.update(|window, _| window.viewport_size());
+        assert!(card.left() >= px(0.) && card.right() <= window.width);
+        assert!(
+            card.top() >= px(0.) && card.bottom() <= window.height,
+            "{card:?}"
+        );
+        assert!(drawn(cx, "workspace-card-done"));
+        cx.simulate_keystrokes("escape");
+        refresh(cx);
+        card
+    };
+    card(cx);
+    cx.simulate_resize(size(px(700.), px(300.)));
+    refresh(cx);
+    card(cx);
+    cx.simulate_resize(size(px(1300.), px(800.)));
+    change(cx, |st| st.sidebar_collapsed = true);
+    let column = bounds(cx, "sidebar-column").right();
+    assert!(card(cx).left() > px(0.) && column < px(100.));
+}
+
+/// With more icons than there is room for, a window that opens on tabs in no workspace shows the
+/// icon for those, the last one.
+#[gpui::test]
+fn the_icon_of_what_is_shown_is_in_view_from_the_start(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Horizontal);
+    change(cx, |st| st.set_hidden(SidebarSection::Shelf, false));
+    cx.update(|_, cx| {
+        WorkspaceStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |w| {
+                    for ix in 0..12 {
+                        w.save(&format!("W{ix}"), Vec::new(), 0).expect("saved");
+                    }
+                },
+                cx,
+            );
+        });
+    });
+    refresh(cx);
+    let row = bounds(cx, "foot-workspaces");
+    let unsaved = bounds(cx, "foot-unsaved");
+    assert!(
+        unsaved.right() <= row.right() + px(3.),
+        "{unsaved:?} {row:?}"
+    );
+}
+
+/// The command and "More workspaces…" list the workspaces, with the one shown first among them.
+#[gpui::test]
+fn the_command_lists_the_workspaces(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Horizontal);
+    cx.dispatch_action(OpenWorkspaces);
+    refresh(cx);
+    let empty = side_menus::labels(cx).expect("a list without any too");
+    assert_eq!(empty, [t!("workspaces.save_tabs").into_owned()]);
+    cx.simulate_keystrokes("escape");
+    refresh(cx);
+    save_as(cx, "Work");
+    cx.dispatch_action(OpenWorkspaces);
+    refresh(cx);
+    let listed = side_menus::labels(cx).expect("the list");
+    assert_eq!(listed[0], "Work", "{listed:?}");
+}
+
 /// A picture let go on a workspace's icon becomes it: the file stays where it is, and Undo brings
 /// the letter back. A folder isn't taken.
 #[gpui::test]
@@ -337,18 +516,7 @@ fn a_picture_dropped_on_a_workspace_becomes_its_icon(cx: &mut TestAppContext) {
     );
     let (_ws, cx) = window_on(cx, Arc::clone(&fs), TabLayout::Horizontal);
     save_as(cx, "Work");
-    let drop_on = |cx: &mut VisualTestContext, path: &str| {
-        let at = bounds(cx, &icon("Work")).center();
-        cx.simulate_event(FileDropEvent::Entered {
-            position: at,
-            paths: ExternalPaths(vec![p(path)].into()),
-        });
-        let over = at + point(px(1.), px(0.));
-        cx.simulate_event(FileDropEvent::Pending { position: over });
-        cx.run_until_parked();
-        cx.simulate_event(FileDropEvent::Submit { position: over });
-        cx.run_until_parked();
-    };
+    let drop_on = |cx: &mut VisualTestContext, path: &str| let_go_on(cx, &icon("Work"), path);
     drop_on(cx, r"C:\w\notes");
     refresh(cx);
     assert!(saved(cx, "Work").expect("saved").icon.is_none());
@@ -545,8 +713,8 @@ fn the_shelf_opens_over_the_row(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "shelf-row") && drawn(cx, "open-recycle"));
 }
 
-/// The icons to pick from are walked with the arrows, starting on the one the workspace has, and
-/// Enter gives it.
+/// The icons and the colors to pick from are walked with the arrows, starting on what the
+/// workspace has, and Enter gives it both.
 #[gpui::test]
 fn an_icon_is_picked_with_the_keyboard(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx, TabLayout::Horizontal);
@@ -569,20 +737,27 @@ fn an_icon_is_picked_with_the_keyboard(cx: &mut TestAppContext) {
     let on = super::screen::Screen::read(cx)
         .focused()
         .map(|n| n.label().to_owned());
-    assert_eq!(on, Some(t!("net.folder").into_owned()), "read by its name");
+    assert_eq!(on, Some(t!("home.title").into_owned()), "read by its name");
+    let color = saved(cx, "Work").expect("saved").color();
     enter(cx);
-    let second = saved(cx, "Work").expect("saved").icon;
-    assert!(matches!(second, Some(WorkspaceIcon::Glyph(_))));
-    assert!(!drawn(cx, "icon-choice-0"), "picking closes it");
-    // Opened again it is on that one: one to the left is the one before.
+    let second = saved(cx, "Work").expect("saved");
+    assert!(matches!(second.icon, Some(WorkspaceIcon::Glyph(_))));
+    assert_eq!(second.color(), color);
+    assert!(!drawn(cx, "icon-choice-0"), "Enter closes it");
+    // Opened again it is on that one: one to the left is the one before. The colors are the stop
+    // before the icons.
     open_picker(cx);
-    cx.simulate_keystrokes("left");
+    cx.simulate_keystrokes("left shift-tab right tab");
     enter(cx);
-    let first = saved(cx, "Work").expect("saved").icon;
-    assert!(first.is_some() && first != second);
+    let first = saved(cx, "Work").expect("saved");
+    assert_eq!(first.icon, Some(WorkspaceIcon::Dot));
+    assert_ne!(first.color(), color);
+    undo(cx);
+    let back = saved(cx, "Work").expect("saved");
+    assert_eq!((back.color(), back.icon), (second.color(), second.icon));
     open_picker(cx);
-    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("left escape");
     refresh(cx);
     assert!(!drawn(cx, "icon-choice-0"));
-    assert_eq!(saved(cx, "Work").expect("saved").icon, first);
+    assert_eq!(saved(cx, "Work").expect("saved").color(), color);
 }

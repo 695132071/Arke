@@ -8,11 +8,10 @@
 
 use std::sync::Arc;
 
-use super::tabs::{click_row_button, keep_as_saved, save_workspace_as, workspaces_panel_shown};
+use super::tabs::{keep_as_saved, pick_for_workspace, save_workspace, workspace_card_shown};
 use super::*;
 use crate::saved_workspaces::{SavedWorkspace, WorkspaceStore};
 use crate::settings::SettingsStore;
-use crate::workspace::OpenWorkspaces;
 
 fn p(path: &str) -> PathBuf {
     PathBuf::from(path)
@@ -87,24 +86,18 @@ fn shown(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<PathBuf> {
     })
 }
 
-/// "Update with current tabs" on a saved workspace's row puts the open tabs in it, under its own
+/// "Update with current tabs" in a saved workspace's menu puts the open tabs in it, under its own
 /// name and in its place; the toast's Undo puts back the tabs it had (#445).
 #[gpui::test]
 fn a_saved_workspace_is_updated_with_the_open_tabs(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx, folders(&[r"C:\w", r"C:\x", r"C:\y"]), r"C:\w");
     for name in ["Work", "Other"] {
-        cx.dispatch_action(OpenWorkspaces);
-        cx.run_until_parked();
-        save_workspace_as(cx, name);
+        save_workspace(cx, name);
         keep_as_saved(cx, name);
     }
     open_tabs(&ws, cx, &[r"C:\x", r"C:\y"]);
 
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    assert!(workspaces_panel_shown(cx), "panel open");
-    click_row_button(cx, "ws-update-0");
-    assert!(!workspaces_panel_shown(cx), "updating closes the panel");
+    pick_for_workspace(cx, "Work", &t!("workspaces.update"));
     assert_eq!(saved_names(cx), ["Work", "Other"], "same name, same place");
     let work = saved(cx, "Work").expect("still saved");
     assert_eq!(saved_folders(&work), [p(r"C:\w"), p(r"C:\x"), p(r"C:\y")]);
@@ -171,9 +164,7 @@ fn a_workspace_brings_back_the_expanded_folders(cx: &mut TestAppContext) {
     let expanded = vec!["alpha".to_owned(), sep(&["alpha", "inner"])];
     assert_eq!(view.update(cx, |v, _| v.tree_expanded()), expanded);
 
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    save_workspace_as(cx, "Tree");
+    save_workspace(cx, "Tree");
     let tree = saved(cx, "Tree").expect("saved");
     assert_eq!(tree.tabs[0].expanded, std::slice::from_ref(&expanded));
     assert!(
@@ -280,9 +271,7 @@ fn the_tabs_a_workspace_replaced_come_back_together(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
     };
-    cx.dispatch_action(OpenWorkspaces);
-    cx.run_until_parked();
-    save_workspace_as(cx, "Start");
+    save_workspace(cx, "Start");
     keep_as_saved(cx, "Start");
     for path in &names[1..] {
         open(cx, path);
@@ -322,7 +311,7 @@ fn the_tabs_a_workspace_replaced_come_back_together(cx: &mut TestAppContext) {
     assert!(shown(&ws, cx).contains(&p(r"C:\closed")));
 }
 
-/// A tab's menu has "Save tabs as workspace…": the panel opens offering a name made from the tabs
+/// A tab's menu has "Save tabs as workspace…": the card opens offering a name made from the tabs
 /// (the first one that isn't pinned, and how many more), and the saved workspace is then listed in
 /// the menu, opened with one pick (#829).
 #[gpui::test]
@@ -341,7 +330,7 @@ fn the_tab_menu_saves_and_opens_workspaces(cx: &mut TestAppContext) {
 
     let save = t!("workspaces.save_tabs").into_owned();
     side_menus::run_tab_menu(cx, 0, &save);
-    assert!(workspaces_panel_shown(cx), "the panel opens");
+    assert!(workspace_card_shown(cx), "the card opens");
     // The offered name is kept as it is.
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -372,7 +361,7 @@ fn the_tab_menu_saves_and_opens_workspaces(cx: &mut TestAppContext) {
 }
 
 /// The Tabs heading's menu in the sidebar has the same rows, and past eight saved workspaces
-/// the rest are behind "More workspaces…", which opens the panel (#829).
+/// the rest are behind "More workspaces…", which lists them all (#829).
 #[gpui::test]
 fn the_tabs_heading_lists_the_first_workspaces(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx, folders(&[r"C:\w"]), r"C:\w");
@@ -386,9 +375,7 @@ fn the_tabs_heading_lists_the_first_workspaces(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     for ix in 1..=9 {
-        cx.dispatch_action(OpenWorkspaces);
-        cx.run_until_parked();
-        save_workspace_as(cx, &format!("W{ix}"));
+        save_workspace(cx, &format!("W{ix}"));
     }
     side_menus::right_click(cx, "tabs-header");
     let labels = side_menus::labels(cx).expect("the heading's menu opens");
@@ -397,7 +384,8 @@ fn the_tabs_heading_lists_the_first_workspaces(cx: &mut TestAppContext) {
     assert!(labels.contains(&"W8".to_owned()), "{labels:?}");
     assert!(!labels.contains(&"W9".to_owned()), "{labels:?}");
     side_menus::pick(cx, &more);
-    assert!(workspaces_panel_shown(cx), "the panel opens");
+    let all = side_menus::labels(cx).expect("the list opens");
+    assert!(all.contains(&"W9".to_owned()), "{all:?}");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
 }

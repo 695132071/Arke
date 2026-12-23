@@ -274,10 +274,8 @@ it	view.sort
 it	welcome.sum_pins
 it	whats_new.not_installed_tag
 it	window.restore
-it	workspaces.delete
 it	workspaces.name_hint
 it	workspaces.rename
-it	workspaces.save
 pl	a11y.address
 pl	a11y.clear_filter
 pl	a11y.select_item
@@ -551,10 +549,8 @@ pl	view.sort
 pl	welcome.sum_pins
 pl	whats_new.not_installed_tag
 pl	window.restore
-pl	workspaces.delete
 pl	workspaces.name_hint
 pl	workspaces.rename
-pl	workspaces.save
 uk	a11y.address
 uk	a11y.clear_filter
 uk	a11y.select_item
@@ -821,10 +817,8 @@ uk	view.sort
 uk	welcome.sum_pins
 uk	whats_new.not_installed_tag
 uk	window.restore
-uk	workspaces.delete
 uk	workspaces.name_hint
 uk	workspaces.rename
-uk	workspaces.save
 vi	a11y.address
 vi	a11y.clear_filter
 vi	a11y.select_item
@@ -1096,7 +1090,5 @@ vi	view.sort
 vi	welcome.sum_pins
 vi	whats_new.not_installed_tag
 vi	window.restore
-vi	workspaces.delete
 vi	workspaces.name_hint
 vi	workspaces.rename
-vi	workspaces.save

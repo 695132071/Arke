@@ -2730,22 +2730,20 @@ impl Explorer {
     }
 
     /// Files let go on the Recycle Bin (`dnd.rs`): recycled, or deleted permanently, asking first
-    /// as the Delete key does.
+    /// as the Delete key does. Whether they are on their way already.
     pub(crate) fn delete_dropped(
         &mut self,
         paths: Vec<PathBuf>,
         recycle: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if paths.is_empty() {
-            return;
-        }
-        self.delete_paths(paths, recycle, None, window, cx);
+    ) -> bool {
+        !paths.is_empty() && self.delete_paths(paths, recycle, None, window, cx)
     }
 
     /// Recycles or deletes `paths`; `reselect` is the selection's names and where the item after
-    /// them is without them ([`Self::place_once_gone`]), for the list to select it.
+    /// them is without them ([`Self::place_once_gone`]), for the list to select it. Whether they
+    /// are on their way already: not when it asks first.
     fn delete_paths(
         &mut self,
         paths: Vec<PathBuf>,
@@ -2753,9 +2751,9 @@ impl Explorer {
         reselect: Option<(Vec<Arc<str>>, usize)>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if paths.iter().any(|p| self.refused_in_archive(p, cx)) {
-            return;
+            return false;
         }
         // Servers and archives have no Recycle Bin: deleting there is permanent, so it always
         // asks.
@@ -2797,7 +2795,9 @@ impl Explorer {
             self.ask_recycle(paths, follow, window, cx);
         } else {
             self.run_op(FileOp::Delete { paths, recycle }, follow, cx);
+            return true;
         }
+        false
     }
 
     /// Deleted items have left the list: select the item after them, or the last one left, so

@@ -16,6 +16,7 @@ use crate::explorer::Explorer;
 use crate::settings::SettingsStore;
 use crate::shell::PlaceKind;
 use crate::workspace::Workspace;
+use crate::workspace::workspace_card::For as CardFor;
 
 /// What is said once `name` is ejected. A disc drive stays in place with its tray open, so
 /// "safe to remove" (the words for a USB drive) would be wrong (#1997).
@@ -384,9 +385,10 @@ impl Workspace {
             SidebarAction::NewTab => {
                 self.open_palette(&super::super::OpenPalette, window, cx);
             }
-            SidebarAction::SaveWorkspace | SidebarAction::MoreWorkspaces => {
-                self.open_workspaces(window, cx);
+            SidebarAction::SaveWorkspace => {
+                self.open_workspace_card(CardFor::New, window, cx);
             }
+            SidebarAction::MoreWorkspaces => self.open_workspaces(window, cx),
             // The one shown now too: without "Remember tabs automatically" it opens as it was
             // saved again.
             SidebarAction::OpenWorkspace { name, .. } => {
@@ -406,10 +408,10 @@ impl Workspace {
                 Self::set_start_workspace((!on).then_some(name), cx);
             }
             SidebarAction::RenameWorkspace(name) => {
-                self.rename_workspace(name, window, cx);
+                self.open_workspace_card(CardFor::Rename(name), window, cx);
             }
             SidebarAction::WorkspaceIcon(name) => {
-                self.pick_workspace_icon(name, window, cx);
+                self.open_workspace_card(CardFor::Icon(name), window, cx);
             }
             SidebarAction::DeleteWorkspace(name) => self.delete_workspace(&name, cx),
             SidebarAction::DeleteUnsavedTabs => self.delete_unsaved_tabs(cx),

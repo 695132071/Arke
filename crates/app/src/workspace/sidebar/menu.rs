@@ -31,7 +31,7 @@ use crate::shell::{Access, Place, PlaceKind};
 use crate::theme::{self, UiFont as _};
 use crate::workspace::{Tab, Workspace};
 
-/// How many saved workspaces a tab's menu lists by name; the rest are in the Workspaces panel.
+/// How many saved workspaces a tab's menu lists by name; the rest are in the list of them all.
 const MENU_WORKSPACES: usize = 8;
 
 /// Where a folder's menu was opened, for [`Workspace::folder_menu`].
@@ -221,12 +221,7 @@ fn workspace_picture(action: &SidebarAction, cx: &App) -> Option<AnyElement> {
     match action {
         SidebarAction::OpenWorkspace { name, .. } => {
             let store = crate::saved_workspaces::WorkspaceStore::try_global(cx)?;
-            let saved = store.read(cx).workspaces().get(name)?;
-            Some(crate::workspace_icon::draw(
-                name,
-                saved.icon.as_ref(),
-                theme::icon(),
-            ))
+            Some(store.read(cx).workspaces().get(name)?.draw(theme::icon()))
         }
         SidebarAction::OpenUnsavedTabs { .. } => {
             Some(crate::workspace_icon::draw_unsaved(theme::icon()))
@@ -710,7 +705,7 @@ fn menu_detail(action: &SidebarAction) -> Option<SharedString> {
             .as_folder()
             .and_then(arke_core::path::parent)
             .map(|p| arke_core::path::shown_text(&p).into()),
-        // How many tabs a saved workspace opens, as its row in the Workspaces panel says.
+        // How many tabs a saved workspace opens.
         SidebarAction::OpenWorkspace { tabs, .. } | SidebarAction::OpenUnsavedTabs { tabs, .. } => {
             Some(tn!("workspaces.tabs", *tabs).into_owned().into())
         }

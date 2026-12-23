@@ -1840,6 +1840,11 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "a drag; GPUI refreshes the window on every move of a drag",
     ),
     (
+        "explorer/dnd.rs Landing",
+        "what a drop puts in the icon it was let go on; GPUI refreshes the window on a drop, and \
+         the sidebar asks for each frame while it goes in",
+    ),
+    (
         "explorer/dnd.rs EdgeScrolling",
         "an edge scroll running; never drawn",
     ),
@@ -2233,6 +2238,7 @@ const TEST_HOOKS: &[(&str, &str)] = &[
     ("app/explorer/dnd.rs decide_for_test", OUTSIDE),
     ("app/explorer/dnd.rs drop_for_test", OUTSIDE),
     ("app/explorer/dnd.rs drop_hover_for_test", INSIDE),
+    ("app/explorer/dnd.rs landed_for_test", MOTION),
     ("app/explorer/dnd.rs on_row_mouse_down_for_test", OUTSIDE),
     ("app/explorer/filters.rs panel_geometry_for_test", DRAWN),
     ("app/explorer/marquee.rs grid_left_for_test", DRAWN),

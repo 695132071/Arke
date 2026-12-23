@@ -356,6 +356,56 @@ impl Swell {
     }
 }
 
+/// What was let go at `from` on an icon that takes it ([`Swell`]), shrinking into that icon: at
+/// linear progress `t` of the cue fired as it was let go, drawn by `draw` at a size (`size` at
+/// first), over everything. Put in the icon's box, which must be `relative`: it ends in the middle
+/// of it. Only in the window it was let go in, not in another one's icon of the same place. What
+/// the drop does never waits for this.
+pub fn shrink_into(
+    t: f32,
+    (window_id, from): (gpui::WindowId, gpui::Point<gpui::Pixels>),
+    size: gpui::Pixels,
+    draw: impl FnOnce(gpui::Pixels) -> AnyElement,
+) -> AnyElement {
+    /// How large it is as it goes, and from where on it fades.
+    const LEFT: f32 = 0.24;
+    const FADES: f32 = 0.7;
+    let way = 2.0_f32.mul_add(-t, 3.) * t * t;
+    let size = size * (1. - LEFT).mul_add(-way, 1.);
+    let faint = 0.9_f32.mul_add(-((t - FADES) / (1. - FADES)).max(0.), 1.);
+    let picture = div().opacity(faint).child(draw(size)).into_any_element();
+    let layer = gpui::canvas(
+        move |bounds, window, cx| {
+            if window.window_handle().window_id() != window_id {
+                return None;
+            }
+            let to = bounds.center();
+            let at = gpui::point(
+                from.x + (to.x - from.x) * way - size / 2.,
+                from.y + (to.y - from.y) * way - size / 2.,
+            );
+            let mut picture = picture;
+            let room = gpui::size(size, size).map(gpui::AvailableSpace::Definite);
+            picture.prepaint_as_root(at, room, window, cx);
+            Some(picture)
+        },
+        |_, picture, window, cx| {
+            if let Some(mut picture) = picture {
+                picture.paint(window, cx);
+            }
+        },
+    );
+    gpui::deferred(layer.absolute().top_0().left_0().size_full())
+        .with_priority(1)
+        .into_any_element()
+}
+
+/// How large an icon that has just come is drawn at linear progress `t`: it springs in from small.
+pub fn arrive(t: f32) -> f32 {
+    const FROM: f32 = 0.3;
+    (1. - FROM).mul_add(spring(t), FROM)
+}
+
 /// Rows just revealed under their heading (a tree node, a sidebar section, the Shelf) at linear
 /// progress `t` of a cue: each fades in as it drops from [`NUDGE`] above, eased out. The box each
 /// row is put in has no id, so nothing inside it is mounted anew when the rows are drawn without

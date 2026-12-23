@@ -61,7 +61,7 @@ mod tiles;
 mod tree;
 
 pub(super) use favorites::{favorite_label, home_favorites, recycle_menu};
-pub(super) use foot::Shape;
+pub(super) use foot::{Place as DrawnAt, Shape, noting};
 pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};
 pub(super) use sections::{section_hidden, section_label, section_menu};
@@ -148,8 +148,8 @@ pub(super) enum SidebarAction {
     /// A new tab, from the "All tabs" list when the title row had no room for "+".
     NewTab,
 
-    /// "Save tabs as workspace…" in a tab's menu and the Tabs heading's: the Workspaces panel,
-    /// its name box offering a name made from the tabs.
+    /// "Save tabs as workspace…" in a tab's menu and the Tabs heading's: the card for a new
+    /// workspace, which offers a name made from the tabs.
     SaveWorkspace,
     /// A saved workspace listed in a tab's menu, opened in one step; `tabs`: how many it has,
     /// shown beside its name.
@@ -183,7 +183,7 @@ pub(super) enum SidebarAction {
     DeleteWorkspace(String),
     DeleteUnsavedTabs,
     /// "More workspaces…" after the saved workspaces a tab's menu lists, when there are more:
-    /// the Workspaces panel.
+    /// the list of them all.
     MoreWorkspaces,
     /// The command palette (Ctrl+Shift+P), from a tab's menu with the tabs in the title bar.
     OpenCommandPalette,
@@ -356,6 +356,8 @@ pub(super) struct SidebarProps {
     pub(super) nav_tips: (String, String),
     /// The saved workspace this window shows, named after the Tabs heading (#269).
     pub(super) workspace_name: Option<String>,
+    /// The card for a new workspace is open: "+" stays marked, and closes it.
+    pub(super) making_workspace: bool,
     /// The window's tabs.
     pub(super) tabs: TabsSnapshot,
 }
@@ -603,13 +605,18 @@ pub(crate) struct Sidebar {
     pub(super) shelf_cue: crate::motion::Cue,
     /// The icons a drag is over, which grow while it would be let go on them.
     pub(super) swell: crate::motion::Swell,
+    /// The workspace just made, whose icon springs in.
+    arrived: (Option<String>, crate::motion::Cue),
     /// The workspaces' icons in the bottom row, and the one it last scrolled to: the current one,
     /// once each time it changes.
     pub(super) foot_scroll: gpui::ScrollHandle,
-    foot_revealed: std::cell::RefCell<Option<String>>,
-    /// Where the current workspace's icon and the tabs' heading are: their list opens there.
+    foot_revealed: std::cell::RefCell<Option<(Option<String>, usize)>>,
+    /// Where the current workspace's icon and the tabs' heading are: their list opens there. The
+    /// bottom row (the full sidebar's only) and its "+": a workspace's card does.
     foot_here: foot::Place,
     heading_at: foot::Place,
+    pub(super) foot_row: foot::Place,
+    pub(super) foot_plus: foot::Place,
     /// A cue drawn in the sidebar is still playing: the sidebar's `render` asks for the next
     /// frame once it is drawn (the functions that draw its rows have no `Window`; see
     /// `Sidebar::cue_progress`).
@@ -691,10 +698,13 @@ impl Sidebar {
             group_cue: (None, crate::motion::Cue::default()),
             shelf_cue: crate::motion::Cue::default(),
             swell: crate::motion::Swell::default(),
+            arrived: (None, crate::motion::Cue::default()),
             foot_scroll: ScrollHandle::new(),
             foot_revealed: std::cell::RefCell::default(),
             foot_here: foot::Place::default(),
             heading_at: foot::Place::default(),
+            foot_row: foot::Place::default(),
+            foot_plus: foot::Place::default(),
             frame_wanted: std::cell::Cell::new(false),
             keys: super::sidebar_keys::SidebarKeys::default(),
             places_glide: crate::motion::Glide::default(),
@@ -1225,6 +1235,7 @@ impl Workspace {
             view: Some(self.active_view().clone()),
             nav_tips: (self.nav_tip(true, cx), self.nav_tip(false, cx)),
             workspace_name: self.shown_workspace_name(cx),
+            making_workspace: self.making_workspace(cx),
             tabs,
         }
     }
@@ -1279,6 +1290,15 @@ impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::redraw::drawing(cx.entity_id());
         self.window_scale.set(window.scale_factor());
+        // Each is noted again where it is drawn, if it still is.
+        for place in [
+            &self.foot_here,
+            &self.heading_at,
+            &self.foot_row,
+            &self.foot_plus,
+        ] {
+            place.forget();
+        }
         // The layout editor open: the places' rows note where they are, to slide when the
         // sections change order.
         let editing = crate::layout::marks::on();

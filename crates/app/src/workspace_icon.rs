@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE.
 
-//! A saved workspace's icon: the first letter of its name, one of a few glyphs, or a small picture
-//! made from an icon, a picture, a program or a shortcut dropped on it. The picture itself is kept
-//! with the workspace, not where it came from: the file can go, and is never changed.
+//! A saved workspace's icon: the first letter of its name, a dot or one of a few glyphs in the
+//! workspace's color, or a small picture made from an icon, a picture, a program or a shortcut
+//! dropped on it. The picture itself is kept with the workspace, not where it came from: the file
+//! can go, and is never changed.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -28,13 +29,13 @@ const PICTURE_PX: u32 = 128;
 pub(crate) const GLYPHS: [(&str, Icon); 24] = [
     ("home", Icon::KfHome),
     ("folder", Icon::Folder),
-    ("desktop", Icon::KfGlyphDesktop),
-    ("documents", Icon::KfGlyphDocuments),
-    ("pictures", Icon::KfGlyphPictures),
+    ("desktop", Icon::KfDesktop),
+    ("documents", Icon::KfDocuments),
+    ("pictures", Icon::KfPictures),
     ("camera", Icon::Camera),
-    ("music", Icon::KfGlyphMusic),
-    ("videos", Icon::KfGlyphVideos),
-    ("download", Icon::KfGlyphDownload),
+    ("music", Icon::KfMusic),
+    ("videos", Icon::KfVideos),
+    ("download", Icon::KfDownload),
     ("cloud", Icon::Cloud),
     ("globe", Icon::Globe),
     ("terminal", Icon::Terminal),
@@ -56,6 +57,8 @@ pub(crate) const GLYPHS: [(&str, Icon); 24] = [
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum WorkspaceIcon {
+    /// The workspace's color alone.
+    Dot,
     /// One of [`GLYPHS`], by name.
     Glyph(String),
     Picture(Picture),
@@ -174,14 +177,13 @@ pub(crate) fn may_give_icon(path: &Path) -> bool {
 
 /// The letter a workspace shows without an icon: the first of its name, as it is read (a flag or
 /// a letter with its accent is one).
-fn letter(name: &str) -> String {
+pub(crate) fn letter(name: &str) -> String {
     use unicode_segmentation::UnicodeSegmentation as _;
     name.graphemes(true).next().unwrap_or("?").to_uppercase()
 }
 
-/// The color behind the letter: always the same for one name, so workspaces tell apart at a
-/// glance.
-fn color(name: &str) -> TagColor {
+/// The color of a workspace saved before they had one of their own: always the same for one name.
+pub(crate) fn color_of_name(name: &str) -> TagColor {
     let sum = name.chars().fold(0_usize, |sum, c| {
         sum.wrapping_mul(31).wrapping_add(c as usize)
     });
@@ -220,9 +222,15 @@ pub(crate) fn glyph_label(name: &str) -> String {
     .into_owned()
 }
 
-/// The icon of the workspace `name`, `size` wide.
-pub(crate) fn draw(name: &str, icon: Option<&WorkspaceIcon>, size: Pixels) -> AnyElement {
+/// The icon of the workspace `name`, whose color is `color`, `size` wide.
+pub(crate) fn draw(
+    name: &str,
+    icon: Option<&WorkspaceIcon>,
+    color: TagColor,
+    size: Pixels,
+) -> AnyElement {
     match icon {
+        Some(WorkspaceIcon::Dot) => return draw_dot(color, size),
         Some(WorkspaceIcon::Picture(picture)) => {
             if let Some(image) = picture.decode() {
                 return img(image)
@@ -235,14 +243,20 @@ pub(crate) fn draw(name: &str, icon: Option<&WorkspaceIcon>, size: Pixels) -> An
         }
         Some(WorkspaceIcon::Glyph(glyph)) => {
             if let Some((_, icon)) = GLYPHS.iter().find(|(name, _)| name == glyph) {
-                return tile(name, size)
-                    .child(draw_glyph(*icon, size))
+                return tile(color, size)
+                    .child(
+                        svg()
+                            .path(icon.path())
+                            .flex_none()
+                            .size(size * 0.72)
+                            .text_color(theme::surface()),
+                    )
                     .into_any_element();
             }
         }
         None => {}
     }
-    tile(name, size)
+    tile(color, size)
         .text_size(size * 0.62)
         .line_height(size)
         .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -250,8 +264,25 @@ pub(crate) fn draw(name: &str, icon: Option<&WorkspaceIcon>, size: Pixels) -> An
         .into_any_element()
 }
 
-/// What a letter or a glyph is on, in the color of the workspace `name`.
-fn tile(name: &str, size: Pixels) -> gpui::Div {
+/// A dot of `color` in the middle of the room of an icon.
+pub(crate) fn draw_dot(color: TagColor, size: Pixels) -> AnyElement {
+    div()
+        .size(size)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .size(size * 0.62)
+                .rounded(theme::R_FULL)
+                .bg(theme::tag(color)),
+        )
+        .into_any_element()
+}
+
+/// What a letter or a glyph is on.
+fn tile(color: TagColor, size: Pixels) -> gpui::Div {
     div()
         .relative()
         .size(size)
@@ -260,36 +291,8 @@ fn tile(name: &str, size: Pixels) -> gpui::Div {
         .items_center()
         .justify_center()
         .rounded(size * 0.25)
-        .bg(theme::tag(color(name)))
+        .bg(theme::tag(color))
         .text_color(theme::surface())
-}
-
-/// `icon` in the middle of a tile of `size`. The ones made to go on a folder's front fill less
-/// than half of their own square, below its middle: as large as the others, they are drawn larger
-/// and moved up.
-fn draw_glyph(icon: Icon, size: Pixels) -> gpui::Svg {
-    let on_folder = matches!(
-        icon,
-        Icon::KfGlyphDesktop
-            | Icon::KfGlyphDocuments
-            | Icon::KfGlyphPictures
-            | Icon::KfGlyphMusic
-            | Icon::KfGlyphVideos
-            | Icon::KfGlyphDownload
-    );
-    let glyph = svg()
-        .path(icon.path())
-        .flex_none()
-        .text_color(theme::surface());
-    if !on_folder {
-        return glyph.size(size * 0.72);
-    }
-    let whole = size * 1.6;
-    glyph
-        .absolute()
-        .size(whole)
-        .left((size - whole) * 0.5)
-        .top(size * 0.5 - whole * 0.625)
 }
 
 /// The icon of the tabs no workspace holds: an empty, dashed square, `size` wide.
@@ -335,7 +338,11 @@ mod tests {
     #[test]
     fn icons_are_saved_and_read_back() {
         let picture = WorkspaceIcon::Picture(Picture::of(filled(16, 16, 255)).expect("a picture"));
-        for icon in [picture, WorkspaceIcon::Glyph("camera".into())] {
+        for icon in [
+            picture,
+            WorkspaceIcon::Glyph("camera".into()),
+            WorkspaceIcon::Dot,
+        ] {
             let json = serde_json::to_string(&icon).unwrap();
             assert_eq!(serde_json::from_str::<WorkspaceIcon>(&json).unwrap(), icon);
         }
@@ -352,7 +359,18 @@ mod tests {
         assert_eq!(letter("work"), "W");
         assert_eq!(letter("婚禮"), "婚");
         assert_eq!(letter("e\u{301}t\u{e9}"), "E\u{301}");
-        assert_eq!(color("Work"), color("Work"));
+    }
+
+    /// Workspaces saved before they had a color keep the one they were drawn in.
+    #[test]
+    fn a_name_keeps_its_color() {
+        for (name, color) in [
+            ("Work", TagColor::Orange),
+            ("Photos", TagColor::Orange),
+            ("工作", TagColor::Gray),
+        ] {
+            assert_eq!(color_of_name(name), color, "{name}");
+        }
     }
 
     #[test]

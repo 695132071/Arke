@@ -113,6 +113,8 @@ icons![
     FtArchive => "ft-archive",
     FtSheet => "ft-sheet",
     FtSlides => "ft-slides",
+    // In the corner of an icon that opens choices
+    Corner => "corner",
     // Known folders (favorites tiles)
     KfHome => "kf-home",
     KfUser => "kf-user",
