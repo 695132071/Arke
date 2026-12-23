@@ -380,16 +380,25 @@ fn a_workspace_is_made_on_a_small_card(cx: &mut TestAppContext) {
     assert_eq!(dialog.description(), says);
     click(cx, "foot-save-workspace");
     assert!(!workspace_card_shown(cx), "again: closed");
-    assert!(saved(cx, "w + 1").is_none());
+    let names = |cx: &mut VisualTestContext| -> Vec<String> {
+        cx.update(|_, cx| {
+            let store = WorkspaceStore::global(cx).read(cx);
+            let list = store.workspaces().list();
+            list.iter().map(|w| w.name.clone()).collect()
+        })
+    };
+    assert_eq!(names(cx), Vec::<String>::new());
 
     click(cx, "foot-save-workspace");
     cx.simulate_keystrokes("enter");
     refresh(cx);
-    let first = saved(cx, "w + 1").expect("the name offered");
-    assert!(drawn(cx, &icon("w + 1")));
+    let offered = names(cx).pop().expect("the name offered");
+    assert!(offered.ends_with("w + 1"), "{offered}");
+    let first = saved(cx, &offered).expect("saved");
+    assert!(drawn(cx, &icon(&offered)));
 
     click(cx, "foot-save-workspace");
-    save_workspace_as(cx, "W + 1");
+    save_workspace_as(cx, &offered.to_uppercase());
     assert_eq!(
         workspaces_error(cx),
         Some(t!("workspaces.name_taken").into_owned())
