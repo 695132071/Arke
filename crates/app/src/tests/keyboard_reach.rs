@@ -487,9 +487,9 @@ const SURFACES: &[Surface] = &[
     },
     Surface {
         name: "highlights",
-        kind: Kind::Dialog,
+        kind: Kind::Page,
         open: super::whats_new_steps::open_steps,
-        sources: &["dialog-role:workspace/highlights_page.rs"],
+        sources: &[],
     },
     Surface {
         name: "Quick look",
@@ -724,7 +724,7 @@ const IN_THE_FULL_SIDEBAR: &[&str] = &["sidebar menu"];
 /// Pages that are nothing but their own controls (no search box, no path bar): with the sidebar
 /// collapsed they are the window's only area and F6 rightly stays put, so the changed settings
 /// keep the sidebar for them.
-const ONE_AREA_PAGES: &[&str] = &["welcome page"];
+const ONE_AREA_PAGES: &[&str] = &["highlights", "welcome page"];
 
 /// Opens `surface` in a fresh window set up as `setup` says and checks its kind's rules; the
 /// problems found.

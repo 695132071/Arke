@@ -13,7 +13,7 @@ use crate::build_info::Channel;
 use crate::op_center::OpCenter;
 use crate::settings::SettingsStore;
 use crate::shell::OpOutcome;
-use crate::update::{Release, UpdateError, UpdateState};
+use crate::update::{Release, Stopped, UpdateError, UpdateState};
 use crate::update_quiet::{self, Applied, AsAdmin, Host, Launch, QuitReason, Report};
 
 /// A download the app asked for, which the test finishes.
@@ -89,7 +89,7 @@ impl Host for FakeHost {
     fn apply_as_admin(&self, file: &Path) -> AsAdmin {
         self.as_admin.lock().push(file.to_path_buf());
         if self.admin_refused.load(Ordering::Relaxed) {
-            AsAdmin::NotInstalled("declined".into())
+            AsAdmin::Declined
         } else {
             AsAdmin::Quit
         }
@@ -945,7 +945,11 @@ fn the_card_goes_from_found_to_ready_without_the_available_step(cx: &mut TestApp
 
     host.report(Report::Done(Ok(downloaded("99.0.0"))));
     cx.run_until_parked();
-    let ready = t!("update.ready", version = "99.0.0").into_owned();
+    let ready = format!(
+        "{}\n{}",
+        t!("update.available", version = "99.0.0"),
+        t!("update.ready", version = "99.0.0")
+    );
     assert!(status(cx).contains(&ready), "{:?}", status(cx));
     assert!(buttons(cx).contains(&t!("update.restart").into_owned()));
 }
@@ -978,10 +982,11 @@ fn with_automatic_updates_off_the_card_offers_the_download(cx: &mut TestAppConte
 }
 
 /// An installer for a folder that can't be written without approval (#2165, a per-user install
-/// under a Program Files folder): the card says why it doesn't go in by itself and offers "Update
-/// as administrator" instead of "Restart now". Pressed, the installer runs as administrator
-/// through the host; declined, the card says it wasn't installed and offers to try again; done,
-/// Arke quits for the new version. Nothing runs it otherwise, not even quitting.
+/// under a Program Files folder): the card says Windows will ask, offers "Update" instead of
+/// "Restart now", and says how to have updates install by themselves when asked. Pressed, the
+/// installer runs as administrator through the host; declined, the card says so and that this
+/// version stays, and offers to try again; done, Arke quits for the new version. Nothing runs it
+/// otherwise, not even quitting.
 #[gpui::test]
 fn an_installer_needing_approval_is_offered_as_administrator(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -998,11 +1003,23 @@ fn an_installer_needing_approval_is_offered_as_administrator(cx: &mut TestAppCon
     let setup = PathBuf::from(r"C:\fake\updates\arke-99.1.0-setup.exe");
     host.report(Report::Done(Ok(setup.clone())));
     cx.run_until_parked();
-    assert!(drawn(cx, "update-admin-note"), "says why");
-    screen::connect(cx);
+    let shows = |cx: &mut VisualTestContext, title: &str, line: &str| {
+        screen::connect(cx);
+        let status = screen::Screen::read(cx).labels("Status");
+        let expected = format!("{title}\n{line}");
+        assert!(status.contains(&expected), "{expected:?}: {status:?}");
+    };
+    shows(
+        cx,
+        &t!("update.available", version = "99.1.0"),
+        &t!("update.admin_ready"),
+    );
+    assert!(!drawn(cx, "update-admin-reinstall"), "only when asked");
+    press_as(cx, "Link", &t!("update.admin_how"));
+    assert!(drawn(cx, "update-admin-reinstall"));
     let buttons = screen::Screen::read(cx).labels("Button");
     assert!(
-        buttons.contains(&t!("update.as_admin").into_owned()),
+        buttons.contains(&t!("update.now").into_owned()),
         "{buttons:?}"
     );
     assert!(
@@ -1022,9 +1039,14 @@ fn an_installer_needing_approval_is_offered_as_administrator(cx: &mut TestAppCon
     assert_eq!(*host.as_admin.lock(), std::slice::from_ref(&setup));
     assert!(host.applied().is_empty(), "never run without approval");
     assert!(
-        matches!(state(cx), UpdateState::Canceled(ref r, ref f) if r.version == "99.1.0" && *f == setup)
+        matches!(state(cx), UpdateState::Canceled(ref r, ref f, Stopped::Declined) if r.version == "99.1.0" && *f == setup)
     );
-    assert!(drawn(cx, "update-admin-note"), "still says why");
+    let stays = t!(
+        "update.stays",
+        why = t!("update.declined"),
+        version = crate::build_info::VERSION
+    );
+    shows(cx, &t!("update.canceled", version = "99.1.0"), &stays);
     assert!(!cx.update(|_, cx| crate::update::admin_setup_running(cx)));
 
     // Tried again and approved: Arke quits, and the new version starts.

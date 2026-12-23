@@ -526,6 +526,16 @@ impl Workspace {
         self.show_settings(window, cx);
     }
 
+    /// Whether the active tab shows Settings' page with the update card.
+    pub(super) fn update_card_shown(&self, cx: &App) -> bool {
+        self.settings_open()
+            && self
+                .pages
+                .settings
+                .as_ref()
+                .is_some_and(|page| page.panel.read(cx).category == registry::PageId::About.ix())
+    }
+
     /// Opens Settings on the page that says what Home shows (the button of a Home with every part
     /// hidden, #1551).
     pub(super) fn open_settings_for_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {

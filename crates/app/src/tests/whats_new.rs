@@ -10,7 +10,7 @@ use gpui::Modifiers;
 use super::*;
 use crate::build_info::Channel;
 use crate::settings::SettingsStore;
-use crate::update::{Release, UpdateState};
+use crate::update::{Release, Stopped, UpdateState};
 
 pub(super) fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut crate::settings::Settings)) {
     cx.update(|_, cx| SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx)));
@@ -401,7 +401,8 @@ fn lines(cx: &mut VisualTestContext) -> Vec<String> {
 }
 
 /// A feature release by area: its cards, what works differently now in view, then its areas, each
-/// closed with its counts and opened on its own; no issue numbers and no comments.
+/// closed with its counts and opened on its own, what is new before what was fixed; no issue
+/// numbers and no comments.
 #[gpui::test]
 fn a_feature_releases_areas_start_closed(cx: &mut TestAppContext) {
     crate::whats_new::set_changelog_for_test(Some(BY_AREA));
@@ -429,10 +430,7 @@ fn a_feature_releases_areas_start_closed(cx: &mut TestAppContext) {
         assert_eq!(header.expanded(), Some(false), "{area} starts closed");
     }
     let shown = lines(cx);
-    assert!(
-        shown.contains(&"Changed: Swipes select".to_owned()),
-        "{shown:?}"
-    );
+    assert!(shown.contains(&"Swipes select".to_owned()), "{shown:?}");
     assert!(!shown.iter().any(|l| l.contains("Pure black")), "{shown:?}");
 
     click(cx, "whats-new-area-0-1");
@@ -440,7 +438,10 @@ fn a_feature_releases_areas_start_closed(cx: &mut TestAppContext) {
     assert_eq!(screen.named(&views).expanded(), Some(true));
     assert_eq!(screen.named(&menu).expanded(), Some(false), "on its own");
     let shown = lines(cx);
-    assert!(shown.contains(&"New: Pure black".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"Pure black".to_owned()), "{shown:?}");
+    let screen = screen::Screen::read(cx);
+    let heading = |text: &str| screen.with_role("Heading").any(|n| n.label() == text);
+    assert!(heading("New") && !heading("Fixed"), "what it has only");
     assert!(
         !shown.iter().any(|l| l.contains('#')
             || l.contains("<!--")
@@ -479,11 +480,7 @@ fn a_fix_releases_areas_start_open(cx: &mut TestAppContext) {
         assert!(cx.debug_bounds(notes).is_some(), "{notes} is open");
     }
     let shown = lines(cx);
-    for line in [
-        "New: Paste shortcut",
-        "Fixed: No more stops",
-        "Fixed: Finds everything",
-    ] {
+    for line in ["Paste shortcut", "No more stops", "Finds everything"] {
         assert!(shown.contains(&line.to_owned()), "{line}: {shown:?}");
     }
     click(cx, "whats-new-area-0-0");
@@ -944,6 +941,14 @@ fn update_notice_shows_the_notes_and_can_be_closed(cx: &mut TestAppContext) {
         cx.debug_bounds("update-notice").is_some(),
         "a newer version shows it again"
     );
+
+    // Where the update card says the same, it makes way.
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("update-notice").is_some());
+    settings_category(cx, &t!("settings.about"));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("update-notice").is_none());
 }
 
 /// The lines of the first notes the page shows, as a screen reader reads them: `(role, text)`,
@@ -1203,8 +1208,9 @@ fn a_declined_installer_keeps_the_notice_with_a_retry(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     match cx.update(|_, cx| UpdateState::get(cx)) {
-        UpdateState::Canceled(r, exe) => {
+        UpdateState::Canceled(r, exe, why) => {
             assert_eq!((r.version.as_str(), exe), ("0.4.0", installer));
+            assert_eq!(why, Stopped::Declined, "the code of a declined prompt");
         }
         other => panic!("{other:?}"),
     }

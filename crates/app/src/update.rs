@@ -1318,12 +1318,20 @@ pub(crate) enum UpdateState {
     Downloading(Release, u64, u64),
     /// Downloaded and swapped; "Restart" switches to the new version
     Ready(Release, PathBuf),
-    /// The downloaded installer stopped before installing (the Windows approval prompt was
-    /// declined or timed out). It is kept: "Try again" runs it again.
-    Canceled(Release, PathBuf),
+    /// The downloaded installer didn't install it; why. It is kept: "Try again" runs it again.
+    Canceled(Release, PathBuf, Stopped),
     /// What went wrong, as shown to the user (the typed error is turned into text here, where
     /// it reaches the UI).
     Failed(String),
+}
+
+/// Why an installer didn't install.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stopped {
+    /// Windows asked for approval and it was declined, or the question timed out.
+    Declined,
+    /// It ended by itself before it was done; its log says why.
+    Midway,
 }
 
 impl Global for UpdateState {}
@@ -1553,7 +1561,7 @@ fn run_as_admin(file: &Path, cx: &mut App) {
         return;
     }
     let release = match UpdateState::get(cx) {
-        UpdateState::Ready(release, _) | UpdateState::Canceled(release, _) => Some(release),
+        UpdateState::Ready(release, _) | UpdateState::Canceled(release, ..) => Some(release),
         _ => None,
     };
     log::info!("update: updating as administrator, as the user asked");
@@ -1569,20 +1577,24 @@ fn run_as_admin(file: &Path, cx: &mut App) {
         cx.update(|cx| {
             release_setup();
             cx.default_global::<AdminSetup>().running = false;
+            let not_installed = |why: String, stopped| {
+                log::warn!("update: not installed as administrator ({why}); this version stays");
+                match release {
+                    Some(release) => UpdateState::Canceled(release, file, stopped),
+                    None => UpdateState::Failed(why),
+                }
+            };
             match done {
                 crate::update_quiet::AsAdmin::Quit => {
                     log::info!("update: installed as administrator, the new version starts");
                     crate::update_quiet::quit(crate::update_quiet::QuitReason::Update, cx);
                 }
+                crate::update_quiet::AsAdmin::Declined => {
+                    let why = t!("update.declined").into_owned();
+                    UpdateState::set(cx, not_installed(why, Stopped::Declined));
+                }
                 crate::update_quiet::AsAdmin::NotInstalled(why) => {
-                    log::warn!(
-                        "update: not installed as administrator ({why}); this version stays"
-                    );
-                    let state = match release {
-                        Some(release) => UpdateState::Canceled(release, file),
-                        None => UpdateState::Failed(why),
-                    };
-                    UpdateState::set(cx, state);
+                    UpdateState::set(cx, not_installed(why, Stopped::Midway));
                 }
                 crate::update_quiet::AsAdmin::NotStarted(why) => {
                     log::warn!(
@@ -1697,6 +1709,10 @@ pub(crate) const SETUP_LAUNCH: &str = "/LAUNCH";
 /// With [`SETUP_LAUNCH`]: in the background instead, no window (`--background`).
 pub(crate) const SETUP_BACKGROUND: &str = "/BACKGROUND";
 
+/// The exit code of an installer that asked for approval and didn't get it (Windows'
+/// `ERROR_CANCELLED`).
+const APPROVAL_DECLINED: i32 = 1223;
+
 /// An installer's exit code once it ends, from a background thread.
 pub(crate) type SetupExit = flume::Receiver<std::io::Result<Option<i32>>>;
 
@@ -1743,11 +1759,17 @@ pub(crate) fn watch_installer(rx: SetupExit, cx: &mut App) {
                         setup_failed_log()
                             .map_or_else(|| "?".to_owned(), |log| log.display().to_string())
                     );
+                    let stopped = if code == Some(APPROVAL_DECLINED) {
+                        Stopped::Declined
+                    } else {
+                        Stopped::Midway
+                    };
                     // Keep the downloaded installer, the notice and the badge, so the user sees
                     // why nothing happened and can try again.
                     let state = match UpdateState::get(cx) {
-                        UpdateState::Ready(release, exe) | UpdateState::Canceled(release, exe) => {
-                            UpdateState::Canceled(release, exe)
+                        UpdateState::Ready(release, exe)
+                        | UpdateState::Canceled(release, exe, _) => {
+                            UpdateState::Canceled(release, exe, stopped)
                         }
                         _ => UpdateState::Failed(t!("update.setup_canceled").into_owned()),
                     };
@@ -2200,7 +2222,7 @@ mod tests {
         let held = [
             UpdateState::Downloading(release.clone(), 1, 2),
             UpdateState::Ready(release.clone(), PathBuf::new()),
-            UpdateState::Canceled(release, PathBuf::new()),
+            UpdateState::Canceled(release, PathBuf::new(), Stopped::Midway),
         ];
         for state in held {
             assert_eq!(on_channel_change(&state, true), OnChannelChange::Keep);

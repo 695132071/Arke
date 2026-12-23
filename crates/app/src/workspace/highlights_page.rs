@@ -2,19 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE.
 
-//! The highlights of a feature release, over the whole window: shown once after an update to a
-//! version whose highlights have steps (`arke_notes::Step`), and again from their cards on What's
-//! new. Each highlight is a page: its name and what it is for, its steps on the left, and on the
-//! right the picture or the clip of the step chosen (`clip.rs`), over soft lights of its own
-//! (`backdrop.rs`). The row at the bottom goes from one to the next, or to everything else that
-//! changed, which is What's new in a tab.
+//! The highlights of a feature release, in What's new's tab: shown once after an update to a
+//! version whose highlights have steps (`arke_notes::Step`), and again from their pictures on the
+//! list (`whats_new_page.rs`, which owns the tab and opens and closes this). Each highlight is a
+//! page: its name and what it is for, its steps on the left, and on the right the picture or the
+//! clip of the step chosen (`clip.rs`), over soft lights of its own (`backdrop.rs`). The row at
+//! the bottom goes from one to the next, or to the list of everything else that changed.
 //!
-//! It takes the place of the window's contents while it is open: nothing under it is drawn or
-//! read, and it goes as soon as something else in the window has the keyboard or another tab is
-//! shown (a folder opened from another program).
-//!
-//! The arrow keys go through the steps of all the highlights in turn, Tab through the controls,
-//! Escape and Ctrl+W close it.
+//! The arrow keys go through the steps of all the highlights in turn, Tab through the controls.
+//! Escape goes back to the list it was opened from, or closes the tab after an update.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,39 +18,38 @@ use std::time::Duration;
 use gpui::{
     AnimationExt as _, AnyElement, App, Bounds, Context, Corners, Div, Entity, EventEmitter,
     FocusHandle, MouseButton, MouseDownEvent, NavigationDirection, Pixels, Rgba, ScrollHandle,
-    Size, Stateful, Subscription, WeakEntity, Window, canvas, div, point, prelude::*, px, size,
+    Size, Stateful, Subscription, Window, canvas, div, point, prelude::*, px, size,
 };
 use rust_i18n::t;
 
-mod backdrop;
+pub(super) mod backdrop;
 mod clip;
 
 use backdrop::Backdrops;
 use clip::Clip;
 
 use super::Workspace;
-use super::whats_new_page::Mode;
 use crate::a11y::A11yExt as _;
 use crate::components::{Button, ButtonSize, ButtonVariant};
 use crate::keynav::KeyStop as _;
 use crate::theme::{self, OverLights};
 use crate::whats_new::{self, Highlight, Media};
 
-/// A step's picture is drawn for this much of a page 1200 by 720 px, at one and a half times.
+/// A step's picture is drawn for this much of a page, at one and a half times.
 const STAGE: Size<f32> = Size {
     width: 816.,
     height: 608.,
 };
 const STAGE_TEXELS: f32 = 1224.;
 /// The left column: its width, and the room beside it.
-const TEXT_W: f32 = 318.;
-const TEXT_LEFT: f32 = 56.;
+const TEXT_W: f32 = 304.;
+const TEXT_LEFT: f32 = 40.;
 /// How far under the top of the picture the text starts.
 const TEXT_TOP: f32 = 64.;
 /// The row at the bottom.
 const FOOT_H: f32 = 64.;
-/// A window narrower than this has the picture under the text.
-const BESIDE_MIN: f32 = 900.;
+/// A page narrower than this has the picture under the text.
+const BESIDE_MIN: f32 = 860.;
 
 /// One highlight as the page shows it.
 struct Item {
@@ -102,7 +97,7 @@ pub(super) fn has_page(highlight: &Highlight) -> bool {
     Item::of(highlight).is_some()
 }
 
-/// What a "Try it" button does, once the page is closed.
+/// What a "Try it" button does. The page stays in its tab, to come back to.
 type TryIt = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
 
 /// What to try right away for the highlight whose picture is `media`.
@@ -122,9 +117,8 @@ pub(crate) struct HighlightsPage {
     items: Vec<Item>,
     /// The highlight and its step shown.
     at: (usize, usize),
-    /// What "Everything else" opens; `None` when What's new is what opened this.
-    rest: Option<Mode>,
-    workspace: WeakEntity<Workspace>,
+    /// Opened from the list, which is what is shown again after it.
+    from_list: bool,
     /// The step's picture, and the one before it until this one has something to show.
     clip: Entity<Clip>,
     before: Option<Entity<Clip>>,
@@ -139,16 +133,20 @@ pub(crate) struct HighlightsPage {
     /// The steps', by their place.
     step_focus: Vec<FocusHandle>,
     scroll: ScrollHandle,
-    /// The window is too narrow for the picture beside the text.
+    /// How large the page was last drawn, which decides how large the picture is; zero before the
+    /// first frame.
+    size: Size<Pixels>,
+    /// The page is too narrow for the picture beside the text.
     narrow: bool,
     _events: [Subscription; 2],
 }
 
 pub(crate) enum HighlightsEvent {
+    /// Seen, or not wanted: back to the list this was opened from, or the tab closes.
     Close,
-    /// Close, and open What's new.
+    /// On to the list of everything that changed.
     Rest,
-    /// Close, and try the highlight shown.
+    /// Try the highlight shown.
     Try(TryIt),
 }
 
@@ -160,8 +158,7 @@ impl HighlightsPage {
         version: String,
         items: Vec<Item>,
         at: usize,
-        rest: Option<Mode>,
-        workspace: WeakEntity<Workspace>,
+        from_list: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -187,8 +184,7 @@ impl HighlightsPage {
             version,
             items,
             at: (at, 0),
-            rest,
-            workspace,
+            from_list,
             clip,
             before: None,
             dark,
@@ -198,6 +194,7 @@ impl HighlightsPage {
             focus: cx.focus_handle(),
             step_focus,
             scroll: ScrollHandle::new(),
+            size: Size::default(),
             narrow: false,
             _events: [active, release],
         }
@@ -214,6 +211,11 @@ impl HighlightsPage {
         clip
     }
 
+    /// Another tab is shown: nothing plays until this one is again.
+    pub(super) fn rest(&self, cx: &mut App) {
+        self.clip.update(cx, |clip, _| clip.pause());
+    }
+
     /// Whether the keyboard is on the page.
     fn has_keys(&self, window: &Window, cx: &App) -> bool {
         // A control that isn't drawn yet isn't known to be inside the page.
@@ -221,7 +223,8 @@ impl HighlightsPage {
             || self.step_focus.iter().any(|step| step.is_focused(window))
     }
 
-    fn step_handle(&self) -> &FocusHandle {
+    /// Where the keyboard goes when the page is shown: the step chosen.
+    pub(super) fn step_handle(&self) -> &FocusHandle {
         &self.step_focus[self.at.1]
     }
 
@@ -293,9 +296,9 @@ impl HighlightsPage {
             }
             "tab" => {
                 if m.shift {
-                    crate::keynav::prev_within(&self.focus, window, cx);
+                    crate::keynav::prev(window, cx);
                 } else {
-                    crate::keynav::next_within(&self.focus, window, cx);
+                    crate::keynav::next(window, cx);
                 }
                 cx.stop_propagation();
                 return;
@@ -321,10 +324,9 @@ impl HighlightsPage {
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, _| {
-                    window.paint_quad(gpui::fill(bounds, backdrop::plain(ix, dark)));
-                    if let Some(lights) = lights {
-                        backdrop::stretch(bounds, lights, window);
-                    }
+                    // The page's own rounded corners.
+                    let round = Corners::all(theme::r_paper());
+                    backdrop::paint(bounds, round, (ix, dark), lights, window);
                     if let Some(grain) = grain {
                         super::grain::cover(bounds, &grain, window);
                     }
@@ -576,7 +578,9 @@ impl HighlightsPage {
                 .a11y(gpui::Role::Tab, item.title.clone())
                 .aria_selected(on)
                 .key_stop()
-                .flex_none()
+                // Long names in a small page give way, not the buttons beside them.
+                .min_w_0()
+                .truncate()
                 .px(theme::s_12())
                 .py(theme::s_6())
                 .rounded(theme::r_8())
@@ -598,15 +602,20 @@ impl HighlightsPage {
                 .child(item.title.clone())
                 .on_click(cx.listener(move |this, _, _, cx| this.show((ix, 0), cx)))
         });
-        // In a narrow window the names have no room; the buttons and the arrow keys go on.
-        let names = (!narrow).then(|| {
+        // In a narrow page the names have no room; the buttons and the arrow keys go on.
+        let names = if narrow {
+            div().flex_1().into_any_element()
+        } else {
             div()
                 .id("highlights-names")
                 .a11y(gpui::Role::TabList, self.heading())
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .gap(theme::s_4())
                 .children(names)
-        });
+                .into_any_element()
+        };
         let quiet = |id: &'static str, label: String| {
             Button::new(id, label)
                 .variant(ButtonVariant::Quiet)
@@ -616,7 +625,12 @@ impl HighlightsPage {
         };
         // One control to the end: the keyboard stays on it when its name changes.
         let on = if last {
-            Button::new("highlights-next", t!("welcome.start").into_owned())
+            let label = if self.from_list {
+                t!("layout.done")
+            } else {
+                t!("welcome.start")
+            };
+            Button::new("highlights-next", label.into_owned())
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(HighlightsEvent::Close)))
         } else {
             Button::new("highlights-next", t!("whats_new.next").into_owned())
@@ -632,13 +646,13 @@ impl HighlightsPage {
             .gap(theme::s_8())
             .border_t_1()
             .border_color(ink.line)
-            .children(names)
-            .child(div().flex_1())
+            .child(names)
             .child(
                 quiet("highlights-rest", t!("whats_new.rest").into_owned())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(HighlightsEvent::Rest))),
             )
-            .when(!last, |d| {
+            // From the list the button before this one is the way back to it.
+            .when(!last && !self.from_list, |d| {
                 d.child(
                     quiet("highlights-skip", t!("conflict.skip").into_owned())
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(HighlightsEvent::Close))),
@@ -651,15 +665,14 @@ impl HighlightsPage {
             )
     }
 
-    /// Everything between the title row and the bottom one: the words, and the picture beside or
-    /// under them.
+    /// Everything over the bottom row: the words, and the picture beside or under them.
     fn middle(
         &mut self,
         ink: &OverLights,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let view = window.viewport_size();
+        let view = self.size;
         let scale = window.scale_factor();
         crate::keynav::set_view(Some(self.scroll.clone()));
         let middle = div()
@@ -678,7 +691,7 @@ impl HighlightsPage {
                 div()
                     .w_full()
                     .px(margin)
-                    .pt(theme::s_8())
+                    .pt(theme::s_24())
                     .pb(theme::s_16())
                     .flex()
                     .flex_col()
@@ -689,7 +702,7 @@ impl HighlightsPage {
         } else {
             let side = theme::scaled_px(TEXT_LEFT);
             let text_w = theme::width_for_text(TEXT_W);
-            let height = view.height - theme::h_bar() - theme::scaled_px(FOOT_H);
+            let height = view.height - theme::scaled_px(FOOT_H);
             let room = size(view.width - side - text_w - theme::s_8(), height);
             let stage = stage_size(room, scale);
             // The text starts beside the top of the picture's window, wherever that is.
@@ -722,34 +735,8 @@ impl HighlightsPage {
         }
     }
 
-    /// The window's title row: the page's name, which drags the window, and its buttons.
-    fn title_row(&self, ink: &OverLights, window: &Window) -> Div {
-        div()
-            .relative()
-            .flex_none()
-            .h(theme::h_bar())
-            .pr(theme::s_8())
-            .flex()
-            .items_center()
-            .child(
-                super::drag_area_of("highlights-drag", self.workspace.clone())
-                    .flex_1()
-                    .h_full()
-                    .pl(if self.narrow {
-                        theme::s_24()
-                    } else {
-                        theme::scaled_px(TEXT_LEFT)
-                    })
-                    .flex()
-                    .items_center()
-                    .text_size(theme::fs_13())
-                    .text_color(ink.soft)
-                    .child(self.heading()),
-            )
-            .child(crate::explorer::caption_buttons(window))
-    }
-
-    fn heading(&self) -> String {
+    /// "New in Arke 0.15".
+    pub(super) fn heading(&self) -> String {
         t!("whats_new.in_version", version = self.version).into_owned()
     }
 }
@@ -786,14 +773,42 @@ fn stage_size(room: Size<Pixels>, scale_factor: f32) -> Size<Pixels> {
 impl gpui::Render for HighlightsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::redraw::drawing(cx.entity_id());
+        if self.size == Size::default() {
+            // Not measured yet: about what it will be, so the picture doesn't change its size.
+            let window = window.viewport_size();
+            self.size = size(
+                window.width - theme::sidebar_width() - theme::paper_gap(),
+                window.height - theme::h_bar() - theme::paper_gap(),
+            );
+        }
+        if window.is_window_active() {
+            // Shown again after another tab.
+            self.clip.update(cx, Clip::play);
+        }
         if theme::is_dark() != self.dark {
             self.dark = theme::is_dark();
             self.from = self.at.0;
             self.change_clip(cx);
         }
         let ink = theme::over_lights();
-        let view = window.viewport_size();
-        let narrow = view.width < theme::width_for_text(BESIDE_MIN);
+        let drawn = self.size;
+        let page = cx.entity().downgrade();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                if bounds.size != drawn {
+                    cx.defer(move |cx| {
+                        let _ = page.update(cx, |page, cx| {
+                            page.size = bounds.size;
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full();
+        let narrow = drawn.width < theme::width_for_text(BESIDE_MIN);
         if narrow != self.narrow {
             self.narrow = narrow;
             // A name in the bottom row goes with the row's names.
@@ -806,7 +821,6 @@ impl gpui::Render for HighlightsPage {
         let heading = self.heading();
         let item = &self.items[self.at.0];
         let said = format!("{}. {}", item.title, item.lead);
-        let title_row = self.title_row(&ink, window);
         let turned = |forward| {
             cx.listener(move |this: &mut Self, _: &gpui::MouseUpEvent, _, cx| {
                 this.turn_page(forward, cx);
@@ -821,11 +835,7 @@ impl gpui::Render for HighlightsPage {
             .relative()
             .size_full()
             .overflow_hidden()
-            .occlude()
             .on_key_down(cx.listener(Self::on_key))
-            .on_action(cx.listener(|_, _: &super::CloseTab, _, cx| {
-                cx.emit(HighlightsEvent::Close);
-            }))
             // A click beside the controls leaves the keyboard on the page.
             .on_mouse_down(
                 MouseButton::Left,
@@ -837,6 +847,7 @@ impl gpui::Render for HighlightsPage {
             )
             .on_mouse_up(MouseButton::Navigate(NavigationDirection::Back), back)
             .on_mouse_up(MouseButton::Navigate(NavigationDirection::Forward), on)
+            .child(measure)
             .child(self.backdrop())
             .child(crate::motion::appear(
                 div()
@@ -845,13 +856,11 @@ impl gpui::Render for HighlightsPage {
                     .flex()
                     .flex_col()
                     .text_size(theme::fs_14())
-                    .child(title_row)
-                    // Without the title row: the window's buttons are the window's, as ever.
                     .child(
                         div()
                             .id("highlights-page")
                             .track_focus(&self.focus)
-                            .a11y(gpui::Role::Dialog, heading)
+                            .a11y(gpui::Role::Group, heading)
                             .a11y_announce(move || Some(said))
                             .flex_1()
                             .min_h_0()
@@ -868,112 +877,32 @@ impl gpui::Render for HighlightsPage {
     }
 }
 
-/// The open page, and the tab that was shown when it opened.
-pub(super) struct HighlightsView {
-    view: Entity<HighlightsPage>,
-    /// The active tab then: another one shown closes the page.
-    tab: u64,
-    _events: Subscription,
+/// The pages of `highlights` that have one, starting on highlight `at` of them; `None` when none
+/// has. `from_list`: opened from What's new's list, not by an update.
+pub(super) fn open(
+    version: &str,
+    highlights: &[Highlight],
+    at: usize,
+    from_list: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Entity<HighlightsPage>> {
+    let items: Vec<Item> = highlights.iter().filter_map(Item::of).collect();
+    if items.is_empty() {
+        return None;
+    }
+    let at = highlights.iter().take(at).filter(|h| has_page(h)).count();
+    let version = whats_new::short_version(version);
+    Some(cx.new(|cx| HighlightsPage::new(version, items, at, from_list, window, cx)))
 }
 
 impl Workspace {
-    /// The pages of `highlights` that have one, opened on highlight `at` of them; `false` when
-    /// none has. `rest`: what "Everything else" opens, `None` from What's new itself.
-    pub(super) fn open_highlights(
-        &mut self,
-        version: &str,
-        highlights: &[Highlight],
-        at: usize,
-        rest: Option<Mode>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let items: Vec<Item> = highlights.iter().filter_map(Item::of).collect();
-        if items.is_empty() {
-            return false;
-        }
-        let at = highlights.iter().take(at).filter(|h| has_page(h)).count();
-        let version = whats_new::short_version(version);
-        let workspace = cx.weak_entity();
-        let view =
-            cx.new(|cx| HighlightsPage::new(version, items, at, rest, workspace, window, cx));
-        let events = cx.subscribe_in(&view, window, Self::on_highlights_event);
-        let first = view.read(cx).step_handle().clone();
-        self.pages.highlights = Some(HighlightsView {
-            view,
-            tab: self.tabs[self.active].id,
-            _events: events,
-        });
-        window.focus(&first, cx);
-        cx.notify();
-        true
-    }
-
-    fn on_highlights_event(
-        &mut self,
-        view: &Entity<HighlightsPage>,
-        event: &HighlightsEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.pages.highlights = None;
-        self.focus_active(window, cx);
-        cx.notify();
-        match event {
-            HighlightsEvent::Close => {}
-            HighlightsEvent::Rest => {
-                let rest = view.read(cx).rest.clone();
-                if let Some(mode) = rest {
-                    self.open_whats_new(mode, window, cx);
-                }
-            }
-            HighlightsEvent::Try(act) => act(self, window, cx),
-        }
-    }
-
-    /// Called before the window draws: the page goes once another tab is shown, or something else
-    /// in the window has the keyboard.
-    pub(super) fn highlights_follow(&mut self, window: &Window, cx: &App) {
-        let Some(page) = &self.pages.highlights else {
-            return;
-        };
-        let elsewhere = self.menu.is_none()
-            && window.focused(cx).is_some()
-            && !page.view.read(cx).has_keys(window, cx);
-        if elsewhere || self.tabs[self.active].id != page.tab {
-            self.pages.highlights = None;
-        }
-    }
-
-    /// Closes the page for something asked for under it (a folder another program opens, in the
-    /// tab already on it); whether it was open. The caller gives the keyboard its next place.
-    pub(super) fn leave_highlights(&mut self) -> bool {
-        self.pages.highlights.take().is_some()
-    }
-
-    /// The page in place of the window's contents, while it is open.
-    pub(super) fn render_highlights(&self) -> Option<AnyElement> {
-        let page = self.pages.highlights.as_ref()?;
-        Some(
-            div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .child(page.view.clone())
-                .into_any_element(),
-        )
-    }
-
-    /// The keyboard's place on the page, while it is open.
-    pub(super) fn highlights_focus(&self, cx: &App) -> Option<FocusHandle> {
-        let page = self.pages.highlights.as_ref()?;
-        Some(page.view.read(cx).step_handle().clone())
-    }
-
-    /// The tags' list, over the folder the tab shows, or over the user's own folder in a new tab
-    /// when it shows a page.
+    /// The tags' list, over the folder of the tab What's new was opened from, or over the user's
+    /// own folder in a new tab when that one shows a page.
     fn try_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active_shows_page() {
+        if let Some(folder) = self.folder_before_whats_new() {
+            self.activate(folder, window, cx);
+        } else if self.active_shows_page() {
             self.open_child_tab(self.active, super::home(), true, window, cx);
         }
         let view = self.active_view().clone();

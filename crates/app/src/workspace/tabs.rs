@@ -386,7 +386,6 @@ impl Workspace {
         if pane_ix < tab.panes.len() {
             tab.active_pane = pane_ix;
             self.active = tab_ix;
-            self.leave_highlights();
             self.focus_active(window, cx);
             cx.notify();
         }

@@ -337,6 +337,11 @@ pub(crate) fn run_elevated(_exe: &Path, _args: &str) -> io::Result<u32> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Whether running something as administrator failed because the answer was no.
+pub(crate) fn elevation_declined(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::PermissionDenied
+}
+
 /// The Windows version: none here.
 pub(crate) fn windows_version() -> Option<(u32, u32, u32)> {
     None

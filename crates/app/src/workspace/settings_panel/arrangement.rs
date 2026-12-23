@@ -11,7 +11,7 @@
 use gpui::{AnyElement, ClickEvent, Context, SharedString, Window, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{icon_col, set, sub_row, sub_row_with, two_controls};
+use super::rows::{set, sub_row, sub_row_with, two_controls, under_title};
 use super::{Page, SettingsEvent, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::components::Button;
@@ -48,7 +48,7 @@ pub(super) fn layout_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyEl
         .collect();
     let heading = (!hidden.is_empty()).then(|| {
         div()
-            .pl(indent())
+            .pl(under_title())
             .pr(theme::s_16())
             .pb(theme::s_8())
             .text_size(theme::fs_12())
@@ -79,11 +79,6 @@ pub(super) fn layout_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyEl
         .into_any_element()
 }
 
-/// Where a line under the row's title starts: lined up with the title.
-fn indent() -> gpui::Pixels {
-    theme::s_16() + icon_col() + theme::s_16()
-}
-
 /// "Layout reset" with its "Undo".
 fn undo_line(panel: &SettingsPanel, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let text = SharedString::from(t!("settings.layout_reset_done").into_owned());
@@ -91,7 +86,7 @@ fn undo_line(panel: &SettingsPanel, cx: &mut Context<SettingsPanel>) -> AnyEleme
         .id("settings-layout-undo-note")
         // Read out as it appears.
         .a11y_live(gpui::Role::Status, text.clone())
-        .pl(indent())
+        .pl(under_title())
         .pr(theme::s_16())
         .pb(theme::s_12())
         .flex()

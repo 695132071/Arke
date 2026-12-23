@@ -313,9 +313,6 @@ const STAYS_LOCAL: &[&str] = &[
     // Named like a control, but only lays out a version's highlight cards in What's new (one
     // large, the others under it); `highlight_view` draws each card.
     "workspace/whats_new_page.rs cards",
-    // One of those cards, for a highlight shown in steps: as large as the others, not a row of
-    // settings, and all of it one button.
-    "workspace/whats_new_page.rs steps_card",
     // Shorthands for `view::buttons::ghost_button_inked`, which draws an IconButton.
     "explorer/view/buttons.rs ghost_button",
     "explorer/view/buttons.rs ghost_button_turned",

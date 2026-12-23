@@ -216,6 +216,14 @@ pub enum ElevateError {
     TimedOut,
 }
 
+impl ElevateError {
+    /// Whether the approval prompt was answered with "No" or closed.
+    pub fn declined(&self) -> bool {
+        use windows::Win32::Foundation::ERROR_CANCELLED;
+        matches!(self, Self::Launch(err) if err.code() == ERROR_CANCELLED.to_hresult())
+    }
+}
+
 /// Runs `exe` elevated (UAC prompt) and waits for it to exit.
 /// Returns the exit code; a cancelled prompt is `Err`. Call from a background thread.
 pub fn run_elevated(exe: &Path, args: &str) -> Result<u32, ElevateError> {

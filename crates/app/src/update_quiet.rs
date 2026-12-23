@@ -97,7 +97,9 @@ pub(crate) enum Applied {
 pub(crate) enum AsAdmin {
     /// The update is in and the new version starts: quit now.
     Quit,
-    /// Nothing changed: approval was refused, or the installer stopped before installing (it puts
+    /// Nothing changed: Windows asked for approval and didn't get it.
+    Declined,
+    /// Nothing changed: the installer couldn't be started, or stopped before it was done (it puts
     /// the old version back itself). Why, for the log.
     NotInstalled(String),
     /// The update is in, but the new version didn't start; why.
@@ -1075,7 +1077,9 @@ impl Host for RealHost {
                         .map_or_else(|| "?".to_owned(), |log| log.display().to_string())
                 ));
             }
-            // Approval refused, or the installer couldn't be started.
+            Err(err) if crate::platform::sys::elevation_declined(&err) => {
+                return AsAdmin::Declined;
+            }
             Err(err) => return AsAdmin::NotInstalled(err.to_string()),
         }
         let exe = match std::env::current_exe() {

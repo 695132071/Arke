@@ -4,8 +4,8 @@
 
 //! What the highlights are shown on: a few soft lights over a plain color, another set for each
 //! highlight and theme, with a fine grain over them. The lights are drawn small, once, and
-//! stretched over the window (they have no edges to lose); the grain keeps the stretched levels
-//! from showing as bands.
+//! stretched over the page (they have no edges to lose); the grain keeps the stretched levels
+//! from showing as bands. The list's small pictures are on the same lights, without the grain.
 
 use std::cell::OnceCell;
 use std::sync::Arc;
@@ -91,7 +91,7 @@ const NONE: Light = light((0., 0.), (0., 0.), 0, 0.);
 
 /// The highlights' backdrops, each drawn the first time it is shown.
 #[derive(Default)]
-pub(super) struct Backdrops {
+pub(in crate::workspace) struct Backdrops {
     /// By highlight and theme.
     drawn: [[OnceCell<Option<Arc<RenderImage>>>; 2]; 4],
     grain: OnceCell<Option<Arc<RenderImage>>>,
@@ -99,7 +99,7 @@ pub(super) struct Backdrops {
 
 impl Backdrops {
     /// Highlight `ix`'s lights in the dark theme or the light one.
-    pub(super) fn lights(&self, ix: usize, dark: bool) -> Option<Arc<RenderImage>> {
+    pub(in crate::workspace) fn lights(&self, ix: usize, dark: bool) -> Option<Arc<RenderImage>> {
         let ix = ix % LIGHT.len();
         self.drawn[ix][usize::from(dark)]
             .get_or_init(|| draw(ix, dark))
@@ -113,7 +113,7 @@ impl Backdrops {
     }
 
     /// Every picture drawn, to be let go with the page.
-    pub(super) fn take(&mut self) -> Vec<Arc<RenderImage>> {
+    pub(in crate::workspace) fn take(&mut self) -> Vec<Arc<RenderImage>> {
         self.drawn
             .iter_mut()
             .flatten()
@@ -123,14 +123,21 @@ impl Backdrops {
     }
 }
 
-/// The color over the whole page if its lights can't be drawn.
-pub(super) fn plain(ix: usize, dark: bool) -> gpui::Rgba {
-    let ix = ix % LIGHT.len();
-    gpui::rgb(if dark { DARK[ix].1 } else { LIGHT[ix].1 })
-}
-
-/// Stretches `lights` over `bounds`.
-pub(super) fn stretch(bounds: Bounds<Pixels>, lights: Arc<RenderImage>, window: &mut Window) {
+/// Draws highlight `ix`'s `lights` over `bounds`, whose corners are `round`; the color under them
+/// if they couldn't be drawn.
+pub(in crate::workspace) fn paint(
+    bounds: Bounds<Pixels>,
+    round: Corners<Pixels>,
+    (ix, dark): (usize, bool),
+    lights: Option<Arc<RenderImage>>,
+    window: &mut Window,
+) {
+    let Some(lights) = lights else {
+        let ix = ix % LIGHT.len();
+        let plain = gpui::rgb(if dark { DARK[ix].1 } else { LIGHT[ix].1 });
+        window.paint_quad(gpui::fill(bounds, plain).corner_radii(round));
+        return;
+    };
     // Half a texel past each edge, where a stretched picture would mix with what is beside it.
     let over = point(
         bounds.size.width / SMALL.0 as f32,
@@ -143,7 +150,7 @@ pub(super) fn stretch(bounds: Bounds<Pixels>, lights: Arc<RenderImage>, window: 
             bounds.size.height + over.y * 2.,
         ),
     );
-    if let Err(err) = window.paint_image(place, place, Corners::default(), lights, 0, false) {
+    if let Err(err) = window.paint_image(bounds, place, round, lights, 0, false) {
         log::debug!("the highlights' backdrop not drawn: {err}");
     }
 }

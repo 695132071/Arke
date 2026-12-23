@@ -55,6 +55,10 @@ pub(crate) use arke_platform::windows::{
     system_text_size, text_locale, too_old_for_windows, ui_locale, user_locale_name,
     webdav_transport, wheel_lines_per_notch, windows_front_to_back, windows_version,
 };
+/// Whether [`run_elevated`] failed because the approval prompt was answered with "No" or closed.
+pub(crate) fn elevation_declined(err: &arke_platform::windows::ElevateError) -> bool {
+    err.declined()
+}
 pub(crate) use arke_platform::windows::{
     app_id, bitlocker, cloud, devnotify, disk_seeks, dragimage, drive_look, e_hook, eject,
     elevation, external_pipe, fast_copy, fast_recycle, fileops, folder_visit, fonts, hotkey, http,

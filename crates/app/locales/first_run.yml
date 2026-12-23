@@ -223,8 +223,8 @@ update.up_to_date:
   cs: Máte nejnovější verzi
 update.available:
   en: "Arke %{version} is available"
-  zh-TW: 有新版：Arke %{version}
-  zh-CN: 有新版本：Arke %{version}
+  zh-TW: 有新版 %{version}
+  zh-CN: 有新版本 %{version}
   de: Arke %{version} ist verfügbar
   es: Arke %{version} está disponible
   pt-BR: O Arke %{version} está disponível
@@ -241,8 +241,8 @@ update.available:
   cs: Je dostupná verze Arke %{version}
 update.notes:
   en: What's new
-  zh-TW: "查看更新內容"
-  zh-CN: 查看更新内容
+  zh-TW: "看改了什麼"
+  zh-CN: "看改了什么"
   de: Neuigkeiten
   es: Novedades
   pt-BR: Novidades
@@ -383,42 +383,78 @@ update.restart_after_ops:
   uk: Перезапуститься після завершення файлових операцій
   sk: Reštartuje sa po dokončení operácií so súbormi
   cs: Restartuje se po dokončení operací se soubory
-update.as_admin:
-  en: Update as administrator
-  zh-TW: 以系統管理員身分更新
-  zh-CN: 以管理员身份更新
-  de: Als Administrator aktualisieren
-  es: Actualizar como administrador
-  pt-BR: Atualizar como administrador
-  ja: 管理者として更新
-  ru: Обновить от имени администратора
-  fr: "Mettre à jour en tant qu'administrateur"
-  ko: 관리자 권한으로 업데이트
-  th: อัปเดตในฐานะผู้ดูแลระบบ
-  vi: Cập nhật với quyền quản trị viên
-  it: Aggiorna come amministratore
-  pl: Zaktualizuj jako administrator
-  uk: Оновити від імені адміністратора
-  sk: Aktualizovať ako správca
-  cs: Aktualizovat jako správce
-update.admin_needed:
-  en: "Arke's folder can only be changed with administrator approval, so this update doesn't go in by itself."
-  zh-TW: Arke 所在的資料夾需要系統管理員權限才能變更，所以這個更新無法自動套用。
-  zh-CN: Arke 所在的文件夹需要管理员权限才能更改，所以这个更新无法自动安装。
-  de: Arkes Ordner lässt sich nur mit Administratorrechten ändern, daher wird dieses Update nicht von selbst installiert.
-  es: La carpeta de Arke solo se puede modificar con aprobación de administrador, así que esta actualización no se instala sola.
-  pt-BR: A pasta do Arke só pode ser alterada com aprovação de administrador, então esta atualização não é instalada sozinha.
-  ja: Arke のフォルダーは管理者の承認がないと変更できないため、この更新は自動では適用されません。
-  ru: "Папку Arke можно изменить только с разрешения администратора, поэтому это обновление не установится само."
-  fr: "Le dossier d'Arke ne peut être modifié qu'avec l'autorisation d'un administrateur : cette mise à jour ne s'installe donc pas d'elle-même."
-  ko: "Arke 폴더는 관리자 승인이 있어야 변경할 수 있어 이 업데이트는 자동으로 설치되지 않습니다."
-  th: "โฟลเดอร์ของ Arke เปลี่ยนแปลงได้เมื่อผู้ดูแลระบบอนุมัติเท่านั้น การอัปเดตนี้จึงไม่ติดตั้งเอง"
-  vi: Thư mục của Arke chỉ thay đổi được khi có phê duyệt của quản trị viên, nên bản cập nhật này không tự cài đặt.
-  it: "La cartella di Arke si può modificare solo con l'approvazione di un amministratore, quindi questo aggiornamento non si installa da solo."
-  pl: Folder Arke można zmienić tylko za zgodą administratora, więc ta aktualizacja nie zainstaluje się sama.
-  uk: Папку Arke можна змінити лише з дозволу адміністратора, тому це оновлення не встановиться саме.
-  sk: Priečinok Arke je možné zmeniť iba so schválením správcom, preto sa táto aktualizácia nenainštaluje sama.
-  cs: Složku Arke lze změnit pouze se schválením správce, proto se tato aktualizace nenainstaluje sama.
+update.admin_ready:
+  en: "Downloaded. Windows asks for permission once when it installs."
+  zh-TW: "已經下載好，安裝時 Windows 會問一次權限。"
+  zh-CN: "已经下载好，安装时 Windows 会询问一次权限。"
+  de: "Heruntergeladen. Bei der Installation fragt Windows einmal nach."
+  es: "Descargada. Windows pedirá permiso una vez al instalarla."
+  pt-BR: "Baixada. O Windows pede permissão uma vez ao instalar."
+  ja: "ダウンロード済みです。インストール時に Windows が一度だけ確認します。"
+  ru: "Скачана. При установке Windows один раз спросит разрешение."
+  fr: "Téléchargée. Windows demande une autorisation à l'installation."
+  ko: "다운로드했습니다. 설치할 때 Windows가 권한을 한 번 묻습니다."
+  th: "ดาวน์โหลดแล้ว Windows จะขอสิทธิ์หนึ่งครั้งตอนติดตั้ง"
+  vi: "Đã tải xuống. Windows sẽ hỏi quyền một lần khi cài đặt."
+  it: "Scaricata. Windows chiede l'autorizzazione una volta durante l'installazione."
+  pl: "Pobrano. Podczas instalacji Windows raz zapyta o zgodę."
+  uk: "Завантажено. Під час встановлення Windows один раз запитає дозвіл."
+  sk: "Stiahnuté. Pri inštalácii sa Windows raz opýta na povolenie."
+  cs: "Staženo. Při instalaci se Windows jednou zeptá na oprávnění."
+update.now:
+  en: Update
+  zh-TW: 更新
+  zh-CN: 更新
+  de: Aktualisieren
+  es: Actualizar
+  pt-BR: Atualizar
+  ja: 更新
+  ru: "Обновить"
+  fr: "Mettre à jour"
+  ko: "업데이트"
+  th: "อัปเดต"
+  vi: Cập nhật
+  it: Aggiorna
+  pl: Zaktualizuj
+  uk: Оновити
+  sk: Aktualizovať
+  cs: Aktualizovat
+update.admin_auto:
+  en: "Downloads by itself, but Arke is in a folder that needs permission to change, so installing waits for your OK"
+  zh-TW: "會自動下載，但 Arke 裝在需要權限的資料夾，安裝時要你同意"
+  zh-CN: "会自动下载，但 Arke 装在需要权限的文件夹，安装时要你同意"
+  de: "Lädt von selbst herunter; Arke liegt aber in einem Ordner, der Rechte verlangt, daher wartet die Installation auf Ihre Zustimmung"
+  es: "Se descarga sola, pero Arke está en una carpeta que requiere permiso, así que la instalación espera su confirmación"
+  pt-BR: "Baixa sozinha, mas o Arke está em uma pasta que exige permissão, então a instalação espera a sua confirmação"
+  ja: "自動でダウンロードしますが、Arke のフォルダーの変更には許可が必要なため、インストールは確認を待ちます"
+  ru: "Скачивает сама, но папка Arke требует разрешения, поэтому установка ждёт вашего согласия"
+  fr: "Télécharge automatiquement, mais le dossier d'Arke exige une autorisation : l'installation attend votre accord"
+  ko: "자동으로 다운로드하지만, Arke가 권한이 필요한 폴더에 있어 설치할 때 동의가 필요합니다"
+  th: "ดาวน์โหลดเอง แต่ Arke อยู่ในโฟลเดอร์ที่ต้องใช้สิทธิ์ การติดตั้งจึงรอให้คุณอนุญาต"
+  vi: "Tự tải xuống, nhưng Arke nằm trong thư mục cần quyền nên việc cài đặt chờ bạn đồng ý"
+  it: "Scarica da solo, ma Arke è in una cartella che richiede l'autorizzazione, quindi l'installazione attende la tua conferma"
+  pl: "Pobiera samodzielnie, ale Arke jest w folderze wymagającym uprawnień, więc instalacja czeka na Twoją zgodę"
+  uk: "Завантажує сама, але Arke міститься в папці, що потребує дозволу, тож встановлення чекає на вашу згоду"
+  sk: "Sťahuje sama, ale Arke je v priečinku, ktorý vyžaduje povolenie, preto inštalácia čaká na váš súhlas"
+  cs: "Stahuje sama, ale Arke je ve složce, která vyžaduje oprávnění, proto instalace čeká na váš souhlas"
+update.admin_how:
+  en: How to make it fully automatic
+  zh-TW: 怎麼改成全自動
+  zh-CN: 怎么改成全自动
+  de: So geht es ganz automatisch
+  es: Cómo hacerlo del todo automático
+  pt-BR: Como deixar totalmente automático
+  ja: 完全に自動にする方法
+  ru: "Как сделать полностью автоматически"
+  fr: Comment tout automatiser
+  ko: "완전히 자동으로 바꾸는 방법"
+  th: "วิธีทำให้อัตโนมัติทั้งหมด"
+  vi: Cách để hoàn toàn tự động
+  it: Come renderlo del tutto automatico
+  pl: Jak ustawić pełną automatykę
+  uk: Як зробити повністю автоматичним
+  sk: Ako to nastaviť úplne automaticky
+  cs: Jak to nastavit zcela automaticky
 update.admin_reinstall:
   en: "To update automatically again, reinstall Arke in its default folder (%LOCALAPPDATA%\\Programs\\Arke)."
   zh-TW: "若要恢復自動更新，請把 Arke 重新安裝到預設資料夾（%LOCALAPPDATA%\\Programs\\Arke）。"
@@ -510,23 +546,23 @@ update.ahead_of_stable:
   sk: Táto testovacia verzia je novšia ako stabilné vydanie; Arke prejde na stabilný kanál po vydaní verzie %{version}
   cs: Tato testovací verze je novější než stabilní vydání; Arke přepne na stabilní kanál, jakmile bude vydána verze %{version}
 update.failed:
-  en: "Couldn't update: %{error}"
-  zh-TW: 無法更新：%{error}
-  zh-CN: 无法更新：%{error}
-  de: "Update fehlgeschlagen: %{error}"
-  es: "No se pudo actualizar: %{error}"
-  pt-BR: "Não foi possível atualizar: %{error}"
-  ja: "更新できませんでした: %{error}"
-  ru: "Не удалось обновить: %{error}"
-  fr: "Échec de la mise à jour : %{error}"
-  ko: "업데이트할 수 없습니다: %{error}"
-  th: "อัปเดตไม่สำเร็จ: %{error}"
-  vi: "Không thể cập nhật: %{error}"
-  it: "Impossibile aggiornare: %{error}"
-  pl: "Nie można zaktualizować: %{error}"
-  uk: "Не вдалося оновити: %{error}"
-  sk: "Aktualizácia sa nepodarila: %{error}"
-  cs: "Aktualizace se nezdařila: %{error}"
+  en: "Couldn't update"
+  zh-TW: 無法更新
+  zh-CN: 无法更新
+  de: Update fehlgeschlagen
+  es: No se pudo actualizar
+  pt-BR: Não foi possível atualizar
+  ja: 更新できませんでした
+  ru: "Не удалось обновить"
+  fr: Échec de la mise à jour
+  ko: "업데이트할 수 없습니다"
+  th: "อัปเดตไม่สำเร็จ"
+  vi: Không thể cập nhật
+  it: Impossibile aggiornare
+  pl: Nie można zaktualizować
+  uk: Не вдалося оновити
+  sk: Aktualizácia sa nepodarila
+  cs: Aktualizace se nezdařila
 update.rolled_back:
   en: "the new version couldn't start (antivirus software may have blocked it), so Arke stays on this version. Allow arke.exe in your antivirus and update again. (%{error})"
   zh-TW: 新版本無法啟動（可能被防毒軟體擋下），Arke 維持在目前版本。請在防毒軟體中允許 arke.exe 後再更新一次。（%{error}）
@@ -582,23 +618,77 @@ update.canceled_short:
   sk: Neaktualizované
   cs: Neaktualizováno
 update.canceled:
-  en: "%{version} wasn't installed: the installer stopped before installing (for example, the Windows approval prompt was declined). Arke stays on this version."
-  zh-TW: 沒有安裝 %{version}：安裝程式在安裝前就結束了（例如在 Windows 的權限確認視窗按了「否」）。Arke 維持在目前版本。
-  zh-CN: 没有安装 %{version}：安装程序在安装前就退出了（例如在 Windows 的权限确认窗口点了“否”）。Arke 保持在当前版本。
-  de: "%{version} wurde nicht installiert: Das Installationsprogramm wurde vor der Installation beendet (z. B. weil die Windows-Bestätigung abgelehnt wurde). Arke bleibt auf dieser Version."
-  es: "%{version} no se instaló: el instalador se detuvo antes de instalar (por ejemplo, se rechazó el aviso de aprobación de Windows). Arke se queda en esta versión."
-  pt-BR: "%{version} não foi instalada: o instalador parou antes de instalar (por exemplo, a solicitação de aprovação do Windows foi recusada). O Arke permanece nesta versão."
-  ja: "%{version} はインストールされませんでした。インストールの前にインストーラーが停止しました（Windows の承認画面が拒否された場合など）。Arke はこのバージョンのままです。"
-  ru: "Версия %{version} не установлена: установщик остановился до установки (например, был отклонен запрос Windows на разрешение). Arke остается на этой версии."
-  fr: "%{version} n'a pas été installée : le programme d'installation s'est arrêté avant d'installer (par exemple, la demande d'autorisation de Windows a été refusée). Arke reste sur cette version."
-  ko: "%{version}이(가) 설치되지 않았습니다. 설치하기 전에 설치 프로그램이 중지되었습니다(예: Windows 승인 창을 거부함). Arke는 현재 버전을 유지합니다."
-  th: "ไม่ได้ติดตั้ง %{version}: ตัวติดตั้งหยุดก่อนติดตั้ง (เช่น ปฏิเสธข้อความขออนุมัติของ Windows) Arke ยังคงใช้รุ่นนี้"
-  vi: "%{version} chưa được cài đặt: trình cài đặt đã dừng trước khi cài đặt (ví dụ như bạn từ chối hộp thoại phê duyệt của Windows). Arke vẫn ở phiên bản này."
-  it: "%{version} non è stata installata: il programma di installazione si è fermato prima di installare (ad esempio la richiesta di approvazione di Windows è stata rifiutata). Arke resta su questa versione."
-  pl: "Nie zainstalowano %{version}: instalator zakończył działanie przed instalacją (na przykład odrzucono monit systemu Windows o zgodę). Arke pozostaje przy tej wersji."
-  uk: "Версію %{version} не встановлено: інсталятор зупинився до встановлення (наприклад, ви відхилили запит Windows на підтвердження). Arke залишається на цій версії."
-  sk: "Verzia %{version} sa nenainštalovala: inštalátor sa ukončil pred inštaláciou (napríklad bola zamietnutá výzva Windows na schválenie). Arke zostáva na tejto verzii."
-  cs: "Verze %{version} nebyla nainstalována: instalační program skončil před instalací (například byla zamítnuta výzva systému Windows ke schválení). Arke zůstává u této verze."
+  en: "%{version} isn't installed yet"
+  zh-TW: "%{version} 還沒裝好"
+  zh-CN: "%{version} 还没装好"
+  de: "%{version} ist noch nicht installiert"
+  es: "%{version} aún no está instalada"
+  pt-BR: "%{version} ainda não foi instalada"
+  ja: "%{version} はまだインストールされていません"
+  ru: "Версия %{version} ещё не установлена"
+  fr: "%{version} n'est pas encore installée"
+  ko: "%{version}이(가) 아직 설치되지 않았습니다"
+  th: "ยังไม่ได้ติดตั้ง %{version}"
+  vi: "%{version} chưa được cài đặt"
+  it: "%{version} non è ancora installata"
+  pl: "Wersja %{version} nie jest jeszcze zainstalowana"
+  uk: "Версію %{version} ще не встановлено"
+  sk: "Verzia %{version} ešte nie je nainštalovaná"
+  cs: "Verze %{version} ještě není nainstalována"
+update.declined:
+  en: "Windows asked for permission and didn't get a “Yes”."
+  zh-TW: "Windows 詢問權限時沒有按「是」。"
+  zh-CN: "Windows 询问权限时没有点“是”。"
+  de: "Die Windows-Nachfrage wurde nicht mit „Ja“ bestätigt."
+  es: "No se pulsó «Sí» cuando Windows pidió permiso."
+  pt-BR: "O pedido de permissão do Windows não recebeu um “Sim”."
+  ja: "Windows の確認画面で [はい] が選ばれませんでした。"
+  ru: "На запрос разрешения Windows не ответили «Да»."
+  fr: "La demande d'autorisation de Windows n'a pas reçu de « Oui »."
+  ko: "Windows 권한 확인 창에서 '예'를 누르지 않았습니다."
+  th: "ไม่ได้กด “ใช่” เมื่อ Windows ขอสิทธิ์"
+  vi: "Bạn chưa chọn “Có” khi Windows hỏi quyền."
+  it: "Alla richiesta di autorizzazione di Windows non è stato risposto “Sì”."
+  pl: "Na pytanie systemu Windows o zgodę nie odpowiedziano „Tak”."
+  uk: "На запит дозволу Windows не відповіли «Так»."
+  sk: "Na otázku systému Windows o povolenie nebola odpoveď „Áno“."
+  cs: "Na dotaz systému Windows na oprávnění nebyla odpověď „Ano“."
+update.setup_stopped:
+  en: "The installer stopped before it was done."
+  zh-TW: "安裝程式中途停了。"
+  zh-CN: "安装程序中途停了。"
+  de: "Das Installationsprogramm hat vorzeitig aufgehört."
+  es: "El instalador se detuvo antes de terminar."
+  pt-BR: "O instalador parou antes de terminar."
+  ja: "インストーラーが途中で停止しました。"
+  ru: "Установщик остановился, не закончив работу."
+  fr: "Le programme d'installation s'est arrêté avant la fin."
+  ko: "설치 프로그램이 도중에 중지되었습니다."
+  th: "ตัวติดตั้งหยุดก่อนเสร็จ"
+  vi: "Trình cài đặt đã dừng giữa chừng."
+  it: "Il programma di installazione si è fermato prima della fine."
+  pl: "Instalator zatrzymał się przed końcem."
+  uk: "Інсталятор зупинився, не завершивши роботу."
+  sk: "Inštalátor sa zastavil pred dokončením."
+  cs: "Instalační program se zastavil před dokončením."
+update.stays:
+  en: "%{why} You still have %{version}."
+  zh-TW: "%{why}現在仍是 %{version}。"
+  zh-CN: "%{why}现在仍是 %{version}。"
+  de: "%{why} Sie haben weiterhin %{version}."
+  es: "%{why} Sigue teniendo la versión %{version}."
+  pt-BR: "%{why} Você continua com a versão %{version}."
+  ja: "%{why}現在は %{version} のままです。"
+  ru: "%{why} У вас по-прежнему версия %{version}."
+  fr: "%{why} Vous avez toujours la version %{version}."
+  ko: "%{why} 지금은 그대로 %{version}입니다."
+  th: "%{why} ตอนนี้ยังเป็น %{version}"
+  vi: "%{why} Hiện vẫn là %{version}."
+  it: "%{why} Hai ancora la versione %{version}."
+  pl: "%{why} Nadal masz wersję %{version}."
+  uk: "%{why} У вас досі версія %{version}."
+  sk: "%{why} Stále máte verziu %{version}."
+  cs: "%{why} Stále máte verzi %{version}."
 update.retry:
   en: Try again
   zh-TW: 再試一次
@@ -1247,6 +1337,42 @@ whats_new.star:
   uk: Якщо Arke вам корисний, ⭐ на GitHub допоможе іншим його знайти.
   sk: Ak je Arke pre vás užitočný, ⭐ na GitHube pomôže ďalším ľuďom ho nájsť.
   cs: Pokud je Arke užitečný, ⭐ na GitHubu pomůže ostatním ho najít.
+whats_new.highlights:
+  en: Highlights of this version
+  zh-TW: 這版重點
+  zh-CN: 本版重点
+  de: Die Höhepunkte dieser Version
+  es: Lo más destacado de esta versión
+  pt-BR: Destaques desta versão
+  ja: このバージョンの注目点
+  ru: "Главное в этой версии"
+  fr: Les points forts de cette version
+  ko: "이 버전의 주요 기능"
+  th: "ไฮไลต์ของรุ่นนี้"
+  vi: Điểm nổi bật của phiên bản này
+  it: I punti forti di questa versione
+  pl: Najważniejsze w tej wersji
+  uk: Головне в цій версії
+  sk: To hlavné v tejto verzii
+  cs: To hlavní v této verzi
+whats_new.watch_again:
+  en: See the introduction again
+  zh-TW: 再看一次介紹
+  zh-CN: 再看一次介绍
+  de: Einführung noch einmal ansehen
+  es: Ver la presentación de nuevo
+  pt-BR: Ver a apresentação de novo
+  ja: 紹介をもう一度見る
+  ru: "Посмотреть обзор ещё раз"
+  fr: Revoir la présentation
+  ko: "소개 다시 보기"
+  th: "ดูการแนะนำอีกครั้ง"
+  vi: Xem lại phần giới thiệu
+  it: Rivedi la presentazione
+  pl: Zobacz wprowadzenie jeszcze raz
+  uk: Переглянути огляд ще раз
+  sk: Pozrieť si predstavenie znova
+  cs: Podívat se na představení znovu
 whats_new.others:
   en: "Other new features and fixes"
   zh-TW: "其他新功能與修正"
@@ -1267,8 +1393,8 @@ whats_new.others:
   cs: Další novinky a opravy
 whats_new.group_count:
   en: "%{heading} %{count}"
-  zh-TW: "%{heading} %{count} 項"
-  zh-CN: "%{heading} %{count} 项"
+  zh-TW: "%{heading} %{count}"
+  zh-CN: "%{heading} %{count}"
   de: "%{heading}: %{count}"
   es: "%{heading}: %{count}"
   pt-BR: "%{heading}: %{count}"

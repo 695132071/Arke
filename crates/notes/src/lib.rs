@@ -707,8 +707,8 @@ pub fn behavior_heading(lang: &str) -> &'static str {
     in_lang(
         lang,
         "What works differently now",
-        "更新後會不一樣的操作",
-        "更新后会不一样的操作",
+        "用起來不一樣的地方",
+        "用起来不一样的地方",
     )
 }
 
@@ -1462,7 +1462,7 @@ mod tests {
             tw.contains("<summary><b>檢視、圖示與外觀</b> 2 項新增、1 項修正</summary>"),
             "{tw}"
         );
-        assert!(tw.contains("### 更新後會不一樣的操作\n\n- `改變` "), "{tw}");
+        assert!(tw.contains("### 用起來不一樣的地方\n\n- `改變` "), "{tw}");
     }
 
     /// Folded or open, the notes read back the same: what works differently and the areas, each

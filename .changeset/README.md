@@ -102,7 +102,7 @@ off and the text goes under the picture. `media` is optional.
 
 ### In steps
 
-Highlights can be shown over the whole window instead, once after the update: a page each, with a
+Highlights can be shown a page each instead, in a tab that opens once after the update, with a
 few steps and a picture or a clip for every one. Give each language block `## Step` lines after
 its text, each with one or two sentences under it, the same number in every language:
 

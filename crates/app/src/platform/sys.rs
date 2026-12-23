@@ -157,13 +157,15 @@ pub(crate) use arke_platform::windows::takeover::shift_down;
 pub(crate) use super::port::sys::windows_version;
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
-    background_work_ok, clock, lower_io_priority, open_in_explorer, run_elevated,
+    background_work_ok, clock, elevation_declined, lower_io_priority, open_in_explorer,
+    run_elevated,
 };
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{connection_metered, shutting_down};
 #[cfg(windows)]
 pub(crate) use super::windows::{
-    background_work_ok, clock, lower_io_priority, open_in_explorer, run_elevated, windows_version,
+    background_work_ok, clock, elevation_declined, lower_io_priority, open_in_explorer,
+    run_elevated, windows_version,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::{connection_metered, shutting_down};

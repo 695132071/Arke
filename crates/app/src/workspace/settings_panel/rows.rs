@@ -123,6 +123,21 @@ pub(super) fn sub_row_with(
     desc: Option<Cow<'static, str>>,
     control: AnyElement,
 ) -> AnyElement {
+    sub_row_from(under_title(), title, desc, control)
+}
+
+/// Where a row under a card's title starts: below the title, past the icon.
+pub(super) fn under_title() -> gpui::Pixels {
+    theme::s_16() + icon_col() + theme::s_16()
+}
+
+/// [`sub_row_with`] starting at `left`, to line up with what is above it.
+pub(super) fn sub_row_from(
+    left: gpui::Pixels,
+    title: Cow<'static, str>,
+    desc: Option<Cow<'static, str>>,
+    control: AnyElement,
+) -> AnyElement {
     let a11y = crate::a11y::active();
     let title = SharedString::from(title.into_owned());
     let spoken = desc.as_ref().map(|d| SharedString::from(d.to_string()));
@@ -130,7 +145,7 @@ pub(super) fn sub_row_with(
     let reset = reset::take_reset(false);
     let row = div()
         .relative()
-        .pl(theme::s_16() + icon_col() + theme::s_16())
+        .pl(left)
         .pr(theme::s_16())
         .pb(theme::s_12())
         .flex()
@@ -305,7 +320,7 @@ pub(super) fn row_over(
         .child(card(icon, title, desc, chosen))
         .child(
             div()
-                .pl(theme::s_16() + icon_col() + theme::s_16())
+                .pl(under_title())
                 .pr(theme::s_16())
                 .pb(theme::s_16())
                 .child(body),

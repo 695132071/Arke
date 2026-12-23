@@ -354,6 +354,27 @@ pub(crate) fn card_text(text: &str) -> String {
     line(text).1
 }
 
+/// An area's lines under what they are, "New" then "Fixed", each a heading; lines without a mark
+/// follow without one.
+pub(crate) fn by_kind(blocks: &[Block]) -> Vec<Block> {
+    let mut kinds: BTreeMap<Kind, Vec<Block>> = BTreeMap::new();
+    let mut plain = Vec::new();
+    for block in blocks {
+        let mark = match block {
+            Block::Item(item) => notes::parse_line(item).mark,
+            Block::Heading(_) | Block::Text(_) => None,
+        };
+        match mark {
+            Some((kind, label)) => kinds
+                .entry(kind)
+                .or_insert_with(|| vec![Block::Heading(label.to_owned())])
+                .push(block.clone()),
+            None => plain.push(block.clone()),
+        }
+    }
+    kinds.into_values().flatten().chain(plain).collect()
+}
+
 /// How many items of each kind `blocks` have, for the header of their fold: by their marks ("New
 /// 6 · Fixed 24"), and those without one by the heading they are under ("Features 6 · Fixes 24").
 /// An item with neither isn't counted.

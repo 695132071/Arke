@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE.
 
-//! GPUI tests for the highlights shown in steps over the whole window
+//! GPUI tests for the highlights shown in steps in What's new's tab
 //! (`workspace/highlights_page.rs`): when they open, the ways through and out of them, and the
-//! cards on What's new that lead back to them.
+//! row of pictures on the list that leads back to them.
 
 use super::whats_new::{change, click, picture, restart_as};
 use super::*;
@@ -35,7 +35,7 @@ const STEPS: &str = "# Changelog
 
 const PICTURES: [&str; 5] = ["tags-1", "tags-2", "own-menu-1", "own-menu-2", "own-menu-3"];
 
-/// The highlights over the window, as after an update.
+/// The highlights in their tab, as after an update.
 pub(super) fn open_steps(ws: &Entity<Workspace>, cx: &mut VisualTestContext) {
     crate::whats_new::set_changelog_for_test(Some(STEPS));
     for name in PICTURES {
@@ -63,12 +63,12 @@ fn before_update<'a>(
     (ws, cx)
 }
 
-/// The highlight and the step chosen, as a screen reader is told; `None` while the page is closed.
+/// The highlight and the step chosen, as a screen reader is told; `None` while they aren't shown.
 fn shown(cx: &mut VisualTestContext) -> Option<(usize, usize)> {
     screen::connect(cx);
     let screen = screen::Screen::read(cx);
     let page = screen
-        .with_role("Dialog")
+        .with_role("Group")
         .find(|n| n.made_as("highlights-page"))?;
     let steps = page
         .descendants()
@@ -94,27 +94,30 @@ fn focused(cx: &mut VisualTestContext) -> String {
         .map_or_default(|n| n.label().to_owned())
 }
 
-/// An update to a version with highlights in steps opens them over the window, once, with the
-/// keyboard on the first step; the arrows go through all of them, and Escape gives the keyboard
-/// back to the list.
+/// An update to a version with highlights in steps opens them in a tab, once, with the keyboard on
+/// the first step; the arrows go through all of them, and Escape closes the tab and gives the
+/// keyboard back to the list.
 #[gpui::test]
-fn an_update_opens_the_steps_over_the_window(cx: &mut TestAppContext) {
+fn an_update_opens_the_steps_in_a_tab(cx: &mut TestAppContext) {
     let (ws, cx) = before_update(cx, &PICTURES);
     restart_as(&ws, cx, "0.5.0", Some(Channel::Stable), false);
     assert_eq!(shown(cx), Some((0, 0)));
     assert!(cx.debug_bounds("updated-notice").is_none());
-    assert!(tabs_read(cx).is_empty(), "nothing under it is read");
+    assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
+    assert_eq!(tab_names(cx).len(), 2, "the folder's tab stays");
     assert_eq!(settings(cx).whats_new_seen.as_deref(), Some("0.5.0"));
 
     screen::connect(cx);
     let screen = screen::Screen::read(cx);
     let title = t!("whats_new.in_version", version = "0.5").into_owned();
-    assert!(
-        screen.with_role("Dialog").any(|n| n.label() == title),
-        "named by the version"
-    );
-    let steps: Vec<_> = screen
-        .with_role("Tab")
+    let page = screen
+        .with_role("Group")
+        .find(|n| n.label() == title)
+        .expect("named by the version");
+    let steps: Vec<_> = page
+        .descendants()
+        .into_iter()
+        .filter(|n| n.role() == "Tab")
         .map(|n| (n.label().to_owned(), n.description().to_owned()))
         .collect();
     assert_eq!(
@@ -189,7 +192,7 @@ fn the_keyboard_stays_on_next(cx: &mut TestAppContext) {
             break;
         }
         cx.simulate_keystrokes("tab");
-        assert_eq!(shown(cx), Some((0, 0)), "Tab stays on the page");
+        assert_eq!(shown(cx), Some((0, 0)), "Tab changes no step");
     }
     // GPUI presses a focused control on the release of Enter.
     let press = |cx: &mut VisualTestContext| {
@@ -203,8 +206,8 @@ fn the_keyboard_stays_on_next(cx: &mut TestAppContext) {
     assert_eq!(shown(cx), None);
 }
 
-/// Everything else is What's new in a tab; its cards lead back, each to its own highlight, and
-/// closing the page is back on that tab.
+/// Everything else is the list, in the same tab; its pictures lead back, each to its own
+/// highlight, and so does "Watch again". Escape is one step back each time: to the list, then out.
 #[gpui::test]
 fn whats_new_leads_back_to_a_highlight(cx: &mut TestAppContext) {
     let (ws, cx) = before_update(cx, &PICTURES);
@@ -212,17 +215,49 @@ fn whats_new_leads_back_to_a_highlight(cx: &mut TestAppContext) {
     press_as(cx, "Button", &t!("whats_new.rest"));
     assert_eq!(shown(cx), None);
     assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
-    assert!(
-        cx.debug_bounds("whats-new-media-0").is_none(),
-        "no picture on a card that opens its page"
-    );
+    assert_eq!(tab_names(cx).len(), 2, "the same tab");
+    assert!(cx.debug_bounds("whats-new-media-0").is_some());
 
     click(cx, "whats-new-highlight-1");
     assert_eq!(shown(cx), Some((1, 0)));
-    press_as(cx, "Button", &t!("whats_new.rest"));
+    assert_eq!(tab_names(cx).len(), 2);
+    press_as(cx, "Button", &t!("layout.done"));
     assert_eq!(shown(cx), None);
     assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
-    assert_eq!(tab_names(cx).len(), 2, "the tab it came from");
+
+    press_as(cx, "Link", &t!("whats_new.watch_again"));
+    assert_eq!(shown(cx), Some((0, 0)));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(shown(cx), None);
+    assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(shown_page(cx), None);
+    assert_eq!(tab_names(cx).len(), 1);
+}
+
+/// The pictures on the list: side by side when there is room, one under the other when there
+/// isn't, none wider than the page.
+#[gpui::test]
+fn the_pictures_wrap_with_the_width(cx: &mut TestAppContext) {
+    let (ws, cx) = before_update(cx, &PICTURES);
+    restart_as(&ws, cx, "0.5.0", Some(Channel::Stable), false);
+    press_as(cx, "Button", &t!("whats_new.rest"));
+    let tiles = |cx: &mut VisualTestContext| {
+        ["whats-new-highlight-0", "whats-new-highlight-1"]
+            .map(|id| cx.debug_bounds(id).expect("drawn"))
+    };
+    let [first, second] = tiles(cx);
+    assert_eq!(first.top(), second.top(), "side by side");
+    assert_eq!(first.size.width, second.size.width);
+    cx.simulate_resize(gpui::size(gpui::px(360.), gpui::px(900.)));
+    cx.run_until_parked();
+    let [first, second] = tiles(cx);
+    assert!(
+        second.top() >= first.bottom(),
+        "one under the other: {first:?} {second:?}"
+    );
+    assert!(first.right() <= gpui::px(360.), "{first:?}");
 }
 
 /// Without every picture of the steps it is the tab, with the cards' text.
@@ -235,46 +270,41 @@ fn a_build_without_the_pictures_opens_the_tab(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("whats-new-highlight-1").is_some());
 }
 
-/// Ctrl+W closes the page and no tab; another tab, or something else that takes the keyboard,
-/// closes it too, and keeps the keyboard.
+/// It is a tab like any other: Ctrl+W closes it, another one leaves it where it was, and the
+/// command palette goes over it.
 #[gpui::test]
 fn it_makes_way(cx: &mut TestAppContext) {
     let (ws, cx) = before_update(cx, &PICTURES);
-    let open = |cx: &mut VisualTestContext| {
-        change(cx, |s| s.whats_new_seen = Some("0.4.0".into()));
-        restart_as(&ws, cx, "0.5.0", Some(Channel::Stable), false);
-        assert_eq!(shown(cx), Some((0, 0)));
-    };
-    open(cx);
-    cx.simulate_keystrokes("ctrl-w");
-    assert_eq!(shown(cx), None);
-    assert_eq!(tab_names(cx).len(), 1);
+    restart_as(&ws, cx, "0.5.0", Some(Channel::Stable), false);
+    cx.simulate_keystrokes("down");
+    assert_eq!(shown(cx), Some((0, 1)));
 
-    open(cx);
-    let folder = |cx: &mut VisualTestContext, path: &str| {
-        let target = arke_core::takeover::Target::Folder(path.into());
-        ws.update_in(cx, |ws, window, cx| {
-            ws.open_external(target, Vec::new(), window, cx);
-        });
-        assert_eq!(shown(cx), None, "{path} was asked for");
-    };
-    folder(cx, r"C:\o");
-    assert_eq!(tab_names(cx).len(), 1, "the tab already on it");
-    open(cx);
-    folder(cx, r"C:\other");
-    assert_eq!(tab_names(cx).len(), 2);
+    let target = arke_core::takeover::Target::Folder(r"C:\other".into());
+    ws.update_in(cx, |ws, window, cx| {
+        ws.open_external(target, Vec::new(), window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(shown(cx), None, "the folder asked for is in front");
+    assert_eq!(tab_names(cx).len(), 3);
+    press_as(cx, "Tab", &t!("whats_new.title"));
+    assert_eq!(shown(cx), Some((0, 1)), "where it was");
 
-    open(cx);
     cx.simulate_keystrokes("ctrl-shift-p");
     cx.run_until_parked();
+    assert!(ws.read_with(cx, |ws, _| ws.palette.open.is_some()));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(ws.read_with(cx, |ws, _| ws.palette.open.is_none()));
+    assert_eq!(shown(cx), Some((0, 1)));
+
+    cx.simulate_keystrokes("ctrl-w");
+    cx.run_until_parked();
     assert_eq!(shown(cx), None);
-    assert!(
-        ws.read_with(cx, |ws, _| ws.palette.open.is_some()),
-        "the palette stays"
-    );
+    assert_eq!(tab_names(cx).len(), 2);
+    assert!(!tab_names(cx).contains(&t!("whats_new.title").into_owned()));
 }
 
-/// Try it closes the page and shows the thing itself.
+/// Try it shows the thing itself, and the page stays in its tab.
 #[gpui::test]
 fn try_it_shows_the_thing(cx: &mut TestAppContext) {
     let (ws, cx) = before_update(cx, &PICTURES);
@@ -282,16 +312,19 @@ fn try_it_shows_the_thing(cx: &mut TestAppContext) {
     press_as(cx, "Button", &t!("whats_new.try"));
     assert_eq!(shown(cx), None);
     assert!(cx.debug_bounds("tag-list").is_some(), "the tags' list");
+    assert_eq!(tab_names(cx).len(), 2, "over the folder there was");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
 
-    change(cx, |s| s.whats_new_seen = Some("0.4.0".into()));
-    restart_as(&ws, cx, "0.5.0", Some(Channel::Stable), false);
+    press_as(cx, "Tab", &t!("whats_new.title"));
     click(cx, "highlights-name-1");
     press_as(cx, "Button", &t!("whats_new.try"));
     assert_eq!(shown(cx), None);
     assert_eq!(shown_page(cx), Some(t!("settings.title").into_owned()));
+    assert!(tab_names(cx).contains(&t!("whats_new.title").into_owned()));
 }
 
-/// In a narrow window the picture goes under the text, all of it in the window's width, and the
+/// In a narrow window the picture goes under the text, all of it in the page's width, and the
 /// keyboard stays on the page.
 #[gpui::test]
 fn a_narrow_window_has_the_picture_under_the_text(cx: &mut TestAppContext) {

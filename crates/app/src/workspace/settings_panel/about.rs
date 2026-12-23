@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{card, icon_col, readable, set, sub_row_with, switch, text_button};
+use super::rows::{card, readable, set, sub_row_from, switch, text_button, under_title};
 use super::{Page, SettingsEvent, SettingsPanel};
 use crate::assets::Icon;
 use crate::text_input::{InputEvent, TextInput};
@@ -49,6 +49,9 @@ pub(super) fn update(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElemen
     super::super::update_page::update_card(
         p.s,
         p.panel.expanded.contains("update"),
+        p.panel
+            .expanded
+            .contains(super::super::update_page::HOW_AUTOMATIC),
         p.panel.shell.as_ref(),
         p.ui,
         cx,
@@ -81,12 +84,22 @@ pub(super) fn update_route(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
         .into_any_element()
 }
 
+/// Where the rows under the update card start: in line with what it shows open, with its title
+/// closed.
+fn under_update(p: &Page<'_>) -> gpui::Pixels {
+    if p.panel.expanded.contains("update") {
+        theme::s_16()
+    } else {
+        under_title()
+    }
+}
+
 /// "What's new in this version": a link under the update card, in its box.
-pub(super) fn whats_new(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+pub(super) fn whats_new(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let title = t!("whats_new.link");
     let lit = super::search::note(&title, None);
     let line = div()
-        .pl(theme::s_16() + icon_col() + theme::s_16())
+        .pl(under_update(p))
         .pr(theme::s_16())
         .pb(theme::s_12())
         .flex()
@@ -120,7 +133,8 @@ pub(super) fn setup_guide(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyE
 }
 
 pub(super) fn whats_new_auto(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
-    sub_row_with(
+    sub_row_from(
+        under_update(p),
         t!("whats_new.auto"),
         Some(t!("whats_new.auto_desc")),
         switch("whats-new-auto", p.s.whats_new_auto, |st| {

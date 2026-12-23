@@ -78,6 +78,8 @@ icons![
     CloudPinned => "cloud-pinned",
     CloudSyncing => "cloud-syncing",
     CloudError => "cloud-error",
+    // Something didn't go as asked, and can be put right (an update that isn't installed yet)
+    Warning => "warning",
     // What Git or Subversion says of a file (#271): square, as the cloud's marks are round
     VersionModified => "version-modified",
     VersionAdded => "version-added",
