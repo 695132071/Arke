@@ -163,27 +163,43 @@ impl Explorer {
         )
     }
 
-    /// The bookmark in front of a tile's name, on tiles whose icon is `icon` wide: larger on
-    /// larger ones, up to two lines of the name.
-    pub(super) fn tile_tag(decor: &Decoration, icon: Pixels) -> Option<Div> {
+    /// How wide a bookmark is on tiles whose icon is `icon` wide: larger on larger ones.
+    fn tile_mark_w(icon: Pixels, most: Pixels) -> Pixels {
+        (icon / 7.).clamp(mark_w(), most)
+    }
+
+    /// A tile's bookmark, `width` wide, and how many more tags there are.
+    fn one_tag(decor: &Decoration, width: Pixels) -> Option<Div> {
         let tags = &decor.tags().tags;
         let first = tags.first()?;
-        let width = (icon / 7.).clamp(mark_w(), theme::s_20());
         Some(
             div()
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(theme::s_2())
                 .child(tag_mark(first.color, width))
                 .when(tags.len() > 1, |d| d.child(more(tags.len() - 1))),
         )
     }
 
+    /// The bookmark in front of a tile's name, the count of the others below it: together no
+    /// taller than two lines of the name. The gap before the name goes with the bookmark's size,
+    /// so small tiles keep their room for the name.
+    pub(super) fn tile_tag(decor: &Decoration, icon: Pixels) -> Option<Div> {
+        let width = Self::tile_mark_w(icon, theme::s_16());
+        Self::one_tag(decor, width).map(|tag| {
+            tag.flex_col()
+                .pr(width / 3.)
+                .line_height(gpui::relative(theme::LH_TIGHT))
+                .whitespace_nowrap()
+        })
+    }
+
     /// The bookmark in the corner of a tile that is all picture, and what a folder there holds, on
     /// a surface of its own like the other marks there.
     pub(super) fn picture_tag(decor: &Decoration, icon: Pixels) -> Option<Div> {
-        let own = Self::tile_tag(decor, icon);
+        let width = Self::tile_mark_w(icon, theme::s_20());
+        let own = Self::one_tag(decor, width).map(|tag| tag.gap(theme::s_2()));
         let holds = decor.tags().holds.as_ref();
         if own.is_none() && holds.is_none() {
             return None;

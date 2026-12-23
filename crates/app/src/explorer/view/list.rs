@@ -20,7 +20,7 @@ use arke_core::path::NameError;
 use arke_core::{Entry, NavKind, SearchHit};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, KeyBinding, MouseButton,
-    MouseDownEvent, Pixels, RenderImage, SharedString, Window, div, prelude::*, px, svg,
+    MouseDownEvent, Overflow, Pixels, RenderImage, SharedString, Window, div, prelude::*, px, svg,
     uniform_list,
 };
 
@@ -907,8 +907,8 @@ impl Explorer {
         self.render_tile_rows(rows, row_h, focused, cx)
     }
 
-    /// A tile's name (two lines at most) after its `tag`, or its rename box: the whole name on as
-    /// many lines as it takes, over the tiles below (#982).
+    /// A tile's name (two lines at most) in the middle, `tag` before it, or its rename box: the
+    /// whole name on as many lines as it takes, over the tiles below (#982).
     fn tile_label(
         ix: usize,
         entry: &Entry,
@@ -928,36 +928,40 @@ impl Explorer {
                 None,
             );
         }
-        let name = div()
-            .debug_selector({
-                let name = Arc::clone(&entry.name);
-                move || format!("name:{name}")
-            })
+        let selector = |what: &'static str| {
+            let name = Arc::clone(&entry.name);
+            move || format!("{what}:{name}")
+        };
+        let tagged = tag.is_some();
+        let shown = match tag {
+            Some(tag) => shown
+                .beside(tag.debug_selector(selector("tile-tag")))
+                .into_any_element(),
+            None => shown.into_any_element(),
+        };
+        div()
+            .debug_selector(selector("name"))
+            .w_full()
             .text_center()
             .line_clamp(2)
             // Two lines can't fit (long name with no break points): ellipsize the second line
             // rather than clipping the sides.
             .text_ellipsis()
             .text_size(theme::fs_12())
+            .when(tagged, |mut name| {
+                // The tag may stand out into the tile's margin.
+                name.style().overflow.x = Some(Overflow::Visible);
+                name.style().overflow.y = Some(Overflow::Visible);
+                name
+            })
             .child(shown)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &gpui::MouseDownEvent, _, _| {
                     this.on_name_pressed(ix);
                 }),
-            );
-        match tag {
-            Some(tag) => div()
-                .w_full()
-                .flex()
-                .items_start()
-                .justify_center()
-                .gap(theme::s_4())
-                .child(tag)
-                .child(name.min_w_0())
-                .into_any_element(),
-            None => name.w_full().into_any_element(),
-        }
+            )
+            .into_any_element()
     }
 
     /// The check box in a tile's top-left, when check boxes are on.

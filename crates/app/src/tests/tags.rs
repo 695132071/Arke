@@ -281,6 +281,53 @@ fn every_view_shows_an_items_tags(cx: &mut TestAppContext) {
     draws(cx, &marked);
 }
 
+/// On a tile the name stands in the middle whether or not the item is tagged, and the bookmark
+/// right before its letters, also where the name takes two lines.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_tag_leaves_a_tiles_name_in_the_middle(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let long = "contract draft of the garden.txt";
+    fs.insert_dir(DIR, vec![file("a.txt", 1), file(long, 1)]);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), DIR);
+    wait_until(cx, &view, "load", loaded(DIR));
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::Icons, cx));
+    draws(cx, &[]);
+    let places = |cx: &mut VisualTestContext| {
+        ["name:a.txt", "name:contract draft of the garden.txt"]
+            .map(|name| cx.debug_bounds(name).expect("drawn"))
+    };
+    let bare = places(cx);
+    let (work, later) = (make(cx, "Work"), make(cx, "Later"));
+    put(cx, work, &["a.txt", long]);
+    draws(cx, &[("a.txt", &["Tags: Work"]), (long, &["Tags: Work"])]);
+    let tagged = places(cx);
+    for (bare, tagged) in bare.iter().zip(&tagged) {
+        assert_eq!(bare.center().x, tagged.center().x);
+        assert_eq!(bare.size.width, tagged.size.width);
+    }
+    let one = cx.debug_bounds("tile-tag:a.txt").expect("drawn");
+    let wrapped = cx
+        .debug_bounds("tile-tag:contract draft of the garden.txt")
+        .expect("drawn");
+    assert!(one.left() > tagged[0].left() + px(10.), "by the letters");
+    assert!(one.right() < tagged[0].center().x, "before them");
+    let tile = cx.debug_bounds("tile-1").expect("drawn");
+    assert!(wrapped.left() >= tile.left(), "within the tile");
+
+    // The count of the others goes below the bookmark, and still fits the tile.
+    put(cx, later, &["a.txt"]);
+    draws(
+        cx,
+        &[("a.txt", &["Tags: Work, Later"]), (long, &["Tags: Work"])],
+    );
+    let two = cx.debug_bounds("tile-tag:a.txt").expect("drawn");
+    assert!(two.size.height > one.size.height);
+    let tile = cx.debug_bounds("tile-0").expect("drawn");
+    assert!(two.bottom() <= tile.bottom(), "{two:?} in {tile:?}");
+}
+
 /// The List view's columns are as wide as a name and the tags after it, so a short name with
 /// several tags isn't cut off for them.
 #[gpui::test]
