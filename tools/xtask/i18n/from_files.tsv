@@ -271,7 +271,7 @@ it	update.badge
 it	view.layout
 it	view.list
 it	view.sort
-it	welcome.sum_pins
+
 it	whats_new.not_installed_tag
 it	window.restore
 it	workspaces.name_hint
@@ -546,7 +546,7 @@ pl	update.badge
 pl	view.layout
 pl	view.list
 pl	view.sort
-pl	welcome.sum_pins
+
 pl	whats_new.not_installed_tag
 pl	window.restore
 pl	workspaces.name_hint
@@ -814,7 +814,7 @@ uk	update.badge
 uk	view.layout
 uk	view.list
 uk	view.sort
-uk	welcome.sum_pins
+
 uk	whats_new.not_installed_tag
 uk	window.restore
 uk	workspaces.name_hint
@@ -1087,7 +1087,7 @@ vi	update.badge
 vi	view.layout
 vi	view.list
 vi	view.sort
-vi	welcome.sum_pins
+
 vi	whats_new.not_installed_tag
 vi	window.restore
 vi	workspaces.name_hint

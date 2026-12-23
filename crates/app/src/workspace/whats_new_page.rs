@@ -39,7 +39,7 @@ mod media;
 use media::{CardMedia, Place};
 
 use super::Workspace;
-use super::highlights_page::backdrop::{self, Backdrops};
+use super::full_page::backdrop::{self, Backdrops};
 use super::highlights_page::{self, HighlightsEvent, HighlightsPage};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;

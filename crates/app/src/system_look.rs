@@ -337,12 +337,16 @@ pub(crate) fn icon(
     if !is_on() {
         return arke();
     }
-    IconOf {
-        of: of(),
-        side,
-        arke,
-    }
-    .into_any_element()
+    sample(of(), side, arke)
+}
+
+/// [`icon`] whether or not the system's icons are on: to show what they look like.
+pub(crate) fn sample(
+    of: SystemIcon,
+    side: Pixels,
+    arke: impl FnOnce() -> AnyElement + 'static,
+) -> AnyElement {
+    IconOf { of, side, arke }.into_any_element()
 }
 
 #[derive(IntoElement)]

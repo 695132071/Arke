@@ -32,6 +32,11 @@ pub(crate) fn sidebar_mark() -> impl IntoElement {
         .child(img(SMALL.clone()).size(theme::icon()))
 }
 
+/// The mark in a drawn Arke window, `size` wide (the welcome page's pictures).
+pub(crate) fn drawn_mark(size: gpui::Pixels) -> impl IntoElement {
+    img(LARGE.clone()).size(size).flex_none()
+}
+
 /// About page mark, shown next to the app name and version. 62 px: the drawing sits within its
 /// canvas with more room around it since it was centered for the taskbar (#1012), and at 56 px it
 /// looked smaller than before; 62 gives it the area it had (its box 88×73 of 96 against 93×84).

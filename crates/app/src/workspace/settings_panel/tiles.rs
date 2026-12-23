@@ -3,7 +3,7 @@
 // Additional terms under section 7 of the license: see NOTICE.
 
 //! The picture tiles of the theme choice, the accent's round swatches, and the radio group they
-//! sit in; the setup guide draws the same theme tiles (`welcome.rs`).
+//! sit in, which the welcome page's choices sit in too (`welcome/page.rs`).
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -24,29 +24,15 @@ pub(in crate::workspace) struct TileLook {
     pub(in crate::workspace) frame: gpui::Rgba,
     pub(in crate::workspace) paper: gpui::Rgba,
     /// Selected row label.
-    pub(in crate::workspace) ink: gpui::Rgba,
+    ink: gpui::Rgba,
     /// Sidebar and secondary lines.
     pub(in crate::workspace) faint: gpui::Rgba,
-    pub(in crate::workspace) accent: gpui::Rgba,
+    accent: gpui::Rgba,
 }
 
 impl TileLook {
-    /// Current theme with these surfaces (`frame`, `paper`) and accent.
-    pub(in crate::workspace) fn current(
-        (frame, paper): (gpui::Rgba, gpui::Rgba),
-        accent: gpui::Rgba,
-    ) -> Self {
-        Self {
-            frame,
-            paper,
-            ink: theme::text_muted(),
-            faint: theme::text_disabled(),
-            accent,
-        }
-    }
-
     /// The light theme (`None`) or a dark one, whatever the current one is.
-    fn mode(dark: Option<DarkShade>) -> Self {
+    pub(in crate::workspace) fn mode(dark: Option<DarkShade>) -> Self {
         let look = theme::mode_preview(dark.map(crate::workspace::look::dark_style));
         Self {
             frame: look.frame,
@@ -139,8 +125,8 @@ pub(super) type Apply = Rc<dyn Fn(&mut Settings)>;
 /// Whether a tile group has the focus, and whether by keyboard.
 pub(in crate::workspace) type Held = (bool, bool);
 
-/// What picking a tile does, when it is not a setting of its own (the setup guide's choices,
-/// held until a step is confirmed).
+/// What picking a tile does, when it is not a setting of its own (the welcome page's choices, held
+/// until Get started).
 pub(in crate::workspace) type OnPick = Rc<dyn Fn(&mut App)>;
 
 /// [`Pick`] for a tile setting `apply`, picked or not, in a group `held` as given.
@@ -228,7 +214,7 @@ fn tile(
 
 /// [`tile`] that does `on_pick` when picked; `(claim, ring)`: read as focused, and showing the
 /// keyboard ring (see [`Pick`]).
-pub(in crate::workspace) fn tile_with(
+fn tile_with(
     id: (&'static str, usize),
     label: String,
     selected: bool,
@@ -292,36 +278,13 @@ pub(in crate::workspace) fn tile_with(
         .into_any_element()
 }
 
-/// The theme tiles at `size` (preview width and height), which the setup guide draws smaller:
-/// Light, Dark, Dark gray and System.
-pub(in crate::workspace) fn theme_tiles(
-    s: &Settings,
-    focus: &FocusHandle,
-    held: Held,
-    size: (f32, f32),
-) -> AnyElement {
-    themes(s, focus, held, size, true)
-}
-
-/// Settings › Appearance's theme tiles: Light, Dark and System only. Which dark theme Dark and
-/// System use is a line of its own under them (`appearance::dark_style`), and the tiles show it.
+/// Settings › Appearance's theme tiles: Light, Dark and System. Which dark theme Dark and System
+/// use is a line of its own under them (`appearance::dark_style`), and the tiles show it.
 pub(super) fn mode_tiles(
     s: &Settings,
     focus: &FocusHandle,
     held: Held,
-    size: (f32, f32),
-) -> AnyElement {
-    themes(s, focus, held, size, false)
-}
-
-/// The theme tiles; `shades`: Dark and Dark gray as tiles of their own (the setup guide), else
-/// one Dark tile that leaves the dark style as it is.
-fn themes(
-    s: &Settings,
-    focus: &FocusHandle,
-    held: Held,
     (width, height): (f32, f32),
-    shades: bool,
 ) -> AnyElement {
     let window = |dark: Option<DarkShade>| mini_window(TileLook::mode(dark), width);
     // The dark half shows the right side of the same window, so the two halves line up.
@@ -351,58 +314,30 @@ fn themes(
                 ),
         )
         .into_any_element();
-    // Dark gray is the dark theme with Arke 0.4's gray; System uses whichever dark was picked last.
-    let mut options = vec![(
-        ThemeMode::Light,
-        None,
-        t!("settings.theme_light"),
-        window(None).into_any_element(),
-    )];
-    if shades {
-        // Pure black is only found in Settings; the guide, opened again later, has it in Dark's
-        // place while it is the one in use.
-        let black = if s.dark_shade == DarkShade::Pure {
-            (DarkShade::Pure, t!("settings.theme_pure_black"))
-        } else {
-            (DarkShade::Black, t!("settings.theme_dark"))
-        };
-        for (shade, label) in [black, (DarkShade::Gray, t!("settings.theme_gray"))] {
-            options.push((
-                ThemeMode::Dark,
-                Some(shade),
-                label,
-                window(Some(shade)).into_any_element(),
-            ));
-        }
-    } else {
-        options.push((
+    let options = [
+        (
+            ThemeMode::Light,
+            t!("settings.theme_light"),
+            window(None).into_any_element(),
+        ),
+        (
             ThemeMode::Dark,
-            None,
             t!("settings.theme_dark"),
             window(Some(s.dark_shade)).into_any_element(),
-        ));
-    }
-    options.push((ThemeMode::System, None, t!("settings.theme_system"), system));
+        ),
+        (ThemeMode::System, t!("settings.theme_system"), system),
+    ];
     let mut picks = Vec::new();
     let mut at = None;
     let tiles = options
         .into_iter()
         .enumerate()
-        .map(|(ix, (mode, shade, label, preview))| {
-            let selected = s.theme == mode && shade.is_none_or(|shade| s.dark_shade == shade);
+        .map(|(ix, (mode, label, preview))| {
+            let selected = s.theme == mode;
             if selected {
                 at = Some(ix);
             }
-            let pick = pick(
-                move |st| {
-                    st.theme = mode;
-                    if let Some(shade) = shade {
-                        st.dark_shade = shade;
-                    }
-                },
-                held,
-                selected,
-            );
+            let pick = pick(move |st| st.theme = mode, held, selected);
             picks.push(Rc::clone(&pick.0));
             tile(
                 ("theme", ix),

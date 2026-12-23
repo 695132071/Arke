@@ -1156,6 +1156,7 @@ fn welcome_tip_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
     cx.simulate_resize(gpui::size(gpui::px(1600.), gpui::px(1000.)));
+    crate::motion::force_for_test(true);
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.set_first_run_for_test(true);
@@ -1164,9 +1165,8 @@ fn welcome_tip_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let bounds = cx
-        .debug_bounds("welcome-start")
+        .debug_bounds("welcome-skip")
         .expect("a first run opens the welcome page");
-    crate::motion::force_for_test(true);
     cx.simulate_click(bounds.center(), gpui::Modifiers::none());
     for wait in [0, 50, 400] {
         cx.executor().advance_clock(Duration::from_millis(wait));

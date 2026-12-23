@@ -37,6 +37,7 @@ mod edit_layout;
 mod events;
 mod follow_rename;
 mod fresh;
+mod full_page;
 mod grain;
 mod highlights_page;
 mod home_page;

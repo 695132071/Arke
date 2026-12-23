@@ -1540,7 +1540,7 @@ fn dark_style() -> DarkStyle {
 }
 
 /// The window is showing in pure black.
-fn pure_black() -> bool {
+pub fn pure_black() -> bool {
     is_dark() && dark_style() == DarkStyle::Pure
 }
 
@@ -2320,6 +2320,21 @@ pub fn elev_3() -> Vec<BoxShadow> {
             drop_shadow(alpha(p().veil, 0.16), 3., 8.),
         ]
     }
+}
+
+/// A window drawn on a page's lights (the welcome page's pictures): over a colored ground, so
+/// deeper than what floats over the app's own surfaces, with a near drop and a far one.
+pub fn elev_window() -> Vec<BoxShadow> {
+    let (near, far) = if is_dark() {
+        (0.22, 0.42)
+    } else {
+        (0.10, 0.20)
+    };
+    vec![
+        hairline(line()),
+        drop_shadow(alpha(p().veil, near), 2., 4.),
+        drop_shadow(alpha(p().veil, far), 14., 20.),
+    ]
 }
 
 // --- Segmented controls (view switcher, search scope) ---

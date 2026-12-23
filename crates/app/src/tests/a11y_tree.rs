@@ -1733,19 +1733,18 @@ fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
         "Tab reaches the button; went {path:#?}"
     );
     press(cx, "enter");
-    let get_started = format!("Button {}", t!("welcome.start"));
+    let next = format!("Button {}", t!("welcome.next"));
     assert_eq!(
         focus_desc(&tree(cx)).as_deref(),
-        Some(get_started.as_str()),
-        "the page opens with the keyboard on Get started"
+        Some(next.as_str()),
+        "the page opens with the keyboard on Next"
     );
     let t = tree(cx);
     assert!(
         nodes(&t).any(|n| role(n) == "Heading" && label(n) == t!("onboarding.welcome")),
         "its title is a heading"
     );
-    // The line under the title and what Get started will change are text a reader reaches, after
-    // the heading (#2188).
+    // The line under the title is text a reader reaches, after the heading (#2188).
     let screen = screen::Screen::read(cx);
     let order = screen.in_order();
     let at = |role_is: &str, text: &str| {
@@ -1756,19 +1755,14 @@ fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
     let heading = at("Heading", &t!("onboarding.welcome")).expect("the heading");
     let lead = at("Label", &t!("welcome.lead")).expect("the line under the title is a Label");
     assert!(heading < lead, "read after the heading");
-    assert!(
-        at("Label", &t!("welcome.will_nothing")).is_some()
-            || at("Label", &t!("welcome.will_title")).is_some(),
-        "what Get started changes is text too"
-    );
-    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("shift-tab");
     assert_eq!(
         focus_desc(&tree(cx)),
-        Some(format!("Button {}", t!("welcome.customize"))),
-        "Tab goes down the page"
+        Some(format!("Button {}", t!("welcome.skip"))),
+        "Shift+Tab goes to what is before Next"
     );
-    cx.simulate_keystrokes("shift-tab");
-    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(get_started.as_str()));
+    cx.simulate_keystrokes("tab");
+    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(next.as_str()));
     cx.simulate_keystrokes("escape");
     let t = tree(cx);
     assert!(

@@ -52,8 +52,8 @@ const PENDING: &str = include_str!(concat!(env!("OUT_DIR"), "/pending_changesets
 /// A highlight's picture built into the exe: `(name, light WebP, dark WebP)`.
 type BuiltMedia = (&'static str, Option<&'static [u8]>, Option<&'static [u8]>);
 
-/// The highlights' pictures built into the exe.
-const MEDIA: &[BuiltMedia] = include!(concat!(env!("OUT_DIR"), "/whats_new_media.rs"));
+// `MEDIA`, the highlights' pictures built into the exe, and `TOUR`, the welcome page's.
+include!(concat!(env!("OUT_DIR"), "/pictures.rs"));
 
 /// A highlight's picture, a WebP for each theme.
 #[derive(Clone)]
@@ -86,8 +86,17 @@ pub(crate) fn media(name: &str) -> Option<Media> {
             return set;
         }
     }
-    let (_, light, dark) = MEDIA.iter().find(|(n, ..)| *n == name)?;
-    // `cargo xtask version` refuses a picture without both.
+    built_in(MEDIA, name)
+}
+
+/// The welcome page's clip named `name`, one of those in `assets/tour`.
+pub(crate) fn tour_clip(name: &str) -> Option<Media> {
+    built_in(TOUR, name)
+}
+
+fn built_in(table: &[BuiltMedia], name: &str) -> Option<Media> {
+    let (_, light, dark) = table.iter().find(|(n, ..)| *n == name)?;
+    // `cargo xtask version` refuses a highlight's picture without both.
     Some(Media {
         light: Cow::Borrowed((*light)?),
         dark: Cow::Borrowed((*dark)?),

@@ -747,6 +747,25 @@ pub(crate) fn typed_icon(kind: FileKind, ext: &str, size: Pixels) -> AnyElement 
     )
 }
 
+/// Arke's own icon where [`typed_icon`] would draw the one in use, to choose between the two.
+pub(crate) fn arke_icon(kind: FileKind, ext: &str, size: Pixels) -> AnyElement {
+    if kind == FileKind::Folder {
+        own_kind_icon(kind, size)
+    } else {
+        crate::file_icons::icon(Look::of(kind, ext), size)
+    }
+}
+
+/// The system's own icon, likewise.
+pub(crate) fn system_icon(kind: FileKind, ext: &'static str, size: Pixels) -> AnyElement {
+    let of = if kind == FileKind::Folder {
+        SystemIcon::Folder
+    } else {
+        SystemIcon::Type(ext.to_owned())
+    };
+    system_look::sample(of, size, move || arke_icon(kind, ext, size))
+}
+
 /// [`typed_icon`] for an item of a listing.
 pub(crate) fn entry_icon(entry: &Entry, size: Pixels) -> AnyElement {
     typed_icon(file_kind(entry), entry.extension(), size)
