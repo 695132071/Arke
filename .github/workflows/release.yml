@@ -17,12 +17,10 @@ jobs:
   test:
     runs-on: windows-latest
     # Same settings and cache key as ci.yml's test job, so the tests reuse the cache main saved
-    # (rust-cache keys on CARGO_* and RUST* variables too) instead of compiling everything again.
+    # (rust-cache keys on CARGO_* variables too) instead of compiling everything again.
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
     outputs:
       channel: ${{ steps.version.outputs.channel }}
       number: ${{ steps.version.outputs.number }}
@@ -34,12 +32,11 @@ jobs:
       # Restore only: a cache saved under a tag can't be used by any later run.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: test-job
+          shared-key: test
           save-if: false # zizmor: ignore[cache-poisoning] restore only; caches are saved from main only
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-nextest
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - name: tag matches the version
         id: version
         shell: bash
