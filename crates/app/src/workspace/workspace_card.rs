@@ -83,13 +83,11 @@ pub(super) type Look = (Option<WorkspaceIcon>, TagColor);
 #[derive(Clone, Debug)]
 pub(super) enum CardEvent {
     /// Make the workspace, or change it, under this name and look; the card closes.
-    Done {
-        name: String,
-        look: Look,
-    },
+    Done { name: String, look: Look },
     /// An icon from a file chosen in Windows' dialog, which goes on the card.
     File,
-    Closed,
+    /// It closes without "Done"; `keep`: the look its workspace has from now on all the same.
+    Closed { keep: Option<Look> },
 }
 
 /// Why the name typed can't be the workspace's.
@@ -181,7 +179,7 @@ impl WorkspaceCard {
         // over it. Windows' own dialog for a file only takes the window's turn.
         subscriptions.push(cx.on_focus_out(&scope, window, |this, _, window, cx| {
             if window.is_window_active() {
-                this.close(cx);
+                this.left(cx);
             }
         }));
         let (CardAt::Above(rect) | CardAt::Beside(rect) | CardAt::Below(rect)) = at;
@@ -214,9 +212,21 @@ impl WorkspaceCard {
         self.scope.contains_focused(window, cx)
     }
 
+    /// Esc, "Cancel" and "+" again: nothing on it is kept.
     pub(super) fn close(&mut self, cx: &mut Context<Self>) {
+        self.close_keeping(None, cx);
+    }
+
+    /// The user went on elsewhere in the window: an icon or a color picked for a workspace there
+    /// is stays picked (#2740), with Undo on the notice. A new workspace isn't made that way.
+    fn left(&mut self, cx: &mut Context<Self>) {
+        let keep = (!self.is_new()).then(|| self.look.clone());
+        self.close_keeping(keep, cx);
+    }
+
+    fn close_keeping(&mut self, keep: Option<Look>, cx: &mut Context<Self>) {
         if !std::mem::replace(&mut self.leaving, true) {
-            cx.emit(CardEvent::Closed);
+            cx.emit(CardEvent::Closed { keep });
         }
     }
 
@@ -660,7 +670,7 @@ impl Render for WorkspaceCard {
             .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 // On what opened it the click closes it.
                 if !this.opener.is_some_and(|b| b.contains(&e.position)) {
-                    this.close(cx);
+                    this.left(cx);
                 }
             }))
             .w(theme::width_for_text(264.))
@@ -762,7 +772,10 @@ impl Workspace {
                     Some(from) => this.change_workspace(from, name, look, cx),
                     None => this.make_workspace(name, look, cx),
                 },
-                CardEvent::Closed => {
+                CardEvent::Closed { keep } => {
+                    if let (Some(name), Some(look)) = (what.of(), keep) {
+                        this.set_workspace_look(name, look.clone(), cx);
+                    }
                     motion::Leaving::start(
                         this,
                         card.clone(),

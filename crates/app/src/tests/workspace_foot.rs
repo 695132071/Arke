@@ -421,6 +421,68 @@ fn a_workspace_is_made_on_a_small_card(cx: &mut TestAppContext) {
     assert_ne!(next.color(), first.color());
 }
 
+/// #2740: an icon or a color picked for a workspace stays when the card is left with a click
+/// elsewhere, with Undo; a name typed there doesn't. "Cancel" and Esc keep nothing, and a new
+/// workspace isn't made by leaving its card.
+#[gpui::test]
+fn an_icon_picked_stays_when_the_card_is_left(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx, TabLayout::Vertical);
+    save_as(cx, "Work");
+    let look = |cx: &mut VisualTestContext| {
+        let saved = saved(cx, "Work").expect("saved");
+        (saved.icon.clone(), saved.color())
+    };
+    let pick = |cx: &mut VisualTestContext| {
+        side_menus::right_click(cx, &icon("Work"));
+        side_menus::pick(cx, &t!("sidebar.change_icon"));
+        refresh(cx);
+        click(cx, "icon-choice-2");
+        click(cx, "tag-color-7");
+        assert!(workspace_card_shown(cx));
+    };
+    let elsewhere = |cx: &mut VisualTestContext| {
+        cx.simulate_click(point(px(900.), px(500.)), Modifiers::default());
+        refresh(cx);
+        assert!(!workspace_card_shown(cx));
+    };
+    let before = look(cx);
+
+    pick(cx);
+    cx.simulate_keystrokes("escape");
+    refresh(cx);
+    assert!(!workspace_card_shown(cx));
+    assert_eq!(look(cx), before, "Esc");
+    pick(cx);
+    click(cx, "workspace-card-cancel");
+    refresh(cx);
+    assert_eq!(look(cx), before, "Cancel");
+
+    pick(cx);
+    elsewhere(cx);
+    let after = look(cx);
+    assert!(matches!(after.0, Some(WorkspaceIcon::Glyph(_))));
+    assert_ne!(after.1, before.1);
+    undo(cx);
+    assert_eq!(look(cx), before, "Undo");
+
+    side_menus::right_click(cx, &icon("Work"));
+    side_menus::pick(cx, &t!("workspaces.rename"));
+    refresh(cx);
+    cx.simulate_input("Office");
+    elsewhere(cx);
+    assert_eq!(look(cx), before, "still called Work, as it was");
+
+    click(cx, "foot-save-workspace");
+    click(cx, "workspace-card-icon");
+    click(cx, "icon-choice-2");
+    elsewhere(cx);
+    let count = cx.update(|_, cx| {
+        let store = WorkspaceStore::global(cx).read(cx);
+        store.workspaces().list().len()
+    });
+    assert_eq!(count, 1, "none was made");
+}
+
 /// "+" does the same beside the Settings page, with the mouse and with a screen reader.
 #[gpui::test]
 fn the_card_opens_beside_settings(cx: &mut TestAppContext) {
