@@ -226,7 +226,7 @@ The user's own commands (Settings › Context menu › Custom commands) aren't l
 doesn't take them.
 
 ```json
-{ "v": 1, "commands": [ { "id": "new_tab", "name": "New tab" }, { "id": "refresh", "name": "Refresh" } ] }
+{ "v": 1, "commands": [ { "id": "new_tab", "name": "New tab here" }, { "id": "refresh", "name": "Refresh" } ] }
 ```
 
 `name` is in Arke's interface language.

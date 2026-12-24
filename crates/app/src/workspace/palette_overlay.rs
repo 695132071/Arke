@@ -36,6 +36,11 @@ pub(super) fn new_tab_button_hint(cx: &App) -> (SharedString, &'static str) {
     (t!(name).into_owned().into(), command)
 }
 
+/// The name of what the New tab buttons and Ctrl+T do.
+pub(crate) fn new_tab_label(cx: &App) -> String {
+    new_tab_button_hint(cx).0.to_string()
+}
+
 /// [`new_tab_button_hint`] as the text's id and the command's.
 fn hint_ids(
     action: NewTabAction,
@@ -44,7 +49,7 @@ fn hint_ids(
 ) -> (&'static str, &'static str) {
     match (action, has_folder) {
         (NewTabAction::GoToFolder, _) | (NewTabAction::Folder, false) => {
-            ("sidebar.new_tab_go_to", "go_to_folder")
+            ("cmd.go_to_folder", "go_to_folder")
         }
         (NewTabAction::CurrentFolder, _) if new_tab_has_key() => ("sidebar.new_tab", "new_tab"),
         _ => ("sidebar.new_tab", "go_to_folder"),
@@ -179,7 +184,7 @@ impl Workspace {
             .into_iter()
             .map(|c| Command {
                 id: c.id,
-                label: c.label(),
+                label: c.label(cx),
                 shortcut: crate::commands::shown_key(c, &settings.shortcuts, cx),
             })
             .collect();
@@ -341,7 +346,7 @@ mod hint_tests {
     #[test]
     fn the_key_beside_the_plus_does_what_it_does() {
         let of = |action, folder, key| hint_ids(action, folder, || key);
-        let go_to = ("sidebar.new_tab_go_to", "go_to_folder");
+        let go_to = ("cmd.go_to_folder", "go_to_folder");
         let new_tab = ("sidebar.new_tab", "go_to_folder");
         // "New tab" opens on the current folder: it is not what these clicks do.
         assert_eq!(of(NewTabAction::GoToFolder, false, true), go_to);

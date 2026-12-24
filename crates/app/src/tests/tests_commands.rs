@@ -90,7 +90,7 @@ fn recording(cx: &mut VisualTestContext) -> Option<(&'static str, bool)> {
     let (id, says_more) = COMMANDS
         .iter()
         .find_map(|c| {
-            let more = name.strip_prefix(&c.label())?;
+            let more = name.strip_prefix(&c.plain_label())?;
             (more.is_empty() || more.starts_with(", ")).then_some((c.id, !more.is_empty()))
         })
         .unwrap_or_else(|| panic!("{name:?} is a command"));
@@ -193,13 +193,13 @@ fn ctrl_shift_p_searches_commands_and_enter_runs_one(cx: &mut TestAppContext) {
     let shown = palette_entity.update(cx, |p, _| p.row_shortcuts());
     assert_eq!(shown.first(), Some(&Some("Ctrl+W".to_owned())));
 
-    // Enter runs it in the window: "New tab" opens a tab beside this one.
+    // Enter runs it in the window: "New tab here" opens a tab beside this one.
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(ws.update(cx, |ws, _| ws.palette.open.is_none()));
     cx.simulate_keystrokes("ctrl-shift-p");
     cx.run_until_parked();
-    cx.simulate_input("new tab");
+    cx.simulate_input("new tab here");
     cx.run_until_parked();
     assert_eq!(
         labels(&ws, cx).first(),
@@ -603,10 +603,10 @@ fn the_shortcuts_are_a_list_of_commands_and_their_keys(cx: &mut TestAppContext) 
     open_shortcuts(cx, "up one");
     let items = shortcut_items(cx).expect("the page is a list");
     let go_up = COMMANDS.iter().find(|c| c.id == "go_up").unwrap();
-    let name = |keys: &str| format!("{}, {keys}", go_up.label());
+    let name = |keys: &str| format!("{}, {keys}", go_up.plain_label());
     let (_, label) = items
         .iter()
-        .find(|(_, label)| label.starts_with(&format!("{}, ", go_up.label())))
+        .find(|(_, label)| label.starts_with(&format!("{}, ", go_up.plain_label())))
         .unwrap_or_else(|| panic!("Go up is an item of the list: {items:?}"));
     assert_ne!(label, &name(&t!("shortcuts.none")), "its keys are told");
     assert_ne!(label, &name(&t!("shortcuts.press")));
@@ -619,6 +619,40 @@ fn the_shortcuts_are_a_list_of_commands_and_their_keys(cx: &mut TestAppContext) 
             .any(|(_, label)| *label == name(&t!("shortcuts.none"))),
         "no keys now: {items:?}"
     );
+}
+
+/// #2397: Ctrl+T is called what the "+" button is, on the Shortcuts page and in the palette, as
+/// what both do is chosen in Settings; the command without a key is called something else.
+#[gpui::test]
+fn ctrl_t_is_named_as_the_plus_button(cx: &mut TestAppContext) {
+    use crate::settings::NewTabAction;
+    let (ws, cx) = start(cx);
+    let label = |id: &str, cx: &mut VisualTestContext| {
+        let command = COMMANDS.iter().find(|c| c.id == id).expect("a command");
+        cx.update(|_, cx| command.label(cx))
+    };
+    for (action, name) in [
+        (NewTabAction::GoToFolder, t!("cmd.go_to_folder")),
+        (NewTabAction::Home, t!("sidebar.new_tab")),
+        (NewTabAction::CurrentFolder, t!("sidebar.new_tab")),
+    ] {
+        cx.update(|_, cx| {
+            SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.new_tab = action, cx));
+        });
+        assert_eq!(label("go_to_folder", cx), name, "{action:?}");
+        assert_eq!(cx.update(|_, cx| crate::workspace::new_tab_label(cx)), name);
+        assert_ne!(label("new_tab", cx), name, "{action:?}");
+        cx.simulate_keystrokes("ctrl-shift-p");
+        cx.simulate_input(&name);
+        cx.run_until_parked();
+        assert_eq!(labels(&ws, cx).first().map(String::as_str), Some(&*name));
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+    open_shortcuts(cx, "ctrl+t");
+    let items = shortcut_items(cx).expect("the page is a list");
+    let said = format!("{}, Ctrl+T", t!("sidebar.new_tab"));
+    assert!(items.iter().any(|(_, l)| *l == said), "{items:?}");
 }
 
 /// #881: Up and Down move the keyboard between the rows, a screen reader reading each; Enter on a
@@ -647,7 +681,11 @@ fn arrows_move_between_the_rows_and_enter_records(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("down enter");
     cx.run_until_parked();
     let second = items[1].1.split(", ").next().unwrap();
-    let id = COMMANDS.iter().find(|c| c.label() == second).unwrap().id;
+    let id = COMMANDS
+        .iter()
+        .find(|c| c.plain_label() == second)
+        .unwrap()
+        .id;
     assert_eq!(
         recording(cx),
         Some((id, false)),

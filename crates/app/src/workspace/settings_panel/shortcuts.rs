@@ -292,7 +292,7 @@ pub(super) fn section(
                     .iter()
                     .map(|k| commands::display(k, cx))
                     .collect();
-                format!("{} {}", c.label(), keys.join(" "))
+                format!("{} {}", c.label(cx), keys.join(" "))
             })
             .collect();
         arke_core::filter::rank_paths(&texts, &query)
@@ -487,7 +487,7 @@ impl Row<'_> {
                 self.quiet_button(
                     (&part("clear", at), Icon::Close),
                     crate::components::IconButtonSize::Small,
-                    t!("shortcuts.remove", key = key, name = self.command.label()).into_owned(),
+                    t!("shortcuts.remove", key = key, name = self.command.label(cx)).into_owned(),
                     cx,
                     move |_, cx| change_keys(cx, |keys| commands::remove_key(keys, id, at)),
                 )
@@ -525,7 +525,7 @@ impl Row<'_> {
                 self.quiet_button(
                     (&format!("add-{id}"), Icon::Plus),
                     crate::components::IconButtonSize::Small,
-                    t!("shortcuts.add", name = self.command.label()).into_owned(),
+                    t!("shortcuts.add", name = self.command.label(cx)).into_owned(),
                     cx,
                     move |this, cx| this.record_shortcut(id, Slot::New, cx),
                 )
@@ -595,7 +595,7 @@ fn notes(
         .into_iter()
         .flat_map(|r| &r.taken)
         .map(|(chord, other)| {
-            let other = commands::find(other).map_or_default(Command::label);
+            let other = commands::find(other).map_or_default(|c| c.label(cx));
             t!(
                 "shortcuts.taken",
                 key = commands::display(chord, cx),
@@ -628,8 +628,9 @@ fn spoken(
     keys: &[String],
     mine: Option<&Recording>,
     notes: &[String],
+    cx: &App,
 ) -> String {
-    let mut said = vec![command.label()];
+    let mut said = vec![command.label(cx)];
     if let Some(waited) = mine {
         if !waited.taken.is_empty() {
             said.extend_from_slice(notes);
@@ -680,7 +681,7 @@ fn command_row(
         parts.quiet_button(
             (&format!("reset-{id}"), Icon::Restore),
             crate::components::IconButtonSize::Medium,
-            t!("settings.reset_row", name = command.label()).into_owned(),
+            t!("settings.reset_row", name = command.label(cx)).into_owned(),
             cx,
             move |this, cx| this.reset_shortcut(id, cx),
         )
@@ -718,7 +719,7 @@ fn command_row(
     let el = div()
         .id(("shortcut-row", ix))
         // One item of the list, named by the command and its keys.
-        .a11y_lazy(Role::ListItem, || spoken(command, &shown, mine, &notes));
+        .a11y_lazy(Role::ListItem, || spoken(command, &shown, mine, &notes, cx));
     crate::keynav::list_row(el, stops, here, crate::keynav::RowFocus::Ring)
         .on_key_down(on_keys)
         .relative()
@@ -752,7 +753,7 @@ fn command_row(
                 .flex()
                 .flex_col()
                 .gap(theme::s_2())
-                .child(div().child(command.label()))
+                .child(div().child(command.label(cx)))
                 .children(notes.iter().map(|note| {
                     div()
                         .text_size(theme::fs_12())

@@ -132,24 +132,6 @@ sidebar.new_tab:
   uk: Нова вкладка
   sk: Nová karta
   cs: Nová karta
-sidebar.new_tab_go_to:
-  en: "New tab: go to folder"
-  zh-TW: 新分頁：前往資料夾
-  zh-CN: 新建标签页：前往文件夹
-  de: "Neue Registerkarte: zu Ordner wechseln"
-  es: "Nueva pestaña: ir a la carpeta"
-  pt-BR: "Nova guia: ir para a pasta"
-  ja: 新しいタブ：フォルダーへ移動
-  ru: "Новая вкладка: перейти к папке"
-  fr: "Nouvel onglet : aller au dossier"
-  ko: "새 탭: 폴더로 이동"
-  th: "แท็บใหม่: ไปที่โฟลเดอร์"
-  vi: "Thẻ mới: đi đến thư mục"
-  it: "Nuova scheda: vai alla cartella"
-  pl: "Nowa karta: przejdź do folderu"
-  uk: "Нова вкладка: перейти до папки"
-  sk: "Nová karta: prejsť do priečinka"
-  cs: "Nová karta: přejít do složky"
 sidebar.tile_tooltip:
   en: "%{path} (middle-click opens a new tab)"
   zh-TW: "%{path}（中鍵在新分頁開啟）"
@@ -2772,41 +2754,41 @@ cmd.command_palette:
   sk: Zobraziť všetky príkazy
   cs: Zobrazit všechny příkazy
 cmd.go_to_folder:
-  en: Go to folder
-  zh-TW: 前往資料夾
-  zh-CN: 前往文件夹
-  de: Zu Ordner wechseln
-  es: Ir a la carpeta
-  pt-BR: Ir para a pasta
-  ja: フォルダーへ移動
-  ru: "Перейти к папке"
-  fr: "Aller au dossier"
-  ko: "폴더로 이동"
-  th: "ไปที่โฟลเดอร์"
-  vi: Đi đến thư mục
-  it: Vai alla cartella
-  pl: Przejdź do folderu
-  uk: Перейти до папки
-  sk: Prejsť do priečinka
-  cs: Přejít do složky
+  en: "New tab: go to folder"
+  zh-TW: 新分頁：前往資料夾
+  zh-CN: 新建标签页：前往文件夹
+  de: "Neue Registerkarte: zu Ordner wechseln"
+  es: "Nueva pestaña: ir a la carpeta"
+  pt-BR: "Nova guia: ir para a pasta"
+  ja: 新しいタブ：フォルダーへ移動
+  ru: "Новая вкладка: перейти к папке"
+  fr: "Nouvel onglet : aller au dossier"
+  ko: "새 탭: 폴더로 이동"
+  th: "แท็บใหม่: ไปที่โฟลเดอร์"
+  vi: "Thẻ mới: đi đến thư mục"
+  it: "Nuova scheda: vai alla cartella"
+  pl: "Nowa karta: przejdź do folderu"
+  uk: "Нова вкладка: перейти до папки"
+  sk: "Nová karta: prejsť do priečinka"
+  cs: "Nová karta: přejít do složky"
 cmd.new_tab:
-  en: New tab
-  zh-TW: 新增分頁
-  zh-CN: 新建标签页
-  de: Neue Registerkarte
-  es: Nueva pestaña
-  pt-BR: Nova guia
-  ja: 新しいタブ
-  ru: "Новая вкладка"
-  fr: "Nouvel onglet"
-  ko: "새 탭"
-  th: "แท็บใหม่"
-  vi: Thẻ mới
-  it: Nuova scheda
-  pl: Nowa karta
-  uk: Нова вкладка
-  sk: Nová karta
-  cs: Nová karta
+  en: New tab here
+  zh-TW: 在目前的資料夾開新分頁
+  zh-CN: 在当前文件夹打开新标签页
+  de: Neue Registerkarte hier
+  es: Nueva pestaña aquí
+  pt-BR: Nova guia aqui
+  ja: ここで新しいタブ
+  ru: "Новая вкладка здесь"
+  fr: "Nouvel onglet ici"
+  ko: "여기서 새 탭 열기"
+  th: "แท็บใหม่ที่นี่"
+  vi: Thẻ mới tại đây
+  it: Nuova scheda qui
+  pl: Nowa karta tutaj
+  uk: Нова вкладка тут
+  sk: Nová karta tu
+  cs: Nová karta zde
 cmd.duplicate_tab:
   en: Duplicate tab
   zh-TW: 複製分頁

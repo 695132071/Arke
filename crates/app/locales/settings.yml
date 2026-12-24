@@ -3371,24 +3371,6 @@ settings.new_tab_home:
   uk: Нова вкладка з Головною
   sk: Nová karta s domovskou stránkou
   cs: Nová karta s úvodní stránkou
-settings.new_tab_here:
-  en: New tab here
-  zh-TW: 在目前的資料夾開新分頁
-  zh-CN: 在当前文件夹打开新标签页
-  de: Neue Registerkarte hier
-  es: Nueva pestaña aquí
-  pt-BR: Nova guia aqui
-  ja: ここで新しいタブ
-  ru: "Новая вкладка здесь"
-  fr: "Nouvel onglet ici"
-  ko: "여기서 새 탭 열기"
-  th: "แท็บใหม่ที่นี่"
-  vi: Thẻ mới tại đây
-  it: Nuova scheda qui
-  pl: Nowa karta tutaj
-  uk: Нова вкладка тут
-  sk: Nová karta tu
-  cs: Nová karta zde
 settings.last_tab:
   en: When the last tab is closed
   zh-TW: 關閉最後一個分頁時

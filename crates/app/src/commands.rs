@@ -91,8 +91,17 @@ impl Command {
         }
     }
 
-    /// The name in the current language.
-    pub(crate) fn label(&self) -> String {
+    /// The name in the current language. Ctrl+T's is that of the "+" button, which does the same:
+    /// what it does is chosen in Settings (#2397).
+    pub(crate) fn label(&self, cx: &App) -> String {
+        if self.id == "go_to_folder" {
+            return crate::workspace::new_tab_label(cx);
+        }
+        self.plain_label()
+    }
+
+    /// [`Self::label`] whatever is set, for other programs.
+    pub(crate) fn plain_label(&self) -> String {
         match self.make {
             Make::Action(_) => t!(self.name).into_owned(),
             Make::Own(_) => self.name.to_owned(),

@@ -478,7 +478,7 @@ pub(crate) fn is_error(reply: &[u8]) -> bool {
 /// The commands `run` takes, with their names in the current language.
 fn commands_json() -> Value {
     let commands: Vec<Value> = crate::commands::runnable()
-        .map(|c| json!({ "id": c.id, "name": c.label() }))
+        .map(|c| json!({ "id": c.id, "name": c.plain_label() }))
         .collect();
     json!({ "v": VERSION, "commands": commands })
 }

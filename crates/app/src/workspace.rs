@@ -48,6 +48,7 @@ pub(crate) mod menuprefs;
 mod nav;
 mod pages;
 mod palette_overlay;
+pub(crate) use palette_overlay::new_tab_label;
 mod panes;
 pub(crate) mod pindrop;
 mod place_rename;
