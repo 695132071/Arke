@@ -193,6 +193,7 @@ fn hold_to_toggle(cx: &mut VisualTestContext, view: &Entity<Explorer>, key: &'st
 /// #2700: Enter held down opens the file once, and a folder without what is in it then; the next
 /// press opens again. Each repeat opened the file, hundreds of times for a held or stuck key.
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_held_enter_opens_once(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
     let fs = held_keys_folder();
