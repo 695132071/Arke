@@ -235,17 +235,27 @@ fn looking_at<'a>(
     first: &str,
     ready: fn(&PreviewBody) -> bool,
 ) -> (Entity<Explorer>, &'a mut VisualTestContext) {
-    let dir = r"C:\sel";
-    let fs = FakeFs::new();
-    fs.insert_dir(
-        dir,
-        vec![file(first, NOTES.len() as u64), file("second.txt", 1)],
-    );
     let content = if Path::new(first).extension().is_some_and(|e| e == "bin") {
         vec![0, 1, 2, 3]
     } else {
         NOTES.as_bytes().to_vec()
     };
+    looking_at_content(cx, shell, (first, content), ready)
+}
+
+/// [`looking_at`] a file with this content.
+fn looking_at_content<'a>(
+    cx: &'a mut TestAppContext,
+    shell: Arc<FakeShell>,
+    (first, content): (&str, Vec<u8>),
+    ready: fn(&PreviewBody) -> bool,
+) -> (Entity<Explorer>, &'a mut VisualTestContext) {
+    let dir = r"C:\sel";
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        dir,
+        vec![file(first, content.len() as u64), file("second.txt", 1)],
+    );
     fs.set_content(Path::new(dir).join(first), content);
     let (view, cx) = setup(cx, fs, shell, dir);
     wait_until(cx, &view, "load", loaded(dir));
@@ -271,6 +281,30 @@ fn ctrl_a_in_quick_look_selects_the_text(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-c");
     assert_eq!(copied(&shell), NOTES.replace('\n', "\r\n"));
     assert!(shell.clipboard().is_none(), "no file on the clipboard");
+}
+
+/// #2450: of a file longer than what was read of it to show, Ctrl+A takes all: many lines, and
+/// one line longer than any is shown. It copied the first 64 KB.
+#[gpui::test]
+fn ctrl_a_in_quick_look_takes_all_of_a_long_file(cx: &mut TestAppContext) {
+    let lines: Vec<String> = (0..20_000).map(|n| format!("line {n}")).collect();
+    let many = lines.join("\n");
+    let shell = Arc::new(FakeShell::default());
+    let content = ("log.txt", many.clone().into_bytes());
+    let (_view, cx) = looking_at_content(cx, Arc::clone(&shell), content, is_text);
+    cx.simulate_keystrokes("ctrl-a ctrl-c");
+    assert!(copied(&shell) == many.replace('\n', "\r\n"), "every line");
+}
+
+/// See [`ctrl_a_in_quick_look_takes_all_of_a_long_file`].
+#[gpui::test]
+fn ctrl_a_in_quick_look_takes_all_of_a_long_line(cx: &mut TestAppContext) {
+    let one = format!("[{}]", "\"word\",".repeat(30_000));
+    let shell = Arc::new(FakeShell::default());
+    let content = ("data.json", one.clone().into_bytes());
+    let (_view, cx) = looking_at_content(cx, Arc::clone(&shell), content, is_text);
+    cx.simulate_keystrokes("ctrl-a ctrl-c");
+    assert!(copied(&shell) == one, "the whole line");
 }
 
 /// #2450: what Quick Look shows without text leaves Ctrl+A to the list, as before.
