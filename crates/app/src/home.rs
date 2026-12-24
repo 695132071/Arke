@@ -2261,7 +2261,7 @@ impl Render for HomePage {
             .on_action(cx.listener(Self::home_down))
             .on_action(cx.listener(Self::home_first))
             .on_action(cx.listener(Self::home_last))
-            .on_action(cx.listener(Self::home_open))
+            .on_action(crate::press_guard::once(cx.listener(Self::home_open)))
             .on_action(cx.listener(Self::home_menu))
             .on_action(cx.listener(Self::home_rename))
             // Shift+Alt with the arrows moves a favorite card (#836); where it went is told.

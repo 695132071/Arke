@@ -659,7 +659,9 @@ impl Sidebar {
             .on_action(self.on_window(Workspace::sidebar_last))
             .on_action(self.on_window(Workspace::sidebar_in))
             .on_action(self.on_window(Workspace::sidebar_out))
-            .on_action(self.on_window(Workspace::sidebar_open))
+            .on_action(crate::press_guard::once(
+                self.on_window(Workspace::sidebar_open),
+            ))
             .on_action(self.on_window(Workspace::sidebar_leave))
             .on_action(self.on_window(Workspace::sidebar_menu))
             .on_action(self.on_window(Workspace::sidebar_rename))

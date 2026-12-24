@@ -190,6 +190,39 @@ fn hold_to_toggle(cx: &mut VisualTestContext, view: &Entity<Explorer>, key: &'st
     assert!(!open(cx), "{key}: the repeats don't open it again");
 }
 
+/// #2700: Enter held down opens the file once, and a folder without what is in it then; the next
+/// press opens again. Each repeat opened the file, hundreds of times for a held or stuck key.
+#[gpui::test]
+fn a_held_enter_opens_once(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let fs = held_keys_folder();
+    fs.insert_dir(r"C:\q\sub", vec![dir("deeper")]);
+    fs.insert_dir(r"C:\q\sub\deeper", Vec::new());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\q");
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    let file = Path::new(r"C:\q").join("a.txt");
+    view.update(cx, |v, cx| v.select_index(1, cx));
+    for times in 1..=2 {
+        cx.simulate_keystrokes("enter");
+        for _ in 0..3 {
+            repeat_of(cx, "enter");
+        }
+        wait_shell("the file opened", || shell.opened.lock().len() >= times);
+        cx.run_until_parked();
+        assert_eq!(*shell.opened.lock(), vec![file.clone(); times]);
+    }
+
+    view.update(cx, |v, cx| v.select_index(0, cx));
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "the folder", loaded(r"C:\q\sub"));
+    view.update(cx, |v, cx| v.select_index(0, cx));
+    for _ in 0..3 {
+        repeat_of(cx, "enter");
+    }
+    let here = view.update(cx, |v, _| v.current_path().map(Path::to_path_buf));
+    assert_eq!(here.as_deref(), Some(Path::new(r"C:\q\sub")));
+}
+
 /// Space held down repeats: only the press itself opens or closes Quick Look, not the repeats
 /// after it, over a folder and a file, with the preview pane on or off (#1801). The keyboard
 /// reports a repeat as `is_held` (`gpui-pre-windows` `handle_keydown_msg`, bit 30 of the key
