@@ -131,7 +131,11 @@ rust-i18n = "4"
 # Settings file (%APPDATA%\Arke\settings.json)
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Release tooling and update verification
+# `.gitignore` rules, for what Git doesn't track; its glob engine is in the build through regex
+ignore = "0.4"
+# The ids of Git's and Subversion's files; already in the build through zip
+sha1 = "0.11"
+# Release tooling and update verification, and Git repositories made with SHA-256
 sha2 = "0.11"
 # Update signatures (#249): Arke verifies, the release tooling signs.
 minisign-verify = "0.2.5"
@@ -242,11 +246,14 @@ strip = "debuginfo"
 # fast as they are. Not `lopdf`: searching PDFs took half as long again. Not `arke-remote`: an FTP
 # folder listing took a fifth longer to read.
 [profile.release.package]
+crypto-bigint = { opt-level = "s" }
+crypto-primes = { opt-level = "s" }
 p256 = { opt-level = "s" }
 p384 = { opt-level = "s" }
 p521 = { opt-level = "s" }
 primeorder = { opt-level = "s" }
 regex-syntax = { opt-level = "s" }
+rsa = { opt-level = "s" }
 russh = { opt-level = "s" }
 russh-sftp = { opt-level = "s" }
 ssh-key = { opt-level = "s" }
