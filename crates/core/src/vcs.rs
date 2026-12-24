@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under section 7 of the license: see NOTICE.
 
-//! What Git and Subversion would say of a folder's items: changed, added, in conflict or not
-//! under version control, for the marks after the names (#271).
+//! What Git and Subversion would say of a folder's items: as committed, changed, added, in
+//! conflict or not under version control, for the marks after the names (#271).
 //!
 //! Read from the working copy's own records (Git's index and objects, Subversion's `wc.db`), and
 //! never by running `git` or `svn`: both run programs a working copy's configuration names, so
@@ -13,8 +13,13 @@
 //!   only one whose date alone differs is read and compared ([`Compared`] keeps the answers).
 //! - A folder tells the worst of what is below it: that takes listing the folders with files under
 //!   version control in it, and ends at the first change found.
+//! - "Unchanged" is a claim, so it is only made of what was looked at: what can't be read, isn't
+//!   on the disk (a file kept in the cloud) or was told to be left alone has no mark, and neither
+//!   has a folder with such an item and nothing worse.
 //! - Files not under version control only count for themselves, not for the folders above them, and
 //!   ignored ones have no mark.
+//! - A folder that is a working copy itself (a project seen from the folder it is in, a submodule)
+//!   tells what is in it as a whole, by its own records.
 //! - The records name other places (`.git` can be a file that does), and somebody else may have
 //!   written them: one that leads to a server isn't gone to, unless the working copy is on it
 //!   itself.
@@ -40,10 +45,11 @@ use sha2::Sha256;
 use crate::entry::{Entry, EntryKind};
 use crate::fs::Fs;
 
-/// How an item differs from what version control has of it, the least important first. One that
-/// doesn't differ has none.
+/// How an item compares with what version control has of it, the least important first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VcsStatus {
+    /// As it is in the last commit, or a folder whose files under version control all are.
+    Unchanged,
     /// Not under version control, and not ignored.
     Untracked,
     /// New: in the next commit, and not in the last one.
@@ -54,14 +60,42 @@ pub enum VcsStatus {
     Conflicted,
 }
 
-/// What a folder in a working copy holds.
-#[derive(Debug)]
+/// What version control says of a folder's items.
+#[derive(Debug, Default)]
 pub struct VcsScan {
     /// The folder where version control keeps its records: they change when something is added or
-    /// committed, which nothing in the folder shown tells.
-    pub records: PathBuf,
+    /// committed, which nothing in the folder shown tells. `None` when it is in no working copy,
+    /// or in one whose records make no sense.
+    pub records: Option<PathBuf>,
     /// The items with something to tell, by name.
     pub items: HashMap<Arc<str>, VcsStatus>,
+    /// In no working copy: the folders in it that are one.
+    pub own: Vec<Arc<str>>,
+    /// The items [`Seen::Same`] was said of.
+    pub same: Vec<Arc<str>>,
+    /// The items whose own records can't be read now: what they had is the best that is known.
+    pub unread: Vec<Arc<str>>,
+}
+
+/// What is known already of a folder that may be a working copy itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// Nothing.
+    New,
+    /// It is none.
+    Plain,
+    /// It is one, and what was told of it is good enough.
+    Same,
+}
+
+/// What is told while a folder is still being read: a large project may take a while, and the
+/// others needn't wait for it.
+#[derive(Debug)]
+pub enum Told<'a> {
+    /// The folder is in no working copy, but these in it are one.
+    Own(&'a [Arc<str>]),
+    /// The status of an item.
+    Is(&'a Arc<str>, VcsStatus),
 }
 
 /// Files read and compared before, so a file whose date changed and nothing else (a large one, or
@@ -95,6 +129,36 @@ fn is_records(name: &str) -> bool {
     name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case(".svn")
 }
 
+/// The records of the folder `root`, if it is the top of a working copy.
+enum Top {
+    None,
+    /// They are somewhere they aren't followed to ([`led`]).
+    Elsewhere,
+    Records(Records),
+}
+
+fn top(fs: &dyn Fs, root: &Path) -> Result<Top, Unread> {
+    let git = root.join(".git");
+    if let Ok(entry) = fs.stat(&git) {
+        let records = git::records(fs, root, git, &entry)?;
+        return Ok(records.map_or(Top::Elsewhere, |records| {
+            Top::Records(Records::Git(records))
+        }));
+    }
+    let svn = root.join(".svn");
+    Ok(if fs.stat(&svn.join(svn::DATABASE)).is_ok() {
+        Top::Records(Records::Svn(svn))
+    } else {
+        Top::None
+    })
+}
+
+/// Whether `entry` can be looked into for records of its own: not a link, which leads elsewhere,
+/// nor a folder kept in the cloud, which would be fetched from there.
+fn may_be_top(entry: &Entry) -> bool {
+    entry.kind == EntryKind::Dir && !entry.is_cloud_placeholder()
+}
+
 /// The working copy `dir` is in: its top folder, and its records. None inside the records.
 fn working_copy(fs: &dyn Fs, dir: &Path) -> Result<Option<(PathBuf, Records)>, Unread> {
     if dir
@@ -104,17 +168,43 @@ fn working_copy(fs: &dyn Fs, dir: &Path) -> Result<Option<(PathBuf, Records)>, U
         return Ok(None);
     }
     for root in dir.ancestors() {
-        let git = root.join(".git");
-        if let Ok(entry) = fs.stat(&git) {
-            let records = git::records(fs, root, git, &entry)?;
-            return Ok(records.map(|records| (root.to_path_buf(), Records::Git(records))));
-        }
-        let svn = root.join(".svn");
-        if fs.stat(&svn.join(svn::DATABASE)).is_ok() {
-            return Ok(Some((root.to_path_buf(), Records::Svn(svn))));
+        match top(fs, root)? {
+            Top::None => {}
+            Top::Elsewhere => return Ok(None),
+            Top::Records(records) => return Ok(Some((root.to_path_buf(), records))),
         }
     }
     Ok(None)
+}
+
+/// What the working copy at `root` is as a whole. `at`: the commit another repository has it at,
+/// for a submodule. `None` when that can't be told, or nothing in it is under version control.
+fn whole(
+    fs: &dyn Fs,
+    compared: &mut Compared,
+    stale: &dyn Fn() -> bool,
+    root: &Path,
+    records: Records,
+    at: Option<git::Oid>,
+) -> Result<Option<VcsStatus>, Unread> {
+    let mut look = Look {
+        fs,
+        root: root.to_path_buf(),
+        folds: fs.folds_case(root),
+        compared,
+        stale,
+        sure: true,
+    };
+    let status = match records {
+        Records::Git(records) => match git::Repository::open(fs, root, records)? {
+            Some(mut git) => git.whole(&mut look, at)?,
+            None => None,
+        },
+        Records::Svn(_) if at.is_some() => None,
+        Records::Svn(records) => svn::whole(&mut look, &records)?,
+    };
+    // Cut short, it says nothing.
+    if stale() { Err(Unread) } else { Ok(status) }
 }
 
 /// Where `named`, a path read from the records of the working copy at `root`, leads from the
@@ -168,9 +258,77 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    /// What version control says of `entries`, the items of the folder `dir`. `None` when it is in
-    /// no working copy, or in one whose records make no sense.
-    pub fn scan(&mut self, dir: &Path, entries: &[Entry]) -> Result<Option<VcsScan>, Unread> {
+    /// What version control says of `entries`, the items of the folder `dir`: `told` as each is
+    /// known, and all in the end. In no working copy, `seen` says what is known already of a
+    /// folder in it.
+    pub fn scan(
+        &mut self,
+        dir: &Path,
+        entries: &[Entry],
+        seen: &dyn Fn(&Entry) -> Seen,
+        told: &mut dyn FnMut(Told<'_>),
+    ) -> Result<VcsScan, Unread> {
+        match self.inside(dir, entries, told)? {
+            Some(scan) => Ok(scan),
+            None => self.outside(dir, entries, seen, told),
+        }
+    }
+
+    /// The folder `dir` in no working copy: those of its folders that are one.
+    fn outside(
+        &mut self,
+        dir: &Path,
+        entries: &[Entry],
+        seen: &dyn Fn(&Entry) -> Seen,
+        told: &mut dyn FnMut(Told<'_>),
+    ) -> Result<VcsScan, Unread> {
+        let mut scan = VcsScan::default();
+        let mut found = Vec::new();
+        for entry in entries.iter().filter(|entry| may_be_top(entry)) {
+            if (self.stale)() {
+                return Err(Unread);
+            }
+            let name = Arc::clone(&entry.name);
+            match seen(entry) {
+                Seen::Plain => continue,
+                Seen::Same => scan.same.push(Arc::clone(&name)),
+                Seen::New => {
+                    let root = dir.join(&*name);
+                    match top(self.fs, &root) {
+                        Ok(Top::None | Top::Elsewhere) => continue,
+                        Ok(Top::Records(records)) => {
+                            found.push((Arc::clone(&name), root, records));
+                        }
+                        Err(Unread) => scan.unread.push(Arc::clone(&name)),
+                    }
+                }
+            }
+            scan.own.push(name);
+        }
+        if !scan.own.is_empty() {
+            told(Told::Own(&scan.own));
+        }
+        for (name, root, records) in found {
+            match whole(self.fs, self.compared, self.stale, &root, records, None) {
+                Ok(Some(status)) => {
+                    told(Told::Is(&name, status));
+                    scan.items.insert(name, status);
+                }
+                Ok(None) => {}
+                Err(Unread) if (self.stale)() => return Err(Unread),
+                Err(Unread) => scan.unread.push(name),
+            }
+        }
+        Ok(scan)
+    }
+
+    /// The folder `dir` in a working copy; `None` when it is in none.
+    fn inside(
+        &mut self,
+        dir: &Path,
+        entries: &[Entry],
+        told: &mut dyn FnMut(Told<'_>),
+    ) -> Result<Option<VcsScan>, Unread> {
         let Some((root, records)) = working_copy(self.fs, dir)? else {
             return Ok(None);
         };
@@ -180,6 +338,7 @@ impl<'a> Scanner<'a> {
             root,
             compared: &mut *self.compared,
             stale: self.stale,
+            sure: true,
         };
         let Some(below) = look.key_of(dir) else {
             return Ok(None);
@@ -193,10 +352,10 @@ impl<'a> Scanner<'a> {
                 let Some(git) = &mut self.git else {
                     return Ok(None);
                 };
-                git.scan(&mut look, dir, &below, entries)
+                git.scan(&mut look, dir, &below, entries, told)
             }
             // Whatever goes wrong there, the database couldn't be asked.
-            Records::Svn(records) => svn::scan(&mut look, dir, &below, &records, entries)
+            Records::Svn(records) => svn::scan(&mut look, dir, &below, &records, entries, told)
                 .map(Some)
                 .ok_or(Unread),
         }
@@ -246,9 +405,23 @@ struct Tracked {
     runs: Option<bool>,
     /// What the records alone tell.
     status: Option<VcsStatus>,
+    /// A link, which a system without them has as a file that names where it leads.
+    link: bool,
     /// It may be missing or differ: the user told version control not to look at it, or it is of a
-    /// kind that isn't compared (a link).
+    /// kind that isn't compared. Nothing is claimed of it.
     let_be: bool,
+    /// It is to be missing: only a part of the working copy is on the disk.
+    left_out: bool,
+}
+
+/// Another repository in this one, which has it at one of its commits.
+#[derive(Debug)]
+struct Submodule {
+    recorded: git::Oid,
+    /// See [`Tracked`].
+    status: Option<VcsStatus>,
+    let_be: bool,
+    left_out: bool,
 }
 
 /// What the records have of one folder; names are keys ([`Look::fold`]).
@@ -257,6 +430,48 @@ struct Folder {
     files: HashMap<String, Tracked>,
     /// Its folders with something under version control, and what the records alone tell of each.
     folders: HashMap<String, Option<VcsStatus>>,
+    submodules: HashMap<String, Submodule>,
+    /// It is under version control itself, whatever is in it: only Subversion has such folders.
+    versioned: bool,
+    /// The records don't have all of it: an update was cut short.
+    partial: bool,
+}
+
+/// What a file is by its size and date.
+enum Glance {
+    Is(Option<VcsStatus>),
+    /// Its content tells, next to this.
+    Read(Recorded),
+}
+
+/// What a walk through a folder leaves to look at, and what it can claim.
+struct Walk<'t> {
+    /// Something in it is unchanged.
+    any: bool,
+    /// Nothing in it is unknown.
+    sure: bool,
+    /// The folders still to go through.
+    folders: Vec<(String, PathBuf)>,
+    /// The files only their content tells of, and the other repositories: they take the longest,
+    /// and one change found before spares them all.
+    files: Vec<(PathBuf, Entry, Recorded)>,
+    submodules: Vec<(PathBuf, &'t Submodule)>,
+}
+
+/// What it means that a folder of the records isn't on the disk.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Missing {
+    /// Nothing: all of it was left out of the working copy.
+    LeftOut,
+    Unknown,
+    Change,
+}
+
+/// What a submodule is.
+enum Inner {
+    /// Not there: it wasn't fetched, which is no change.
+    Absent,
+    Is(Option<VcsStatus>),
 }
 
 /// The folders with something under version control in the part of the working copy looked at, by
@@ -317,6 +532,8 @@ struct Look<'a> {
     folds: bool,
     compared: &'a mut Compared,
     stale: &'a dyn Fn() -> bool,
+    /// What is added but not committed is known: without that, nothing is claimed to be unchanged.
+    sure: bool,
 }
 
 impl Look<'_> {
@@ -339,27 +556,42 @@ impl Look<'_> {
         Some(parts?.join("/"))
     }
 
-    /// What `entry`, the file at `path`, is: what the records tell, or whether it was changed.
-    fn file(&mut self, path: &Path, entry: &Entry, tracked: &Tracked) -> Option<VcsStatus> {
-        if tracked.status.is_some() || tracked.let_be {
-            return tracked.status;
-        }
-        self.changed(path, entry, tracked)
-            .then_some(VcsStatus::Modified)
+    /// What an item found the same as in the records is.
+    fn unchanged(&self) -> Option<VcsStatus> {
+        self.sure.then_some(VcsStatus::Unchanged)
     }
 
-    fn changed(&mut self, path: &Path, entry: &Entry, tracked: &Tracked) -> bool {
+    /// What `entry`, the file at `path`, is: what the records tell, or whether it was changed.
+    fn file(&mut self, path: &Path, entry: &Entry, tracked: &Tracked) -> Option<VcsStatus> {
+        match self.glance(entry, tracked) {
+            Glance::Is(status) => status,
+            Glance::Read(recorded) => self.content(path, entry, recorded),
+        }
+    }
+
+    fn glance(&self, entry: &Entry, tracked: &Tracked) -> Glance {
+        const CHANGED: Glance = Glance::Is(Some(VcsStatus::Modified));
+        if tracked.status.is_some() || tracked.let_be {
+            return Glance::Is(tracked.status);
+        }
+        let dated = matches!(
+            (tracked.stamp, entry.modified),
+            (Some(stamp), Some(modified)) if stamp.is(modified)
+        );
         match entry.kind {
-            // A link where the records have a file: its content is another file's.
-            EntryKind::Link { .. } => return false,
-            EntryKind::Dir => return true,
+            // Where the records have a file, its content is another file's.
+            EntryKind::Link { .. } => {
+                let same = tracked.link && dated;
+                return Glance::Is(self.unchanged().filter(|_| same));
+            }
+            EntryKind::Dir => return CHANGED,
             EntryKind::File => {}
         }
         if let Some(runs) = tracked.runs
             && entry.mode != 0
             && (entry.mode & 0o100 != 0) != runs
         {
-            return true;
+            return CHANGED;
         }
         // Git keeps the lower half of a size only.
         let size = match tracked.recorded {
@@ -367,41 +599,46 @@ impl Look<'_> {
             Some(Recorded::Plain(_)) | None => entry.size,
         };
         if tracked.size.is_some_and(|recorded| recorded != size) {
-            return true;
+            return CHANGED;
         }
-        if let (Some(stamp), Some(modified)) = (tracked.stamp, entry.modified)
-            && stamp.is(modified)
-        {
-            return false;
+        if dated {
+            return Glance::Is(self.unchanged());
         }
         // Reading it would download it, for a date the sync client may have set.
         if entry.is_cloud_placeholder() {
-            return false;
+            return Glance::Is(None);
         }
-        let Some(recorded) = tracked.recorded else {
-            return true;
+        tracked.recorded.map_or(CHANGED, Glance::Read)
+    }
+
+    /// What `entry`, the file at `path`, is by its content.
+    fn content(&mut self, path: &Path, entry: &Entry, recorded: Recorded) -> Option<VcsStatus> {
+        let known = self.compared.0.get(path).filter(|known| {
+            known.size == entry.size
+                && known.modified == entry.modified
+                && known.recorded == recorded
+        });
+        let same = if let Some(known) = known {
+            known.same
+        } else {
+            // Can't be read, or nobody waits: nothing is known of it, and nothing claimed.
+            let same = self.same_content(path, entry.size, recorded)?;
+            self.compared.0.insert(
+                path.to_path_buf(),
+                Answer {
+                    size: entry.size,
+                    modified: entry.modified,
+                    recorded,
+                    same,
+                },
+            );
+            same
         };
-        if let Some(known) = self.compared.0.get(path)
-            && known.size == entry.size
-            && known.modified == entry.modified
-            && known.recorded == recorded
-        {
-            return !known.same;
+        if same {
+            self.unchanged()
+        } else {
+            Some(VcsStatus::Modified)
         }
-        // Can't be read, or nobody waits: nothing is known of it, and nothing claimed.
-        let Some(same) = self.same_content(path, entry.size, recorded) else {
-            return false;
-        };
-        self.compared.0.insert(
-            path.to_path_buf(),
-            Answer {
-                size: entry.size,
-                modified: entry.modified,
-                recorded,
-                same,
-            },
-        );
-        !same
     }
 
     /// Whether the file at `path`, `size` long, holds what `recorded` is the hash of: as it is,
@@ -505,57 +742,167 @@ impl Look<'_> {
             Some(_) => return Some(VcsStatus::Modified),
             None => {}
         }
-        let mut folders = vec![(key.to_owned(), path.to_path_buf())];
-        while let Some((key, path)) = folders.pop() {
-            let Some(folder) = tree.get(&key) else {
-                continue;
-            };
+        let mut walk = Walk {
+            any: false,
+            sure: self.sure,
+            folders: vec![(key.to_owned(), path.to_path_buf())],
+            files: Vec::new(),
+            submodules: Vec::new(),
+        };
+        while let Some((key, path)) = walk.folders.pop() {
             if (self.stale)() {
                 return None;
             }
-            let Ok(listing) = self.fs.read_dir(&path) else {
-                continue;
-            };
-            let here: HashMap<String, Entry> = listing
-                .flatten()
-                .map(|entry| (self.fold(&entry.name), entry))
-                .collect();
-            for (name, tracked) in &folder.files {
-                let changed = here.get(name).map_or(!tracked.let_be, |entry| {
-                    self.file(&path.join(&*entry.name), entry, tracked)
-                        .is_some()
-                });
-                if changed {
-                    return Some(VcsStatus::Modified);
-                }
-            }
-            for name in folder.folders.keys() {
-                let key = join(&key, name);
-                match here.get(name) {
-                    Some(entry) if entry.kind == EntryKind::Dir => {
-                        folders.push((key, path.join(&*entry.name)));
-                    }
-                    None if expected(tree, &key) => return Some(VcsStatus::Modified),
-                    Some(_) | None => {}
-                }
+            if self.finds_change(tree, &key, &path, &mut walk) {
+                return Some(VcsStatus::Modified);
             }
         }
-        None
+        for (path, entry, recorded) in std::mem::take(&mut walk.files) {
+            if (self.stale)() {
+                return None;
+            }
+            match self.content(&path, &entry, recorded) {
+                Some(VcsStatus::Unchanged) => walk.any = true,
+                Some(_) => return Some(VcsStatus::Modified),
+                None => walk.sure = false,
+            }
+        }
+        for (path, submodule) in std::mem::take(&mut walk.submodules) {
+            if (self.stale)() {
+                return None;
+            }
+            match self.submodule(&path, submodule) {
+                Ok(Inner::Absent) => {}
+                Ok(Inner::Is(Some(VcsStatus::Unchanged))) => walk.any = true,
+                Ok(Inner::Is(Some(_))) => return Some(VcsStatus::Modified),
+                Ok(Inner::Is(None)) | Err(Unread) => walk.sure = false,
+            }
+        }
+        (walk.any && walk.sure).then_some(VcsStatus::Unchanged)
     }
 
-    /// The marks of `entries`, the items of the folder `dir` (`below` in `tree`). `untracked`
-    /// says whether one the records don't know is worth telling, and not ignored.
+    /// Whether a look at the folder at `path`, `key` in `tree`, finds a change; `walk` gets what
+    /// is still to be looked at.
+    fn finds_change<'t>(
+        &self,
+        tree: &'t Tree,
+        key: &str,
+        path: &Path,
+        walk: &mut Walk<'t>,
+    ) -> bool {
+        let (Some(folder), Ok(listing)) = (tree.get(key), self.fs.read_dir(path)) else {
+            walk.sure = false;
+            return false;
+        };
+        walk.any |= folder.versioned;
+        walk.sure &= !folder.partial;
+        let mut whole = true;
+        let mut here: HashMap<String, Entry> = listing
+            .inspect(|entry| whole &= entry.is_ok())
+            .flatten()
+            .map(|entry| (self.fold(&entry.name), entry))
+            .collect();
+        // What isn't in a listing cut short may still be there.
+        let gone = |missing: Missing| if whole { missing } else { Missing::Unknown };
+        for (name, tracked) in &folder.files {
+            let found = match here.remove(name) {
+                Some(entry) => match self.glance(&entry, tracked) {
+                    Glance::Is(Some(VcsStatus::Unchanged)) => {
+                        walk.any = true;
+                        continue;
+                    }
+                    Glance::Is(Some(_)) => Missing::Change,
+                    Glance::Is(None) => Missing::Unknown,
+                    Glance::Read(recorded) => {
+                        walk.files.push((path.join(&*entry.name), entry, recorded));
+                        continue;
+                    }
+                },
+                None => gone(missing(tracked.let_be, tracked.left_out)),
+            };
+            if found == Missing::Change {
+                return true;
+            }
+            walk.sure &= found == Missing::LeftOut;
+        }
+        for name in folder.folders.keys() {
+            let key = join(key, name);
+            let found = match here.remove(name) {
+                Some(entry) if entry.kind == EntryKind::Dir => {
+                    walk.folders.push((key, path.join(&*entry.name)));
+                    continue;
+                }
+                Some(_) => Missing::Unknown,
+                None => gone(missing_folder(tree, &key)),
+            };
+            if found == Missing::Change {
+                return true;
+            }
+            walk.sure &= found == Missing::LeftOut;
+        }
+        for (name, submodule) in &folder.submodules {
+            let found = match here.remove(name) {
+                Some(entry) if may_be_top(&entry) => {
+                    walk.submodules.push((path.join(&*entry.name), submodule));
+                    continue;
+                }
+                Some(_) => Missing::Unknown,
+                None => gone(missing(submodule.let_be, submodule.left_out)),
+            };
+            if found == Missing::Change {
+                return true;
+            }
+            walk.sure &= found == Missing::LeftOut;
+        }
+        false
+    }
+
+    /// What the submodule at `path` is: at another commit than recorded, or with changes in it.
+    fn submodule(&mut self, path: &Path, submodule: &Submodule) -> Result<Inner, Unread> {
+        if submodule.status.is_some() || submodule.let_be {
+            return Ok(Inner::Is(submodule.status));
+        }
+        let records = match top(self.fs, path)? {
+            Top::None => return Ok(Inner::Absent),
+            Top::Elsewhere => return Ok(Inner::Is(None)),
+            Top::Records(records) => records,
+        };
+        let at = Some(submodule.recorded);
+        let status = whole(self.fs, self.compared, self.stale, path, records, at)?;
+        Ok(Inner::Is(status.filter(|status| {
+            self.sure || *status != VcsStatus::Unchanged
+        })))
+    }
+
+    /// What `entry`, the folder at `path` the records don't know, is when it is a working copy
+    /// itself; `None` when it isn't.
+    fn another(&mut self, path: &Path, entry: &Entry) -> Result<Option<Inner>, Unread> {
+        if !may_be_top(entry) {
+            return Ok(None);
+        }
+        let records = match top(self.fs, path)? {
+            Top::None => return Ok(None),
+            Top::Elsewhere => return Ok(Some(Inner::Is(None))),
+            Top::Records(records) => records,
+        };
+        let status = whole(self.fs, self.compared, self.stale, path, records, None)?;
+        Ok(Some(Inner::Is(status)))
+    }
+
+    /// The marks of `entries`, the items of the folder `dir` (`below` in `tree`), in `scan`, each
+    /// `told` as it is known. `untracked` says whether one the records don't know is worth
+    /// telling, and not ignored. `None` when nobody waits any more.
     fn marks(
         &mut self,
         tree: &Tree,
-        dir: &Path,
-        below: &str,
+        (dir, below): (&Path, &str),
         entries: &[Entry],
+        scan: &mut VcsScan,
         untracked: &mut dyn FnMut(&Path, &Entry) -> bool,
-    ) -> Option<HashMap<Arc<str>, VcsStatus>> {
+        told: &mut dyn FnMut(Told<'_>),
+    ) -> Option<()> {
         let nothing = Folder::default();
         let folder = tree.get(below).unwrap_or(&nothing);
-        let mut items = HashMap::new();
         for entry in entries.iter().filter(|entry| !is_records(&entry.name)) {
             if (self.stale)() {
                 return None;
@@ -571,13 +918,33 @@ impl Look<'_> {
                     None
                 }
             } else {
-                untracked(&path, entry).then_some(VcsStatus::Untracked)
+                let inner = match folder.submodules.get(&key) {
+                    Some(submodule) if may_be_top(entry) => {
+                        self.submodule(&path, submodule).map(Some)
+                    }
+                    Some(submodule) => Ok(Some(Inner::Is(submodule.status))),
+                    None => self.another(&path, entry),
+                };
+                match inner {
+                    Ok(Some(Inner::Is(status))) => status,
+                    Ok(Some(Inner::Absent)) => None,
+                    Ok(None) => untracked(&path, entry).then_some(VcsStatus::Untracked),
+                    Err(Unread) => {
+                        scan.unread.push(Arc::clone(&entry.name));
+                        None
+                    }
+                }
             };
+            // Cut short, it says nothing.
+            if (self.stale)() {
+                return None;
+            }
             if let Some(status) = status {
-                items.insert(Arc::clone(&entry.name), status);
+                told(Told::Is(&entry.name, status));
+                scan.items.insert(Arc::clone(&entry.name), status);
             }
         }
-        Some(items)
+        Some(())
     }
 }
 
@@ -592,6 +959,9 @@ fn worst_recorded(tree: &Tree, key: &str) -> Option<VcsStatus> {
         for tracked in folder.files.values() {
             worst = worst.max(tracked.status);
         }
+        for submodule in folder.submodules.values() {
+            worst = worst.max(submodule.status);
+        }
         for (name, known) in &folder.folders {
             worst = worst.max(*known);
             folders.push(join(&key, name));
@@ -600,20 +970,38 @@ fn worst_recorded(tree: &Tree, key: &str) -> Option<VcsStatus> {
     worst
 }
 
-/// Whether the records expect a file on disk below `key`: a folder whose files were all left out
-/// of the working copy isn't missing.
-fn expected(tree: &Tree, key: &str) -> bool {
+/// What it means that an item isn't on the disk.
+const fn missing(let_be: bool, left_out: bool) -> Missing {
+    match (let_be, left_out) {
+        (false, _) => Missing::Change,
+        (true, true) => Missing::LeftOut,
+        (true, false) => Missing::Unknown,
+    }
+}
+
+/// What it means that the folder `key` isn't on the disk: the worst of what the records have in it.
+fn missing_folder(tree: &Tree, key: &str) -> Missing {
+    let mut worst = Missing::LeftOut;
     let mut folders = vec![key.to_owned()];
     while let Some(key) = folders.pop() {
         let Some(folder) = tree.get(&key) else {
             continue;
         };
-        if folder.files.values().any(|tracked| !tracked.let_be) {
-            return true;
+        if folder.versioned {
+            worst = worst.max(Missing::Unknown);
+        }
+        let files = folder.files.values().map(|one| (one.let_be, one.left_out));
+        let submodules = folder.submodules.values();
+        let submodules = submodules.map(|one| (one.let_be, one.left_out));
+        for (let_be, left_out) in files.chain(submodules) {
+            worst = worst.max(missing(let_be, left_out));
+        }
+        if worst == Missing::Change {
+            break;
         }
         folders.extend(folder.folders.keys().map(|name| join(&key, name)));
     }
-    false
+    worst
 }
 
 /// Hashes content as a [`Recorded`] is hashed.

@@ -21,18 +21,51 @@ fn scan(
     dir: &Path,
     entries: &[Entry],
     compared: &mut Compared,
-) -> Result<Option<VcsScan>, Unread> {
-    Scanner::new(fs, compared, &|| false).scan(dir, entries)
+) -> Result<VcsScan, Unread> {
+    let mut each = HashMap::new();
+    let scan =
+        Scanner::new(fs, compared, &|| false).scan(dir, entries, &|_| Seen::New, &mut |told| {
+            if let Told::Is(name, status) = told {
+                each.insert(Arc::clone(name), status);
+            }
+        })?;
+    assert_eq!(each, scan.items, "told one by one, and all in the end");
+    Ok(scan)
 }
 
 /// The marks of the items in `dir`, by name.
+fn all_marks(dir: &Path) -> BTreeMap<String, VcsStatus> {
+    let entries: Vec<Entry> = RealFs.read_dir(dir).unwrap().flatten().collect();
+    by_name(scan(&RealFs, dir, &entries, &mut Compared::default()).unwrap())
+}
+
+/// Those that tell of a change.
 fn marks(dir: &Path) -> BTreeMap<String, VcsStatus> {
     marks_with(dir, &mut Compared::default())
 }
 
 fn marks_with(dir: &Path, compared: &mut Compared) -> BTreeMap<String, VcsStatus> {
     let entries: Vec<Entry> = RealFs.read_dir(dir).unwrap().flatten().collect();
-    by_name(scan(&RealFs, dir, &entries, compared).unwrap().unwrap())
+    let mut marks = by_name(scan(&RealFs, dir, &entries, compared).unwrap());
+    marks.retain(|_, status| *status != VcsStatus::Unchanged);
+    marks
+}
+
+/// The mark of `dir` in the folder it is in.
+fn mark_of(dir: &Path) -> Option<VcsStatus> {
+    let entries = [RealFs.stat(dir).unwrap()];
+    let around = dir.parent().unwrap();
+    let scan = scan(&RealFs, around, &entries, &mut Compared::default());
+    scan.unwrap().items.into_values().next()
+}
+
+/// The items in `dir` told to be unchanged.
+fn unchanged(dir: &Path) -> Vec<String> {
+    let marks = all_marks(dir).into_iter();
+    marks
+        .filter(|(_, status)| *status == VcsStatus::Unchanged)
+        .map(|(name, _)| name)
+        .collect()
 }
 
 fn by_name(scan: VcsScan) -> BTreeMap<String, VcsStatus> {
@@ -116,17 +149,117 @@ fn repository(options: &[&str]) -> tempfile::TempDir {
 }
 
 #[test]
-fn unchanged_files_have_no_mark() {
+fn unchanged_items_are_told_from_ignored_ones() {
     let made = repository(&[]);
-    assert_eq!(marks(made.path()), told([]));
-    assert_eq!(marks(&made.path().join("src")), told([]));
+    let dir = made.path();
+    write(dir, "some.log", "ignored\n");
+    write(dir, "target/out.txt", "ignored\n");
+    // One that isn't under version control says nothing of the folder it is in.
+    write(dir, "docs/new.md", "new\n");
+    let all = [".gitignore", "docs", "kept.txt", "other.txt", "src"];
+    assert_eq!(unchanged(dir), all);
+    assert_eq!(marks(dir), told([]));
+    assert_eq!(unchanged(&dir.join("src")), ["deep", "main.rs"]);
     // Inside the records nothing is told, and neither is outside a working copy.
-    let git = made.path().join(".git");
+    let git = dir.join(".git");
     let outside = tempfile::tempdir().unwrap();
     for dir in [git.as_path(), outside.path()] {
-        let no = scan(&RealFs, dir, &[], &mut Compared::default());
-        assert!(no.unwrap().is_none());
+        let no = scan(&RealFs, dir, &[], &mut Compared::default()).unwrap();
+        assert!(no.records.is_none() && no.items.is_empty());
     }
+}
+
+/// The files there are, without the content of `a.md`, nor the listing of this folder.
+struct Unreadable(PathBuf);
+
+impl Fs for Unreadable {
+    fn read_dir(&self, path: &Path) -> std::io::Result<crate::fs::DirIter> {
+        if path == self.0 {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        RealFs.read_dir(path)
+    }
+    fn stat(&self, path: &Path) -> std::io::Result<Entry> {
+        RealFs.stat(path)
+    }
+    fn watch(
+        &self,
+        path: &Path,
+        on_event: crate::fs::WatchCallback,
+    ) -> std::io::Result<Box<dyn Send>> {
+        RealFs.watch(path, on_event)
+    }
+    fn read(&self, path: &Path, max_len: u64) -> std::io::Result<Vec<u8>> {
+        if path.ends_with("a.md") {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        RealFs.read(path, max_len)
+    }
+    fn read_head(&self, path: &Path, len: u64) -> std::io::Result<Vec<u8>> {
+        RealFs.read_head(path, len)
+    }
+}
+
+/// What wasn't looked at isn't told to be unchanged, and neither is a folder with it.
+#[test]
+fn what_isnt_known_is_not_told_to_be_unchanged() {
+    let made = repository(&[]);
+    let dir = made.path();
+    // Its date changed, and its content can't be read: a folder with it can't be told either.
+    age(dir, "docs/a.md", 50);
+
+    let look = |hidden: &str, at: &Path| {
+        let entries: Vec<Entry> = RealFs.read_dir(at).unwrap().flatten().collect();
+        let fs = Unreadable(dir.join(hidden));
+        by_name(scan(&fs, at, &entries, &mut Compared::default()).unwrap())
+    };
+    let top = look("nothing", dir);
+    assert_eq!(top.get("docs"), None);
+    assert_eq!(top.get("src"), Some(&VcsStatus::Unchanged));
+    assert_eq!(look("nothing", &dir.join("docs")).get("a.md"), None);
+    // A folder below it can't be listed.
+    assert_eq!(look("src/deep/er", dir).get("src"), None);
+    assert_eq!(look("src/deep/er", &dir.join("src")).get("deep"), None);
+
+    // Told to be left alone, and there: nobody looked at it.
+    git(dir, &["update-index", "--assume-unchanged", "kept.txt"]);
+    git(dir, &["update-index", "--skip-worktree", "src/main.rs"]);
+    assert_eq!(unchanged(dir), [".gitignore", "docs", "other.txt"]);
+    assert_eq!(unchanged(&dir.join("src")), ["deep"]);
+    // Left out of the working copy: what is there is unchanged.
+    std::fs::remove_file(dir.join("src/main.rs")).unwrap();
+    assert_eq!(unchanged(dir), [".gitignore", "docs", "other.txt", "src"]);
+
+    // Without the last commit, what is added may not be committed.
+    let head = std::fs::read(dir.join(".git/HEAD")).unwrap();
+    write(dir, ".git/HEAD", &"5".repeat(40));
+    assert_eq!(all_marks(dir), told([]));
+    write(dir, "other.txt", "changed\n");
+    assert_eq!(all_marks(dir), told([("other.txt", VcsStatus::Modified)]));
+    std::fs::write(dir.join(".git/HEAD"), head).unwrap();
+    assert_eq!(unchanged(dir), [".gitignore", "docs", "src"]);
+}
+
+/// What `git add` made of a link where links are files, or are links.
+#[test]
+fn a_link_is_told_to_be_unchanged() {
+    let made = repository(&[]);
+    let dir = made.path();
+    write(dir, "docs/link", "a.md");
+    age(dir, "docs/link", 100);
+    git(dir, &["config", "core.symlinks", "false"]);
+    let id = git(dir, &["hash-object", "-w", "docs/link"]);
+    let info = format!("120000,{},docs/link", id.trim());
+    git(dir, &["update-index", "--add", "--cacheinfo", &info]);
+    git(dir, &["commit", "-q", "-m", "link"]);
+    assert_eq!(unchanged(&dir.join("docs")), ["a.md", "link"]);
+    assert_eq!(unchanged(dir).len(), 5);
+    write(dir, "docs/link", "b.md");
+    age(dir, "docs/link", 50);
+    assert_eq!(
+        marks(&dir.join("docs")),
+        told([("link", VcsStatus::Modified)])
+    );
 }
 
 #[test]
@@ -277,6 +410,7 @@ fn a_file_kept_with_lfs_is_unchanged() {
         folds: false,
         compared: &mut compared,
         stale: &|| false,
+        sure: true,
     };
     let like = git::Oid::from_bytes(&[0; 20]).unwrap();
     let kept = Recorded::Blob(git::Oid::of_blob(like, pointer.as_bytes()));
@@ -356,6 +490,234 @@ fn linked_working_copies_and_submodules() {
     );
 }
 
+/// A submodule is told from the outside by its own records, at any depth: what is changed in it,
+/// and at which commit it is.
+#[test]
+fn submodules_tell_what_is_in_them() {
+    use VcsStatus::{Added, Modified, Unchanged};
+    let innermost = repository(&[]);
+    let inner = repository(&[]);
+    let add = |to: &Path, from: &Path, at: &str| {
+        git(
+            to,
+            &["submodule", "--quiet", "add", from.to_str().unwrap(), at],
+        );
+    };
+    add(inner.path(), innermost.path(), "more/deepest");
+    git(inner.path(), &["commit", "-q", "-m", "deepest"]);
+    let made = repository(&[]);
+    let dir = made.path();
+    add(dir, inner.path(), "libs/inner");
+    let inside = dir.join("libs/inner");
+    git(
+        &inside,
+        &["submodule", "--quiet", "update", "--init", "--recursive"],
+    );
+    let libs = || all_marks(&dir.join("libs"));
+    // Not committed yet.
+    assert_eq!(libs(), told([("inner", Added)]));
+    assert_eq!(all_marks(dir).get("libs"), Some(&Added));
+    git(dir, &["commit", "-q", "-m", "inner"]);
+
+    let is = |status: VcsStatus, why: &str| {
+        assert_eq!(libs(), told([("inner", status)]), "{why}");
+        assert_eq!(all_marks(dir).get("libs"), Some(&status), "{why}");
+    };
+    is(Unchanged, "as it was added");
+    // A new file in it is no change, as in a folder.
+    write(&inside, "new.txt", "new\n");
+    is(Unchanged, "a new file");
+    // At any depth.
+    let deepest = inside.join("more/deepest");
+    write(&deepest, "docs/a.md", "# changed\n");
+    is(Modified, "a changed file two repositories down");
+    git(&deepest, &["checkout", "-q", "."]);
+    is(Unchanged, "changed back");
+    // At another commit than the one recorded, which is a change until that is recorded too.
+    write(&inside, "kept.txt", "changed\n");
+    git(&inside, &["add", "kept.txt"]);
+    is(Modified, "added");
+    git(&inside, &["commit", "-q", "-m", "changed"]);
+    is(Modified, "committed in it");
+    git(dir, &["add", "libs/inner"]);
+    is(Modified, "added outside");
+    git(dir, &["commit", "-q", "-m", "newer"]);
+    is(Unchanged, "committed outside");
+
+    // Not fetched: neither it nor the folder it is in says anything of it.
+    git(
+        dir,
+        &["submodule", "--quiet", "deinit", "--force", "libs/inner"],
+    );
+    assert_eq!(libs(), told([]));
+    write(dir, "libs/readme.txt", "read\n");
+    git(dir, &["add", "libs/readme.txt"]);
+    git(dir, &["commit", "-q", "-m", "readme"]);
+    assert_eq!(all_marks(dir).get("libs"), Some(&Unchanged));
+    std::fs::remove_dir(dir.join("libs/inner")).unwrap();
+    assert_eq!(all_marks(dir).get("libs"), Some(&Modified), "taken away");
+}
+
+/// Seen from the folder it is in, a working copy tells what is in it as a whole, by itself and
+/// not for the folder around it.
+#[test]
+fn working_copies_are_told_from_the_folder_they_are_in() {
+    use VcsStatus::{Conflicted, Modified, Unchanged, Untracked};
+    let made = tempfile::tempdir().unwrap();
+    let outer = made.path();
+    let project = |name: &str| {
+        let dir = outer.join(name);
+        std::fs::create_dir(&dir).unwrap();
+        git(&dir, &["init", "-q", "-b", "main"]);
+        write(&dir, "kept.txt", "kept\n");
+        write(&dir, "src/a.txt", "a\n");
+        age(&dir, "kept.txt", 100);
+        age(&dir, "src/a.txt", 100);
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "one"]);
+        dir
+    };
+    let clean = project("clean");
+    write(&clean, "new.txt", "not under version control\n");
+    write(&project("changed"), "src/a.txt", "changed\n");
+    std::fs::remove_file(project("deleted").join("src/a.txt")).unwrap();
+    let staged = project("staged");
+    write(&staged, "more.txt", "more\n");
+    git(&staged, &["add", "."]);
+    let clash = project("clash");
+    git(&clash, &["checkout", "-q", "-b", "side"]);
+    write(&clash, "kept.txt", "side\n");
+    git(&clash, &["commit", "-q", "-am", "side"]);
+    git(&clash, &["checkout", "-q", "main"]);
+    write(&clash, "kept.txt", "main\n");
+    git(&clash, &["commit", "-q", "-am", "main"]);
+    git(&clash, &["merge", "-q", "side"]);
+    git(&clean, &["worktree", "add", "-q", "../linked"]);
+    // A repository kept for its working copies alone, beside one of them.
+    let bare = outer.join("bare");
+    std::fs::create_dir(&bare).unwrap();
+    git(
+        &bare,
+        &["clone", "-q", "--bare", clean.to_str().unwrap(), ".git"],
+    );
+    git(&bare, &["worktree", "add", "-q", "main"]);
+    std::fs::create_dir(outer.join("empty")).unwrap();
+    git(&outer.join("empty"), &["init", "-q"]);
+    write(outer, "plain/a.txt", "a\n");
+    write(outer, "loose.txt", "loose\n");
+    let projects = told([
+        ("clean", Unchanged),
+        ("changed", Modified),
+        ("deleted", Modified),
+        ("staged", Modified),
+        ("clash", Conflicted),
+        ("linked", Unchanged),
+    ]);
+    assert_eq!(all_marks(outer), projects);
+    assert_eq!(all_marks(&bare), told([("main", Unchanged)]));
+
+    // Beside the files of another working copy, and in a folder it ignores.
+    let around = repository(&[]);
+    let dir = around.path();
+    write(dir, "loose/in.txt", "in\n");
+    git(dir, &["clone", "-q", clean.to_str().unwrap(), "nested"]);
+    git(dir, &["clone", "-q", clean.to_str().unwrap(), "target"]);
+    write(&dir.join("target"), "kept.txt", "changed\n");
+    let marks = all_marks(dir);
+    assert_eq!(marks.get("nested"), Some(&Unchanged));
+    assert_eq!(marks.get("target"), Some(&Modified));
+    assert_eq!(marks.get("loose"), Some(&Untracked));
+    assert_eq!(mark_of(dir), Some(Unchanged), "they aren't its own");
+}
+
+/// Of the folders known already nothing is read again, and those that are working copies are
+/// known before the first is read.
+#[test]
+fn only_new_folders_are_looked_into() {
+    let fs = FakeFs::new();
+    let outer = PathBuf::from(if cfg!(windows) { r"C:\all" } else { "/all" });
+    for name in ["new", "same", "plain", "none"] {
+        let records = outer.join(name).join(".git");
+        let index = vec![listed("index", EntryKind::File)];
+        if name != "none" {
+            fs.insert_dir(&records, index);
+            fs.set_content(records.join("index"), index_of(&["a.txt"]));
+        }
+        fs.insert_dir(outer.join(name), vec![listed("a.txt", EntryKind::File)]);
+    }
+    let link = EntryKind::Link { is_dir: true };
+    let mut entries = ["new", "same", "plain", "none"].map(|name| listed(name, EntryKind::Dir));
+    entries[3] = listed("none", link);
+    let seen = |entry: &Entry| match &*entry.name {
+        "same" => Seen::Same,
+        "plain" => Seen::Plain,
+        _ => Seen::New,
+    };
+    let mut own = Vec::new();
+    let mut compared = Compared::default();
+    let scan = Scanner::new(&*fs, &mut compared, &|| false)
+        .scan(&outer, &entries, &seen, &mut |told| {
+            if let Told::Own(names) = told {
+                assert!(fs.read_paths().is_empty(), "nothing is read yet");
+                own = names.to_vec();
+            }
+        })
+        .unwrap();
+    let names = |list: &[Arc<str>]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(names(&own), ["new", "same"]);
+    assert_eq!(names(&scan.own), ["new", "same"]);
+    assert_eq!(names(&scan.same), ["same"]);
+    let looked = |name: &str| {
+        let dir = outer.join(name);
+        fs.statted()
+            .iter()
+            .any(|path| path.starts_with(&dir) && *path != dir)
+    };
+    assert!(looked("new") && !looked("same") && !looked("plain") && !looked("none"));
+
+    // Its records are held by another program: that is told, for another try.
+    fs.clear_content(outer.join("new").join(".git").join("index"));
+    let scan = scan_with(&fs, &outer, &entries, &seen);
+    assert_eq!(names(&scan.unread), ["new"]);
+}
+
+fn scan_with(
+    fs: &Arc<FakeFs>,
+    dir: &Path,
+    entries: &[Entry],
+    seen: &dyn Fn(&Entry) -> Seen,
+) -> VcsScan {
+    Scanner::new(&**fs, &mut Compared::default(), &|| false)
+        .scan(dir, entries, seen, &mut |_| {})
+        .unwrap()
+}
+
+/// A project kept in the cloud is neither looked into nor fetched.
+#[test]
+fn nothing_is_fetched_from_the_cloud() {
+    const RECALL_ON_OPEN: u32 = 0x4_0000;
+    const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+    let outer = PathBuf::from(if cfg!(windows) { r"C:\all" } else { "/all" });
+    let made = |name: &str, folder: u32, index: u32| {
+        let fs = FakeFs::new();
+        let records = outer.join(name).join(".git");
+        fs.insert_dir(
+            &records,
+            vec![Entry::new("index", EntryKind::File, 1, None, index)],
+        );
+        fs.set_content(records.join("index"), index_of(&["a.txt"]));
+        let entries = [Entry::new(name, EntryKind::Dir, 0, None, folder)];
+        let scan = scan_with(&fs, &outer, &entries, &|_| Seen::New);
+        assert!(scan.items.is_empty() && scan.unread.is_empty());
+        fs
+    };
+    let looked = made("folder", RECALL_ON_OPEN, 0).statted();
+    let inside = outer.join("folder");
+    assert!(!looked.iter().any(|path| path.starts_with(&inside)));
+    let read = made("index", 0, RECALL_ON_DATA_ACCESS).read_paths();
+    assert!(!read.iter().any(|path| path.ends_with("index")), "{read:?}");
+}
+
 /// Before the first commit everything added is new.
 #[test]
 fn a_repository_without_a_commit() {
@@ -383,17 +745,34 @@ fn a_broken_index_is_no_working_copy() {
     let dir = made.path();
     let index = dir.join(".git/index");
     let bytes = std::fs::read(&index).unwrap();
-    let entries: Vec<Entry> = RealFs.read_dir(dir).unwrap().flatten().collect();
+    // In memory: written to the disk each time, it took longer than a test may on a busy PC.
+    let fs = FakeFs::new();
+    let entries = copy_into(&fs, dir);
     for len in 0..bytes.len() {
-        std::fs::write(&index, &bytes[..len]).unwrap();
-        let _ = scan(&RealFs, dir, &entries, &mut Compared::default());
+        fs.set_content(&index, bytes[..len].to_vec());
+        let _ = scan(&*fs, dir, &entries, &mut Compared::default());
     }
     for at in 0..bytes.len() {
         let mut broken = bytes.clone();
         broken[at] ^= 0xff;
-        std::fs::write(&index, &broken).unwrap();
-        let _ = scan(&RealFs, dir, &entries, &mut Compared::default());
+        fs.set_content(&index, broken);
+        let _ = scan(&*fs, dir, &entries, &mut Compared::default());
     }
+}
+
+/// Puts the folder `dir` of the disk into `fs`, with everything in it. Its items.
+fn copy_into(fs: &FakeFs, dir: &Path) -> Vec<Entry> {
+    let entries: Vec<Entry> = RealFs.read_dir(dir).unwrap().flatten().collect();
+    for entry in &entries {
+        let path = dir.join(&*entry.name);
+        if entry.kind == EntryKind::Dir {
+            copy_into(fs, &path);
+        } else {
+            fs.set_content(&path, std::fs::read(&path).unwrap());
+        }
+    }
+    fs.insert_dir(dir, entries.clone());
+    entries
 }
 
 /// The top of the working copy on the made-up drive.
@@ -487,7 +866,11 @@ fn no_server_is_asked_for_what_the_records_name() {
     let outside = |path: &PathBuf| path.to_string_lossy().starts_with(r"\\");
     let no_marks = |fs: &FakeFs| {
         let scan = scan(fs, &top(), &[], &mut Compared::default());
-        assert!(scan.unwrap().is_none());
+        assert!(scan.unwrap().records.is_none());
+        // Nor is it from the folder it is in.
+        let entries = [listed("repo", EntryKind::Dir)];
+        let scan = scan_with_none_known(fs, top().parent().unwrap(), &entries);
+        assert!(scan.items.is_empty());
     };
     let asked = |fs: &FakeFs, what: &str| {
         assert!(!fs.read_paths().iter().any(outside), "{what} is read");
@@ -517,8 +900,13 @@ fn no_server_is_asked_for_what_the_records_name() {
     let fs = made_up(&["a.txt"]);
     fs.set_content(records.join("HEAD"), b"ref: //server/share/x\n".to_vec());
     let scan = scan(&*fs, &top(), &[], &mut Compared::default());
-    assert!(scan.unwrap().is_some());
+    assert!(scan.unwrap().records.is_some());
     asked(&fs, "HEAD");
+}
+
+#[cfg(windows)]
+fn scan_with_none_known(fs: &FakeFs, dir: &Path, entries: &[Entry]) -> VcsScan {
+    scan(fs, dir, entries, &mut Compared::default()).unwrap()
 }
 
 /// An index that is there and can't be read now isn't one that isn't there.
@@ -531,13 +919,14 @@ fn records_that_cant_be_read_now_are_told_from_none() {
     let look = || scan(&*fs, &top(), &entries, &mut Compared::default());
     assert_eq!(look().unwrap_err(), Unread);
     fs.set_content(records.join("index"), index_of(&["a.txt"]));
-    let marks = by_name(look().unwrap().unwrap());
+    let marks = by_name(look().unwrap());
     assert_eq!(marks.len(), 0, "without a branch only the index is known");
     // Nobody waits any more.
     let mut compared = Compared::default();
     let stale = || true;
     let mut given_up = Scanner::new(&*fs, &mut compared, &stale);
-    assert_eq!(given_up.scan(&top(), &entries).unwrap_err(), Unread);
+    let given_up = given_up.scan(&top(), &entries, &|_| Seen::New, &mut |_| {});
+    assert_eq!(given_up.unwrap_err(), Unread);
 }
 
 /// Folders of one repository looked at together share one reading of it.
@@ -554,7 +943,8 @@ fn the_index_is_read_once_for_all_folders() {
             listed(name, EntryKind::File),
             listed("new.txt", EntryKind::File),
         ];
-        let marks = by_name(scanner.scan(&dir, &entries).unwrap().unwrap());
+        let scan = scanner.scan(&dir, &entries, &|_| Seen::New, &mut |_| {});
+        let marks = by_name(scan.unwrap());
         let want = told([(name, VcsStatus::Added), ("new.txt", VcsStatus::Untracked)]);
         assert_eq!(marks, want);
     }
@@ -579,12 +969,12 @@ fn folders_are_found_in_the_index_in_any_case() {
     for folder in ["sRC", "SRC2", "STRA\u{1e9e}E", "k"] {
         let dir = top().join(folder);
         let scan = scan(&*fs, &dir, &entries, &mut Compared::default());
-        let marks = by_name(scan.unwrap().unwrap());
+        let marks = by_name(scan.unwrap());
         assert_eq!(marks, told([("A.txt", VcsStatus::Added)]), "{folder}");
     }
     let dir = top().join("sr");
     let scan = scan(&*fs, &dir, &entries, &mut Compared::default());
-    let marks = by_name(scan.unwrap().unwrap());
+    let marks = by_name(scan.unwrap());
     assert_eq!(marks, told([("A.txt", VcsStatus::Untracked)]));
 }
 
@@ -709,6 +1099,37 @@ fn a_subversion_working_copy_is_read() {
             ("loose.txt", Untracked),
         ])
     );
+    assert_eq!(unchanged(dir), ["fine", "kept.txt", "touched.txt"]);
     assert_eq!(marks(&dir.join("src")), told([("deep", Modified)]));
     assert_eq!(marks(&dir.join("clash")), told([("in.txt", Conflicted)]));
+    assert_eq!(mark_of(dir), Some(Conflicted));
+}
+
+/// From the folder it is in: a deletion at the top and a change of the top's own properties are
+/// changes, an update cut short leaves it unknown, and an empty working copy is unchanged.
+#[test]
+fn a_subversion_working_copy_is_told_as_a_whole() {
+    let folder = |path: &str, layer: u32, presence: &str| {
+        format!("'{path}', {layer}, '{presence}', 'dir', NULL, NULL, NULL, NULL")
+    };
+    let whole = |rows: &[String], actual: &[&str]| {
+        let made = subversion(rows, actual);
+        for name in ["a", "b"] {
+            if rows.iter().any(|row| row.contains(&format!("'{name}'"))) {
+                std::fs::create_dir(made.path().join(name)).unwrap();
+            }
+        }
+        mark_of(made.path())
+    };
+    let top = || folder("", 0, "normal");
+    assert_eq!(whole(&[top()], &[]), Some(VcsStatus::Unchanged));
+    let with = |row: String| [top(), folder("a", 0, "normal"), row];
+    let changed = Some(VcsStatus::Modified);
+    assert_eq!(whole(&with(folder("b", 1, "normal")), &[]), changed);
+    assert_eq!(whole(&with(folder("a", 1, "base-deleted")), &[]), changed);
+    let properties = ["'', NULL, '(svn:ignore 1 *)'"];
+    let fine = with(folder("b", 0, "normal"));
+    assert_eq!(whole(&fine, &properties), changed);
+    assert_eq!(whole(&fine, &[]), Some(VcsStatus::Unchanged));
+    assert_eq!(whole(&with(folder("b", 0, "incomplete")), &[]), None);
 }

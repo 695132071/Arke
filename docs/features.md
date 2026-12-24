@@ -354,9 +354,11 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   Explorer, browsers, VS Code) get them straight from there; for the others Arke downloads the files
   (up to 4 GB) as you let go, with progress and Cancel.
 - OneDrive and other cloud folders with sync status. Previews never download online-only files.
-- In a Git or Subversion working copy, a mark after the name of what was changed, added, isn't under
-  version control yet or has a conflict, in every view; a folder has the mark of what is in it. Arke
-  reads the records itself, so neither program has to be installed, and unchanged items have none.
+- In a Git or Subversion working copy, a mark after the name of what is as committed (a green check),
+  was changed, added, isn't under version control yet or has a conflict, in every view; a folder has
+  the mark of what is in it, and so has a submodule. Ignored items have none, nor has what can't be
+  told for sure. A project has its mark in the folder it is in, too. Arke reads the records itself,
+  so neither program has to be installed.
 - What other programs mark files with in File Explorer (Google Drive's sync state, the lock of a
   program that encrypts files) stands there too. Each program is asked in a process of its own: a
   slow one delays only its own marks, and one that hangs is left out until Arke is started again.

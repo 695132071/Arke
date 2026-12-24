@@ -23,7 +23,11 @@ fn work() -> Arc<FakeFs> {
 }
 
 /// A shell with a program called `name` that marks the files whose names start with `marked`.
-fn program(name: &'static str, versions: bool, marked: Option<&'static str>) -> FakeShell {
+pub(super) fn program(
+    name: &'static str,
+    versions: bool,
+    marked: Option<&'static str>,
+) -> FakeShell {
     let shell = FakeShell::default();
     let source = MarkSource {
         name: name.into(),

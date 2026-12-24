@@ -17,8 +17,8 @@ use sha2::Sha256;
 
 use super::objects::{Objects, backwards};
 use super::{
-    Folder, Look, Recorded, Stamp, Tracked, Tree, Unread, VcsScan, VcsStatus, folder_in, is_below,
-    is_records, join, led, nanos_of, read_if_there, split,
+    Folder, Look, Recorded, Stamp, Submodule, Told, Tracked, Tree, Unread, VcsScan, VcsStatus,
+    folder_in, is_below, is_records, join, led, nanos_of, read_if_there, split,
 };
 use crate::entry::{Entry, EntryKind};
 use crate::fs::Fs;
@@ -168,7 +168,8 @@ pub(super) struct Repository<'a> {
 
 impl<'a> Repository<'a> {
     /// Reads the `records` of the working copy at `root`. `None` when they lead to another server
-    /// ([`led`]).
+    /// ([`led`]), when reading them would download them, or when they are of no working copy: a
+    /// repository kept for its further working copies alone.
     pub(super) fn open(
         fs: &'a dyn Fs,
         root: &Path,
@@ -185,6 +186,10 @@ impl<'a> Repository<'a> {
         };
         let config = read_if_there(fs, &shared.join("config"))?
             .map_or_default(|text| String::from_utf8_lossy(&text).into_owned());
+        if shared == records && setting(&config, "core", "bare").is_some_and(|bare| bare == "true")
+        {
+            return Ok(None);
+        }
         let long =
             setting(&config, "extensions", "objectformat").is_some_and(|kind| kind == "sha256");
         let width = if long { SHA256 } else { SHA1 };
@@ -192,6 +197,7 @@ impl<'a> Repository<'a> {
             cfg!(unix) && setting(&config, "core", "filemode").is_none_or(|value| value != "false");
         let at = records.join("index");
         let index = match fs.stat(&at) {
+            Ok(entry) if entry.is_cloud_placeholder() => return Ok(None),
             Ok(entry) => {
                 let bytes = fs.read(&at, u64::MAX).map_err(|_why| Unread)?;
                 Some((bytes, entry.modified.map(nanos_of)))
@@ -230,50 +236,99 @@ impl<'a> Repository<'a> {
         dir: &Path,
         below: &str,
         entries: &[Entry],
+        told: &mut dyn FnMut(Told<'_>),
     ) -> Result<Option<VcsScan>, Unread> {
-        let mut index = Index {
-            tree: Tree::new(),
-            known: HashMap::new(),
+        let Some(mut index) = self.index(look, below) else {
+            return Ok(None);
         };
-        if let Some((bytes, written)) = &self.index {
-            let reading = Reading {
-                look,
-                below,
-                width: self.width,
-                written: *written,
-                runs_known: self.runs_known,
-            };
-            let Some(read) = reading.index(bytes) else {
-                return Ok(None);
-            };
-            index = read;
-        }
         if (look.stale)() {
             return Err(Unread);
         }
-        if let Some((last, objects)) = &mut self.last {
+        // What can't be read tells nothing: what isn't committed yet goes unmarked then, and so
+        // does what looks unchanged.
+        let compared = self.last.as_mut().and_then(|(last, objects)| {
             let mut commit = Commit {
                 look,
                 objects,
                 known: &index.known,
             };
-            // What can't be read tells nothing: only what isn't committed yet goes unmarked.
-            let _ = commit.compare(&mut index.tree, below, *last);
-        }
+            commit.compare(&mut index.tree, below, *last)
+        });
+        look.sure = compared.is_some();
         let ignored = Ignored::new(look, dir, &self.shared);
         let (fs, stale) = (look.fs, look.stale);
-        let items = look.marks(&index.tree, dir, below, entries, &mut |path, entry| {
-            !ignored.is(path, entry.kind == EntryKind::Dir)
-                && (entry.kind != EntryKind::Dir || ignored.holds_more(fs, path, stale))
+        let mut scan = VcsScan {
+            records: Some(self.records.clone()),
+            ..VcsScan::default()
+        };
+        look.marks(
+            &index.tree,
+            (dir, below),
+            entries,
+            &mut scan,
+            &mut |path, entry| {
+                !ignored.is(path, entry.kind == EntryKind::Dir)
+                    && (entry.kind != EntryKind::Dir || ignored.holds_more(fs, path, stale))
+            },
+            told,
+        )
+        .ok_or(Unread)?;
+        Ok(Some(scan))
+    }
+
+    /// What the index has of the folder `below`. `None` when it makes no sense.
+    fn index(&self, look: &Look<'_>, below: &str) -> Option<Index> {
+        let Some((bytes, written)) = &self.index else {
+            return Some(Index::default());
+        };
+        let reading = Reading {
+            look,
+            below,
+            width: self.width,
+            written: *written,
+            runs_known: self.runs_known,
+        };
+        reading.index(bytes)
+    }
+
+    /// What the working copy is as a whole ([`super::whole`]).
+    pub(super) fn whole(
+        &mut self,
+        look: &mut Look<'_>,
+        at: Option<Oid>,
+    ) -> Result<Option<VcsStatus>, Unread> {
+        let head = match &self.last {
+            Some((Last::Commit(head), _)) => Some(*head),
+            _ => None,
+        };
+        if let (Some(head), Some(at)) = (head, at)
+            && head != at
+        {
+            return Ok(Some(VcsStatus::Modified));
+        }
+        let Some(index) = self.index(look, "") else {
+            return Ok(None);
+        };
+        if (look.stale)() {
+            return Err(Unread);
+        }
+        let same = self.last.as_mut().and_then(|(last, objects)| {
+            let mut commit = Commit {
+                look,
+                objects,
+                known: &index.known,
+            };
+            commit.has(&index.tree, *last)
         });
-        Ok(Some(VcsScan {
-            records: self.records.clone(),
-            items: items.ok_or(Unread)?,
-        }))
+        // Without a commit there is none another repository could have it at.
+        look.sure = same.is_some() && (at.is_none() || head.is_some());
+        let known = (same == Some(false)).then_some(VcsStatus::Modified);
+        Ok(look.folder(&index.tree, "", &self.root, known))
     }
 }
 
 /// What the index has of the part of the working copy looked at.
+#[derive(Default)]
 struct Index {
     tree: Tree,
     /// The ids of folders as the next commit would have them, for those without a change since
@@ -325,10 +380,7 @@ impl Reading<'_, '_> {
         if !(2..=4).contains(&version) {
             return None;
         }
-        let mut index = Index {
-            tree: Tree::new(),
-            known: HashMap::new(),
-        };
+        let mut index = Index::default();
         let mut at = 12;
         let mut path = Vec::new();
         for _ in 0..count {
@@ -396,10 +448,22 @@ impl Reading<'_, '_> {
             return Some(());
         }
         let folder = folder_in(&mut index.tree, self.below, parent);
+        let conflicted = (flags & 0x3000 != 0).then_some(VcsStatus::Conflicted);
+        // Told to be taken as unchanged, or left out of the working copy.
+        let left_out = extended & 0x4000 != 0;
+        let let_be = left_out || flags & 0x8000 != 0;
         match mode & 0o170_000 {
             // Another repository, at one of its commits: it has records of its own.
             0o160_000 => {
-                folder.folders.entry(name.to_owned()).or_default();
+                folder.submodules.insert(
+                    name.to_owned(),
+                    Submodule {
+                        recorded: oid,
+                        status: conflicted,
+                        let_be,
+                        left_out,
+                    },
+                );
                 return Some(());
             }
             // A folder left out of the working copy as a whole.
@@ -421,7 +485,6 @@ impl Reading<'_, '_> {
         // proves nothing then.
         let proves = seconds != 0 && self.written.is_some_and(|written| stamp.nanos < written);
         let size = number(entry, 36)?;
-        let conflicted = flags & 0x3000 != 0;
         let link = mode & 0o170_000 == 0o120_000;
         folder.files.insert(
             name.to_owned(),
@@ -431,17 +494,12 @@ impl Reading<'_, '_> {
                 size: (size != 0).then(|| u64::from(size)),
                 stamp: proves.then_some(stamp),
                 recorded: Some(Recorded::Blob(oid)),
-                runs: self.runs_known.then_some(mode & 0o100 != 0),
-                status: if conflicted {
-                    Some(VcsStatus::Conflicted)
-                } else if extended & 0x2000 != 0 {
-                    // Only its name was added.
-                    Some(VcsStatus::Added)
-                } else {
-                    None
-                },
-                // Told to be taken as unchanged, or left out of the working copy.
-                let_be: link || flags & 0x8000 != 0 || extended & 0x4000 != 0,
+                runs: (self.runs_known && !link).then_some(mode & 0o100 != 0),
+                // Only its name was added.
+                status: conflicted.or_else(|| (extended & 0x2000 != 0).then_some(VcsStatus::Added)),
+                link,
+                let_be,
+                left_out,
             },
         );
         Some(())
@@ -537,11 +595,12 @@ struct Commit<'l, 'a> {
     known: &'l HashMap<String, Oid>,
 }
 
-/// A folder of a commit: its files and its folders, by key.
+/// A folder of a commit: its files, its folders and the commits of its submodules, by key.
 #[derive(Default)]
 struct Committed {
     files: HashMap<String, Oid>,
     folders: HashMap<String, Oid>,
+    submodules: HashMap<String, Oid>,
 }
 
 impl Commit<'_, '_> {
@@ -549,11 +608,14 @@ impl Commit<'_, '_> {
         let mut committed = Committed::default();
         for item in self.objects.tree(oid)? {
             let key = self.look.fold(&item.name);
-            if item.is_folder() {
-                committed.folders.insert(key, item.oid);
-            } else if !item.is_submodule() {
-                committed.files.insert(key, item.oid);
-            }
+            let kind = if item.is_folder() {
+                &mut committed.folders
+            } else if item.is_submodule() {
+                &mut committed.submodules
+            } else {
+                &mut committed.files
+            };
+            kind.insert(key, item.oid);
         }
         Some(committed)
     }
@@ -582,7 +644,7 @@ impl Commit<'_, '_> {
         let mut folders = Vec::with_capacity(names.len());
         for name in names {
             let key = join(below, &name);
-            // Another repository, and nothing else, has no folder here.
+            // Left out of the working copy as a whole.
             if !tree.contains_key(&key) {
                 continue;
             }
@@ -601,7 +663,26 @@ impl Commit<'_, '_> {
                 tracked.status = against(tracked, committed.files.get(name));
             }
         }
+        for (name, submodule) in &mut here.submodules {
+            if submodule.status.is_none() {
+                submodule.status = next_to(submodule.recorded, committed.submodules.get(name));
+            }
+        }
         Some(())
+    }
+
+    /// Whether the commit `last` has all as `tree`, the whole index, has it.
+    fn has(&mut self, tree: &Tree, last: Last) -> Option<bool> {
+        match last {
+            Last::None => Some(
+                tree.values()
+                    .all(|folder| folder.files.is_empty() && folder.submodules.is_empty()),
+            ),
+            Last::Commit(last) => {
+                let top = self.objects.tree_of_commit(last)?;
+                self.differs(tree, "", top).map(|differs| !differs)
+            }
+        }
     }
 
     /// Whether the folder `key` of the index differs from the committed folder `oid`.
@@ -620,10 +701,15 @@ impl Commit<'_, '_> {
             let committed = self.folder(oid)?;
             let here = tree.get(&key).unwrap_or(&nothing);
             let same = here.files.len() == committed.files.len()
+                && here.submodules.len() == committed.submodules.len()
                 && here
                     .files
                     .iter()
-                    .all(|(name, file)| against(file, committed.files.get(name)).is_none());
+                    .all(|(name, file)| against(file, committed.files.get(name)).is_none())
+                && here
+                    .submodules
+                    .iter()
+                    .all(|(name, one)| committed.submodules.get(name) == Some(&one.recorded));
             if !same {
                 return Some(true);
             }
@@ -647,12 +733,19 @@ impl Commit<'_, '_> {
     }
 }
 
-/// What a file of the index is next to the `committed` one.
-fn against(file: &Tracked, committed: Option<&Oid>) -> Option<VcsStatus> {
+/// What an item the index has as `recorded` is next to the `committed` one.
+fn next_to(recorded: Oid, committed: Option<&Oid>) -> Option<VcsStatus> {
     match committed {
         None => Some(VcsStatus::Added),
-        Some(oid) if file.recorded == Some(Recorded::Blob(*oid)) => None,
-        Some(_) => Some(VcsStatus::Modified),
+        Some(oid) => (*oid != recorded).then_some(VcsStatus::Modified),
+    }
+}
+
+/// What a file of the index is next to the `committed` one.
+fn against(file: &Tracked, committed: Option<&Oid>) -> Option<VcsStatus> {
+    match file.recorded {
+        Some(Recorded::Blob(oid)) => next_to(oid, committed),
+        _ => None,
     }
 }
 

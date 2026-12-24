@@ -104,7 +104,8 @@ impl<'a> Objects<'a> {
             .flat_map(|(folder, listing)| {
                 listing
                     .flatten()
-                    .filter(|entry| entry.extension() == "idx")
+                    // Reading one kept in the cloud would download it.
+                    .filter(|entry| entry.extension() == "idx" && !entry.is_cloud_placeholder())
                     .map(move |entry| folder.join(&*entry.name))
                     .collect::<Vec<_>>()
             })
@@ -295,6 +296,9 @@ impl Pack {
 
     fn read(&mut self, fs: &dyn Fs, offset: u64, width: usize) -> Option<Packed> {
         if self.objects.is_none() {
+            if fs.stat(&self.path).ok()?.is_cloud_placeholder() {
+                return None;
+            }
             self.objects = Some(fs.open(&self.path).ok()?);
         }
         let file = self.objects.as_mut()?;

@@ -11,7 +11,9 @@ use std::path::Path;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
 use super::sqlite::{Database, Row};
-use super::{Look, Recorded, Stamp, Tracked, Tree, VcsScan, VcsStatus, folder_in, split};
+use super::{
+    Look, Recorded, Stamp, Told, Tracked, Tree, Unread, VcsScan, VcsStatus, folder_in, split,
+};
 use crate::entry::{Entry, EntryKind};
 
 /// The database in the `.svn` folder.
@@ -86,11 +88,32 @@ struct Node {
     kind: NodeKind,
     /// On disk, by the records; one deleted, or left out of the working copy, isn't.
     present: bool,
+    /// An update of it was cut short.
+    incomplete: bool,
     /// Added since the last commit, or deleted when it isn't present.
     differs: bool,
     size: Option<u64>,
     stamp: Option<Stamp>,
     recorded: Option<Recorded>,
+}
+
+/// What the database has of a folder.
+struct Known {
+    database: Database,
+    /// The folder as the database spells it.
+    folder: String,
+    tree: Tree,
+    /// What the records alone tell of the folder itself.
+    itself: Option<VcsStatus>,
+    /// It is under version control.
+    present: bool,
+}
+
+/// What the working copy is as a whole ([`super::whole`]).
+pub(super) fn whole(look: &mut Look<'_>, records: &Path) -> Result<Option<VcsStatus>, Unread> {
+    let root = look.root.clone();
+    let known = read(look, &root, "", records).ok_or(Unread)?;
+    Ok(look.folder(&known.tree, "", &root, known.itself))
 }
 
 pub(super) fn scan(
@@ -99,7 +122,33 @@ pub(super) fn scan(
     below: &str,
     records: &Path,
     entries: &[Entry],
+    told: &mut dyn FnMut(Told<'_>),
 ) -> Option<VcsScan> {
+    let known = read(look, dir, below, records)?;
+    let ignored = ignored(look, &known.database, dir, &known.folder);
+    let mut scan = VcsScan {
+        records: Some(records.to_path_buf()),
+        ..VcsScan::default()
+    };
+    look.marks(
+        &known.tree,
+        (dir, below),
+        entries,
+        &mut scan,
+        &mut |path, entry| {
+            // In a folder that isn't under version control itself, only that one is told.
+            known.present
+                && !ignored
+                    .matched(path, entry.kind == EntryKind::Dir)
+                    .is_ignore()
+        },
+        told,
+    )?;
+    Some(scan)
+}
+
+/// Reads what the database in `records` has of the folder `dir`, `below` in the [`Tree`].
+fn read(look: &Look<'_>, dir: &Path, below: &str, records: &Path) -> Option<Known> {
     let database = Database::open(&records.join(DATABASE))?;
     // Subversion's own spelling of the folder, which the database is searched by.
     let folder = spelled(look, &database, dir, below)?;
@@ -120,8 +169,17 @@ pub(super) fn scan(
         Some(())
     })?;
     let mut tree = Tree::new();
+    let mut itself = None;
     for (path, node) in &nodes {
-        if path == below || !node.present {
+        if !node.present {
+            continue;
+        }
+        if node.kind == NodeKind::Folder {
+            let folder = folder_in(&mut tree, below, path);
+            folder.versioned = true;
+            folder.partial = node.incomplete;
+        }
+        if path == below {
             continue;
         }
         let (parent, name) = split(path);
@@ -129,7 +187,6 @@ pub(super) fn scan(
         let parent = folder_in(&mut tree, below, parent);
         if node.kind == NodeKind::Folder {
             *parent.folders.entry(name.to_owned()).or_default() = status;
-            folder_in(&mut tree, below, path);
         } else {
             parent.files.insert(
                 name.to_owned(),
@@ -139,7 +196,9 @@ pub(super) fn scan(
                     recorded: node.recorded,
                     runs: None,
                     status,
+                    link: false,
                     let_be: node.kind == NodeKind::Link,
+                    left_out: false,
                 },
             );
         }
@@ -147,7 +206,8 @@ pub(super) fn scan(
     // A deletion that isn't committed is a change to the folder it was in.
     for (path, node) in &nodes {
         if !node.present && node.differs && path != below {
-            note(&mut tree, below, split(path).0, VcsStatus::Modified);
+            let changed = split(path).0;
+            note(&mut tree, below, changed, VcsStatus::Modified, &mut itself);
         }
     }
     let mut changed = |row: &Row<'_>| {
@@ -159,38 +219,32 @@ pub(super) fn scan(
         } else {
             return Some(());
         };
-        if key != below {
-            note(&mut tree, below, &key, status);
-        }
+        note(&mut tree, below, &key, status, &mut itself);
         Some(())
     };
     database
         .rows(ACTUAL, &words, &mut changed)
         .or_else(|| database.rows(ACTUAL_17, &words, &mut changed))?;
-    let ignored = ignored(look, &database, dir, &folder);
-    let known = nodes.get(below).is_some_and(|node| node.present);
-    let fs = look.fs;
-    let items = look.marks(&tree, dir, below, entries, &mut |path, entry| {
-        let is_folder = entry.kind == EntryKind::Dir;
-        // In a folder that isn't under version control itself, only that one is told. Another
-        // working copy (an external) has records of its own.
-        known
-            && !ignored.matched(path, is_folder).is_ignore()
-            && !(is_folder
-                && [".svn", ".git"]
-                    .iter()
-                    .any(|name| fs.stat(&path.join(name)).is_ok()))
-    })?;
-    Some(VcsScan {
-        records: records.to_path_buf(),
-        items,
+    Some(Known {
+        present: nodes.get(below).is_some_and(|node| node.present),
+        database,
+        folder,
+        tree,
+        itself,
     })
 }
 
-/// Notes `status` of the item `path` in `tree`, unless a worse one is known.
-fn note(tree: &mut Tree, below: &str, path: &str, status: VcsStatus) {
-    // The folder looked at has no mark here: it is an item of the one above.
+/// Notes `status` of the item `path` in `tree`, or of the folder looked at in `itself`, unless a
+/// worse one is known.
+fn note(
+    tree: &mut Tree,
+    below: &str,
+    path: &str,
+    status: VcsStatus,
+    itself: &mut Option<VcsStatus>,
+) {
     if path == below {
+        *itself = (*itself).max(Some(status));
         return;
     }
     let (parent, name) = split(path);
@@ -246,6 +300,7 @@ fn node(row: &Row<'_>, before: Option<&Node>) -> Option<Node> {
             _ => NodeKind::File,
         },
         present,
+        incomplete: presence == "incomplete",
         // One in the place of another is a changed file, not a new one.
         differs: changed && (present != existed || before.is_some_and(|before| before.differs)),
         size: row.number(4).and_then(|size| u64::try_from(size).ok()),

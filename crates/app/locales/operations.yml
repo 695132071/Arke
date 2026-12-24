@@ -5130,6 +5130,24 @@ verify.reason_unreadable:
   sk: "%{name} (nedá sa prečítať: %{error})"
   cs: "%{name} (nelze přečíst: %{error})"
 # ─── What Git or Subversion says of an item (badge tooltips; a folder's tells what is in it)
+version.unchanged:
+  en: "Committed, no changes"
+  zh-TW: "已提交，沒有變更"
+  zh-CN: "已提交，没有更改"
+  de: Committet, keine Änderungen
+  es: Confirmado, sin cambios
+  pt-BR: Com commit, sem alterações
+  ja: コミット済み、変更なし
+  ru: "Зафиксировано, без изменений"
+  fr: "Validé, aucune modification"
+  ko: "커밋됨, 변경 없음"
+  th: "คอมมิตแล้ว ไม่มีการเปลี่ยนแปลง"
+  vi: Đã commit, không có thay đổi
+  it: Sottoposto a commit, nessuna modifica
+  pl: Zatwierdzone, bez zmian
+  uk: Закомічено, без змін
+  sk: Potvrdené, bez zmien
+  cs: Commitnuto, beze změn
 version.untracked:
   en: "Not under version control"
   zh-TW: "未加入版本控制"
