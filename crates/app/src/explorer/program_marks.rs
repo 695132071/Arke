@@ -54,6 +54,8 @@ pub(crate) struct ProgramMarks {
     version: Option<u64>,
     /// Answers of an earlier round are asked for again.
     round: u64,
+    /// Changes with the marks ([`Explorer::states_stamp`]).
+    revision: u64,
     /// The programs are asked at the end of this frame.
     due: bool,
     /// When this round began.
@@ -172,6 +174,24 @@ impl ProgramMarks {
             .collect()
     }
 
+    /// How many marks the row `name` has.
+    pub(super) fn count(&self, name: &str) -> usize {
+        self.programs
+            .iter()
+            .flatten()
+            .filter(|program| !program.off)
+            .filter(|program| {
+                let mark = program.marks.get(name);
+                mark.is_some_and(|(_, picture)| picture.is_some())
+            })
+            .count()
+    }
+
+    /// Counts the changes of the marks.
+    pub(super) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Whether any program is asked: else nothing is looked up for each item drawn.
     fn any(&self) -> bool {
         self.programs
@@ -218,6 +238,7 @@ impl Explorer {
             marks.dir = Some(path.clone());
             marks.version = Some(version);
             marks.round += 1;
+            marks.revision += 1;
             marks.wait = None;
             marks.following = None;
             for program in marks.programs.iter_mut().flatten() {
@@ -291,7 +312,7 @@ impl Explorer {
 
     /// The items on screen are asked about again, once the last round is a moment ago: as long as
     /// the slowest program took for it, at least.
-    pub(super) fn ask_marks_again(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn ask_marks_again(&mut self, cx: &mut Context<Self>) {
         let marks = &mut self.program_marks;
         if !marks.any() || marks.wait.is_some() {
             return;
@@ -464,6 +485,7 @@ impl Explorer {
             }
         };
         if changed {
+            self.program_marks.revision += 1;
             cx.notify();
         }
         self.ask_mark_programs(cx);

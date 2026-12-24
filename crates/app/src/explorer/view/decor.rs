@@ -200,6 +200,25 @@ impl Explorer {
         }
     }
 
+    /// How many states `entry` of the folder shown has after its name
+    /// ([`Decoration::state_badges`]), `in_cloud` when the folder is in a sync root.
+    pub(super) fn states_of(&self, entry: &Entry, in_cloud: bool) -> usize {
+        let clouded = entry.cloud_status(in_cloud, None).is_some() || self.is_locked(&entry.name);
+        usize::from(clouded)
+            + usize::from(self.version_marks.of(&entry.name).is_some())
+            + self.program_marks.count(&entry.name)
+    }
+
+    /// What [`Self::states_of`] an item comes from, besides the listing: another number once an
+    /// item may have more of them, or fewer.
+    pub(super) const fn states_stamp(&self) -> (u64, u64, u64) {
+        (
+            self.version_marks.revision(),
+            self.program_marks.revision(),
+            self.facts_revision(),
+        )
+    }
+
     /// The words typed in the search box, as they are looked for in names: in the folder's own
     /// filtered list and in search results alike.
     fn searched_words(&self) -> Option<NameWords> {

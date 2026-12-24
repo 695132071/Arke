@@ -547,7 +547,7 @@ impl Explorer {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(theme::s_12())
+            .gap(states_gap())
             .child(name_cell(
                 entry,
                 rename_input,
@@ -2069,6 +2069,20 @@ fn states_together(decor: &Decoration, ix: usize) -> Option<gpui::Div> {
             .gap(theme::s_4())
             .children(states)
     })
+}
+
+/// Blank between a row's name and what comes after it in the Name column.
+fn states_gap() -> Pixels {
+    theme::s_12()
+}
+
+/// What `count` states ([`states_together`]) take after a name in the Name column, with the
+/// blank before them.
+pub(super) fn states_width(count: usize) -> Pixels {
+    if count == 0 {
+        return Pixels::ZERO;
+    }
+    states_gap() + theme::icon() * count as f32 + theme::s_4() * (count - 1) as f32
 }
 
 /// Outlined button ("Retry", "Up" on the error screen). With `focus` the keyboard can be put on

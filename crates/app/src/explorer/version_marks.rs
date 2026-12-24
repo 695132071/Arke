@@ -48,6 +48,8 @@ pub(crate) struct VersionMarks {
     /// A read is running; set to end it.
     reading: Option<Arc<AtomicBool>>,
     statuses: Statuses,
+    /// Changes with `statuses` ([`Explorer::states_stamp`]).
+    revision: u64,
     /// The next read waits for this.
     wait: Option<Task<()>>,
     /// When the last read ended, and how long it took.
@@ -112,6 +114,11 @@ impl VersionMarks {
     /// The marks, to look up while drawing rows.
     pub(super) fn snapshot(&self) -> Statuses {
         Arc::clone(&self.statuses)
+    }
+
+    /// Counts the changes of the marks.
+    pub(super) const fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The mark of the row `name`.
@@ -277,6 +284,7 @@ impl Explorer {
             let marks = &mut self.version_marks;
             marks.give_up();
             marks.statuses = Statuses::default();
+            marks.revision += 1;
             marks.version = None;
             marks.last = None;
             marks.wait = None;
@@ -380,6 +388,7 @@ impl Explorer {
         let changed = *marks.statuses != found.statuses;
         if changed {
             marks.statuses = Arc::new(found.statuses);
+            marks.revision += 1;
         }
         let known = found.records.is_ok();
         match (found.records, found.watch) {

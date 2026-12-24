@@ -537,6 +537,8 @@ pub(super) struct WidthKey {
     pub(super) cap: Pixels,
     /// What the tags drawn after the names come from ([`super::tagging::tags_stamp`]).
     pub(super) tags: u64,
+    /// What the states drawn after the names come from (`Explorer::states_stamp`).
+    pub(super) states: (u64, u64, u64),
     /// Blank between two columns.
     pub(super) gap: Pixels,
 }
@@ -555,7 +557,7 @@ pub(super) struct Names<M, K, E> {
     pub(super) measure: M,
     /// A name as measured before, if it was.
     pub(super) known: K,
-    /// What is drawn after an item's name (its tags), with the gap before it.
+    /// What is drawn after an item's name (its tags and states), with the gap before it.
     pub(super) extra: E,
 }
 
@@ -1147,6 +1149,7 @@ mod tests {
             chrome: px(20.),
             cap: px(400.),
             tags: 0,
+            states: (0, 0, 0),
             gap: px(10.),
         }
     }

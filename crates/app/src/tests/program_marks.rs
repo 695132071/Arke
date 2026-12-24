@@ -71,6 +71,74 @@ fn every_view_shows_a_programs_marks(cx: &mut TestAppContext) {
     draws_marks(cx, BY, &[]);
 }
 
+/// A name wider than a column of the List view is at least.
+const LONG: &str = "locked, with a name as long as many are in practice.txt";
+
+/// How wide the List view's first column is.
+fn list_column(cx: &mut VisualTestContext) -> gpui::Pixels {
+    let column = cx.debug_bounds("list-column-0");
+    column.expect("the first column").size.width
+}
+
+/// Two folders with the same names, the first one in the List view.
+fn long_names(
+    cx: &mut TestAppContext,
+    shell: Arc<FakeShell>,
+) -> (Entity<Explorer>, &mut VisualTestContext) {
+    let fs = work();
+    let long = || vec![Entry::new(LONG, EntryKind::File, 1, None, 0)];
+    fs.insert_dir(r"C:\long", long());
+    fs.insert_dir(r"C:\synced", long());
+    let (view, cx) = setup(cx, fs, shell, r"C:\long");
+    wait_until(cx, &view, "load", loaded(r"C:\long"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::List, cx));
+    draws_marks(cx, BY, &[]);
+    (view, cx)
+}
+
+/// #2696: the List view's columns have room for the marks after the names, which cut long names
+/// off.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_list_view_makes_room_for_the_marks(cx: &mut TestAppContext) {
+    const NOTHING: Option<&str> = Some("no name starts so");
+    let shell = Arc::new(program("Cipher", false, NOTHING));
+    let (view, cx) = long_names(cx, Arc::clone(&shell));
+    let bare = list_column(cx);
+    shell.mark_programs.lock()[0].1 = Some("locked");
+    view.update(cx, Explorer::ask_marks_again);
+    draws_marks(cx, BY, &[(LONG, "Cipher")]);
+    let marked = list_column(cx);
+    assert!(marked >= bare + gpui::px(20.), "{bare:?}, then {marked:?}");
+    // Gone, the room goes with them.
+    shell.mark_programs.lock()[0].1 = NOTHING;
+    view.update(cx, Explorer::ask_marks_again);
+    draws_marks(cx, BY, &[]);
+    assert_eq!(list_column(cx), bare);
+}
+
+/// #2696: and in a folder kept in the cloud, where every item has a mark.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_list_view_makes_room_for_the_cloud_marks(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = long_names(cx, Arc::clone(&shell));
+    let bare = list_column(cx);
+    shell.cloud.lock().sync_root = true;
+    let synced = Path::new(r"C:\synced");
+    view.update(cx, |v, cx| {
+        v.navigate(synced.to_path_buf(), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "the sync root", |v| {
+        v.current_path() == Some(synced) && v.in_cloud(synced)
+    });
+    view.update(cx, |v, cx| v.pick_view_mode(ViewMode::List, cx));
+    draws_marks(cx, "cloud: ", &[(LONG, "Local")]);
+    let marked = list_column(cx);
+    assert!(marked >= bare + gpui::px(20.), "{bare:?}, then {marked:?}");
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn marks_are_asked_for_again_when_a_program_says_so(cx: &mut TestAppContext) {
