@@ -1121,6 +1121,21 @@ fn insert_copies_and_pastes_as_in_windows(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let filter = view.update(cx, |v, _| v.filter_input_for_test());
     assert_eq!(filter.update(cx, |f, _| f.committed_text()), "abcabc");
+
+    // #2742: Shift+Delete cuts in a box, and deletes files only in the list.
+    for (context, letter) in [("TextInput", "ctrl-x"), ("FileList", "shift-delete")] {
+        let action = bound(cx, "shift-delete", context);
+        assert!(action.is_some(), "in {context}");
+        assert_eq!(action, bound(cx, letter, context), "in {context}");
+    }
+    assert_ne!(
+        bound(cx, "shift-delete", "FileList"),
+        bound(cx, "shift-delete", "TextInput")
+    );
+    cx.simulate_keystrokes("ctrl-a shift-delete");
+    assert_eq!(filter.update(cx, |f, _| f.committed_text()), "");
+    cx.simulate_keystrokes("shift-insert");
+    assert_eq!(filter.update(cx, |f, _| f.committed_text()), "abcabc");
 }
 
 /// #1425: Properties is a command like the others: it is in the palette, takes a key of the

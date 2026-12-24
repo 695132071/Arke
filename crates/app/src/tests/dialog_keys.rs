@@ -37,6 +37,15 @@ fn asking(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> bool {
     view.update(cx, |v, _| v.confirm_title().is_some())
 }
 
+/// Shift+Delete cuts in the rename box (#2742), so the command itself asks over a rename.
+fn ask_over_the_rename(view: &Entity<Explorer>, cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes("f2");
+    assert!(view.update(cx, |v, _| v.renaming.is_some()), "renaming");
+    cx.dispatch_action(crate::explorer::ops::DeletePermanently);
+    cx.run_until_parked();
+    assert!(asking(view, cx), "the dialog is open over the rename");
+}
+
 fn quick_look_open(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> bool {
     view.update(cx, |v, _| v.quick_look.open)
 }
@@ -92,11 +101,8 @@ fn enter_still_confirms_on_the_press(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_dialog_over_a_rename_owns_space(cx: &mut TestAppContext) {
     let (view, shell, cx) = folder(cx);
-    cx.simulate_keystrokes("down f2");
-    assert!(view.update(cx, |v, _| v.renaming.is_some()), "renaming");
-    cx.simulate_keystrokes("shift-delete");
-    cx.run_until_parked();
-    assert!(asking(&view, cx), "the dialog is open over the rename");
+    cx.simulate_keystrokes("down");
+    ask_over_the_rename(&view, cx);
 
     cx.simulate_keystrokes("space");
     cx.run_until_parked();
@@ -115,18 +121,15 @@ fn the_dialog_over_a_rename_owns_space(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_dialog_over_a_rename_owns_enter_and_escape(cx: &mut TestAppContext) {
     let (view, shell, cx) = folder(cx);
-    cx.simulate_keystrokes("down f2 shift-delete");
-    cx.run_until_parked();
-    assert!(asking(&view, cx));
+    cx.simulate_keystrokes("down");
+    ask_over_the_rename(&view, cx);
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(!asking(&view, cx), "Esc cancels the dialog");
     assert!(shell.ops().is_empty());
     assert!(!quick_look_open(&view, cx));
 
-    cx.simulate_keystrokes("f2 shift-delete");
-    cx.run_until_parked();
-    assert!(asking(&view, cx));
+    ask_over_the_rename(&view, cx);
     cx.simulate_keystrokes("enter");
     wait_until(cx, &view, "purged", |v| names(v) == ["b.txt"]);
     assert_eq!(shell.ops(), purged_a());

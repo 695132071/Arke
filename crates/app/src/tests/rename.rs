@@ -73,6 +73,39 @@ fn inline_rename_validates_names(cx: &mut TestAppContext) {
     );
 }
 
+/// #2742: Shift+Delete in the rename box cuts what is selected; with nothing selected it does
+/// nothing. Neither asks to delete the file.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn shift_delete_in_the_rename_box_cuts(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let dir_path = Path::new(r"C:\r");
+    fs.insert_dir(dir_path, vec![file("report.docx", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\r");
+    wait_until(cx, &view, "load", loaded(r"C:\r"));
+    let typed = |cx: &mut VisualTestContext| {
+        view.update(cx, |v, cx| {
+            assert_eq!(v.confirm_title(), None, "asks nothing");
+            let rename = v.renaming.as_ref().expect("still renaming");
+            rename.input.read(cx).committed_text()
+        })
+    };
+
+    cx.simulate_keystrokes("home f2 shift-delete");
+    assert_eq!(typed(cx), ".docx", "the stem was selected");
+    assert_eq!(
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()))
+            .as_deref(),
+        Some("report")
+    );
+    cx.simulate_keystrokes("shift-delete");
+    assert_eq!(typed(cx), ".docx");
+    cx.simulate_keystrokes("shift-insert");
+    assert_eq!(typed(cx), "report.docx");
+    assert!(shell.ops().is_empty());
+}
+
 /// Tab in the rename box commits and renames the next item, Shift+Tab the previous one, in the
 /// order shown (#310).
 #[gpui::test]
