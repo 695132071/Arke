@@ -263,7 +263,10 @@ fn the_pictures_wrap_with_the_width(cx: &mut TestAppContext) {
 /// Without every picture of the steps it is the tab, with the cards' text.
 #[gpui::test]
 fn a_build_without_the_pictures_opens_the_tab(cx: &mut TestAppContext) {
-    let (ws, cx) = before_update(cx, &PICTURES[..1]);
+    // A release has the pictures of its own highlights built in, and none of these names.
+    let (ws, cx) = before_update(cx, &["not-built-in-tags-1"]);
+    let without = STEPS.replace("media: ", "media: not-built-in-");
+    crate::whats_new::set_changelog_for_test(Some(&without));
     restart_as(&ws, cx, "0.5.0", Some(Channel::Stable), false);
     assert_eq!(shown(cx), None);
     assert_eq!(shown_page(cx), Some(t!("whats_new.title").into_owned()));
